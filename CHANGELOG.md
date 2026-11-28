@@ -5,6 +5,15 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.5.4] — 2026-11-28
+
+Adding a passkey on a newly paired Apple device handles synced iCloud Keychain passkeys cleanly, and Settings → Devices always lets you add passkeys from other devices or security keys.
+
+### Fixed
+
+- **Synced passkeys on newly paired devices.** When a device already shares a passkey via iCloud Keychain (or another synced passkey manager), Cairn now recognizes the `InvalidStateError` / already-registered response instead of showing a generic failure, closes the post-pairing offer calmly, and confirms your existing passkey is ready to use.
+- **Adding passkeys from other devices.** **Settings → Devices** keeps the passkey button available even when the current device already has one (**Add another passkey**), so you can add a passkey from another device, password manager, or security key, and syncs passkey removals via the WebAuthn Signal API when supported.
+
 ## [2.5.3] — 2026-11-28
 
 Chat replies start streaming sooner, mid-session exercise additions settle cleanly, and the coaching CLIs run leaner.
