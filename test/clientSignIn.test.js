@@ -156,6 +156,65 @@ test("the passkey offer shows once for a device without one, and 'Not now' is re
   assert.equal(has.win.document.querySelector(".passkey-offer-ov"), null);
 });
 
+test("synced passkey already registered: InvalidStateError and 409 map to already_registered, offer closes calmly", async () => {
+  const storage = createStorage();
+  const toasts = [];
+  const unknownSignals = [];
+  const pkc = function PublicKeyCredential() {};
+  pkc.signalUnknownCredential = async (opts) => unknownSignals.push(opts);
+  const { win } = load({
+    storage,
+    fetchImpl: async (url) =>
+      url === "/api/auth/passkeys/register/options"
+        ? { status: 200, body: { challenge: "abc", rp: { id: "cairn.example.app" } } }
+        : { status: 200, body: { ok: true } },
+    extraGlobals: {
+      PublicKeyCredential: pkc,
+      SimpleWebAuthnBrowser: {
+        startRegistration: async () => {
+          const err = new Error("The authenticator was previously registered");
+          err.name = "InvalidStateError";
+          err.code = "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED";
+          throw err;
+        },
+        startAuthentication: async () => ({}),
+      },
+    },
+  });
+  win.api = async (path) => (path === "/auth/status" ? { device: { id: 2, has_passkey: false } } : null);
+  win.sessionStorage.setItem("cairn.auth.offer", "1");
+  await win.CairnSignIn.offerPasskeyWith({ toast: (m) => toasts.push(m) });
+  const offer = win.document.querySelector(".passkey-offer-ov");
+  assert.ok(offer);
+  offer.querySelector("[data-offer-add]").click();
+  await flush();
+  await flush();
+  assert.equal(win.document.querySelector(".passkey-offer-ov"), null, "sheet closes calmly");
+  assert.equal(storage.getItem("cairn.auth.passkey-offer"), "dismissed");
+  assert.match(toasts[0], /already saved on this device or keychain/i);
+  assert.equal(unknownSignals.length, 0, "InvalidStateError never signals unknown credential");
+
+  // Server verification failure signals unknown credential with the server's rp.id.
+  const verifyFail = load({
+    fetchImpl: async (url) =>
+      url === "/api/auth/passkeys/register/options"
+        ? { status: 200, body: { challenge: "abc", rp: { id: "cairn.example.app" } } }
+        : { status: 400, body: { ok: false, error: "passkey_not_verified" } },
+    extraGlobals: {
+      PublicKeyCredential: pkc,
+      SimpleWebAuthnBrowser: {
+        startRegistration: async () => ({ id: "dGVzdC1jcmVkLTE" }),
+        startAuthentication: async () => ({}),
+      },
+    },
+  });
+  const res = await verifyFail.win.CairnPasskeys.addPasskey();
+  assert.deepEqual({ ok: res.ok, reason: res.reason }, { ok: false, reason: "failed" });
+  assert.deepEqual(JSON.parse(JSON.stringify(unknownSignals)), [
+    { rpId: "cairn.example.app", credentialId: "dGVzdC1jcmVkLTE" },
+  ]);
+});
+
 const fv = (extra) => async () => ({
   ok: true,
   auth_required: true,

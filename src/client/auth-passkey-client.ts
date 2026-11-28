@@ -14,7 +14,9 @@ type PasskeyBrowserLib = {
   startAuthentication(options: { optionsJSON: unknown }): Promise<unknown>;
 };
 
-type PasskeyResult = { ok: true; body: Record<string, unknown> } | { ok: false; reason: "cancelled" | "failed" };
+type PasskeyResult =
+  | { ok: true; body: Record<string, unknown> }
+  | { ok: false; reason: "cancelled" | "already_registered" | "failed" };
 
 {
   const VENDOR_SRC = "/vendor/simplewebauthn-browser.js";
@@ -107,6 +109,34 @@ type PasskeyResult = { ok: true; body: Record<string, unknown> } | { ok: false; 
     return name === "NotAllowedError" || name === "AbortError";
   }
 
+  function alreadyRegistered(error: unknown): boolean {
+    if (!error || typeof error !== "object") return false;
+    const err = error as { name?: unknown; code?: unknown; cause?: unknown };
+    const causeName =
+      err.cause && typeof err.cause === "object" ? (err.cause as { name?: unknown }).name : undefined;
+    return (
+      err.name === "InvalidStateError" ||
+      err.code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED" ||
+      causeName === "InvalidStateError"
+    );
+  }
+
+  function isValidBase64Url(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0 && value.length % 4 !== 1 && /^[A-Za-z0-9_-]+$/.test(value);
+  }
+
+  async function signalUnknownCredential(rpId: unknown, credentialId: unknown): Promise<void> {
+    if (typeof rpId !== "string" || !rpId || !isValidBase64Url(credentialId)) return;
+    const pkc = (globalThis as { PublicKeyCredential?: { signalUnknownCredential?: (opts: unknown) => Promise<void> } })
+      .PublicKeyCredential;
+    if (typeof pkc?.signalUnknownCredential !== "function") return;
+    try {
+      await pkc.signalUnknownCredential({ rpId, credentialId });
+    } catch (error) {
+      console.warn("signalUnknownCredential warning:", error);
+    }
+  }
+
   /** Sign this browser in with a passkey (discoverable: no username asked). */
   async function signInWithPasskey(): Promise<PasskeyResult> {
     try {
@@ -125,17 +155,33 @@ type PasskeyResult = { ok: true; body: Record<string, unknown> } | { ok: false; 
 
   /** Add a passkey bound to this (signed-in) device. */
   async function addPasskey(name?: string): Promise<PasskeyResult> {
+    let optionsBody: Record<string, unknown>;
+    let attestation: unknown;
     try {
       const lib = await loadLib();
       const options = await postJson("/auth/passkeys/register/options", {});
       if (options.status !== 200) return { ok: false, reason: "failed" };
-      const attestation = await lib.startRegistration({ optionsJSON: options.body });
-      const verified = await postJson("/auth/passkeys/register/verify", { response: attestation, name });
-      return verified.status === 200 && verified.body.ok
-        ? { ok: true, body: verified.body }
-        : { ok: false, reason: "failed" };
+      optionsBody = options.body;
+      attestation = await lib.startRegistration({ optionsJSON: optionsBody });
     } catch (error) {
+      if (alreadyRegistered(error)) return { ok: false, reason: "already_registered" };
       return { ok: false, reason: cancelled(error) ? "cancelled" : "failed" };
+    }
+
+    const rp = optionsBody.rp && typeof optionsBody.rp === "object" ? (optionsBody.rp as { id?: unknown }) : null;
+    const credentialId =
+      attestation && typeof attestation === "object" ? (attestation as { id?: unknown }).id : undefined;
+    try {
+      const verified = await postJson("/auth/passkeys/register/verify", { response: attestation, name });
+      if (verified.status === 200 && verified.body.ok) return { ok: true, body: verified.body };
+      if (verified.status === 409 || verified.body.error === "already_registered") {
+        return { ok: false, reason: "already_registered" };
+      }
+      await signalUnknownCredential(rp?.id, credentialId);
+      return { ok: false, reason: "failed" };
+    } catch {
+      await signalUnknownCredential(rp?.id, credentialId);
+      return { ok: false, reason: "failed" };
     }
   }
 

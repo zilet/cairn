@@ -47,6 +47,7 @@ import {
   listPasskeys,
   passkeysRemovedByRevoking,
   passkeysRemovedByRevokingOthers,
+  peekWebauthnUserId,
   recordPasskeyUse,
   renameDevice,
   resetCalendarFeedToken,
@@ -351,13 +352,18 @@ function bytesFromB64url(value: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-// Registered passkeys: names and dates only, never key material.
+// Registered passkeys: names, dates, and public credential IDs (never key material),
+// plus rp_id/user_id so Settings -> Devices can sync removals via the WebAuthn Signal API.
 authRouter.get("/auth/passkeys", (req, res) => {
   const current = currentDeviceId(req);
+  const rp = relyingParty(req);
   res.setHeader("Cache-Control", "private, no-store");
   res.json({
+    rp_id: rp?.rpID ?? null,
+    user_id: peekWebauthnUserId(),
     passkeys: listPasskeys().map((p) => ({
       id: p.id,
+      credential_id: p.credential_id,
       name: p.name,
       device_id: p.device_id,
       this_device: p.device_id != null && p.device_id === current,

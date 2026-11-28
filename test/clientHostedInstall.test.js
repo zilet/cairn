@@ -301,9 +301,63 @@ test("Devices lists this device first-class, escapes names, and offers the recov
   assert.match(rows[0].textContent, /This device/);
   assert.match(rows[1].textContent, /Chrome on Mac · Last seen 6 days ago/);
   assert.equal(host.querySelector("[data-access-revoke-others]").hidden, false);
-  assert.equal(host.querySelector("[data-access-add-passkey]").hidden, false, "this device has no passkey yet");
+  const addBtn = host.querySelector("[data-access-add-passkey]");
+  assert.equal(addBtn.hidden, false, "passkey button stays available");
+  assert.equal(addBtn.textContent, "Add another passkey", "reflects that a passkey already exists");
   assert.match(host.querySelector(".access-recovery").textContent, /CAIRN_AUTH_TOKEN/);
   assert.doesNotMatch(host.innerHTML, /Bearer|token=/);
+});
+
+test("Settings -> Devices allows adding another passkey even when this device has one, handles already_registered, and syncs accepted credentials", async () => {
+  const synced = [];
+  const pkc = function PublicKeyCredential() {};
+  pkc.signalAllAcceptedCredentials = async (opts) => synced.push(opts);
+  const win = loadSettingsHosting({ PublicKeyCredential: pkc });
+  const host = createHost(win.document, { html: win.CairnSettingsPairing.accessCardHtml() });
+  const toasts = [];
+  const { api, state } = accessApi({
+    devices: [
+      {
+        id: 1,
+        name: "Mac Studio",
+        user_agent_summary: "Safari on Mac",
+        last_seen_at: "2026-10-07T10:00:00Z",
+        current: true,
+        has_passkey: true,
+      },
+    ],
+    passkeys: [
+      { id: 5, credential_id: "dGVzdC1jcmVkLTE", name: "Mac Studio", this_device: true, created_at: "2026-10-01T10:00:00Z" },
+    ],
+  });
+  const apiWithSignal = async (path, opts) => {
+    const res = await api(path, opts);
+    if (path === "/auth/passkeys") return { rp_id: "cairn.example.app", user_id: "dGVzdC11c2VyLTE", ...res };
+    return res;
+  };
+  win.CairnSettingsPairing.wireAccessCard({
+    root: host,
+    api: apiWithSignal,
+    origin: "https://cairn.example.app",
+    document: win.document,
+    relTime: () => "now",
+    toast: (m) => toasts.push(m),
+    passkeys: { supported: () => true, add: async () => ({ ok: false, reason: "already_registered" }) },
+  });
+  await flush();
+  await flush();
+  const addBtn = host.querySelector("[data-access-add-passkey]");
+  assert.equal(addBtn.hidden, false, "stays visible even when current.has_passkey is true");
+  assert.equal(addBtn.textContent, "Add another passkey");
+  assert.deepEqual(JSON.parse(JSON.stringify(synced)), [
+    { rpId: "cairn.example.app", userId: "dGVzdC11c2VyLTE", allAcceptedCredentialIds: ["dGVzdC1jcmVkLTE"] },
+  ]);
+  addBtn.click();
+  await flush();
+  await flush();
+  assert.match(toasts[0], /already has a passkey for Cairn/i);
+  assert.match(toasts[0], /another device or security key/i);
+  assert.equal(state.passkeys.length, 1);
 });
 
 test("signing THIS device out asks first and names the ways back in; another device signs out at once", async () => {

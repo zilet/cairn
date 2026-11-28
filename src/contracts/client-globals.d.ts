@@ -4274,7 +4274,9 @@ declare global {
       >;
       addPasskey(
         name?: string,
-      ): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; reason: "cancelled" | "failed" }>;
+      ): Promise<
+        { ok: true; body: Record<string, unknown> } | { ok: false; reason: "cancelled" | "already_registered" | "failed" }
+      >;
       deviceHint(): string;
       withDeviceHint(body: Record<string, unknown>): Record<string, unknown>;
     };

@@ -26,7 +26,13 @@ type SettingsAccessDevice = {
   revoke_disconnects_apps?: Array<{ id: number; name: string }>;
 };
 
-type SettingsAccessPasskey = { id: number; name: string; this_device: boolean; created_at: string };
+type SettingsAccessPasskey = {
+  id: number;
+  credential_id?: string;
+  name: string;
+  this_device: boolean;
+  created_at: string;
+};
 
 const SETTINGS_PAIRING_QR_SRC = "/vendor/qrcode.js";
 const SETTINGS_PAIRING_QUIET_ZONE = 4;

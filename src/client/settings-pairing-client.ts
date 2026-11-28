@@ -74,6 +74,26 @@ function wireAccessCard(deps: SettingsPairingWireDeps): void {
     },
   };
 
+  const isValidBase64Url = (value: unknown): value is string =>
+    typeof value === "string" && value.length > 0 && value.length % 4 !== 1 && /^[A-Za-z0-9_-]+$/.test(value);
+
+  const syncAcceptedCredentials = async (keyBody: unknown, keys: SettingsAccessPasskey[]): Promise<void> => {
+    const pkc = (
+      globalThis as { PublicKeyCredential?: { signalAllAcceptedCredentials?: (opts: unknown) => Promise<void> } }
+    ).PublicKeyCredential;
+    if (typeof pkc?.signalAllAcceptedCredentials !== "function") return;
+    const record = accessRecord(keyBody);
+    const rpId = typeof record?.rp_id === "string" ? record.rp_id : "";
+    const userId = record?.user_id;
+    const credentialIds = keys.map((k) => k.credential_id);
+    if (!rpId || !isValidBase64Url(userId) || !credentialIds.every(isValidBase64Url)) return;
+    try {
+      await pkc.signalAllAcceptedCredentials({ rpId, userId, allAcceptedCredentialIds: credentialIds });
+    } catch (error) {
+      console.warn("signalAllAcceptedCredentials sync warning:", error);
+    }
+  };
+
   let devices: SettingsAccessDevice[] = [];
   let othersRemovePasskeys: unknown = [];
   let othersDisconnectApps: unknown = [];
@@ -89,6 +109,7 @@ function wireAccessCard(deps: SettingsPairingWireDeps): void {
     othersRemovePasskeys = accessRecord(devBody)?.revoke_others_removes_passkeys ?? [];
     othersDisconnectApps = accessRecord(devBody)?.revoke_others_disconnects_apps ?? [];
     const keys = accessPasskeys(keyBody);
+    if (keyBody != null) void syncAcceptedCredentials(keyBody, keys);
     const devList = card.querySelector<HTMLElement>("[data-access-devices]");
     if (devList) {
       devList.innerHTML = devicesFailed
@@ -109,7 +130,10 @@ function wireAccessCard(deps: SettingsPairingWireDeps): void {
     const add = card.querySelector<HTMLElement>("[data-access-add-passkey]");
     const note = card.querySelector<HTMLElement>("[data-access-passkey-note]");
     const supported = passkeys.supported();
-    if (add) add.hidden = !supported || !current || current.has_passkey;
+    if (add) {
+      add.hidden = !supported || !current;
+      add.textContent = keys.length ? "Add another passkey" : "Add a passkey for this device";
+    }
     if (note) note.hidden = supported;
   };
 
@@ -335,7 +359,11 @@ function wireAccessCard(deps: SettingsPairingWireDeps): void {
       addBtn.disabled = true;
       const result = await passkeys.add(devices.find((d) => d.current)?.name);
       addBtn.disabled = false;
-      if (result.ok) say("Passkey added. This device can sign back in with it.");
+      if (result.ok) say("Passkey added. You can sign back in with it.");
+      else if (result.reason === "already_registered")
+        say(
+          "This device or keychain already has a passkey for Cairn. You can sign in with it, or choose another device or security key."
+        );
       else if (result.reason !== "cancelled") say("Couldn't add the passkey. Try again in a moment.");
       await refresh();
     }

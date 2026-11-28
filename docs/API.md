@@ -104,7 +104,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | DELETE | `/api/auth/mcp-clients/:id` | Revoke one connection: a key stops working at once; an OAuth app loses its tokens. |
 | POST | `/api/auth/pair` | Unauthenticated door, failure-limited: a live pairing code → a new device session cookie. A browser that is already signed in keeps its session and leaves the code unspent. |
 | POST | `/api/auth/pairing-codes` | Signed in (master or session) → {code:"XXXX-XXXX", expires_at}: single use, ten minutes. |
-| GET | `/api/auth/passkeys` | Registered passkeys: names and dates only, never key material. |
+| GET | `/api/auth/passkeys` | Registered passkeys: names, dates, and public credential IDs (never key material), plus rp_id/user_id so Settings -> Devices can sync removals via the WebAuthn Signal API. |
 | DELETE | `/api/auth/passkeys/:id` | Remove a passkey; it can no longer sign anything in. |
 | POST | `/api/auth/passkeys/login/options` | Unauthenticated door. Discoverable credentials: no allow-list, so this reveals nothing about which passkeys exist. |
 | POST | `/api/auth/passkeys/login/verify` | Unauthenticated door: a verified assertion signs this browser in as a new device. |

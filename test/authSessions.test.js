@@ -1016,6 +1016,11 @@ test("a passkey end to end: register on a signed-in device, then sign a fresh br
   );
   const status = await call("/api/auth/status", { headers: cookie });
   assert.equal(status.json.device.has_passkey, true);
+  const listed = await call("/api/auth/passkeys", { headers: cookie });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.json.rp_id, "127.0.0.1");
+  assert.match(listed.json.user_id, /^[A-Za-z0-9_-]+$/);
+  assert.equal(listed.json.passkeys[0].credential_id, authenticator.id);
 
   // A replayed registration (same challenge) is refused.
   const replay = await call("/api/auth/passkeys/register/verify", {

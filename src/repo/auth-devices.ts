@@ -649,10 +649,16 @@ export function verifyCalendarFeedToken(value: unknown): boolean {
   return crypto.timingSafeEqual(Buffer.from(String(row.value)), Buffer.from(value));
 }
 
+/** Read-only lookup of the WebAuthn user handle (null until a passkey registration has run). */
+export function peekWebauthnUserId(): string | null {
+  const row = db.prepare(`SELECT value FROM app_state WHERE key = 'auth_webauthn_user_id'`).get() as any;
+  return row?.value ? String(row.value) : null;
+}
+
 /** The one stable WebAuthn user handle for this single-person instance. */
 export function webauthnUserId(): string {
-  const row = db.prepare(`SELECT value FROM app_state WHERE key = 'auth_webauthn_user_id'`).get() as any;
-  if (row?.value) return String(row.value);
+  const existing = peekWebauthnUserId();
+  if (existing) return existing;
   const id = crypto.randomBytes(32).toString("base64url");
   db.prepare(
     `INSERT INTO app_state (key, value, updated_at) VALUES ('auth_webauthn_user_id', ?, datetime('now'))

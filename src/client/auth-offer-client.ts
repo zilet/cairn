@@ -119,6 +119,12 @@
         say("Passkey added. This device can sign back in with it.");
         return;
       }
+      if (result.reason === "already_registered") {
+        rememberDismissed();
+        sheet.close();
+        say("A passkey for Cairn is already saved on this device or keychain — you can already use it to sign in.");
+        return;
+      }
       if (result.reason === "failed") {
         const err = sheet.sheet.querySelector<HTMLElement>(".token-sheet-err");
         if (err) {

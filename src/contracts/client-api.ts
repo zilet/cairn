@@ -381,8 +381,11 @@ export interface ClientAuthDevicesResponse {
 }
 
 export interface ClientAuthPasskeysResponse {
+  rp_id?: string | null;
+  user_id?: string | null;
   passkeys: Array<{
     id: number;
+    credential_id?: string;
     name: string;
     device_id: number | null;
     this_device: boolean;
