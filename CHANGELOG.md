@@ -5,6 +5,14 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.5.5] — 2026-11-30
+
+A workout's sets and finish can no longer get stuck on the device behind a rejected skip.
+
+### Fixed
+
+- **Workout logs stuck behind a rejected skip.** Tapping ✕ to remove an exercise you added mid-session also sent a skip with no exercise name, which the server refused. That refusal was parked under **Logs that need attention** and held every later set and the session finish on the device until it was discarded by hand. The remove button no longer sends a skip, and a refused skip or restore is now dropped instead of blocking the rest of the workout; one already parked by an older version is released on the next sync.
+
 ## [2.5.4] — 2026-11-28
 
 Adding a passkey on a newly paired Apple device handles synced iCloud Keychain passkeys cleanly, and Settings → Devices always lets you add passkeys from other devices or security keys.
