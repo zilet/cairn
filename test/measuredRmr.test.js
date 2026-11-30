@@ -15,7 +15,8 @@ test("a metabolic-test record becomes the structured RMR anchor without losing t
   });
   repo.addHealthDocument({
     kind: "metabolic_test",
-    doc_date: "2026-06-02",
+    // Relative, not a literal: a fixed date ages past the fresh window and the anchor blends.
+    doc_date: localDaysAgo(30),
     summary: "Indirect calorimetry measured resting metabolic rate 2,078 kcal/day.",
     parsed_json: { markers: [{ name: "Resting Metabolic Rate (RMR)", value: 2078, unit: "kcal/day" }] },
   });
@@ -39,7 +40,8 @@ test("deleting the source metabolic test removes only its derived RMR anchor", (
   repo.setProfile({ age: 44, height_cm: 170.2, weight_lb: 174.2, sex: "male", activity_factor: 1.55 });
   const doc = repo.addHealthDocument({
     kind: "metabolic_test",
-    doc_date: "2026-06-02",
+    // Relative, not a literal: a fixed date ages past the fresh window and the anchor blends.
+    doc_date: localDaysAgo(30),
     parsed_json: { markers: [{ name: "RMR", value: 2078, unit: "kcal/day" }] },
   });
   assert.equal(repo.getProfile().measured_rmr_kcal, 2078);

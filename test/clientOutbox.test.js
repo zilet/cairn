@@ -611,3 +611,41 @@ test("a queued start that lost the day to a session begun elsewhere is supersede
   assert.equal(replay.supersededByOwner(start, refused("daily_session_active_changed", 500)), false);
   assert.equal(replay.supersededByOwner({ kind: "set", body: {} }, refused()), false);
 });
+
+test("a refused skip is dropped and never holds the workout's later logs", async () => {
+  const { createOutbox } = loadOutbox();
+  const group = "date:2026-11-30";
+
+  // Legacy drain: the refusal is dropped, the sets behind it still send.
+  const drained = createOutbox({ storage: fakeStorage() });
+  drained.enqueue({ kind: "skip", path: "/sessions/skip", body: { exercise: "" }, group_id: group });
+  drained.enqueue({ kind: "set", path: "/sets", body: { n: 1 }, group_id: group });
+  drained.enqueue({ kind: "finish", path: "/sessions/1/finish", body: {}, group_id: group });
+  const seen = [];
+  await drained.drain(async (item) => {
+    seen.push(item.kind);
+    if (item.kind === "skip") return "needs_attention";
+  });
+  assert.deepEqual(seen, ["skip", "set", "finish"]);
+  assert.equal(drained.count(), 0);
+
+  // Runtime claim/settle: an "attention" settlement of a skip removes it.
+  const claimed = createOutbox({ storage: fakeStorage() });
+  claimed.enqueue({ kind: "restore", path: "/sessions/skip", method: "DELETE", body: { exercise: "" }, group_id: group });
+  claimed.enqueue({ kind: "set", path: "/sets", body: { n: 1 }, group_id: group });
+  const skip = claimed.claimNext().item;
+  assert.equal(skip.kind, "restore");
+  assert.equal(claimed.settle(skip.id, skip.claim_token, "attention", 400), true);
+  assert.equal(claimed.review().length, 0);
+  assert.equal(claimed.claimNext().item.kind, "set");
+
+  // A skip an older build parked is released on read.
+  const key = "legacy.outbox";
+  const parked = [
+    { id: "a-1-x", ts: 1, kind: "skip", path: "/sessions/skip", body: { exercise: "" }, group_id: group, state: "needs_attention", failure_status: 400 },
+    { id: "a-2-x", ts: 2, kind: "set", path: "/sets", body: { n: 1 }, group_id: group },
+  ];
+  const healed = createOutbox({ storage: fakeStorage({ [key]: JSON.stringify(parked) }), key });
+  assert.deepEqual(healed.list().map((item) => item.kind), ["set"]);
+  assert.equal(healed.claimNext().item.kind, "set");
+});

@@ -1786,6 +1786,24 @@ test("Today session controller restores a notes draft into an empty input and cl
   assert.equal(store.has("cairn.sessnotes.2026-06-30"), false);
 });
 
+test("a mid-session addition's remove button is never a skip: no nameless skip is sent or queued", async () => {
+  const harness = loadController();
+  const card = harness.rootEl.appendChild(new FakeElement("article", { className: "ex", dataset: { card: "Shoulder Press" } }));
+  const remove = card.appendChild(new FakeElement("button", {
+    className: "ex-skip ex-remove",
+    textContent: "✕",
+    dataset: { removeAdded: encodeURIComponent("Shoulder Press") },
+  }));
+  harness.controller.wireSkips(harness.deps);
+
+  remove.click();
+  remove.click();
+  await flushAsync();
+  assert.deepEqual(harness.requests, []);
+  assert.deepEqual(plain(harness.outbox), []);
+  assert.equal(card.isConnected, true);
+});
+
 test("one tap on skip only arms it: the lift stays and nothing is sent", async () => {
   const harness = loadController();
   const plan = harness.rootEl.appendChild(new FakeElement("article", { className: "ex", dataset: { card: "Squat" } }));

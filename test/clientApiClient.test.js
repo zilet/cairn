@@ -961,7 +961,7 @@ test("a normal direct success observes its WAL and removes only that exact item"
   assert.equal(loaded.context.CairnOutbox.count(), 0);
 });
 
-test("direct semantic rejection stays durable and reviewable without mutating the UI contract", async () => {
+test("a direct skip rejection reaches the caller and is dropped, never parked as a barrier", async () => {
   const loaded = loadApiClient();
   const date = "2026-06-30";
 
@@ -978,11 +978,10 @@ test("direct semantic rejection stays durable and reviewable without mutating th
 
   assert.equal(result.status, "sent", "the caller still receives and renders the precise response error");
   assert.equal(result.value.ok, false);
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(loaded.context.CairnOutbox.reviewItems().map(({ item, role }) => [item.kind, role]))),
-    [["skip", "attention"]]
-  );
-  assert.equal(loaded.context.CairnOutbox.list()[0].claim_token, undefined);
+  // A refused skip is told to the caller and then dropped: it is never parked as a
+  // barrier in front of the workout's sets and finish.
+  assert.equal(loaded.context.CairnOutbox.reviewItems().length, 0);
+  assert.equal(loaded.context.CairnOutbox.list().length, 0);
 });
 
 test("movement-check semantic rejection blocks later same-workout siblings but not another date", async () => {
@@ -1164,7 +1163,7 @@ test("a staged date-fallback group remains stable after canonical identity arriv
   ]);
 });
 
-test("a 200 skip rejection remains reviewable and blocks its workout group only", async () => {
+test("a refused skip never blocks its workout group: the finish behind it still sends", async () => {
   const loaded = loadApiClient();
   const groupId = "daily:81";
   await loaded.context.outboxEnqueue("skip", "/sessions/skip", { date: "2026-06-30", exercise: "Squat" }, { groupId });
@@ -1182,24 +1181,18 @@ test("a 200 skip rejection remains reviewable and blocks its workout group only"
 
   assert.deepEqual(
     loaded.calls.map((call) => call.url),
-    ["/api/sessions/skip", "/api/bodyweight"]
+    ["/api/sessions/skip", "/api/sessions/44/finish", "/api/bodyweight"]
   );
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(loaded.context.CairnOutbox.reviewItems().map(({ item, role }) => [item.kind, role]))),
-    [
-      ["skip", "attention"],
-      ["finish", "blocked_dependent"],
-    ]
-  );
-  assert.equal(loaded.context.CairnOutbox.list()[0].body.exercise, "Squat");
+  assert.equal(loaded.context.CairnOutbox.reviewItems().length, 0);
+  assert.equal(loaded.context.CairnOutbox.list().length, 0);
 });
 
-test("retrying a semantic skip rejection uses a fresh key and preserves its workout metadata", async () => {
+test("retrying a semantic rejection uses a fresh key and preserves its workout metadata", async () => {
   const loaded = loadApiClient();
   const date = "2026-06-30";
   const original = await loaded.context.outboxEnqueue(
-    "skip",
-    "/sessions/skip",
+    "symptom_observation",
+    "/training-symptoms/observation",
     { date, exercise: "Squat" },
     { groupId: "session:44", sessionDate: date }
   );

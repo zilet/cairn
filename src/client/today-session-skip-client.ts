@@ -345,11 +345,9 @@ type TodaySessionSkipOutboxGlobals = {
         event.stopPropagation();
         if (!surfaceStillCurrent(deps, surfaceDate, surfaceTab)) return;
         const card = button.closest<HTMLElement>(".ex");
-        if (button.hasAttribute("data-remove-card")) {
-          removeOffPlanCard(card, deps);
-          return;
-        }
-        if (!CairnTodaySkipPlace.confirmSkipTap(button)) return; // two taps: the first only arms it
+        if (button.hasAttribute("data-remove-card")) return removeOffPlanCard(card, deps);
+        // No name = a mid-session addition's ✕ (a REMOVE with its own handler), never a nameless skip. Two taps: the first only arms it.
+        if (!(button.dataset.skip || "").trim() || !CairnTodaySkipPlace.confirmSkipTap(button)) return;
         void skipFromCard(card, decodeURIComponent(button.dataset.skip || ""), deps, surfaceDate, surfaceTab);
       });
     });

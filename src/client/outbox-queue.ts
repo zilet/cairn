@@ -127,7 +127,7 @@ declare const CairnOutboxQueue: OutboxQueueApi;
     const max = opts.max && opts.max > 0 ? opts.max : OUTBOX_MAX;
     let seq = 0;
     let claimSeq = 0;
-
+    /** a refused skip/restore is never a barrier (nothing depends on it; parking it held every later log). */ const notRefusedSkip = (item: OutboxItem) => item.state !== "needs_attention" || (item.kind !== "skip" && item.kind !== "restore");
     function isItem(value: unknown): value is OutboxItem {
       return (
         !!value &&
@@ -143,7 +143,7 @@ declare const CairnOutboxQueue: OutboxQueueApi;
         if (!raw) return [];
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
-        return parsed.filter(isItem).map((item) => {
+        return parsed.filter(isItem).filter(notRefusedSkip).map((item) => {
           if (item.session_date) return item;
           const sessionDate = inferredOutboxSessionDate(item.kind, null, item.body);
           return sessionDate ? { ...item, session_date: sessionDate } : item;
@@ -506,8 +506,8 @@ declare const CairnOutboxQueue: OutboxQueueApi;
             current[index] = { ...pending, state: "needs_attention", failure_status: item.failure_status };
             if (!write(current).persisted) break;
           }
-          needsAttention++;
-          if (item.group_id) blockedGroupIds.add(item.group_id);
+          if (item.kind !== "skip" && item.kind !== "restore") needsAttention++;
+          if (item.group_id && item.kind !== "skip" && item.kind !== "restore") blockedGroupIds.add(item.group_id);
           continue;
         }
         if (item.kind === "daily_session_prepare" && hasDependents(item.id)) {
