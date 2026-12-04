@@ -42,9 +42,9 @@
     "install": {
       "method": "npm",
       "package": "@anthropic-ai/claude-code",
-      "version": "2.1.332",
-      "size_mb": 410,
-      "size_note": "npm 2026-11-28: @anthropic-ai/claude-code-linux-x64@2.1.332 unpacks to 402.3 MB (arm64 385.5 MB); the launcher package is 0.2 MB. npm's cache lives in a deleted temp dir, not on the data volume."
+      "version": "2.1.337",
+      "size_mb": 420,
+      "size_note": "npm 2026-12-04: @anthropic-ai/claude-code-linux-x64@2.1.337 unpacks to 408.5 MB (arm64 392.1 MB); the launcher package is 0.2 MB. npm's cache lives in a deleted temp dir, not on the data volume."
     },
     "stream": {
       "format": "claude",
@@ -90,10 +90,10 @@
     "install": {
       "method": "npm",
       "package": "@openai/codex",
-      "version": "0.172.0",
+      "version": "0.174.0",
       "args": ["--include=optional"],
-      "size_mb": 480,
-      "size_note": "npm 2026-11-28: @openai/codex@0.172.0-linux-x64 unpacks to 449.3 MB (linux-arm64 446.2 MB)."
+      "size_mb": 400,
+      "size_note": "npm 2026-12-04: @openai/codex@0.174.0-linux-x64 unpacks to 390.6 MB (linux-arm64 391.3 MB)."
     }
   },
   "antigravity": {
@@ -140,35 +140,35 @@
     },
     "install": {
       "method": "binary",
-      "version": "1.5.6",
+      "version": "1.5.24",
       "artifacts": {
-        "linux-x64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.6-6212266538958848/linux-x64/cli_linux_x64.tar.gz", "sha512": "0c67824908caf9cc3156699802b8097f2fd02c4608ae9293c9aa7f17e1bcd342c4b9c2e158388253a37804ef6bd9c6b1d25cfaca3c07bbb7587378fc91839bb4", "archive": "tar.gz", "entry": "antigravity" },
-        "linux-arm64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.6-6212266538958848/linux-arm/cli_linux_arm64.tar.gz", "sha512": "ed103a9e2f10d99eaf2988d2ace55ffffa08b6f9d3b2297459dc42617dfa2386ed984b1231efda4d93279a1deaab9a7e51b85ed06938527870aaec21bba27254", "archive": "tar.gz", "entry": "antigravity" },
-        "darwin-arm64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.6-6212266538958848/darwin-arm/cli_mac_arm64.tar.gz", "sha512": "00a4d76bfca8dcce2250805468fd31053fb4f5d340e8d6555a0233b319c30740822021ee3804f231d2a0fb96746777614e7586895e2bcba75cac564ddb765b0d", "archive": "tar.gz", "entry": "antigravity" },
-        "darwin-x64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.6-6212266538958848/darwin-x64/cli_mac_x64.tar.gz", "sha512": "6ce695802806c30f1191f32634b0f044ac7bda134f3052905cfc25869514bb4bcb99bf1b5385bd3c6cf420508a3024d107b6ba1c683b8863a8822605cdf5c27e", "archive": "tar.gz", "entry": "antigravity" }
+        "linux-x64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/linux-x64/cli_linux_x64.tar.gz", "sha512": "00366289579d1e30e65a8b98ffff59ede938f3c2faf0b216701e2c78f0e9b71406026a93fced86aec98746e52f4c509cf7f5a2a96831d0441de1f34da1e20fe4", "archive": "tar.gz", "entry": "antigravity" },
+        "linux-arm64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/linux-arm/cli_linux_arm64.tar.gz", "sha512": "5349ccec3d7bafc36cbdd06237a190717c24df57288cbcc26636fec4b9d2f366ff7337cc1c64c50e028ad251de2a48e1b83baaa0682fba7921e5e3149936186c", "archive": "tar.gz", "entry": "antigravity" },
+        "darwin-arm64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/darwin-arm/cli_mac_arm64.tar.gz", "sha512": "5cb17fd5932e686d715b87eb4a5b901d8d23a3350aad73210f4e1ec8efdce9058a0d2401084598eecfea6bd074b0efac2c5ae874a56ea3552d4af96091197e28", "archive": "tar.gz", "entry": "antigravity" },
+        "darwin-x64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/darwin-x64/cli_mac_x64.tar.gz", "sha512": "144b130be74edece35dea9d2fc08acfcd23094303b1eacb975e33af3abd95a2faafdc4069db358ff5a5a9d9226e8aaec62dc0d37e8b5887f956872563fddb3b4", "archive": "tar.gz", "entry": "antigravity" }
       },
       "script": "https://antigravity.google/cli/install.sh",
       "update_args": ["update"],
       "size_mb": 280,
       "cleanup": [".local/bin/agy"],
-      "note": "Pinned to Google's own release manifest (https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json with <platform> = linux_amd64 | linux_arm64 | darwin_arm64 | darwin_amd64, as install.sh names them; read 2026-11-11 → 1.5.6, each tarball downloaded and its SHA-512 checked against the manifest; linux-x64 unpacks to 279.5 MB, linux-arm64 262.5 MB). 1.5.6 is at or past 1.5.5, where the --settings command(*) deny on every agy run was verified. The pins are each platform's versioned GCS tarball and the SHA-512 that manifest publishes for it. install.sh itself is MUTABLE — it is a bootstrapper that reads that same manifest, downloads the tarball, checks its SHA-512 and copies `antigravity` to ~/.local/bin/agy — so pinning the script's own sha256 bricked setup the day Google edited it (ee1ea43c… → 62966c07…). A versioned tarball never changes under its URL, so its pin cannot go stale; when Google prunes it, or no pin fits the host (musl), scripts/install-agent-cli.mjs runs install.sh fetched over HTTPS from antigravity.google instead. Once installed, `agy update` (and agy's own background self-update) keeps it current."
+      "note": "Pinned to Google's own release manifest (https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json with <platform> = linux_amd64 | linux_arm64 | darwin_arm64 | darwin_amd64, as install.sh names them; read 2026-12-04 → 1.5.24, linux-x64 and linux-arm64 tarballs downloaded and SHA-512 checked against the manifest; linux-x64 unpacks to 274.8 MB, linux-arm64 257.4 MB). The pins are each platform's versioned GCS tarball and the SHA-512 that manifest publishes for it. install.sh itself is MUTABLE — it is a bootstrapper that reads that same manifest, downloads the tarball, checks its SHA-512 and copies `antigravity` to ~/.local/bin/agy — so pinning the script's own sha256 bricked setup the day Google edited it (ee1ea43c… → 62966c07…). A versioned tarball never changes under its URL, so its pin cannot go stale; when Google prunes it, or no pin fits the host (musl), scripts/install-agent-cli.mjs runs install.sh fetched over HTTPS from antigravity.google instead. Once installed, `agy update` (and agy's own background self-update) keeps it current."
     }
   },
   "grok": {
     "command": "grok",
-    "args": ["{file_access_args}", "{no_tools_args}", "{model_args}", "{reasoning_args}", "{schema_args}", "-p", "{prompt}"],
+    "args": ["{file_access_args}", "{no_tools_args}", "{model_args}", "{reasoning_args}", "-p", "{prompt}"],
     "input": "arg",
     "description": "xAI Grok Build (SuperGrok/X Premium+). Headless may need XAI_API_KEY.",
     "label": "Grok",
     "plan": "SuperGrok or an xAI key",
     "env_required": [],
     "web_access": true,
-    "web_note": "grok 1.0.92 --help lists '--disable-web-search  Disable web search and web fetch tools', so web search and fetch are DEFAULT tools of a headless run; no flag is needed to turn them on (hence no web_args). Toolless runs expand no_tools_args (--no-memory, --no-plan, --no-subagents, --disable-web-search — verified live on grok 1.0.92 in both plain and streaming-json modes) to skip memory/plan/subagent/web overhead; web turns (tools \"web\") and research (tools \"provider\") leave {no_tools_args} unexpanded so web search and fetch stay enabled.",
+    "web_note": "grok 1.0.92 --help lists '--disable-web-search  Disable web search and web fetch tools', so web search and fetch are DEFAULT tools of a headless run; no flag is needed to turn them on (hence no web_args). Toolless runs expand no_tools_args (--no-memory, --no-plan, --no-subagents, --disable-web-search — verified live on grok 1.0.92 and 2.0.9 in both plain and streaming-json modes) to skip memory/plan/subagent/web overhead; web turns (tools \"web\") and research (tools \"provider\") leave {no_tools_args} unexpanded so web search and fetch stay enabled.",
     "no_tools_args": ["--no-memory", "--no-plan", "--no-subagents", "--disable-web-search"],
     "login": ["login", "--device-auth"],
     "status_check": ["models"],
-    "login_note": "Re-verified on grok 1.0.46 (2026-10-07): `grok login --device-auth` (alias --device-code) still exists and needs no TTY. It prints 'To sign in, open this URL in your browser:' + https://accounts.x.ai/oauth2/device?user_code=XXXX-XXXX, then 'Confirm this code in your browser:' + the bare code, then waits ('Waiting for authorization...'). Tokens land in ~/.grok/auth.json.",
-    "status_note": "CHANGED on grok 1.0.46 (2026-10-07): signed OUT, `grok models` exits 0 and prints 'You are not authenticated.' ABOVE 'Default model: …' and 'Available models:' — so 'Available models:' alone is no longer a signed-in signal; 'You are not authenticated' must be read first, as signed out. grok 1.0.13 has login/logout but no status subcommand. `grok models` is the cheapest authenticated call: signed in it prints 'Available models:' (and 'You are using XAI_API_KEY.' when the env key is the credential), so that banner is the positive signal; anything else falls through to auth_state (~/.grok/auth.json from the in-app device-auth login).",
+    "login_note": "Verified on grok 2.0.9 (2026-12-04; earlier 1.0.46 printed an x.ai device code): `grok login --device-auth` still needs no TTY and prints 'Open this URL in a browser to sign in:' + the full https://cursor.com/api/auth/login?... URL on one line, then 'Waiting for the sign-in to finish...'. Tokens land in ~/.grok/auth.json.",
+    "status_note": "Re-verified on grok 2.0.9 (2026-12-04; same contract since 1.0.46): signed OUT, `grok models` exits 0 and prints 'You are not authenticated.' ABOVE 'Default model: …' and 'Available models:' — so 'Available models:' alone is not a signed-in signal; 'You are not authenticated' is read first as signed out. Signed in it prints 'You are logged in with cursor.com.' (or 'You are using XAI_API_KEY.') and 'Available models:', which parseStatusOutput and parseModelsOutput both handle.",
     "auth_state": [".grok/auth.json"],
     "models_list": ["models"],
     "model_flag": ["--model", "{model}"],
@@ -181,26 +181,22 @@
       "note": "Native MCP works (2026-11-11: 5/5, ~7 s) through a PROJECT ./.grok/config.toml in the run cwd ([mcp_servers.<name>] url = …) plus --trust --permission-mode dontAsk --allow 'mcp__<name>__*' --tools use_tool,search_tool --disable-web-search --max-turns 8 — but the folder must be trusted (writes ~/.grok/trusted_folders.toml), and any ambient user-level MCP server leaks into the run unless denied by name (one reached a shell). So NOT enabled in this phase: grok stays on the prompt loop. A later phase can enable it inside the container, where the home config is Cairn's own."
     },
     "large_prompt": { "via": "file", "args": ["--prompt-file", "{prompt_file}"] },
-    "structured_output": {
-      "flag": ["--json-schema", "{schema}"],
-      "arg": "inline",
-      "envelope": { "structured_key": "structuredOutput", "text_key": "text" },
-      "note": "grok 0.2.114 --help: '--json-schema <SCHEMA>  JSON Schema for structured output. When set, the model is constrained to produce JSON matching this schema. Implies --output-format json.' That implied switch is why `envelope` exists: verified live, stdout becomes {text, thought, usage, …, structuredOutput} — the first `{` is the ENVELOPE, so without unwrapping, extractJson would hand the op a telemetry object (and `thought` would drag raw reasoning into it). Deliberately absent from `stream.args`: --json-schema would override --output-format streaming-json. Re-verified live on grok 1.0.13 (2026-09-02, a major bump): `-p` is now `-p, --single <PROMPT>`, `--cwd`, `--json-schema`, `--reasoning-effort` (alias --effort) and `-m/--model` all still exist; the json envelope keys {text, thought, structuredOutput} are unchanged; `--output-format` offers plain|json|streaming-json|streaming-messages-json and streaming-json still emits {type:\"text\"|\"thought\", data} lines, so the stream adapter in src/agents.ts is unchanged. Vendor `update` writes to ~/.grok/bin; scripts/install-agent-cli.mjs persists the newest build to .cairn-tools/bin."
-    },
+    "structured_output": null,
+    "structured_output_note": "Disabled on grok 2.0.9 (verified live 2026-12-04): when signed in via `grok login` (Cursor-managed inference), `--json-schema` exits 1 immediately ('outputSchema (--json-schema) does not apply to Cursor-managed inference, which cannot hold a reply to a JSON Schema'). Leaving structured_output null lets grok 2.0.9 run every op cleanly via Cairn's prose OUTPUT CONTRACT + extractJson + schema acceptance check + repair retry.",
     "install": {
       "method": "binary",
-      "version": "1.0.70",
+      "version": "2.0.9",
       "artifacts": {
-        "linux-x64": { "url": "https://x.ai/cli/grok-1.0.70-linux-x86_64.gz", "sha256": "11d27a30adfb75c4b9b180072ab27412a1916f054ff5497ab70fb9a77d304bcc", "archive": "gz" },
-        "linux-arm64": { "url": "https://x.ai/cli/grok-1.0.70-linux-aarch64.gz", "sha256": "0d9e47fc2cb14db2f52f99e9289c41b3723b64de05c284a9f18c2e8df52550cf", "archive": "gz" },
-        "darwin-arm64": { "url": "https://x.ai/cli/grok-1.0.70-macos-aarch64.gz", "sha256": "9c83a2b8b28064574b65e1fa50e8342dd5d797d81c5c724c1d60bb0ad35e3199", "archive": "gz" },
-        "darwin-x64": { "url": "https://x.ai/cli/grok-1.0.70-macos-x86_64.gz", "sha256": "0d2a0916d64a553cd889ad0753257c8d5aeb76085f0661be1630f8cbcf0bf171", "archive": "gz" }
+        "linux-x64": { "url": "https://x.ai/cli/unified/agent-host-2.0.9-linux-x86_64.gz", "sha256": "84e55f477f295051ead5c54f06b6b36663fca478d6d115287ee5964cf19a8c75", "archive": "gz" },
+        "linux-arm64": { "url": "https://x.ai/cli/unified/agent-host-2.0.9-linux-aarch64.gz", "sha256": "88faa07a73b48c077ac7a0a95132278e9a0bb60457b56269a29e3409814f1c7f", "archive": "gz" },
+        "darwin-arm64": { "url": "https://x.ai/cli/unified/agent-host-2.0.9-macos-aarch64.gz", "sha256": "6268de803ba243bb4bf627197ea5bf6bc146ab6e35a02d9f4b650bf28ed1ddcf", "archive": "gz" },
+        "darwin-x64": { "url": "https://x.ai/cli/unified/agent-host-2.0.9-macos-x86_64.gz", "sha256": "dfb2fa7b70518717779abc87a01563c331980b93a4eeef9b9a75e94c6b09b33a", "archive": "gz" }
       },
-      "script": "https://x.ai/cli/install.sh",
+      "script": "https://grok.com/product/build/install.sh",
       "update_args": ["update"],
-      "size_mb": 180,
-      "cleanup": [".grok/downloads", ".grok/bin/grok", ".grok/bin/agent"],
-      "note": "xAI publishes no checksums, so these sha256 pins are Cairn's own, taken 2026-11-03 from the versioned builds install.sh resolves (https://x.ai/cli/stable → 1.0.70; grok-<version>-<os>-<arch>[.gz|.zst], the .gz unpacking to the same binary as the raw file). install.sh is a bootstrapper that verifies nothing beyond the binary running `--version`; it is mutable, so it is only the fallback for a pruned pin (xAI does prune: 0.2.93 is a 404, 1.0.13 still serves) or an unpinned host, fetched over HTTPS from x.ai. `grok update` keeps an installed CLI current."
+      "size_mb": 310,
+      "cleanup": [".grok/downloads", ".grok/bin/agent-host", ".grok/bin/grok", ".grok/bin/agent", ".local/bin/agent-host", ".local/bin/grok", ".local/bin/agent"],
+      "note": "Pinned 2026-12-04 to the Grok Build v2 unified feed that https://grok.com/product/build/install.sh resolves (https://x.ai/cli/unified/latest → 2.0.9; agent-host-<version>-<platform>.gz; each .gz sha256 was taken after verifying the gunzipped binary against xAI's published .sha256; linux-x64 unpacks to 304.2 MB, linux-arm64 274.7 MB). install.sh is mutable, so it stays as the HTTPS fallback for a pruned pin or an unpinned host. `grok update` updates in place once a unified channel is configured, and scripts/install-agent-cli.mjs falls through to the pinned binary if an older 1.x updater stays behind the pinned version."
     },
     "stream": {
       "format": "grok",

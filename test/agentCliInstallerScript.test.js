@@ -51,28 +51,36 @@ test("bundled agent manifest pins every supported lazy installer", () => {
   assert.deepEqual(claude.spec, {
     method: "npm",
     package: "@anthropic-ai/claude-code",
-    version: "2.1.332",
+    version: "2.1.337",
     args: [],
-    size_mb: 410,
+    size_mb: 420,
     cleanup: [],
   });
   assert.deepEqual(codex.spec, {
     method: "npm",
     package: "@openai/codex",
-    version: "0.172.0",
+    version: "0.174.0",
     args: ["--include=optional"],
-    size_mb: 480,
+    size_mb: 400,
     cleanup: [],
   });
   // Every installable provider declares its measured size, so a small disk fails early.
   for (const cli of [claude, codex, antigravity, grok]) assert.ok(cli.spec.size_mb > 100, cli.command);
-  assert.deepEqual(grok.spec.cleanup, [".grok/downloads", ".grok/bin/grok", ".grok/bin/agent"]);
+  assert.deepEqual(grok.spec.cleanup, [
+    ".grok/downloads",
+    ".grok/bin/agent-host",
+    ".grok/bin/grok",
+    ".grok/bin/agent",
+    ".local/bin/agent-host",
+    ".local/bin/grok",
+    ".local/bin/agent",
+  ]);
   // Vendor CLIs pin VERSIONED builds (a URL that never changes under its pin), never the
   // vendor's mutable install.sh, whose own hash went stale and bricked setup (agy,
   // 2026-10-07). The install.sh stays as the unpinned HTTPS fallback.
   for (const [cli, vendorHost] of [
     [antigravity, "https://antigravity.google/"],
-    [grok, "https://x.ai/"],
+    [grok, "https://grok.com/product/build/"],
   ]) {
     assert.equal(cli.spec.method, "binary");
     assert.match(cli.spec.version, /^\d+\.\d+\.\d+$/);
@@ -106,13 +114,13 @@ test("npm CLI installs into the persistent Cairn tools root", () =>
         'printf \'%s\\n\' "$*" > "$NPM_LOG"',
         'printf \'token=%s\\n\' "${' + 'CAIRN_AUTH_TOKEN:-}" >> "$NPM_LOG"',
         'mkdir -p "$CAIRN_CLI_ROOT/bin"',
-        "printf '%s\\n' '#!/bin/sh' 'echo 2.1.332' > \"$CAIRN_CLI_ROOT/bin/claude\"",
+        "printf '%s\\n' '#!/bin/sh' 'echo 2.1.337' > \"$CAIRN_CLI_ROOT/bin/claude\"",
         'chmod +x "$CAIRN_CLI_ROOT/bin/claude"',
       ].join("\n")
     );
     const env = { ...envFor(dir, bin), NPM_LOG: log, CAIRN_AUTH_TOKEN: "must-not-reach-installer" };
     installAgentCli("claude", { manifestPath: manifest, env });
-    assert.match(fs.readFileSync(log, "utf8"), /install --global --prefix .*@anthropic-ai\/claude-code@2\.1\.332/);
+    assert.match(fs.readFileSync(log, "utf8"), /install --global --prefix .*@anthropic-ai\/claude-code@2\.1\.337/);
     assert.doesNotMatch(fs.readFileSync(log, "utf8"), /must-not-reach-installer/);
     assert.ok(fs.existsSync(path.join(env.CAIRN_CLI_ROOT, "bin", "claude")));
   }));
@@ -121,12 +129,37 @@ test("installed vendor CLI uses its first-party updater and is persisted", () =>
   withTempDir((dir) => {
     const bin = path.join(dir, "bin");
     const log = path.join(dir, "agy.log");
-    executable(path.join(bin, "agy"), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$UPDATE_LOG"\necho 1.1.1\n');
+    executable(path.join(bin, "agy"), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$UPDATE_LOG"\necho 9.9.9\n');
     executable(path.join(bin, "curl"), "#!/bin/sh\nexit 99\n");
     const env = { ...envFor(dir, bin), UPDATE_LOG: log };
     installAgentCli("antigravity", { manifestPath: manifest, env });
     assert.match(fs.readFileSync(log, "utf8"), /^update$/m);
     assert.ok(fs.existsSync(path.join(env.CAIRN_CLI_ROOT, "bin", "agy")));
+  }));
+
+test("a first-party updater stuck behind the pinned version upgrades to the pinned binary", () =>
+  withTempDir((dir) => {
+    const bin = path.join(dir, "bin");
+    const serve = path.join(dir, "serve");
+    fs.mkdirSync(serve, { recursive: true });
+    fakeCurl(bin);
+    const newGrok = "#!/bin/sh\necho 'grok 2.0.9 (test) [unified]'\n";
+    const gz = zlib.gzipSync(Buffer.from(newGrok));
+    fs.writeFileSync(path.join(serve, "agent-host-2.0.9-test.gz"), gz);
+    const sha256 = createHash("sha256").update(gz).digest("hex");
+    const manifestFile = binaryManifest(dir, {
+      method: "binary",
+      version: "2.0.9",
+      artifacts: { [platformKey()]: { url: "https://x.ai/cli/unified/agent-host-2.0.9-test.gz", sha256, archive: "gz" } },
+      script: "https://grok.com/product/build/install.sh",
+      update_args: ["update"],
+    });
+    const env = { ...envFor(dir, bin), FAKE_SERVE: serve, CURL_LOG: path.join(dir, "curl.log") };
+    // Simulate an older grok 1.0.x whose `grok update` stays on the 1.0.x channel.
+    executable(path.join(env.CAIRN_CLI_ROOT, "bin", "grok"), "#!/bin/sh\necho 'grok 1.0.100'\n");
+    installAgentCli("grok", { manifestPath: manifestFile, env });
+    assert.equal(fs.readFileSync(path.join(env.CAIRN_CLI_ROOT, "bin", "grok"), "utf8"), newGrok);
+    assert.match(fs.readFileSync(env.CURL_LOG, "utf8"), /agent-host-2\.0\.9-test\.gz/);
   }));
 
 test("vendor installer is checksum-verified before execution", () =>
@@ -378,9 +411,9 @@ test("too little free disk fails before anything is downloaded, in plain words",
       (e) =>
         e.reason === "disk_full" &&
         e.free_mb === 61 &&
-        e.need_mb === 410 &&
+        e.need_mb === 420 &&
         e.message ===
-          "Your server's disk is nearly full (61 MB free; Claude needs about 410 MB). Use a bigger volume or remove a provider you don't use."
+          "Your server's disk is nearly full (61 MB free; Claude needs about 420 MB). Use a bigger volume or remove a provider you don't use."
     );
     assert.equal(fs.existsSync(log), false, "npm never ran");
   }));
@@ -403,7 +436,7 @@ test("a stub left behind on a full disk is reported as the disk, not the provide
     const freeMb = () => (calls++ === 0 ? 5_000 : 40);
     assert.throws(
       () => installAgentCli("claude", { manifestPath: manifest, env, freeMb }),
-      (e) => e.reason === "disk_full" && /^Your server's disk is nearly full \(40 MB free; Claude needs about 410 MB\)/.test(e.message)
+      (e) => e.reason === "disk_full" && /^Your server's disk is nearly full \(40 MB free; Claude needs about 420 MB\)/.test(e.message)
     );
     assert.equal(fs.existsSync(path.join(env.CAIRN_CLI_ROOT, "bin", "claude")), false);
   }));

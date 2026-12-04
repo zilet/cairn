@@ -65,6 +65,25 @@ test("the sign-in panel scan finds grok 1.0.46's device-auth link and code", () 
   assert.equal(session.findDeviceCode(GROK_DEVICE_AUTH), "CA5S-J2KP");
 });
 
+// grok 2.0.9 `grok login --device-auth`, no TTY, signed out (captured 2026-12-04).
+const GROK_V2_LOGIN_URL =
+  "https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3D_8RIyEcpMa3qAtk912wE6yatFMFCa5IhS57m6zMBcBo%26uuid%3D29e7e246-a25f-4952-a8ff-a876683e3f55%26mode%3Dlogin%26redirectTarget%3Dcli%26surface%3Dgrok-build%26signInStarted%3D1&force_authkit=1";
+const GROK_V2_LOGIN = [
+  "Open this URL in a browser to sign in:",
+  "",
+  `  ${GROK_V2_LOGIN_URL}`,
+  "",
+  "Waiting for the sign-in to finish...",
+];
+
+test("the sign-in panel scan finds grok 2.0.9's browser sign-in link (no device code)", () => {
+  const win = loadClientModule(["agent-login-model-client", "agent-login-session-client"], { globals: {} });
+  const session = win.CairnAgentLoginSession;
+  assert.equal(session.findAuthUrl(GROK_V2_LOGIN), GROK_V2_LOGIN_URL);
+  assert.equal(session.findStreamAuthUrl(`${GROK_V2_LOGIN.join("\r\n")}\r\n`), GROK_V2_LOGIN_URL);
+  assert.equal(session.findDeviceCode(GROK_V2_LOGIN), "");
+});
+
 test("the scan finds agy 1.3.1's Google sign-in link, even hard-wrapped in a box", () => {
   const win = loadClientModule(["agent-login-model-client", "agent-login-session-client"], { globals: {} });
   const session = win.CairnAgentLoginSession;

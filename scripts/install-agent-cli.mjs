@@ -438,6 +438,18 @@ export function removeAgentCli(name, options = {}) {
   return { name, command, root, free_mb: after };
 }
 
+function parseSemver(text) {
+  const m = String(text || "").match(/\b(\d+)\.(\d+)\.(\d+)\b/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function semverLessThan(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return false;
+}
+
 // The installed CLI must actually START, the way an agent run will launch it: npm
 // "succeeds" with no platform binary when the disk fills mid-install (Claude's 500-byte
 // stub, Codex's launcher that throws), and that must never read as "Ready".
@@ -517,6 +529,15 @@ export function installAgentCli(name, options = {}) {
           run(command, spec.update_args, env);
           persistVendorBinary(command, env, root);
           updated = true;
+          if (spec.method === "binary") {
+            const pinned = parseSemver(spec.version);
+            const after = verifyRuns(command, env);
+            const current = after.ok ? parseSemver(after.line) : null;
+            if (pinned && current && semverLessThan(current, pinned)) {
+              log(`first-party update left ${command} at ${current.join(".")} (< pinned ${spec.version}); installing pinned ${spec.version} instead`);
+              updated = false;
+            }
+          }
         } catch (error) {
           log(`first-party update failed; falling back to a fresh install: ${error.message}`);
         }
