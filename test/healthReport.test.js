@@ -66,7 +66,8 @@ test("findings = lab-flagged OR outside a trusted optimal target, in priority or
 });
 
 test("optimal-zone over-match is suppressed (composite / qualitative names)", () => {
-  seedHealthDoc("2025-12-01", [
+  const recentLabDate = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  seedHealthDoc(recentLabDate, [
     marker("Total Cholesterol / HDL Ratio", 5.2, { flag: "high" }), // must NOT grab HDL's ≥50 band
     marker("LDL Pattern", "A", {}), // qualitative — must NOT grab LDL's ≤100 band
     marker("Albumin, Random Urine", 0.2, { unit: "mg/dL" }), // must NOT grab serum creatinine's band

@@ -52,6 +52,7 @@ test("claim-to-source verification rejects title-only and topic-mismatched evide
 });
 
 test("evidence rows persist provenance scope/version/review/expiry and expose effective confidence", () => {
+  const isoOffset = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
   const row = evidence.addEvidence({
     topic: "apob risk",
     marker: "ApoB",
@@ -62,8 +63,8 @@ test("evidence rows persist provenance scope/version/review/expiry and expose ef
     source_scope: "athlete",
     source_version: "2025.1",
     published_at: "2025-03-01",
-    reviewed_at: "2026-07-01",
-    expires_at: "2026-12-31",
+    reviewed_at: isoOffset(-30),
+    expires_at: isoOffset(180),
     confidence: "high",
   });
   assert.equal(row.source_scope, "athlete");

@@ -12,8 +12,10 @@ beforeEach(() => {
   resetTables("health_documents", "health_directives", "bodyweight_log");
 });
 
+const RECENT_LAB_DATE = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+
 test("a compounding lipid panel + a single low vitamin D tier correctly, deduped to groups", () => {
-  seedHealthDoc("2025-12-01", [
+  seedHealthDoc(RECENT_LAB_DATE, [
     marker("ApoB", 130, { unit: "mg/dL", flag: "high" }),
     marker("LDL-C", 190, { unit: "mg/dL", flag: "high" }),
     marker("Lp(a)", 120, { unit: "nmol/L", flag: "high" }),
@@ -78,7 +80,7 @@ test("an uncertain-lever group is flagged uncertain and tends to 'track'", () =>
 });
 
 test("plan-shaping prompts LEAD with the prioritized focus (not a flat directive list)", () => {
-  seedHealthDoc("2025-12-01", [
+  seedHealthDoc(RECENT_LAB_DATE, [
     marker("ApoB", 130, { unit: "mg/dL", flag: "high" }),
     marker("LDL-C", 190, { unit: "mg/dL", flag: "high" }),
     marker("Vitamin D 25-OH", 18, { unit: "ng/mL", flag: "low" }),

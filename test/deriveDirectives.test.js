@@ -45,8 +45,10 @@ test("directiveFreshness: acute markers decay (fast), chronic markers never do",
   assert.equal(repo.directiveFreshness({ marker: "hs-CRP", trigger_date: null }, today, ago(20)).stale, true);
 });
 
+const RECENT_LAB_DATE = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+
 test("a flagged ApoB produces nutrition + watch directives", () => {
-  seedHealthDoc("2025-12-01", [marker("ApoB", 120, { unit: "mg/dL", flag: "high" })]);
+  seedHealthDoc(RECENT_LAB_DATE, [marker("ApoB", 120, { unit: "mg/dL", flag: "high" })]);
   const res = repo.deriveDirectives();
   assert.ok(res.derived >= 2);
   const domains = activeFor("ApoB").map((d) => d.domain).sort();

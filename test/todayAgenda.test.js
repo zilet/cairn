@@ -1030,12 +1030,14 @@ test("a throwing producer is isolated — the agenda still returns the rest", ()
   }
 });
 
+const RECENT_LAB_DATE = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+
 // ---- the surprise budget: one NEW attention item inline per day -------------
 test("the surprise budget introduces at most one brand-new attention item inline per day", () => {
   repo.setSettings({ lead_mode: "review_everything" });
   // Seed three first-time attention items that would all like a Today slot:
   // a pressing health revision (~80), a waiting plan draft (~78), a weekly read (~54).
-  seedHealthDoc("2025-12-01", [
+  seedHealthDoc(RECENT_LAB_DATE, [
     marker("ApoB", 130, { unit: "mg/dL", flag: "high" }),
     marker("LDL-C", 190, { unit: "mg/dL", flag: "high" }),
   ]);
@@ -1070,7 +1072,7 @@ test("the surprise budget never shapes a routed historical date", () => {
 });
 
 test("markIntroduced:false computes the same agenda without spending the day's allowance", () => {
-  seedHealthDoc("2025-12-01", [
+  seedHealthDoc(RECENT_LAB_DATE, [
     marker("ApoB", 130, { unit: "mg/dL", flag: "high" }),
     marker("LDL-C", 190, { unit: "mg/dL", flag: "high" }),
   ]);
@@ -1095,7 +1097,7 @@ test("markIntroduced:false computes the same agenda without spending the day's a
 
 test("a genuinely-new item behind the disclosure is stamped waiting; the introduced one is not", () => {
   repo.setSettings({ lead_mode: "review_everything" });
-  seedHealthDoc("2025-12-01", [
+  seedHealthDoc(RECENT_LAB_DATE, [
     marker("ApoB", 130, { unit: "mg/dL", flag: "high" }),
     marker("LDL-C", 190, { unit: "mg/dL", flag: "high" }),
   ]);
@@ -1363,7 +1365,7 @@ test("a cut whose strength is SLIDING is news for today; it may take an inline s
 });
 
 test("an act-now health finding may go inline; a track-only read waits behind 'more'", () => {
-  seedHealthDoc("2025-12-01", [
+  seedHealthDoc(RECENT_LAB_DATE, [
     marker("ApoB", 130, { unit: "mg/dL", flag: "high" }),
     marker("LDL-C", 190, { unit: "mg/dL", flag: "high" }),
   ]);
