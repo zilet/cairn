@@ -5,6 +5,19 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.5.6] — 2026-12-04
+
+All four coaching CLIs are updated to their latest releases, including Grok Build v2.
+
+### Changed
+
+- **Updated coaching CLI pins.** Pinned **Grok** to `2.0.9` (unified `agent-host` feed, with `https://grok.com/product/build/install.sh` as the HTTPS fallback), **Claude Code** to `2.1.337`, **Codex** to `0.174.0`, and **Antigravity (`agy`)** to `1.5.24`, with updated disk-space estimates and v2 cleanup paths.
+- **Upgrade past older CLI channels.** `install-agent-cli.mjs` now checks the version left behind by a first-party updater and falls through to Cairn's pinned binary when an older channel stays behind (such as upgrading an existing `grok 1.x` install to `2.0.9`).
+
+### Fixed
+
+- **Grok v2 structured output.** Disabled `--json-schema` on `grok` (`structured_output: null`), which `grok 2.0.9` rejects under `grok login` (Cursor-managed inference); Grok now runs every op cleanly via Cairn's prose output contract and schema acceptance checks.
+
 ## [2.5.5] — 2026-11-30
 
 A workout's sets and finish can no longer get stuck on the device behind a rejected skip.
