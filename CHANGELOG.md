@@ -5,6 +5,14 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.5.7] — 2026-12-04
+
+Updates `cross-spawn` to resolve critical advisories alongside the `2.5.6` coaching CLI updates.
+
+### Security
+
+- **Updated `cross-spawn` to `7.0.7`.** Addresses `GHSA-ghv9-86vm-4v8m` and `GHSA-m6qr-m48x-3xhh` in shipped dependencies (`npm audit --omit=dev` reports 0 vulnerabilities).
+
 ## [2.5.6] — 2026-12-04
 
 All four coaching CLIs are updated to their latest releases, including Grok Build v2.
