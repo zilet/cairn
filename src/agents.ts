@@ -155,6 +155,7 @@ export interface AgentDef {
   // built — they drive the login flow, the connected-state probe, and read-only
   // model visibility only. `command`/`args`/`input`/`stream` stay exactly as before.
   login?: string[] | null;        // argv to start the interactive login flow (run by the PTY bridge, Stream A)
+  login_stdin?: "none" | null;    // "none" ⇒ the login CLI runs with stdin off the PTY (grok 2.x shows a sign-in menu on a TTY stdin)
   status_check?: string[] | null; // argv for a non-interactive login probe; its STDOUT is parsed (NEVER the exit code) — see agentConfigured
   auth_state?: string[] | null; // HOME-relative FILES only a completed login writes — the fallback "logged in" evidence when the status probe cannot answer
   models_list?: string[] | null; // argv that prints the available models (grok/agy); null ⇒ no model catalog

@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import "./_seed.js"; // ensures DATA_DIR/DB_PATH-backed db is initialized for the dist imports
-import { resolveLoginArgv, buildPtyInvocation, ptyInvocationFor, loginSessionActive, buildLoginSpawnOptions, clampPtySize } from "../dist/agentLogin.js";
+import { resolveLoginArgv, loginStdinDetached, buildPtyInvocation, ptyInvocationFor, loginSessionActive, buildLoginSpawnOptions, clampPtySize } from "../dist/agentLogin.js";
 import { AGENT_WORKSPACES_DIRNAME } from "../dist/agentExecution.js";
 import {
   AGENT_ENV_DENYLIST,
@@ -92,6 +92,21 @@ test("clampPtySize bounds client-supplied dimensions and defaults garbage", () =
   assert.deepEqual(clampPtySize(undefined, "x"), { cols: 100, rows: 32 });
 });
 
+test("a login declared login_stdin none runs with stdin off the PTY (grok 2.x sign-in menu)", () => {
+  // grok 2.0.9 on a TTY stdin opens a "Choose a sign-in method" menu and prints no
+  // link until Enter; with stdin detached it prints the link at once.
+  const argv = ["grok", "login", "--device-auth"];
+  const linux = ptyInvocationFor("linux", argv, undefined, { detachStdin: true });
+  assert.match(linux.args[2], /exec 'grok' 'login' '--device-auth' <\/dev\/null$/);
+  const mac = ptyInvocationFor("darwin", argv, undefined, { detachStdin: true });
+  assert.ok(mac.args[1].includes("'--device-auth' </dev/null"));
+  assert.doesNotMatch(ptyInvocationFor("linux", argv).args[2], /dev\/null/);
+  // The shipped config asks for it on grok only.
+  assert.equal(loginStdinDetached("grok"), true);
+  assert.equal(loginStdinDetached("claude"), false);
+  assert.equal(loginStdinDetached("codex"), false);
+});
+
 test("ptyInvocationFor bakes the client's fitted size into the PTY init", () => {
   // The PTY window is fixed at spawn (no native ioctl to resize), so the size the
   // client measured MUST reach the stty init — agy's sign-in screen is ~27 rows,
@@ -160,6 +175,13 @@ test("sanitizeAgentEnv strips Cairn-owned secrets while preserving login-critica
 
   const restored = sanitizeAgentEnv(source, ["GEMINI_API_KEY"]);
   assert.equal(restored.GEMINI_API_KEY, "gemini-secret");
+
+  // A compose `KEY=${KEY:-}` passthrough hands an unset credential on as "". grok
+  // 2.0.9 reads a defined-but-empty XAI_API_KEY as "You are using XAI_API_KEY."
+  const blank = sanitizeAgentEnv({ ...source, XAI_API_KEY: "", ANTHROPIC_API_KEY: " ", OPENAI_API_KEY: "sk-real" });
+  assert.equal("XAI_API_KEY" in blank, false);
+  assert.equal("ANTHROPIC_API_KEY" in blank, false);
+  assert.equal(blank.OPENAI_API_KEY, "sk-real");
 });
 
 test("login spawn options use sanitized env and an isolated workspace", () => {

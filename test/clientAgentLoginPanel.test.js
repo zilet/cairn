@@ -11,6 +11,7 @@ function load() {
   let host = null;
   const sent = [];
   let closed = 0;
+  const timers = [];
   const session = {
     start: async (name, h) => {
       host = h;
@@ -31,12 +32,18 @@ function load() {
     globals: {
       navigator: { maxTouchPoints: 0 },
       CairnAgentLoginSession: session,
-      setTimeout: () => 0,
+      setTimeout: (fn, ms) => {
+        timers.push({ fn, ms });
+        return timers.length;
+      },
+      clearTimeout: (id) => {
+        if (timers[id - 1]) timers[id - 1].cleared = true;
+      },
     },
   });
   const slot = win.document.createElement("div");
   win.document.body.appendChild(slot);
-  return { win, slot, emit: (e) => host.emit(e), sent, closed: () => closed, alive: () => host.alive() };
+  return { win, slot, timers, emit: (e) => host.emit(e), sent, closed: () => closed, alive: () => host.alive() };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -89,6 +96,34 @@ test("the terminal waits folded under details", async () => {
   assert.equal(more.getAttribute("aria-expanded"), "true");
   assert.equal(details.classList.contains("is-open"), true);
   assert.equal(more.textContent, "Hide details");
+});
+
+test("a sign-in that never prints its link says so and unfolds the CLI's own window", async () => {
+  // grok 2.0.9 opened with a menu and printed no link: the panel sat on "Waiting for
+  // the sign-in page…" for good, with the question it was asking folded out of sight.
+  const env = load();
+  env.win.CairnAgentLoginPanel.mount(env.slot, { name: "grok", label: "Grok" });
+  await flush();
+  env.emit({ t: "status", key: "ready" });
+  assert.match(env.slot.querySelector(".alp-status").textContent, /Waiting for the sign-in page/);
+  const stall = env.timers.find((t) => t.ms === 20000);
+  assert.ok(stall, "a stall watch starts once the CLI is up");
+  stall.fn();
+  assert.match(env.slot.querySelector(".alp-status").textContent, /taking longer than usual/);
+  assert.equal(env.slot.querySelector(".alp-details").classList.contains("is-open"), true);
+  assert.equal(env.slot.querySelector(".alp-more-btn").textContent, "Hide details");
+
+  // A link that arrives in time cancels the watch, and a late firing changes nothing.
+  const quick = load();
+  quick.win.CairnAgentLoginPanel.mount(quick.slot, { name: "grok", label: "Grok" });
+  await flush();
+  quick.emit({ t: "status", key: "ready" });
+  quick.emit({ t: "link", url: "https://cursor.com/api/auth/login?x=1" });
+  const watch = quick.timers.find((t) => t.ms === 20000);
+  assert.equal(watch.cleared, true);
+  watch.fn();
+  assert.match(quick.slot.querySelector(".alp-status").textContent, /Open the Grok sign-in/);
+  assert.equal(quick.slot.querySelector(".alp-details").classList.contains("is-open"), false);
 });
 
 test("a failure is said in plain words and closing tears the session down once", async () => {

@@ -166,6 +166,16 @@ export function resolveLoginArgv(agent: string): string[] {
   return [def.command, ...argv];
 }
 
+// Whether an agent's login CLI must run with NO terminal on stdin (`login_stdin:
+// "none"` in agents.json). grok 2.0.9 opens with a "Choose a sign-in method" menu
+// when stdin is a TTY and waits for Enter there, so the sign-in link never prints;
+// with stdin off the terminal it skips the menu and prints the link at once. The
+// flow takes no typed input, and output still goes to the PTY.
+export function loginStdinDetached(agent: string): boolean {
+  const def = loadAgents()[agent] as { login_stdin?: unknown } | undefined;
+  return def?.login_stdin === "none";
+}
+
 // Pure, platform-PARAMETERIZED PTY invocation shape — no host probing and no side
 // effects, so every platform's wrapper can be unit-tested from any dev machine, the
 // Linux/Docker path (the one that actually ships) INCLUDED. That coverage is the
@@ -178,6 +188,7 @@ export function ptyInvocationFor(
   platform: NodeJS.Platform,
   loginArgv: string[],
   size: { cols: number; rows: number } = DEFAULT_PTY_SIZE,
+  opts: { detachStdin?: boolean } = {},
 ): { command: string; args: string[] } {
   if (platform === "win32") {
     throw new Error("In-app login is unsupported on Windows — run the CLI login in a terminal (e.g. `docker exec`).");
@@ -187,7 +198,7 @@ export function ptyInvocationFor(
   // each token remains shell-quoted (the argv is server-chosen, but a future
   // agents.json entry with a space / metachar must not word-split or inject).
   const quoted = loginArgv.map((t) => `'${t.replace(/'/g, "'\\''")}'`).join(" ");
-  const cmd = `stty cols ${Math.floor(size.cols)} rows ${Math.floor(size.rows)}; exec ${quoted}`;
+  const cmd = `stty cols ${Math.floor(size.cols)} rows ${Math.floor(size.rows)}; exec ${quoted}${opts.detachStdin ? " </dev/null" : ""}`;
   if (platform === "darwin") {
     // python3's pty.spawn allocates a PTY for the child even when its OWN stdio is
     // piped — BSD `script` instead errors (tcgetattr) on a non-tty stdin. The sh -c
@@ -210,13 +221,14 @@ export function ptyInvocationFor(
 export function buildPtyInvocation(
   loginArgv: string[],
   size: { cols: number; rows: number } = DEFAULT_PTY_SIZE,
+  opts: { detachStdin?: boolean } = {},
 ): { command: string; args: string[] } {
   if (process.platform === "darwin" && !python3Present()) {
     throw new Error(
       "In-app login on macOS needs python3 (it ships with the Xcode Command Line Tools: `xcode-select --install`), or run Cairn via Docker.",
     );
   }
-  return ptyInvocationFor(process.platform, loginArgv, size);
+  return ptyInvocationFor(process.platform, loginArgv, size, opts);
 }
 
 export function buildLoginSpawnOptions(sourceEnv: NodeJS.ProcessEnv = process.env) {
@@ -248,7 +260,7 @@ export function startLoginSession(
   // agent / no-login agent — before any spawn).
   const loginArgv = resolveLoginArgv(agent);
   const size = clampPtySize(opts.cols, opts.rows);
-  const { command, args } = buildPtyInvocation(loginArgv, size);
+  const { command, args } = buildPtyInvocation(loginArgv, size, { detachStdin: loginStdinDetached(agent) });
 
   // Interactive login needs to reach ~/.claude etc., so we KEEP HOME/PATH/USER
   // (and the rest of the inherited env). The login CLIs authenticate to EXTERNAL

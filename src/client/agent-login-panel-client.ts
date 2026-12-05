@@ -20,6 +20,9 @@
   // Providers whose CLI waits only a fixed few seconds for that code (agy: 60), so the
   // sign-in starts when the person taps Open, never when the panel renders.
   const TAP_TO_START: Record<string, number> = { antigravity: 60 };
+  // How long a started sign-in may show no link before the panel says so and unfolds
+  // the CLI's own window. Every CLI prints its link within a few seconds.
+  const STALL_HINT_MS = 20_000;
 
   function model(): AgentLoginModelApi {
     const api = (globalThis as { CairnAgentLoginModel?: AgentLoginModelApi }).CairnAgentLoginModel;
@@ -127,6 +130,7 @@
     // The tab opened blank inside the tap, pointed at the sign-in once its link arrives.
     let pendingTab: Window | null = null;
     let ticker: ReturnType<typeof setInterval> | null = null;
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
 
     const setPhase = (next: PanelPhase, text: string, busy = false): void => {
       phase = next;
@@ -149,6 +153,31 @@
       }
       if (pastesCode(opts.name)) return `Open the ${label} sign-in, approve it, then paste the code it shows you.`;
       return `Open the ${label} sign-in and approve it. This page notices when you're done.`;
+    };
+
+    const setDetails = (open: boolean): void => {
+      if (!moreBtn || !details) return;
+      details.classList.toggle("is-open", open);
+      moreBtn.setAttribute("aria-expanded", String(open));
+      moreBtn.textContent = open ? "Hide details" : "Show details";
+    };
+
+    const stopStallWatch = (): void => {
+      if (stallTimer !== null && typeof clearTimeout === "function") clearTimeout(stallTimer);
+      stallTimer = null;
+    };
+
+    // A CLI that is up but never prints its link is usually asking something first (a
+    // CLI update can add a menu). Rather than wait in silence, say so and unfold its
+    // own window, where the person can answer it.
+    const startStallWatch = (): void => {
+      if (stallTimer !== null || typeof setTimeout !== "function") return;
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        if (closed || phase !== "waiting") return;
+        setPhase("waiting", `The ${label} sign-in is taking longer than usual. Its own window is open below, in case it is asking for something.`, true);
+        setDetails(true);
+      }, STALL_HINT_MS);
     };
 
     const stopTicker = (): void => {
@@ -183,9 +212,11 @@
         case "status":
           if (phase === "starting" || phase === "waiting") {
             setPhase(event.key === "ready" ? "waiting" : "starting", model().status(event.key), true);
+            if (event.key === "ready") startStallWatch();
           }
           break;
         case "link": {
+          stopStallWatch();
           url = event.url;
           let navigated = false;
           if (pendingTab) {
@@ -220,6 +251,7 @@
           if (phase === "link" || phase === "waiting" || phase === "starting") setPhase("link", linkStatus(false));
           break;
         case "connected": {
+          stopStallWatch();
           stopTicker();
           // The CLI answered without ever printing a link: it was signed in already
           // (Google's sign-in is its status probe). The tab opened for it is still
@@ -231,12 +263,14 @@
           break;
         }
         case "busy":
+          stopStallWatch();
           stopTicker();
           dropTab();
           setPhase("failed", event.message);
           opts.onBusy?.(event.message);
           break;
         case "failed":
+          stopStallWatch();
           stopTicker();
           dropTab();
           if (tapSeconds && event.reason === "expired") {
@@ -320,12 +354,7 @@
         void copy(copyBtn, which === "code" ? code : url, which === "code" ? "Copy" : "Copy link");
         return;
       }
-      if (target?.closest(".alp-more-btn") && moreBtn && details) {
-        const open = !details.classList.contains("is-open");
-        details.classList.toggle("is-open", open);
-        moreBtn.setAttribute("aria-expanded", String(open));
-        moreBtn.textContent = open ? "Hide details" : "Show details";
-      }
+      if (target?.closest(".alp-more-btn") && details) setDetails(!details.classList.contains("is-open"));
     });
     root?.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -344,6 +373,7 @@
     const close = (): void => {
       if (closed) return;
       closed = true;
+      stopStallWatch();
       stopTicker();
       dropTab();
       try {

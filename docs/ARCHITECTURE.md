@@ -4654,6 +4654,15 @@ Connected card can say "Gemini · week 96% left · 5h 93% left"), and **grok `mo
 positive signal, anything else falls through to the `~/.grok/auth.json` marker the in-app device-auth
 login writes). The quota cache shares the login verdict's lifetime and invalidation.
 
+**The in-app login runs on a PTY, and two things about it are per-CLI.** `login_stdin: "none"`
+(`agents.json`, read by `loginStdinDetached` in `src/agentLogin.ts`) runs the login with stdin off
+the terminal: grok 2.0.9 opens with a "Choose a sign-in method" menu when stdin is a TTY and prints
+no link until Enter, and skips it otherwise — so verify a login command under `script`, never only
+piped. And every agent subprocess drops a BLANK provider credential (`AGENT_BLANK_CREDENTIAL_ENV`,
+`src/agentExecution.ts`): a compose `KEY=${KEY:-}` passthrough hands an unset key on as `""`, which
+grok reads as "You are using XAI_API_KEY." A started sign-in that shows no link for 20 s says so and
+unfolds the CLI's own window (`STALL_HINT_MS`, `agent-login-panel-client.ts`).
+
 ## The first run: connect, say hello, the welcome (`src/coachOps/welcome.ts`, `src/repo/first-run.ts`)
 
 A fresh install has no scripted stand-in for a coach: the first run's job is getting ONE real agent

@@ -25,6 +25,18 @@ export const AGENT_ENV_DENYLIST = [
   "GH_TOKEN",
 ];
 
+// Provider credentials a CLI reads from its environment. A compose file passes each
+// through as `KEY=${KEY:-}`, so an unset one reaches the server as an EMPTY string —
+// and a CLI can take "defined" for "configured": grok 2.0.9 with XAI_API_KEY="" prints
+// "You are using XAI_API_KEY." and never looks at its own sign-in. A blank credential
+// is never meant, so it is removed rather than handed on.
+export const AGENT_BLANK_CREDENTIAL_ENV = [
+  "XAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+];
+
 export function agentCliPath(source: NodeJS.ProcessEnv = process.env): string {
   const home = source.HOME || source.USERPROFILE || "";
   const preferred = [
@@ -56,6 +68,9 @@ export function sanitizeAgentEnv(
   for (const k of AGENT_ENV_DENYLIST) delete env[k];
   for (const k of restoreKeys) {
     if (source[k] !== undefined) env[k] = source[k];
+  }
+  for (const k of AGENT_BLANK_CREDENTIAL_ENV) {
+    if (env[k] !== undefined && !String(env[k]).trim()) delete env[k];
   }
   env.PATH = agentCliPath(source);
   return env;
