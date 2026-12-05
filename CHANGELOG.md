@@ -5,6 +5,19 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.5.8] — 2026-12-04
+
+Fixes the Grok sign-in, which hung after the `2.5.6` update to Grok Build v2.
+
+### Fixed
+
+- **Grok sign-in no longer waits forever.** `grok 2.0.9` opens with a "Choose a sign-in method" menu when it runs on a terminal and prints no link until Enter, so Settings → Agents sat on "Waiting for the sign-in page…". The in-app sign-in now runs Grok with its input off the terminal (`login_stdin: "none"` in `agents.json`), which skips the menu and prints the link at once.
+- **An unset `XAI_API_KEY` no longer reads as a key.** The compose files pass provider keys through as `KEY=${KEY:-}`, so an unset one reached the CLIs as an empty string, and `grok 2.0.9` answered "You are using XAI_API_KEY." instead of using its own sign-in. Cairn now drops a blank `XAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` before it starts any agent CLI.
+
+### Changed
+
+- **A sign-in that shows no link says so.** After 20 seconds with no sign-in page, the dialog says it is taking longer than usual and unfolds the CLI's own window, so a question the CLI is asking is no longer hidden under "Show details".
+
 ## [2.5.7] — 2026-12-04
 
 Updates `cross-spawn` to resolve critical advisories alongside the `2.5.6` coaching CLI updates.
