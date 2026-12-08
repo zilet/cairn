@@ -235,7 +235,7 @@ test("a new goal set on race + 1 keeps the window and the race's exclusions", ()
   seedAthlete();
   seedRunning();
   // The morning after: the next race goes in.
-  repo.setProfile({ endurance_goal: { mode: "race", event: "Winter 5K", date: "2026-12-06", distance_km: 5 } });
+  repo.setProfile({ endurance_goal: { mode: "race", event: "Winter 5K", date: "2099-12-06", distance_km: 5 } });
   const kept = keptRaces();
   assert.equal(kept.length, 1);
   const raceRun = db.prepare("SELECT id FROM activities WHERE date = ? AND distance_km = 21.1").get(RACE);
