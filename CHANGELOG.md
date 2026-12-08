@@ -5,6 +5,12 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.5.9] — 2026-12-08
+
+### Fixed
+
+- **A back-off set is no longer called your working weight.** After 115 × 10 on a lat pulldown card written at 105, a lighter 108 × 8 drew "the log keeps it as the working weight". The line now speaks only when no heavier set in the session already reached the rep range; the next session was always judged at the heavier load (115 here), so only the line was wrong.
+
 ## [2.5.8] — 2026-12-04
 
 Fixes the Grok sign-in, which hung after the `2.5.6` update to Grok Build v2.
