@@ -44,6 +44,20 @@ test("the live bench evidence: top of the range, then the heavier load, then the
   assert.match(third.line, /all 3 sets|Every set the card asked for/);
 });
 
+test("a back-off under heavier work is never called the working weight", () => {
+  const card = { sets: 4, rep_low: 8, rep_high: 12, target_weight: 105, target_seconds: null };
+  const [first, , backoff] = replay([set(115, 10, 1), set(115, 9, 1), set(108, 8, 1)], {
+    prescription: card,
+    group: "back",
+  });
+  assert.equal(first.code, "above_card");
+  assert.match(first.line, /115/);
+  assert.equal(backoff, null, "108 sits under the 115 work: no working-weight claim");
+  // A heavier set that fell short of the floor is a feeler: the climb still speaks.
+  const [, climbed] = replay([set(125, 4), set(110, 9)], { prescription: card, group: "back" });
+  assert.equal(climbed.code, "above_card");
+});
+
 test("every set capped at the load clears the range once; an unrated set never claims reserve", () => {
   const reactions = replay([set(140, 8), set(140, 8), set(140, 8), set(140, 8)], { step: () => "5" });
   assert.equal(reactions[0].code, "top_of_range");

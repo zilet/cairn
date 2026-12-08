@@ -243,7 +243,19 @@ function prescribedCandidates(input: SetReactionInput, sets: ReactionSet[]): Can
     const inRange =
       (rx.rep_low == null || latest.reps >= rx.rep_low) && (rx.rep_high == null || latest.reps <= rx.rep_high);
     const hasCardLoad = target != null && target !== 0;
-    if (inRange && (hasCardLoad || (latest.weight ?? 0) > 0) && strictlyAbove(latest.weight, target)) {
+    // Only the session's working load can be called the working weight: a back-off
+    // under a heavier set that already reached the floor (115 × 10, then 108 × 8) is
+    // not it — sessionWorkingLoad (working-load.ts) reads the heavier load.
+    const floor = rx.rep_low ?? 1;
+    const underHeavierWork = sets
+      .slice(0, -1)
+      .some((s) => s.reps != null && s.reps >= floor && strictlyAbove(s.weight, latest.weight));
+    if (
+      inRange &&
+      !underHeavierWork &&
+      (hasCardLoad || (latest.weight ?? 0) > 0) &&
+      strictlyAbove(latest.weight, target)
+    ) {
       out.push({ code: "above_card", key: loadKey, variant: "above_card", parts: baseParts(input, latest) });
     }
   }
