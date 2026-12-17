@@ -34,6 +34,7 @@ type SettingsScreenWorkingModel = {
   gemini_api_key: string;
   garmin_username: string;
   garmin_password: string;
+  garmin_personal_api_key: string;
   garmin_export_strength: boolean;
   coach_day: number;
   coach_hour: number;
@@ -70,6 +71,7 @@ type SettingsScreenPersistBody = {
   lab_units: "auto" | "us" | "si"; // lab-value display system; "auto" reads as the athlete's own labs print it
   gemini_api_key?: string;
   garmin_password?: string;
+  garmin_personal_api_key?: string;
 };
 
 type SettingsScreenAgentInfo = {

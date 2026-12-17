@@ -3,8 +3,9 @@
 // retarget / the five skips) is asserted without a single network call.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { processGarminStrengthJob } from "../dist/enrich.js";
+import { processGarminStrengthJob, whenEnrichQueueIdle } from "../dist/enrich.js";
 import {
+  buildGarminExerciseSetsPayload,
   cairnShellActivityName,
   createLiveGarminStrengthApi,
   exportSessionToGarmin,
@@ -12,13 +13,14 @@ import {
   sessionBoundStartMs,
   setGarminStrengthApiForTests,
 } from "../dist/garminExport.js";
+import { deriveSessionDurationMin } from "../dist/repo/sessions.js";
 import { runWithTimeZone } from "../dist/tz.js";
 import { db, repo, isoDaysAgo } from "./_seed.js";
 
 const TODAY = isoDaysAgo(0);
 
 function fakeApi(options = {}) {
-  const calls = { get: [], put: [], create: [], delete: [], calories: [] };
+  const calls = { get: [], put: [], create: [], delete: [], calories: [], duration: [] };
   const api = {
     async getExerciseSets(activityId) {
       calls.get.push(String(activityId));
@@ -48,6 +50,14 @@ function fakeApi(options = {}) {
         throw error;
       }
     },
+    async setActivityDuration(activityId, durationSec) {
+      calls.duration.push({ activityId: String(activityId), durationSec });
+      if (options.durationThrows) {
+        const error = options.durationThrows;
+        options.durationThrows = null;
+        throw error;
+      }
+    },
   };
   return { api, calls };
 }
@@ -72,6 +82,10 @@ function activeSlot(index, seconds = 40) {
 
 function restSlot(index) {
   return { setType: "REST", messageIndex: index, duration: 90, exercises: null };
+}
+
+function activeWritten(slots) {
+  return slots.filter((slot) => slot.setType === "ACTIVE");
 }
 
 // A finished session with N sets of a lift the catalog knows, so the mapping is never
@@ -144,7 +158,8 @@ test("a Cairn-only strength day gets a manual Garmin activity, then its sets", a
   assert.equal(calls.create[0].name.endsWith(" · Cairn"), true);
   assert.equal(calls.create[0].name.length <= 80, true);
   assert.equal(calls.put.length, 1);
-  assert.equal(calls.put[0].payload.exerciseSets.length, 3);
+  assert.equal(activeWritten(calls.put[0].payload.exerciseSets).length, 3);
+  assert.equal(calls.duration.length, 0, "create already sent duration on the POST");
   assert.equal(calls.put[0].payload.exerciseSets[0].exercises[0].category, "SQUAT");
   // Load is grams on the wire, pounds in Cairn.
   assert.equal(calls.put[0].payload.exerciseSets[0].weight, 83915);
@@ -224,7 +239,7 @@ test("an unchanged session is not re-written", async () => {
   assert.equal(third.ok, true);
   assert.equal(third.skipped, undefined);
   assert.equal(calls.put.length, 2);
-  assert.equal(calls.put[1].payload.exerciseSets.length, 4);
+  assert.equal(activeWritten(calls.put[1].payload.exerciseSets).length, 4);
 });
 
 test("the watch's own set slots are FILLED when the ACTIVE count matches", async () => {
@@ -269,12 +284,13 @@ test("extra watch slots are REPLACE, not a positional fill of the first N", asyn
   const result = await exportSessionToGarmin(sessionId);
 
   assert.equal(result.mode, "replace");
-  const written = calls.put[0].payload.exerciseSets;
+  const written = activeWritten(calls.put[0].payload.exerciseSets);
   assert.equal(written.length, 3);
   for (const slot of written) {
     assert.equal(slot.setType, "ACTIVE");
     assert.equal(slot.exercises[0].category, "SQUAT");
   }
+  assert.equal(calls.duration.length, 0, "a watch recording keeps its own duration");
 });
 
 test("when the watch recorded fewer slots than Cairn logged, the sets REPLACE them", async () => {
@@ -286,7 +302,7 @@ test("when the watch recorded fewer slots than Cairn logged, the sets REPLACE th
   const result = await exportSessionToGarmin(sessionId);
 
   assert.equal(result.mode, "replace");
-  const written = calls.put[0].payload.exerciseSets;
+  const written = activeWritten(calls.put[0].payload.exerciseSets);
   assert.equal(written.length, 3);
   for (const slot of written) {
     assert.equal(slot.setType, "ACTIVE");
@@ -294,6 +310,7 @@ test("when the watch recorded fewer slots than Cairn logged, the sets REPLACE th
   }
   // Spread across the session, not stacked at one instant.
   assert.notEqual(written[0].startTime, written[1].startTime);
+  assert.equal(calls.duration.length, 0, "a watch recording keeps its own duration");
 });
 
 test("the watch's later recording takes the sets over, and the manual shell is deleted", async () => {
@@ -376,7 +393,7 @@ test("a rejected sub-exercise falls back to the category rather than losing the 
 
   assert.equal(result.ok, true);
   assert.equal(calls.put.length, 2);
-  for (const slot of calls.put[1].payload.exerciseSets) assert.equal(slot.exercises[0].name, null);
+  for (const slot of activeWritten(calls.put[1].payload.exerciseSets)) assert.equal(slot.exercises[0].name, null);
   assert.equal(calls.put[1].payload.exerciseSets[0].exercises[0].category, "SQUAT");
 });
 
@@ -558,7 +575,12 @@ test("a marked orphan shell is adopted, then dropped when the real recording arr
   );
 
   // The athlete's own recording of the workout syncs: it wins, and our shell goes too.
+  // Reconcile enqueues its own export. Let that job settle, then this call drives
+  // the retarget on its own.
+  repo.setSettings({ garmin_export_strength: false });
   repo.reconcileGarminStrength(seedWatchActivity("watch-real", { avg_hr: 133, calories: 310 }).id);
+  await whenEnrichQueueIdle();
+  repo.setSettings({ garmin_export_strength: true });
   const moved = await exportSessionToGarmin(sessionId);
 
   assert.equal(moved.mode, "retarget");
@@ -690,7 +712,7 @@ test("a coincidental slot count never positionally fills a partly-mapped log", a
   const result = await exportSessionToGarmin(session.id);
 
   assert.equal(result.mode, "replace");
-  const written = calls.put[0].payload.exerciseSets;
+  const written = activeWritten(calls.put[0].payload.exerciseSets);
   assert.equal(written.length, 3, "only the mapped lifts are written");
   for (const slot of written) assert.equal(slot.setType, "ACTIVE");
 });
@@ -1171,4 +1193,220 @@ test("the sets receipt is on the ledger before the calorie PUT is even attempted
   assert.equal(seenAtPriceTime.exported_sets, 3);
   assert.equal(seenAtPriceTime.calories_sent, undefined);
   assert.equal(repo.getSessionGarminExport(sessionId).calories_sent, calls.calories[0].kcal);
+});
+
+// ---- REPLACE rest slots and a plausible session duration ----------------------
+// Garmin Connect sums ACTIVE and REST into moving time. ACTIVE-only slots of 45s
+// made a full workout look like ten minutes. A batch log or a session left open
+// made the stored duration itself nonsense, and a later correction never reached
+// summaryDTO.duration because that field was only sent on create.
+
+function exportSet(n, extra = {}) {
+  return {
+    exercise: "Back Squat",
+    set_number: n,
+    weight: 185,
+    reps: 5,
+    duration_sec: null,
+    mode: "reps",
+    garmin_category: "SQUAT",
+    garmin_exercise: null,
+    ...extra,
+  };
+}
+
+function slotStartMs(slot) {
+  return Date.parse(`${String(slot.startTime).slice(0, 19)}Z`);
+}
+
+test("REPLACE interleaves REST so active plus rest equals the session span", () => {
+  const payload = buildGarminExerciseSetsPayload({
+    sets: [1, 2, 3, 4].map((n) => exportSet(n)),
+    sessionStartIso: "2026-09-01 12:00:00",
+    durationMin: 40,
+  });
+  assert.equal(payload.mode, "replace");
+  assert.equal(payload.written, 4, "REST slots are not logged sets");
+  const slots = payload.body.exerciseSets;
+  assert.deepEqual(
+    slots.map((slot) => slot.setType),
+    ["ACTIVE", "REST", "ACTIVE", "REST", "ACTIVE", "REST", "ACTIVE"]
+  );
+  assert.equal(
+    slots.reduce((sum, slot) => sum + slot.duration, 0),
+    40 * 60
+  );
+  let cursor = Date.parse("2026-09-01T12:00:00Z");
+  for (const slot of slots) {
+    assert.equal(slotStartMs(slot), cursor);
+    cursor += slot.duration * 1000;
+  }
+});
+
+test("REPLACE puts leftover rest seconds on the last REST slot", () => {
+  // 50 + 45 + 45 + 45 = 185s active. A 40-minute span leaves 2215s of rest across
+  // 3 gaps: 738, 738, and 739.
+  const payload = buildGarminExerciseSetsPayload({
+    sets: [
+      exportSet(1, { mode: "timed", duration_sec: 50, reps: null, weight: null, garmin_category: "PLANK", garmin_exercise: null }),
+      exportSet(2),
+      exportSet(3),
+      exportSet(4),
+    ],
+    sessionStartIso: "2026-09-01 12:00:00",
+    durationMin: 40,
+  });
+  const rests = payload.body.exerciseSets.filter((slot) => slot.setType === "REST");
+  assert.deepEqual(
+    rests.map((slot) => slot.duration),
+    [738, 738, 739]
+  );
+  assert.equal(
+    payload.body.exerciseSets.reduce((sum, slot) => sum + slot.duration, 0),
+    40 * 60
+  );
+});
+
+test("REPLACE emits no REST for one set, or when the span is already filled by ACTIVE", () => {
+  const one = buildGarminExerciseSetsPayload({
+    sets: [exportSet(1)],
+    sessionStartIso: "2026-09-01 12:00:00",
+    durationMin: 40,
+  });
+  assert.equal(one.mode, "replace");
+  assert.equal(one.written, 1);
+  assert.equal(one.body.exerciseSets.length, 1);
+  assert.equal(one.body.exerciseSets[0].setType, "ACTIVE");
+  assert.equal(one.body.exerciseSets[0].duration, 45);
+
+  const packed = buildGarminExerciseSetsPayload({
+    sets: [1, 2, 3, 4].map((n) => exportSet(n)),
+    sessionStartIso: "2026-09-01 12:00:00",
+    durationMin: 2,
+  });
+  assert.equal(packed.written, 4);
+  assert.deepEqual(
+    packed.body.exerciseSets.map((slot) => slot.setType),
+    ["ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE"]
+  );
+  let cursor = Date.parse("2026-09-01T12:00:00Z");
+  for (const slot of packed.body.exerciseSets) {
+    assert.equal(slotStartMs(slot), cursor);
+    cursor += slot.duration * 1000;
+  }
+});
+
+test("FILL leaves the watch's REST slots where they were", () => {
+  const existing = {
+    exerciseSets: [activeSlot(0), restSlot(1), activeSlot(2), restSlot(3), activeSlot(4)],
+  };
+  const payload = buildGarminExerciseSetsPayload({
+    sets: [1, 2, 3].map((n) => exportSet(n)),
+    existing,
+    totalLoggedSets: 3,
+  });
+  assert.equal(payload.mode, "fill");
+  assert.equal(payload.body.exerciseSets.length, existing.exerciseSets.length);
+  assert.equal(payload.body.exerciseSets[1].setType, "REST");
+  assert.equal(payload.body.exerciseSets[1].duration, 90);
+  assert.equal(payload.body.exerciseSets[3].setType, "REST");
+  assert.equal(payload.body.exerciseSets[3].duration, 90);
+  assert.equal(payload.body.exerciseSets[0].startTime, existing.exerciseSets[0].startTime);
+});
+
+test("re-exporting a manual shell updates its duration; create and a watch recording do not", async () => {
+  const calls = install();
+  const sessionId = seedFinishedSession(3);
+  const created = await exportSessionToGarmin(sessionId);
+  assert.equal(created.mode, "create");
+  assert.equal(calls.duration.length, 0, "the create POST already carried duration");
+
+  db.prepare(`UPDATE sessions SET duration_min = 47 WHERE id = ?`).run(sessionId);
+  const again = await exportSessionToGarmin(sessionId);
+  assert.equal(again.ok, true);
+  assert.equal(again.activity_id, "9001");
+  assert.equal(calls.create.length, 1, "the same shell");
+  assert.deepEqual(calls.duration, [{ activityId: "9001", durationSec: 47 * 60 }]);
+});
+
+test("a watch recording's duration is not rewritten on export", async () => {
+  const calls = install({ existing: { exerciseSets: [activeSlot(0), restSlot(1)] } });
+  const date = isoDaysAgo(1);
+  for (let i = 0; i < 3; i++) repo.logSetByName({ exercise: "Back Squat", weight: 185, reps: 5, date });
+  const session = repo.getSessionByDate(date);
+  repo.finishSession(session.id);
+  const activity = seedWatchActivity("watch-duration", { avg_hr: 120, date, start_time: `${date}T07:30:00` });
+  repo.reconcileGarminStrength(activity.id);
+
+  const result = await exportSessionToGarmin(session.id);
+
+  assert.equal(result.ok, true);
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.duration.length, 0);
+});
+
+test("a failed duration update never fails the sets export", async () => {
+  const calls = install({ durationThrows: Object.assign(new Error("duration rejected"), { status: 500 }) });
+  const sessionId = seedFinishedSession(3);
+  await exportSessionToGarmin(sessionId);
+  db.prepare(`UPDATE sessions SET duration_min = 47 WHERE id = ?`).run(sessionId);
+
+  const result = await exportSessionToGarmin(sessionId);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.activity_id, "9001");
+  assert.equal(calls.put.length, 2, "the sets were rewritten");
+  assert.equal(calls.duration.length, 1);
+});
+
+test("deriveSessionDurationMin keeps a real span and replaces a batch log or a session left open", () => {
+  assert.equal(
+    deriveSessionDurationMin({
+      existingDurationMin: 52,
+      firstSetAt: "2026-09-01 12:00:00",
+      lastSetAt: "2026-09-01 12:04:00",
+      setCount: 14,
+    }),
+    52
+  );
+  assert.equal(
+    deriveSessionDurationMin({
+      existingDurationMin: null,
+      firstSetAt: "2026-09-01 12:00:00",
+      lastSetAt: "2026-09-01 12:48:00",
+      setCount: 14,
+    }),
+    48
+  );
+  assert.equal(
+    deriveSessionDurationMin({
+      existingDurationMin: null,
+      firstSetAt: "2026-09-01 12:00:00",
+      lastSetAt: "2026-09-01 12:04:00",
+      setCount: 14,
+    }),
+    40
+  );
+  assert.equal(
+    deriveSessionDurationMin({
+      existingDurationMin: null,
+      firstSetAt: "2026-09-01 12:00:00",
+      lastSetAt: "2026-09-01 14:46:00",
+      setCount: 15,
+    }),
+    43
+  );
+  assert.equal(deriveSessionDurationMin({ existingDurationMin: null, setCount: 0 }), null);
+});
+
+test("finishSession stores the batch-log estimate and keeps a duration already on the row", () => {
+  repo.setSettings({ garmin_export_strength: false });
+  for (let i = 0; i < 14; i++) repo.logSetByName({ exercise: "Back Squat", weight: 185, reps: 5, date: TODAY });
+  const session = repo.getSessionByDate(TODAY);
+  repo.finishSession(session.id);
+  assert.equal(db.prepare(`SELECT duration_min FROM sessions WHERE id = ?`).get(session.id).duration_min, 40);
+
+  db.prepare(`UPDATE sessions SET duration_min = 52, finished_at = NULL WHERE id = ?`).run(session.id);
+  repo.finishSession(session.id);
+  assert.equal(db.prepare(`SELECT duration_min FROM sessions WHERE id = ?`).get(session.id).duration_min, 52);
 });

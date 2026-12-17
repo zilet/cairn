@@ -165,7 +165,10 @@ interface Wearable {
 
 function garmin(asOf: string): Wearable {
   const s = getSettings() as any;
-  const credentials = !!(String(s?.garmin_username ?? "").trim() && s?.garmin_password_configured);
+  const credentials = !!(
+    (String(s?.garmin_username ?? "").trim() && s?.garmin_password_configured) ||
+    s?.garmin_personal_api_key_configured
+  );
   let sourceConnected = false;
   try {
     sourceConnected = !!db.prepare(`SELECT 1 FROM garmin_sources WHERE auth_status = 'connected' LIMIT 1`).get();

@@ -263,7 +263,7 @@ test("Garmin export sends a timed set's load beside its duration", () => {
     sessionStartIso: "2031-04-14T07:30:00",
     durationMin: 20,
   });
-  const [loaded, plank] = payload.body.exerciseSets;
+  const [loaded, plank] = payload.body.exerciseSets.filter((slot) => slot.setType === "ACTIVE");
   assert.equal(loaded.weight, Math.round((50 / 2.20462) * 1000));
   assert.equal(loaded.repetitionCount, null);
   assert.equal(loaded.duration, 45);

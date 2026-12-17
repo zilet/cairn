@@ -159,7 +159,53 @@ export function sessionSummary(sessionId: number) {
   };
 }
 
-// Mark a workout done: derive duration from first→last set timestamp, save notes.
+/**
+ * Minutes a strength session should be stored as. A duration already on the row
+ * (typed, or copied from a watch recording) is kept. Otherwise the first→last set
+ * span is used when it sits in a plausible band for this many sets. A batch log at
+ * the end of the workout is only a few minutes; a session left open is hours. Both
+ * fall outside the band and get an estimate from the set count, so Garmin is not
+ * told the workout lasted four minutes or three hours.
+ */
+export function deriveSessionDurationMin(input: {
+  existingDurationMin?: number | null;
+  firstSetAt?: string | null;
+  lastSetAt?: string | null;
+  setCount: number;
+}): number | null {
+  const existing = Number(input.existingDurationMin);
+  if (Number.isFinite(existing) && existing > 0) return existing;
+
+  const n = Math.max(0, Math.round(Number(input.setCount) || 0));
+  if (n <= 0) return null;
+
+  const minPlausible = Math.max(10, Math.round(n * 2));
+  const maxPlausible = Math.max(45, Math.round(n * 4.5 + 15));
+  const estimated = Math.max(15, Math.round(n * 2.5 + 5));
+  const rawMins = spanMinutes(input.firstSetAt, input.lastSetAt);
+  if (rawMins != null && rawMins >= minPlausible && rawMins <= maxPlausible) return rawMins;
+  return estimated;
+}
+
+/** Rounded minutes between two UTC stamps, or null when either is missing or inverted. */
+function spanMinutes(first: string | null | undefined, last: string | null | undefined): number | null {
+  const start = utcStampMs(first);
+  const end = utcStampMs(last);
+  if (start == null || end == null || end < start) return null;
+  return Math.round((end - start) / 60000);
+}
+
+function utcStampMs(stamp: string | null | undefined): number | null {
+  const raw = String(stamp ?? "").trim();
+  if (!raw) return null;
+  const normalized = raw.includes("T") ? raw : raw.replace(" ", "T");
+  const stamped = /(Z|[+-]\d{2}:?\d{2})$/.test(normalized) ? normalized : `${normalized}Z`;
+  const ms = Date.parse(stamped);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// Mark a workout done. Duration is deriveSessionDurationMin — a plausible span, or
+// an estimate when the timestamps are a batch log or a session left open. Notes save.
 export function finishSession(sessionId: number, notes?: string | null) {
   const s = db.prepare(`SELECT * FROM sessions WHERE id = ?`).get(sessionId) as any;
   if (!s) throw new Error(`No session ${sessionId}`);
@@ -169,13 +215,16 @@ export function finishSession(sessionId: number, notes?: string | null) {
   // offline outbox replay that lost the typed note — can never clobber a saved note.
   const cleanNotes = notes != null && String(notes).trim() ? String(notes).trim() : null;
   const span = db
-    .prepare(`SELECT MIN(created_at) AS first, MAX(created_at) AS last FROM logged_sets WHERE session_id = ?`)
-    .get(sessionId) as any;
-  let duration_min = s.duration_min ?? null;
-  if (span?.first && span?.last) {
-    const mins = Math.round((new Date(span.last + "Z").getTime() - new Date(span.first + "Z").getTime()) / 60000);
-    if (mins > 0) duration_min = mins;
-  }
+    .prepare(
+      `SELECT MIN(created_at) AS first, MAX(created_at) AS last, COUNT(*) AS cnt FROM logged_sets WHERE session_id = ?`
+    )
+    .get(sessionId) as { first?: string | null; last?: string | null; cnt?: number } | undefined;
+  const duration_min = deriveSessionDurationMin({
+    existingDurationMin: s.duration_min,
+    firstSetAt: span?.first ?? null,
+    lastSetAt: span?.last ?? null,
+    setCount: Number(span?.cnt) || 0,
+  });
   db.prepare(
     `UPDATE sessions SET duration_min = ?, notes = COALESCE(?, notes), finished_at = datetime('now') WHERE id = ?`
   ).run(duration_min, cleanNotes, sessionId);

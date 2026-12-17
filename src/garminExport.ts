@@ -56,6 +56,12 @@ export interface GarminStrengthWriteApi {
    * called on an activity Cairn authored — never on a watch recording.
    */
   setActivityCalories(activityId: string | number, kcal: number): Promise<void>;
+  /**
+   * Set a MANUAL shell's duration on re-export. Create already sent it, and a watch
+   * recording's duration is the watch's own — callers must not use this there.
+   * Optional so a fake that only records sets can omit it.
+   */
+  setActivityDuration?(activityId: string | number, durationSec: number): Promise<void>;
 }
 
 // The Garmin client carries no request timeout of its own, and this queue is SERIAL —
@@ -183,6 +189,18 @@ export function createLiveGarminStrengthApi(makeClient: () => Promise<any> = mak
           rawPut(await client(), `/activity-service/activity/${activityId}`, body))())
       );
     },
+    async setActivityDuration(activityId, durationSec) {
+      // Same activity PUT as calories. A body of only activityId + summaryDTO.duration
+      // corrects the length stored at create; the sets export must not depend on it.
+      const body = {
+        activityId: Number(activityId),
+        summaryDTO: { duration: Math.round(durationSec) },
+      };
+      await guard(() =>
+        withDeadline("duration", (async () =>
+          rawPut(await client(), `/activity-service/activity/${activityId}`, body))())
+      );
+    },
   };
   return api;
 }
@@ -307,8 +325,12 @@ function slotFor(set: GarminExportPayloadSet): { repetitionCount: number | null;
  * is a coincidence, and filling positionally would move labels onto the wrong slots.
  *
  * REPLACE is also the fallback for a manual activity (no slots at all): one ACTIVE
- * slot per Cairn set, spread across the session's span so the timeline is plausible
- * rather than all stacked at once.
+ * slot per Cairn set. Garmin Connect sums ACTIVE and REST into moving time, so a
+ * payload of only 45-second ACTIVE slots reads as a 10-minute workout. When more
+ * than one set is written and the session span is longer than those ACTIVE slots,
+ * REST slots fill the gaps and the durations add up to the span. One set, or a span
+ * already covered by the ACTIVE slots, stays ACTIVE-only — never a zero-length rest.
+ * FILL is not this path: the watch already recorded its own REST slots.
  *
  * Pure — no HTTP, no DB — so the whole shape is unit-testable.
  */
@@ -347,20 +369,67 @@ export function buildGarminExerciseSetsPayload(input: {
 
   const startMs = parseSessionStartMs(input.sessionStartIso);
   const spanSec = Math.max(60, Math.round((Number(input.durationMin) || FALLBACK_SESSION_MIN) * 60));
-  const perSet = sets.length ? spanSec / sets.length : spanSec;
-  const body = sets.map((set, index) => {
-    const shaped = slotFor(set);
-    return {
+  const exerciseSets = replaceExerciseSets(sets, startMs, spanSec);
+  return { mode: "replace", body: { exerciseSets }, written: sets.length };
+}
+
+/**
+ * REPLACE slots. `written` counts logged sets, not REST. Timestamps run end to end:
+ * each slot starts when the previous one ends, and when rest is inserted the
+ * durations sum to `spanSec` (any rounding remainder sits on the last REST slot).
+ */
+function replaceExerciseSets(sets: GarminExportPayloadSet[], startMs: number, spanSec: number): any[] {
+  const shaped = sets.map((set) => slotFor(set));
+  const activeDurations = shaped.map((slot) => Math.max(10, Math.min(ACTIVE_SLOT_MAX_SEC, slot.duration)));
+  if (sets.length <= 1) {
+    return sets.map((set, index) => ({
       setType: "ACTIVE",
-      startTime: garminSlotTime(startMs + Math.round(index * perSet * 1000)),
-      duration: Math.max(10, Math.min(ACTIVE_SLOT_MAX_SEC, shaped.duration)),
+      startTime: garminSlotTime(startMs),
+      duration: activeDurations[index],
       exercises: exerciseEntry(set),
-      repetitionCount: shaped.repetitionCount,
-      weight: shaped.weight,
+      repetitionCount: shaped[index].repetitionCount,
+      weight: shaped[index].weight,
       messageIndex: index,
-    };
+    }));
+  }
+
+  const totalActiveSec = activeDurations.reduce((sum, sec) => sum + sec, 0);
+  const gaps = sets.length - 1;
+  const restDurations = Array<number>(gaps).fill(0);
+  if (spanSec > totalActiveSec) {
+    const restTotalSec = spanSec - totalActiveSec;
+    const base = Math.floor(restTotalSec / gaps);
+    const remainder = restTotalSec - base * gaps;
+    for (let i = 0; i < gaps; i++) restDurations[i] = i === gaps - 1 ? base + remainder : base;
+  }
+
+  const slots: any[] = [];
+  let cursorMs = startMs;
+  let messageIndex = 0;
+  sets.forEach((set, index) => {
+    const duration = activeDurations[index];
+    slots.push({
+      setType: "ACTIVE",
+      startTime: garminSlotTime(cursorMs),
+      duration,
+      exercises: exerciseEntry(set),
+      repetitionCount: shaped[index].repetitionCount,
+      weight: shaped[index].weight,
+      messageIndex: messageIndex++,
+    });
+    cursorMs += duration * 1000;
+    const restSec = restDurations[index] ?? 0;
+    if (restSec > 0) {
+      slots.push({
+        setType: "REST",
+        startTime: garminSlotTime(cursorMs),
+        duration: restSec,
+        messageIndex: messageIndex++,
+      });
+      cursorMs += restSec * 1000;
+    }
   });
-  return { mode: "replace", body: { exerciseSets: body }, written: sets.length };
+  return slots;
 }
 
 // A stored timestamp is either a SQLite "YYYY-MM-DD HH:MM:SS" (UTC, from
@@ -906,14 +975,17 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
   const startMs = sessionBoundStartMs(session.date, firstSetAt);
   const targetActivity = targetId ? linked.find((row) => String(row.external_id) === targetId) : undefined;
   const durationMin = session.duration_min ?? targetActivity?.duration_min ?? null;
+  const durationSec = Math.max(60, Math.round((Number(durationMin) || FALLBACK_SESSION_MIN) * 60));
 
   // The calorie write that follows a landed sets export, decided inside the job and
   // sent AFTER it with whatever budget the job left — a slow price can never turn a
-  // successful sets export into a reported failure.
+  // successful sets export into a reported failure. A duration correction on an
+  // existing manual shell is the same kind of follow-up: best-effort, after the sets.
   let pricing: { api: GarminStrengthWriteApi; activityId: string; kcal: number } | null = null;
+  let durationSync: { run: () => Promise<void>; activityId: string } | null = null;
   let result: GarminExportResult;
   try {
-    result = await withDeadline(
+    const outcome = await withDeadline(
       "export",
       (async () => {
         const api = await strengthApi();
@@ -923,7 +995,7 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
           const created = await api.createManualActivity({
             name: cairnShellActivityName(session.title),
             startTimeGmt: garminGmtStamp(startMs),
-            durationSec: Math.max(60, Math.round((Number(durationMin) || FALLBACK_SESSION_MIN) * 60)),
+            durationSec,
           });
           targetId = String(created.activityId);
           source = "manual";
@@ -963,7 +1035,7 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
             ...receipt,
           });
         }
-        if (!targetId) return { ok: false, error: "no Garmin activity to write to" };
+        if (!targetId) return { duration: null, result: { ok: false as const, error: "no Garmin activity to write to" } };
 
         // Only a watch recording has slots worth filling; a shell we just created has none.
         let existing: any = null;
@@ -1034,6 +1106,24 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
         });
         if (owed != null) pricing = { api, activityId: targetId, kcal: owed };
 
+        // Create already sent durationSec. A watch recording keeps its own. A re-export
+        // onto a manual shell we already made has to PUT the length, or a corrected
+        // duration_min changes the sets and the fingerprint while Garmin Connect still
+        // shows the minutes from the original POST.
+        const setDuration = api.setActivityDuration;
+        let duration: { run: () => Promise<void>; activityId: string } | null = null;
+        if (
+          source === "manual" &&
+          mode !== "create" &&
+          !deleteOnly &&
+          Number.isFinite(durationSec) &&
+          durationSec > 0 &&
+          setDuration
+        ) {
+          const activityId = targetId;
+          duration = { activityId, run: () => setDuration(activityId, durationSec) };
+        }
+
         const resolvedMode: "fill" | "replace" | "create" | "retarget" =
           mode === "create" || mode === "retarget" ? mode : (payload?.mode ?? priorWriteMode(prior));
         recordSessionGarminExport(sessionId, {
@@ -1050,24 +1140,48 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
           ...carriedCalorieFields(prior, targetId, source),
         });
         return {
-          ok: true,
-          activity_id: targetId,
-          mode: resolvedMode,
-          exported_sets: receipt.exported_sets,
-          skipped_sets: receipt.skipped_sets,
-          ...(receipt.skipped_exercises.length ? { skipped_exercises: [...receipt.skipped_exercises] } : {}),
+          duration,
+          result: {
+            ok: true as const,
+            activity_id: targetId,
+            mode: resolvedMode,
+            exported_sets: receipt.exported_sets,
+            skipped_sets: receipt.skipped_sets,
+            ...(receipt.skipped_exercises.length ? { skipped_exercises: [...receipt.skipped_exercises] } : {}),
+          },
         };
       })(),
       GARMIN_EXPORT_JOB_MS
     );
+    result = outcome.result;
+    durationSync = outcome.duration;
   } catch (e: any) {
     const message = e?.message ?? String(e);
     log.warn(`[garmin-export] session ${sessionId} failed: ${message}`);
     return { ok: false, error: message };
   }
 
-  // The sets and their receipt are on the ledger. Price the shell with what is left of
-  // the job's budget; an exhausted budget just leaves the price owed for the next pass.
+  // The sets and their receipt are on the ledger. Duration first, then calories: the
+  // calorie PUT was verified to leave duration alone, so a duration PUT that replaced
+  // summary fields cannot wipe a price that has not been sent yet. Either failure is
+  // a warning — the sets already landed.
+  if (result.ok && durationSync) {
+    const activityId = durationSync.activityId;
+    try {
+      const budget = remainingBudgetMs(startedAt);
+      if (budget <= 0) {
+        log.warn(
+          `[garmin-export] session ${sessionId}: duration not set on activity ${activityId}: no time left in the export job`
+        );
+      } else {
+        await withDeadline("duration", durationSync.run(), budget);
+      }
+    } catch (e: any) {
+      log.warn(
+        `[garmin-export] session ${sessionId}: duration not set on activity ${activityId}: ${e?.message ?? e}`
+      );
+    }
+  }
   const owedPrice = pricing as { api: GarminStrengthWriteApi; activityId: string; kcal: number } | null;
   if (result.ok && owedPrice) {
     const budget = remainingBudgetMs(startedAt);

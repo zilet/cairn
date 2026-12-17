@@ -12,11 +12,13 @@ import {
   garminActivityDurationSec,
   isCairnAuthoredName,
 } from "./repo/garmin-authorship.js";
-import { neutralizeCairnShellEnergy } from "./repo/garmin-shell-energy.js";
+import { cairnShellsOn, neutralizeCairnShellEnergy } from "./repo/garmin-shell-energy.js";
+import { extractFitFromZip, parseFitActivity } from "./garminFit.js";
+import { GarminPersonalApiClient } from "./garminPersonalApi.js";
 import { sessionsEligibleForGarminExport } from "./repo/garmin-strength-export.js";
 import { deriveHrModel } from "./repo/hr-model.js";
 import { deriveWearableDirectives } from "./repo/propagation.js";
-import { getGarminCredentials, getSettings, setGarminSyncStatus } from "./repo/settings.js";
+import { getGarminCredentials, getGarminPersonalApiKey, getSettings, setGarminSyncStatus } from "./repo/settings.js";
 import { normalizeGarminLaps, normalizeSplitSummaries } from "./repo/run-structure.js";
 import { localDateISO } from "./repo/shared.js";
 import { log } from "./log.js";
@@ -384,13 +386,23 @@ export function garminActivityInput(a: any): GarminActivityInput {
   };
 }
 
-// Cheap configured-check for the scheduler: saved/env credentials OR previously
-// exported token files. Never touches the network or the garmin-connect package.
+// Cheap configured-check for the scheduler: a Personal API key, saved/env
+// credentials, OR previously exported token files. Never touches the network.
 export function isGarminConfigured(): boolean {
+  if (getGarminPersonalApiKey().configured) return true;
   if (getGarminCredentials().configured) return true;
   return (
     fs.existsSync(path.join(TOKEN_DIR, "oauth1_token.json")) && fs.existsSync(path.join(TOKEN_DIR, "oauth2_token.json"))
   );
+}
+
+function usePersonalApi(): boolean {
+  return !clientFactoryForTests && getGarminPersonalApiKey().configured;
+}
+
+function personalApiClient(): GarminPersonalApiClient {
+  const key = getGarminPersonalApiKey();
+  return new GarminPersonalApiClient({ apiKey: key.apiKey, baseUrl: key.baseUrl, tokenDir: TOKEN_DIR });
 }
 
 export function garminClientCredentials(username: string, password: string, hasTokenFiles: boolean) {
@@ -643,6 +655,23 @@ async function getDisplayName(client: any, activities: any[] = []): Promise<stri
 // Per-activity detail (one bounded call each): the list payload omits the training
 // load and running dynamics. /activity-service/activity/{id} carries both in
 // summaryDTO. Best-effort / null-safe like every other endpoint.
+function activityDetailFromPayload(data: any): {
+  training_load: number | null;
+  avg_ground_contact_ms: number | null;
+  avg_vertical_osc_cm: number | null;
+  avg_vertical_ratio: number | null;
+} | null {
+  const s = data?.summaryDTO ?? data ?? null;
+  if (!s || typeof s !== "object") return null;
+  return {
+    training_load: pickNum(s, ["activityTrainingLoad", "trainingLoad"]),
+    // summaryDTO names these without the avg prefix.
+    avg_ground_contact_ms: pickNum(s, ["avgGroundContactTime", "averageGroundContactTime", "groundContactTime"]),
+    avg_vertical_osc_cm: pickNum(s, ["avgVerticalOscillation", "averageVerticalOscillation", "verticalOscillation"]),
+    avg_vertical_ratio: pickNum(s, ["avgVerticalRatio", "averageVerticalRatio", "verticalRatio"]),
+  };
+}
+
 async function fetchActivityDetail(
   client: any,
   activityId: string | number
@@ -652,16 +681,7 @@ async function fetchActivityDetail(
   avg_vertical_osc_cm: number | null;
   avg_vertical_ratio: number | null;
 } | null> {
-  const data = await rawGet(client, `/activity-service/activity/${activityId}`);
-  const s = data?.summaryDTO ?? data ?? null;
-  if (!s) return null;
-  return {
-    training_load: pickNum(s, ["activityTrainingLoad", "trainingLoad"]),
-    // summaryDTO names these without the avg prefix.
-    avg_ground_contact_ms: pickNum(s, ["avgGroundContactTime", "averageGroundContactTime", "groundContactTime"]),
-    avg_vertical_osc_cm: pickNum(s, ["avgVerticalOscillation", "averageVerticalOscillation", "verticalOscillation"]),
-    avg_vertical_ratio: pickNum(s, ["avgVerticalRatio", "averageVerticalRatio", "verticalRatio"]),
-  };
+  return activityDetailFromPayload(await rawGet(client, `/activity-service/activity/${activityId}`));
 }
 
 // ---- per-day field assemblers (each folds one source into the metric) ----
@@ -794,6 +814,125 @@ export function foldHrv(hrv: any, m: GarminDailyMetricInput) {
   // weekly figure stays in `raw.hrv` for anyone who genuinely wants a week.
   m.hrv_ms = pickNum(sum, ["lastNightAvg"]) ?? m.hrv_ms;
   m.hrv_status = normalizeGarminHrvStatus(pickStr(sum, ["status"])) ?? m.hrv_status;
+}
+
+// Personal API daily summary v2 nests the same day under movement / calories /
+// heartRate / … (live-verified). Resting HR still has to clear the same rest-window
+// guard as the unofficial summary — a daytime minimum is not a night.
+export function foldPersonalDailySummaryV2(item: any, m: GarminDailyMetricInput) {
+  if (!item || typeof item !== "object") return;
+  const steps = item.movement?.steps;
+  const floors = item.movement?.floorsAscended;
+  const calories = item.calories;
+  const hr = item.heartRate;
+  const stress = item.stress;
+  const bb = item.bodyBattery;
+  const resp = item.respiration;
+  const ox = item.pulseOx;
+  const intensity = item.intensityMinutes;
+  const stepCount = asNonNegNum(steps?.value);
+  if (stepCount != null) m.steps = m.steps ?? stepCount;
+  const distance = asNonNegNum(steps?.distanceInMeters);
+  if (distance != null) m.distance_m = distance;
+  const climbed = asNonNegNum(floors?.value);
+  if (climbed != null) m.floors_climbed = climbed;
+  const active = asNonNegNum(calories?.burnedActive);
+  if (active != null) m.active_calories = active;
+  const total = asNonNegNum(calories?.burnedTotal);
+  if (total != null) m.total_calories = total;
+  const resting = asNonNegNum(calories?.burnedResting);
+  if (resting != null) m.bmr_calories = resting;
+  const maxHr = asNonNegNum(hr?.maxValue);
+  if (maxHr != null) m.max_hr = maxHr;
+  const minHr = asNonNegNum(hr?.minValue);
+  if (minHr != null) m.min_hr = minHr;
+  m.resting_hr = m.resting_hr ?? credibleSummaryRestingHr(asNum(hr?.restingValue), m.min_hr ?? null);
+  const stressAvg = asNonNegNum(stress?.avgLevel);
+  if (stressAvg != null) m.stress_avg = stressAvg;
+  const stressMax = asNonNegNum(stress?.maxLevel);
+  if (stressMax != null) m.stress_max = stressMax;
+  const charged = asNonNegNum(bb?.chargedValue);
+  if (charged != null) m.body_battery_charged = charged;
+  const drained = asNonNegNum(bb?.drainedValue);
+  if (drained != null) m.body_battery_drained = drained;
+  const bbMax = asNonNegNum(bb?.maxValue);
+  if (bbMax != null) m.body_battery_max = bbMax;
+  const bbMin = asNonNegNum(bb?.minValue);
+  if (bbMin != null) m.body_battery_min = bbMin;
+  const spo2 = asNonNegNum(ox?.avgValue);
+  if (spo2 != null) m.spo2_avg = spo2;
+  const spo2Min = asNonNegNum(ox?.minValue);
+  if (spo2Min != null) m.spo2_min = spo2Min;
+  const respAvg = asNonNegNum(resp?.avgValue);
+  if (respAvg != null) m.respiration_avg = respAvg;
+  const respMax = asNonNegNum(resp?.maxValue);
+  if (respMax != null) m.respiration_max = respMax;
+  const respMin = asNonNegNum(resp?.minValue);
+  if (respMin != null) m.respiration_min = respMin;
+  const moderate = asNonNegNum(intensity?.moderate);
+  if (moderate != null) m.intensity_min_moderate = moderate;
+  const vigorous = asNonNegNum(intensity?.vigorous);
+  if (vigorous != null) m.intensity_min_vigorous = vigorous;
+  if (m.body_battery_avg == null && m.body_battery_min != null && m.body_battery_max != null) {
+    m.body_battery_avg = round1((m.body_battery_min + m.body_battery_max) / 2);
+  }
+}
+
+/** Flat Personal API sleep (no `dailySleepDTO` wrapper) folds through the same fields. */
+export function foldPersonalDailySleep(sleep: any, m: GarminDailyMetricInput) {
+  if (!sleep || typeof sleep !== "object") return;
+  if (sleep.dailySleepDTO) foldSleep(sleep, m);
+  else foldSleep({ ...sleep, dailySleepDTO: sleep }, m);
+}
+
+export function foldPersonalHrvSummary(sum: any, m: GarminDailyMetricInput) {
+  const row = sum?.hrvSummary ?? sum;
+  if (!row || typeof row !== "object") return;
+  m.hrv_ms = pickNum(row, ["lastNightAvg"]) ?? m.hrv_ms;
+  m.hrv_status = normalizeGarminHrvStatus(pickStr(row, ["status"])) ?? m.hrv_status;
+}
+
+export function foldPersonalWeightRange(weightRange: any, iso: string, m: GarminDailyMetricInput) {
+  if (!weightRange || typeof weightRange !== "object") return;
+  const pools = [
+    ...(Array.isArray(weightRange.dailyWeightSummaries) ? weightRange.dailyWeightSummaries : []),
+    ...(Array.isArray(weightRange.allWeightMetrics) ? weightRange.allWeightMetrics : []),
+  ];
+  const sample = pools.find((row: any) => String(row?.calendarDate ?? "") === iso);
+  if (!sample) return;
+  const grams = asNum(sample.weight);
+  if (grams != null) m.weight_kg = round1(grams / 1000);
+  const fat = asNum(sample.bodyFat);
+  if (fat != null) m.body_fat_pct = fat;
+  const water = asNum(sample.bodyWater);
+  if (water != null) m.body_water_pct = water;
+  const muscleG = asNum(sample.muscleMass);
+  if (muscleG != null) m.muscle_mass_kg = round1(muscleG / 1000);
+  const boneG = asNum(sample.boneMass);
+  if (boneG != null) m.bone_mass_kg = round1(boneG / 1000);
+  const bmi = asNum(sample.bmi);
+  if (bmi != null) m.bmi = bmi;
+  const visceral = asNum(sample.visceralFat);
+  if (visceral != null) m.visceral_fat = visceral;
+}
+
+/** Running zone floors when Garmin sent them, else the account default. */
+export function personalHrZoneFloors(zones: any): number[] | null {
+  const list = Array.isArray(zones) ? zones : [];
+  const running = list.find((row: any) => String(row?.sport ?? "").toUpperCase() === "RUNNING");
+  const fallback = list.find((row: any) => String(row?.sport ?? "").toUpperCase() === "DEFAULT");
+  const row = running ?? fallback ?? null;
+  if (!row) return null;
+  const floors = [1, 2, 3, 4, 5].map((n) => asNum(row[`zone${n}Floor`]));
+  if (floors.some((n) => n == null)) return null;
+  return floors as number[];
+}
+
+function personalList(payload: any, key?: string): any[] {
+  if (Array.isArray(payload)) return payload;
+  if (key && Array.isArray(payload?.[key])) return payload[key];
+  if (Array.isArray(payload?.data)) return payload.data;
+  return [];
 }
 
 function foldReadiness(tr: any, m: GarminDailyMetricInput) {
@@ -1008,6 +1147,105 @@ async function syncDailyMetrics(
   stopIfAbandoned(signal);
   upsertGarminDailyMetrics(metrics, sourceId, { emitEvent: false });
   return rows.length;
+}
+
+function metricByDate(rows: { iso: string; metric: GarminDailyMetricInput }[], iso: string) {
+  return rows.find((row) => row.iso === iso)?.metric ?? null;
+}
+
+async function syncPersonalDailyMetrics(
+  client: GarminPersonalApiClient,
+  sourceId: number,
+  days: number,
+  signal?: AbortSignal
+) {
+  stopIfAbandoned(signal);
+  const dates = Array.from({ length: days }, (_, k) => localDateISO(new Date(Date.now() - (days - 1 - k) * 864e5)));
+  const start = dates[0];
+  const end = dates[dates.length - 1];
+  const rows = dates.map((iso) => ({ iso, metric: { date: iso } as GarminDailyMetricInput }));
+  const quiet = async <T>(label: string, read: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await read();
+    } catch (err) {
+      log.debug(`[garmin] personal ${label} unavailable`, { error: err });
+      return null;
+    }
+  };
+
+  const [summaries, sleep, hrv, weight, maxmet] = await Promise.all([
+    quiet("daily summaries", () => client.getDailySummariesV2(start, end, signal)),
+    quiet("sleep", () => client.getDailySleepSummaries(start, end, signal)),
+    quiet("hrv", () => client.getDailyHrvSummaries(start, end, signal)),
+    quiet("weight", () => client.getWeightRange(start, end, signal)),
+    quiet("vo2", () => client.getDailyVo2Max(start, end, signal)),
+  ]);
+  stopIfAbandoned(signal);
+
+  for (const item of personalList(summaries, "dailySummaries")) {
+    const iso = String(item?.calendarDate ?? "");
+    const metric = metricByDate(rows, iso);
+    if (!metric) continue;
+    foldPersonalDailySummaryV2(item, metric);
+    metric.raw = { ...((metric.raw as any) || {}), summary: item };
+  }
+  for (const item of personalList(sleep)) {
+    const iso = String(item?.calendarDate ?? "");
+    const metric = metricByDate(rows, iso);
+    if (!metric) continue;
+    foldPersonalDailySleep(item, metric);
+    metric.raw = { ...((metric.raw as any) || {}), sleep: item };
+  }
+  // Sleep is the base layer for the unofficial path; v2 summaries are the better
+  // daytime source and must win where both spoke. Re-apply them after sleep.
+  for (const item of personalList(summaries, "dailySummaries")) {
+    const metric = metricByDate(rows, String(item?.calendarDate ?? ""));
+    if (metric) foldPersonalDailySummaryV2(item, metric);
+  }
+  for (const item of personalList(hrv, "hrvSummaries")) {
+    const iso = String(item?.calendarDate ?? "");
+    const metric = metricByDate(rows, iso);
+    if (!metric) continue;
+    foldPersonalHrvSummary(item, metric);
+    metric.raw = { ...((metric.raw as any) || {}), hrv: item };
+  }
+  for (const row of rows) foldPersonalWeightRange(weight, row.iso, row.metric);
+  for (const item of personalList(maxmet)) {
+    const iso = String(item?.generic?.calendarDate ?? item?.cycling?.calendarDate ?? item?.calendarDate ?? "");
+    const metric = metricByDate(rows, iso);
+    if (!metric) continue;
+    const fit = extractGarminFitnessMetrics(item);
+    if (fit.vo2max != null) metric.vo2max = fit.vo2max;
+    if (fit.vo2max_cycling != null) metric.vo2max_cycling = fit.vo2max_cycling;
+  }
+
+  const latest = rows[rows.length - 1];
+  if (latest) {
+    const [age, hr] = await Promise.all([
+      quiet("fitness age", () => client.getFitnessAge(latest.iso, signal)),
+      quiet("heart rate", () => client.getDailyHeartRate(latest.iso, signal)),
+    ]);
+    if (age) {
+      const v = pickNum(age, ["fitnessAge", "biologicalAge", "achievableFitnessAge"]);
+      if (v != null && v >= 10 && v <= 100) latest.metric.fitness_age = Math.round(v);
+    }
+    const weekHr = asNum(hr?.lastSevenDaysAvgRestingHeartRate);
+    if (weekHr != null) latest.metric.hr_7d_avg = weekHr;
+  }
+
+  for (const row of rows) {
+    if (!cairnShellsOn(row.iso).length) continue;
+    stopIfAbandoned(signal);
+    const summary = await quiet(`daily summary ${row.iso}`, () => client.getDailySummary(row.iso, signal));
+    if (!summary) continue;
+    foldCairnShellEnergy(summary, row.metric);
+    row.metric.raw = { ...((row.metric.raw as any) || {}), shellSummary: summary };
+  }
+
+  const metrics = rows.map(({ metric }) => metric).filter((metric) => Object.keys(metric).length > 1);
+  stopIfAbandoned(signal);
+  upsertGarminDailyMetrics(metrics, sourceId, { emitEvent: false });
+  return metrics.length;
 }
 
 export function materialGarminRecoveryTransition(before: any, after: any): string | null {
@@ -1387,16 +1625,75 @@ function withLightDeadline<T>(work: Promise<T>): Promise<T> {
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
 
+async function enrichPersonalActivity(
+  client: GarminPersonalApiClient,
+  activityId: string,
+  flags: { detail: boolean; zones: boolean; laps: boolean; sets: boolean },
+  floors: number[] | null,
+  signal?: AbortSignal
+) {
+  const needFit = flags.zones || flags.laps || flags.sets;
+  const [detailPayload, zip] = await Promise.all([
+    flags.detail
+      ? client.getActivity(activityId, signal).catch((err) => {
+          log.debug("[garmin] personal activity detail unavailable", { activityId, error: err });
+          return null;
+        })
+      : null,
+    needFit
+      ? client.downloadActivityZip(activityId, signal).catch((err) => {
+          log.debug("[garmin] personal activity file unavailable", { activityId, error: err });
+          return null;
+        })
+      : null,
+  ]);
+  let detail = detailPayload ? activityDetailFromPayload(detailPayload) : null;
+  let zones: { zone: number | null; secs: number | null; low_hr: number | null }[] | null = null;
+  let laps: any = null;
+  let sets: any = null;
+  if (zip && Buffer.isBuffer(zip)) {
+    const fitBuf = await extractFitFromZip(zip);
+    if (fitBuf) {
+      const fit = parseFitActivity(fitBuf, flags.zones ? floors : null);
+      if (flags.zones && fit.hrZones?.length) {
+        zones = fit.hrZones.map((z) => ({ zone: z.zoneNumber, secs: z.secsInZone, low_hr: z.zoneLowBoundary }));
+      }
+      if (fit.laps.length && (flags.laps || !garminLapsStored(activityId))) laps = fit.laps;
+      if (flags.sets && fit.exerciseSets?.length) sets = fit.exerciseSets;
+      const merged = {
+        training_load: detail?.training_load ?? null,
+        avg_ground_contact_ms: detail?.avg_ground_contact_ms ?? fit.avg_ground_contact_ms,
+        avg_vertical_osc_cm: detail?.avg_vertical_osc_cm ?? fit.avg_vertical_osc_cm,
+        avg_vertical_ratio: detail?.avg_vertical_ratio ?? fit.avg_vertical_ratio,
+      };
+      if (
+        merged.training_load != null ||
+        merged.avg_ground_contact_ms != null ||
+        merged.avg_vertical_osc_cm != null ||
+        merged.avg_vertical_ratio != null
+      ) {
+        detail = merged;
+      }
+    }
+  }
+  return [detail, zones, laps, sets] as const;
+}
+
 async function runGarminLightCheck(): Promise<GarminLightCheckResult> {
   try {
-    const client = await makeClient();
     let rows: any;
-    try {
-      rows = await withLightDeadline(Promise.resolve(client.getActivities(0, GARMIN_LIGHT_LIST_COUNT)));
-    } finally {
-      // A stale stored token is refreshed by the library inside that call; keep the
-      // refreshed one, or the next check pays the same 401 + two auth calls again.
-      persistRefreshedGarminToken(client);
+    if (usePersonalApi()) {
+      const client = personalApiClient();
+      rows = personalList(await withLightDeadline(client.searchActivities(0, GARMIN_LIGHT_LIST_COUNT)));
+    } else {
+      const client = await makeClient();
+      try {
+        rows = await withLightDeadline(Promise.resolve(client.getActivities(0, GARMIN_LIGHT_LIST_COUNT)));
+      } finally {
+        // A stale stored token is refreshed by the library inside that call; keep the
+        // refreshed one, or the next check pays the same 401 + two auth calls again.
+        persistRefreshedGarminToken(client);
+      }
     }
     const news = garminLightCheckNews(rows || []);
     if (!news) return { checked: true, news: null };
@@ -1434,25 +1731,32 @@ export function requestGarminLightCheck(opts: { minIntervalMs: number }): Promis
 
 async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): Promise<GarminSyncResult> {
   const { days, limit } = window;
+  // A configured Personal API key is the read path. A test's fake client still drives
+  // the unofficial pass, and email/password remains the path for everyone else —
+  // including strength write-back, which this read transport does not perform.
+  const personal = usePersonalApi();
+  const mode = personal ? "personal_api" : "unofficial";
   // Ensures the source row exists (a new one starts "not_configured") WITHOUT stating a
   // connection state: a pass on a healthy connector used to stamp "not_configured" and
   // then "connected" again on every run, two writes that each moved the response
   // freshness key for nothing. The state is stated below once the client is known.
   const source = upsertGarminSource({
     label: garminSourceLabel(),
-    mode: "unofficial",
+    mode,
   }) as any;
   try {
-    const client = await makeClient();
+    const client = personal ? personalApiClient() : await makeClient();
     stopIfAbandoned(signal);
-    upsertGarminSource({ label: source.label, mode: "unofficial", auth_status: "connected" });
+    upsertGarminSource({ label: source.label, mode, auth_status: "connected" });
     const since = isoDaysAgo(days);
     let rows: any;
     try {
-      rows = await client.getActivities(0, limit);
+      rows = personal
+        ? personalList(await (client as GarminPersonalApiClient).searchActivities(0, limit, signal))
+        : await client.getActivities(0, limit);
     } finally {
       // The first call is where a stale stored token gets refreshed: keep it.
-      persistRefreshedGarminToken(client);
+      if (!personal) persistRefreshedGarminToken(client);
     }
     stopIfAbandoned(signal);
     let activities = 0;
@@ -1471,6 +1775,14 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     // is the same batching for the activity side. Flushed once, after the strength
     // reconcile, so the surviving compare reads the pass's FINAL state.
     const defer = newGarminSyncDeferral();
+    let personalFloors: number[] | null = null;
+    if (personal) {
+      try {
+        personalFloors = personalHrZoneFloors(await (client as GarminPersonalApiClient).getHeartRateZones(signal));
+      } catch (err) {
+        log.debug("[garmin] personal heart-rate zones unavailable", { error: err });
+      }
+    }
     for (const row of rows || []) {
       const input = garminActivityInput(row);
       if (input.date && input.date < since) continue;
@@ -1498,12 +1810,20 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
       if (wantsSets) strengthFetches++;
       // The independent calls for one activity go out together (at most three: detail,
       // zones, and laps OR sets); each only fills its own fields of `input`.
-      const [detail, zones, laps, sets] = await Promise.all([
-        wantsDetail ? fetchActivityDetail(client, input.external_id) : null,
-        wantsZones ? fetchHrZones(client, input.external_id) : null,
-        fetchLapsNow ? fetchLaps(client, input.external_id) : null,
-        wantsSets ? fetchExerciseSets(client, input.external_id) : null,
-      ]);
+      const [detail, zones, laps, sets] = personal
+        ? await enrichPersonalActivity(
+            client as GarminPersonalApiClient,
+            String(input.external_id),
+            { detail: wantsDetail, zones: wantsZones, laps: fetchLapsNow, sets: wantsSets },
+            personalFloors,
+            signal
+          )
+        : await Promise.all([
+            wantsDetail ? fetchActivityDetail(client, input.external_id) : null,
+            wantsZones ? fetchHrZones(client, input.external_id) : null,
+            fetchLapsNow ? fetchLaps(client, input.external_id) : null,
+            wantsSets ? fetchExerciseSets(client, input.external_id) : null,
+          ]);
       stopIfAbandoned(signal);
       if (detail) {
         // Fill, never blank: the detail's summaryDTO answered null for running
@@ -1557,9 +1877,12 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
         .catch(() => {});
     }
     const beforeRecovery = window.daily ? getGarminCoachSummary(Math.min(days, 14)) : null;
-    const displayName = window.daily ? await getDisplayName(client, rows || []) : null;
+    const displayName = window.daily && !personal ? await getDisplayName(client, rows || []) : null;
+    const dailyCount = Math.min(days, 14);
     const daily = window.daily
-      ? await syncDailyMetrics(client, source.id, Math.min(days, 14), displayName, signal)
+      ? personal
+        ? await syncPersonalDailyMetrics(client as GarminPersonalApiClient, source.id, dailyCount, signal)
+        : await syncDailyMetrics(client, source.id, dailyCount, displayName, signal)
       : 0;
     // The last await: past this line the pass only writes synchronously, so a pass
     // given up on never stamps its status over a newer one's.
@@ -1579,7 +1902,7 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     }
     upsertGarminSource({
       label: source.label,
-      mode: "unofficial",
+      mode,
       auth_status: "connected",
       last_sync_at: new Date().toISOString(),
     });
@@ -1610,7 +1933,7 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     // line); recording anything now could only overwrite a newer pass's.
     if (signal?.aborted) throw e;
     const msg = e?.message ?? String(e);
-    upsertGarminSource({ label: source.label, mode: "unofficial", auth_status: "failed" });
+    upsertGarminSource({ label: source.label, mode, auth_status: "failed" });
     setGarminSyncStatus(`failed: ${msg}`);
     return { ok: false, source_id: source.id, error: msg };
   }

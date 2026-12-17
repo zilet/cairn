@@ -806,4 +806,17 @@ export const MIGRATIONS_101_150: Migration[] = [
       );
     },
   },
+  {
+    version: 135,
+    name: "settings-garmin-personal-api-key",
+    // Official Garmin Connect Personal API key (read-only). Same sealing pattern as
+    // garmin_password: plaintext column for back-compat, encrypted column when
+    // CAIRN_SETTINGS_SECRET_KEY is set. '' on existing rows = unset. Two-step: also
+    // in db.ts's settings create block.
+    up: (db) => {
+      if (!hasTable(db, "settings")) return;
+      addColumn(db, "settings", "garmin_personal_api_key TEXT DEFAULT ''");
+      addColumn(db, "settings", "garmin_personal_api_key_encrypted TEXT DEFAULT ''");
+    },
+  },
 ];

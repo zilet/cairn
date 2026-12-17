@@ -161,7 +161,13 @@ export function registerOperatorTools(server: McpToolRegistrar) {
       garmin_password: z
         .string()
         .optional()
-        .describe("optional saved Garmin password; overrides GARMIN_PASSWORD when non-empty"),
+        .describe("optional saved Garmin password; overrides GARMIN_PASSWORD when non-empty. Only needed to send strength sessions back."),
+      garmin_personal_api_key: z
+        .string()
+        .optional()
+        .describe(
+          "official read-only Garmin Connect Personal API key (Garmin Connect on the web → Settings → Personal API Key). Preferred for activities, sleep and recovery. Overrides GARMIN_PERSONAL_API_KEY when non-empty."
+        ),
       garmin_export_strength: z
         .boolean()
         .optional()
@@ -191,6 +197,10 @@ export function registerOperatorTools(server: McpToolRegistrar) {
         .boolean()
         .optional()
         .describe("clear the saved Garmin password; env fallback still applies"),
+      clear_garmin_personal_api_key: z
+        .boolean()
+        .optional()
+        .describe("clear the saved Garmin Personal API key; env fallback still applies"),
       research_enabled: z
         .boolean()
         .optional()

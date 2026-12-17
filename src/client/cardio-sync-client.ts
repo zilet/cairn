@@ -5,6 +5,7 @@ type CardioSyncSettings = {
   garmin_credentials_source?: unknown;
   garmin_username?: unknown;
   garmin_password_configured?: unknown;
+  garmin_personal_api_key_configured?: unknown;
   garmin_last_sync_at?: unknown;
   garmin_last_sync_status?: unknown;
   garmin_last_export_attempt_at?: unknown;
@@ -62,7 +63,11 @@ const CARDIO_SLEEP_GAP_WINDOW = 7;
   function garminConfigured(settings: CardioSyncSettings | null | undefined): boolean {
     if (!settings) return false;
     if (settings.garmin_credentials_source && settings.garmin_credentials_source !== "none") return true;
-    return !!(settings.garmin_username || settings.garmin_password_configured);
+    return !!(
+      settings.garmin_username ||
+      settings.garmin_password_configured ||
+      settings.garmin_personal_api_key_configured
+    );
   }
 
   function cardioSyncLine(settings: CardioSyncSettings | null | undefined, opts: CardioSyncOptions = {}): string {

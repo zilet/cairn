@@ -26,11 +26,36 @@ is preserved across later re-syncs. Legacy linked sessions without an authority 
 resolve conservatively: any existing sets make Cairn authoritative because their
 provenance cannot be established safely.
 
+## Personal API (official read path)
+
+A personal Garmin account can sync without a password. In Garmin Connect on the
+web, open Settings → Personal API Key and paste that key into Cairn
+(Settings → Garmin Connect, or `GARMIN_PERSONAL_API_KEY`). The key is read-only.
+Cairn exchanges it for a short-lived bearer and reads activities, the activity
+file (laps, heart-rate time in zone, running dynamics, strength sets), and the
+daily wellness ranges (sleep, HRV, weight, VO2max, fitness age) from
+`https://personal.connectapi.garmin.com`.
+
+```bash
+GARMIN_PERSONAL_API_KEY="..."
+# optional; this is the default
+GARMIN_PERSONAL_API_BASE_URL="https://personal.connectapi.garmin.com"
+```
+
+A saved key overrides the env var. Blank leaves the saved key in place;
+`clear_garmin_personal_api_key` (MCP `set_settings`) clears it. With
+`CAIRN_SETTINGS_SECRET_KEY` set, the key is encrypted at rest the same way as
+the Garmin password. The raw key is never returned by settings.
+
+Email and password stay the path for **strength write-back** (Cairn → Garmin)
+and for anyone who has not created a Personal API key. When a key is configured,
+reads use it (`garmin_sources.mode = personal_api`) and skip the unofficial client.
+
 ## Current Local Connector
 
 The local experimental connector uses the unofficial `garmin-connect` Node package.
 It is intended for self-hosted personal use and pilots where every user explicitly
-provides their own Garmin credentials.
+provides their own Garmin credentials. Strength write-back always uses this path.
 
 Environment:
 
@@ -44,7 +69,7 @@ GARMIN_TOKEN_DIR="/path/to/token-dir"
 You can also enter the Garmin email/password in the PWA Settings tab. Saved
 settings override `GARMIN_USERNAME` / `GARMIN_PASSWORD`; blank secret fields in
 Settings preserve the current saved/env value. For the lowest plaintext exposure,
-prefer env vars. If you use Settings for the password, set a stable
+prefer env vars. If you use Settings for the password or the Personal API key, set a stable
 `CAIRN_SETTINGS_SECRET_KEY` in `.env`; Cairn will store new Settings secrets
 encrypted at rest and will seal older plaintext rows the next time settings or
 Garmin credentials are read. Keep that key backed up: if it is lost, encrypted
@@ -370,8 +395,13 @@ than inventing a second one.
 slots — the watch knows *when* each set happened, which is evidence Cairn does not have
 — and REST periods are left exactly as they were. A timed hold overlays its logged
 duration onto the slot. A mismatch (three logged sets onto an eight-set watch session)
-is REPLACE: one ACTIVE slot per Cairn set, spread across the session span. A positional
-fill of the first N would relabel the wrong lifts.
+is REPLACE: one ACTIVE slot per Cairn set. With more than one set, and a session span
+longer than those ACTIVE slots, REST slots are interleaved in the gaps so ACTIVE and
+REST durations add up to the span — Garmin Connect sums both into moving time, and
+ACTIVE-only slots made a full workout look like ten or fifteen minutes. One set, or a
+span already filled by the ACTIVE slots, stays ACTIVE-only. FILL is unchanged: the
+watch's own REST slots stay as recorded. A positional fill of the first N would
+relabel the wrong lifts.
 
 **Shell calories.** A manual shell has no heart rate, so Garmin would show its 65.534
 placeholder. After the sets land, the exporter prices a shell **Cairn authored** — never
@@ -494,9 +524,12 @@ receipt. The fingerprint is a stable hash of the ordered logged sets and their m
 well — the shell's name IS the session's title and its duration IS the session's
 duration. So a re-finish, a re-sync or a scheduler pass over an unchanged session skips
 before touching the network, while editing one rep, renaming the day or correcting the
-duration re-exports IN PLACE, onto the same activity id. (The re-export rewrites the
-sets; the shell's own name and duration fields on Garmin are only set at CREATE time,
-since there is no verified endpoint for editing them.)
+duration re-exports IN PLACE, onto the same activity id. The re-export rewrites the
+sets. On an existing manual shell it also PUTs
+`{activityId, summaryDTO: {duration}}` so a corrected length replaces the minutes
+stored at create; that PUT is best-effort and a failure never fails the sets export.
+A watch recording's duration is left alone, and a brand-new shell already received
+its duration on the create POST. The activity name is still only set at create.
 
 **Toggle.** You → Your data → Garmin (the Sources screen) → Garmin Connect → "Send finished strength sessions back
 to Garmin" (`settings.garmin_export_strength`, default ON; also settable via MCP
@@ -519,7 +552,8 @@ outcome.
 
 ## Official Garmin API Request
 
-Garmin's Connect Developer Program is the right official path for any shared,
+A single personal account reads through the Personal API key above. Garmin's
+Connect Developer Program is the right official path for any shared,
 team, organization, or commercial deployment. Position the deployment truthfully:
 if it is a private pilot, say that; if it is a wider hosted product, do not
 borrow the private-pilot language below.

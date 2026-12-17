@@ -87,6 +87,7 @@ function settingsWorkingModel(data: SettingsScreenData): SettingsScreenWorkingMo
     gemini_api_key: "",
     garmin_username: settingsSurfaceString(s.garmin_username),
     garmin_password: "",
+    garmin_personal_api_key: "",
     // Defaults ON: a finished Cairn session belongs on the athlete's Garmin history.
     garmin_export_strength: settingsSurfaceBool(s.garmin_export_strength, true),
     coach_day: settingsSurfaceNumber(s.coach_day),

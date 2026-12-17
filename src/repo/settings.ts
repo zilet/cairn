@@ -55,6 +55,7 @@ export interface Settings {
   meal_prefs: string;
   garmin_username: string;
   garmin_password_configured: boolean;
+  garmin_personal_api_key_configured: boolean;
   garmin_credentials_source: "settings" | "env" | "mixed" | "none";
   garmin_last_sync_at: string | null; // UTC ISO of the last completed sync (ok or failed)
   garmin_last_sync_status: string; // short result line: "ok: 12 activities · 14 daily" | "failed: …"
@@ -623,6 +624,8 @@ const SETTINGS_COLUMN_REPAIRS: [string, string][] = [
   ["garmin_username", "TEXT DEFAULT ''"],
   ["garmin_password", "TEXT DEFAULT ''"],
   ["garmin_password_encrypted", "TEXT DEFAULT ''"],
+  ["garmin_personal_api_key", "TEXT DEFAULT ''"],
+  ["garmin_personal_api_key_encrypted", "TEXT DEFAULT ''"],
   ["gemini_api_key", "TEXT DEFAULT ''"],
   ["gemini_api_key_encrypted", "TEXT DEFAULT ''"],
   ["garmin_last_sync_at", "TEXT DEFAULT ''"],
@@ -650,12 +653,13 @@ const SETTINGS_COLUMN_REPAIRS: [string, string][] = [
 ];
 let settingsSchemaChecked = false;
 
-type SettingsSecretField = "garmin_password" | "gemini_api_key";
+type SettingsSecretField = "garmin_password" | "garmin_personal_api_key" | "gemini_api_key";
 
 const SECRET_ENV_KEY = "CAIRN_SETTINGS_SECRET_KEY";
 const SECRET_STORAGE_PREFIX = "enc:v1";
 const SECRET_ENCRYPTED_COLUMNS: Record<SettingsSecretField, string> = {
   garmin_password: "garmin_password_encrypted",
+  garmin_personal_api_key: "garmin_personal_api_key_encrypted",
   gemini_api_key: "gemini_api_key_encrypted",
 };
 
@@ -747,13 +751,22 @@ function sealLegacySettingsSecrets(row: any) {
   if (!settingsEncryptionKey()) return row;
   let changed = false;
   let garminPasswordEncrypted = String(row?.garmin_password_encrypted ?? "");
+  let garminPersonalApiKeyEncrypted = String(row?.garmin_personal_api_key_encrypted ?? "");
   let geminiApiKeyEncrypted = String(row?.gemini_api_key_encrypted ?? "");
   const legacyGarminPassword = String(row?.garmin_password ?? "").trim();
+  const legacyGarminPersonalApiKey = String(row?.garmin_personal_api_key ?? "").trim();
   const legacyGeminiApiKey = String(row?.gemini_api_key ?? "").trim();
   if (legacyGarminPassword) {
     const next = secretStorageFor("garmin_password", legacyGarminPassword);
     if (next.encrypted) {
       garminPasswordEncrypted = next.encrypted;
+      changed = true;
+    }
+  }
+  if (legacyGarminPersonalApiKey) {
+    const next = secretStorageFor("garmin_personal_api_key", legacyGarminPersonalApiKey);
+    if (next.encrypted) {
+      garminPersonalApiKeyEncrypted = next.encrypted;
       changed = true;
     }
   }
@@ -768,10 +781,11 @@ function sealLegacySettingsSecrets(row: any) {
   db.prepare(
     `UPDATE settings
        SET garmin_password = '', garmin_password_encrypted = ?,
+           garmin_personal_api_key = '', garmin_personal_api_key_encrypted = ?,
            gemini_api_key = '', gemini_api_key_encrypted = ?,
            updated_at = datetime('now')
        WHERE id = 1`
-  ).run(garminPasswordEncrypted, geminiApiKeyEncrypted);
+  ).run(garminPasswordEncrypted, garminPersonalApiKeyEncrypted, geminiApiKeyEncrypted);
   return db.prepare(`SELECT * FROM settings WHERE id = 1`).get() as any;
 }
 
@@ -796,6 +810,7 @@ function defaultSettings(): Settings {
     meal_prefs: "", // free-text meal/schedule preferences embedded in meal prompts
     garmin_username: process.env.GARMIN_USERNAME || "",
     garmin_password_configured: !!process.env.GARMIN_PASSWORD,
+    garmin_personal_api_key_configured: !!process.env.GARMIN_PERSONAL_API_KEY,
     garmin_credentials_source: process.env.GARMIN_USERNAME || process.env.GARMIN_PASSWORD ? "env" : "none",
     garmin_last_sync_at: null,
     garmin_last_sync_status: "",
@@ -892,6 +907,9 @@ function rowToSettings(row: any): Settings {
     meal_prefs: row.meal_prefs == null ? "" : String(row.meal_prefs),
     garmin_username: rowGarminUser || envGarminUser,
     garmin_password_configured: !!(rowGarminPass || envGarminPass),
+    garmin_personal_api_key_configured: !!(
+      readStoredSecret(row, "garmin_personal_api_key") || process.env.GARMIN_PERSONAL_API_KEY
+    ),
     garmin_credentials_source: garminSource,
     garmin_last_sync_at: String(row.garmin_last_sync_at ?? "").trim() || null,
     garmin_last_sync_status: row.garmin_last_sync_status == null ? "" : String(row.garmin_last_sync_status),
@@ -1116,16 +1134,21 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
   if (patch.onboarded === false && unitsSource() == null && installHasData()) setAppState(UNITS_SOURCE_KEY, "explicit");
   const raw = db
     .prepare(
-      `SELECT garmin_username, garmin_password, garmin_password_encrypted, gemini_api_key, gemini_api_key_encrypted FROM settings WHERE id = 1`
+      `SELECT garmin_username, garmin_password, garmin_password_encrypted, garmin_personal_api_key, garmin_personal_api_key_encrypted, gemini_api_key, gemini_api_key_encrypted FROM settings WHERE id = 1`
     )
     .get() as any;
   const incomingGarminPassword = patch.garmin_password !== undefined ? String(patch.garmin_password).trim() : undefined;
+  const incomingGarminPersonalApiKey =
+    patch.garmin_personal_api_key !== undefined ? String(patch.garmin_personal_api_key).trim() : undefined;
   const incomingGeminiKey = patch.gemini_api_key !== undefined ? String(patch.gemini_api_key).trim() : undefined;
   const existingGarminPassword = readStoredSecret(raw, "garmin_password");
+  const existingGarminPersonalApiKey = readStoredSecret(raw, "garmin_personal_api_key");
   const existingGeminiApiKey = readStoredSecret(raw, "gemini_api_key");
   let garminPasswordForStatus = existingGarminPassword;
+  let garminPersonalApiKeyForStatus = existingGarminPersonalApiKey;
   let geminiApiKeyForStatus = existingGeminiApiKey;
   let garminPasswordStorage = preservedSecretStorage(raw, "garmin_password");
+  let garminPersonalApiKeyStorage = preservedSecretStorage(raw, "garmin_personal_api_key");
   let geminiApiKeyStorage = preservedSecretStorage(raw, "gemini_api_key");
   if (patch.clear_garmin_password) {
     garminPasswordForStatus = "";
@@ -1133,6 +1156,13 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
   } else if (incomingGarminPassword !== undefined && incomingGarminPassword) {
     garminPasswordForStatus = incomingGarminPassword;
     garminPasswordStorage = secretStorageFor("garmin_password", incomingGarminPassword);
+  }
+  if (patch.clear_garmin_personal_api_key) {
+    garminPersonalApiKeyForStatus = "";
+    garminPersonalApiKeyStorage = secretStorageFor("garmin_personal_api_key", "");
+  } else if (incomingGarminPersonalApiKey !== undefined && incomingGarminPersonalApiKey) {
+    garminPersonalApiKeyForStatus = incomingGarminPersonalApiKey;
+    garminPersonalApiKeyStorage = secretStorageFor("garmin_personal_api_key", incomingGarminPersonalApiKey);
   }
   if (patch.clear_gemini_api_key) {
     geminiApiKeyForStatus = "";
@@ -1171,6 +1201,8 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
         ? String(patch.garmin_username).trim().slice(0, 320)
         : String(raw?.garmin_username ?? ""),
     garmin_password_configured: !!garminPasswordForStatus || cur.garmin_password_configured,
+    garmin_personal_api_key_configured:
+      !!garminPersonalApiKeyForStatus || cur.garmin_personal_api_key_configured,
     garmin_credentials_source: cur.garmin_credentials_source,
     // Sync status is read-only here — recorded by setGarminSyncStatus() and not
     // part of the UPDATE below, so a settings save never clobbers it.
@@ -1250,7 +1282,7 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
   db.prepare(
     `UPDATE settings SET agent_strategy=?, agent_order=?, disabled_agents=?, rr_cursor=?,
        coach_enabled=?, coach_day=?, coach_hour=?, onboarded=?, enrich_enabled=?, proactive_enabled=?, art_enabled=?, art_enabled_at=?, meal_prefs=?,
-       garmin_username=?, garmin_password=?, garmin_password_encrypted=?, gemini_api_key=?, gemini_api_key_encrypted=?,
+       garmin_username=?, garmin_password=?, garmin_password_encrypted=?, garmin_personal_api_key=?, garmin_personal_api_key_encrypted=?, gemini_api_key=?, gemini_api_key_encrypted=?,
        research_enabled=?, bg_ops_enabled=?, agent_routes=?, chat_routing_mode=?, chat_profile_bindings=?, agent_profile_bindings=?, model_class_bindings=?, agent_class_order=?, update_check_enabled=?, lead_mode=?, training_drive=?, garmin_export_strength=?, run_units=?, weight_units=?, meal_plan_auto_draft=?, usage_ping_enabled=?, coach_welcomed=?, chat_context=?, updated_at=datetime('now') WHERE id = 1`
   ).run(
     merged.agent_strategy,
@@ -1269,6 +1301,8 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
     merged.garmin_username,
     garminPasswordStorage.legacy,
     garminPasswordStorage.encrypted,
+    garminPersonalApiKeyStorage.legacy,
+    garminPersonalApiKeyStorage.encrypted,
     geminiApiKeyStorage.legacy,
     geminiApiKeyStorage.encrypted,
     merged.research_enabled ? 1 : 0,
@@ -1325,6 +1359,18 @@ export function getGarminCredentials() {
   const username = String(row?.garmin_username ?? "").trim() || process.env.GARMIN_USERNAME || "";
   const password = readStoredSecret(row, "garmin_password") || process.env.GARMIN_PASSWORD || "";
   return { username, password, configured: !!(username && password) };
+}
+
+/** The official read-only Personal API key. The raw key never appears on `Settings`. */
+export function getGarminPersonalApiKey(): { apiKey: string; configured: boolean; baseUrl: string } {
+  ensureSettingsSchema();
+  let row = db.prepare(`SELECT * FROM settings WHERE id = 1`).get() as any;
+  if (row) row = sealLegacySettingsSecrets(row);
+  const apiKey = readStoredSecret(row, "garmin_personal_api_key") || process.env.GARMIN_PERSONAL_API_KEY || "";
+  const baseUrl = (process.env.GARMIN_PERSONAL_API_BASE_URL || "https://personal.connectapi.garmin.com")
+    .trim()
+    .replace(/\/+$/, "");
+  return { apiKey, configured: !!apiKey, baseUrl };
 }
 
 // Recorded by syncGarmin() (src/garmin.ts) wherever a sync completes — the

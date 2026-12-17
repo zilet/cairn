@@ -37,6 +37,7 @@ class FakeElement {
     this.children = new Map();
     const ids = [
       "garminUsername",
+      "garminPersonalApiKey",
       "garminPassword",
       "garminSyncBtn",
       "garminStatus",

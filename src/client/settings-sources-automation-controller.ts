@@ -52,6 +52,12 @@
         wm.garmin_username = settingsSourcesAutomationInput(event).value;
       }
     );
+    settingsSourcesAutomationRequired<HTMLInputElement>(deps.root, "#garminPersonalApiKey").addEventListener(
+      "input",
+      (event) => {
+        wm.garmin_personal_api_key = settingsSourcesAutomationInput(event).value;
+      }
+    );
     settingsSourcesAutomationRequired<HTMLInputElement>(deps.root, "#garminPassword").addEventListener(
       "input",
       (event) => {

@@ -160,6 +160,7 @@ function renderSettingsBundle(bundle: SettingsScreenBundle): void {
     // password / api-key fields: blank means "leave the configured value intact" — only
     // send a typed value (matches the old per-field placeholder behavior).
     if (wm.gemini_api_key.trim()) body.gemini_api_key = wm.gemini_api_key.trim();
+    if (wm.garmin_personal_api_key.trim()) body.garmin_personal_api_key = wm.garmin_personal_api_key.trim();
     if (wm.garmin_password.trim()) body.garmin_password = wm.garmin_password.trim();
     await api("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     swrInvalidate(SETTINGS_SCREEN_CACHE_KEY);

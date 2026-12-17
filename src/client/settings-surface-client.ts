@@ -170,6 +170,9 @@ function settingsSourcesSliceHtml(options: SettingsSourcesSliceOptions): string 
   const garminPlaceholder = s.garmin_password_configured
     ? `Configured via ${escAttr(s.garmin_credentials_source)}`
     : "Optional: GARMIN_PASSWORD";
+  const personalKeyPlaceholder = s.garmin_personal_api_key_configured
+    ? "Personal API key saved"
+    : "Optional: GARMIN_PERSONAL_API_KEY";
   return `
       <section class="set-group set-group--flush">
         <p class="set-group-sub">Where your recovery and activity data come in. Both are optional and gracefully absent.</p>
@@ -177,6 +180,9 @@ function settingsSourcesSliceHtml(options: SettingsSourcesSliceOptions): string 
         <div class="set-card">
           <div class="set-card-head"><h2 class="set-card-h">Garmin Connect</h2><span class="lbl">runs · sleep · recovery</span></div>
           <div class="syncrow"><div class="syncstatus" id="garminStatus">${options.garminStatusHtml}</div><button id="garminSyncBtn" class="ghostbtn syncbtn">Sync now</button></div>
+          <div class="field"><label>Personal API key</label>
+            <input id="garminPersonalApiKey" type="password" autocomplete="off" placeholder="${personalKeyPlaceholder}">
+            <div class="sess-line" style="color:var(--muted)">Recommended. A read-only key from Garmin Connect on the web: Settings → Personal API Key. Email and password are only needed to send strength sessions back.</div></div>
           <div class="field"><label>Garmin email</label>
             <input id="garminUsername" type="email" autocomplete="username" value="${escAttr(wm.garmin_username)}" placeholder="you@example.com"></div>
           <div class="field"><label>Garmin password</label>
@@ -185,7 +191,7 @@ function settingsSourcesSliceHtml(options: SettingsSourcesSliceOptions): string 
             <span>Send finished strength sessions back to Garmin</span></label>
           ${settingsGarminExportStateHtml(options)}
           <details class="set-more"><summary>How Garmin works here</summary>
-            <div class="sess-line">Once configured, Cairn syncs automatically every ~6 hours. Settings credentials override GARMIN_USERNAME / GARMIN_PASSWORD. Runs, sleep and recovery come in from Garmin; finished strength sessions can go back out.</div>
+            <div class="sess-line">Once configured, Cairn syncs automatically every ~6 hours. A Personal API key is the read path for runs, sleep and recovery. Email and password are what strength write-back uses, and they override GARMIN_USERNAME / GARMIN_PASSWORD.</div>
             <div class="sess-line">When you finish a session here, its exercises and sets are added to that day on Garmin — onto the watch's own recording when there is one, so heart rate and calories stay as they are. A day Garmin already logged itself is left alone.</div>
           </details>
         </div>

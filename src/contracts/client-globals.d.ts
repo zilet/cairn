@@ -853,6 +853,7 @@ declare global {
       SettingsScreenWorkingModel,
       | "garmin_username"
       | "garmin_password"
+      | "garmin_personal_api_key"
       | "garmin_export_strength"
       | "enrich_enabled"
       | "art_enabled"

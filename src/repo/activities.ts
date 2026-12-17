@@ -793,7 +793,7 @@ export function setActivityEnrichStatus(id: number, status: string) {
 
 // ---------- Garmin source data ----------
 export interface GarminSourceInput {
-  mode?: "unofficial" | "official" | "manual";
+  mode?: "unofficial" | "official" | "manual" | "personal_api";
   label?: string | null;
   auth_status?: string | null;
   token_json?: any;
@@ -975,8 +975,8 @@ export function hydrateJson(row: any, key = "raw_json") {
   return { ...row, raw };
 }
 
-function cleanGarminMode(mode: any): "unofficial" | "official" | "manual" {
-  return ["unofficial", "official", "manual"].includes(mode) ? mode : "unofficial";
+function cleanGarminMode(mode: any): "unofficial" | "official" | "manual" | "personal_api" {
+  return ["unofficial", "official", "manual", "personal_api"].includes(mode) ? mode : "unofficial";
 }
 
 // normalizeGarminType (fold an activity type to a coarse run/ride/swim/hike/other

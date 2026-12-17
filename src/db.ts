@@ -1091,6 +1091,8 @@ CREATE TABLE IF NOT EXISTS settings (
   garmin_username TEXT DEFAULT '',            -- optional override for GARMIN_USERNAME
   garmin_password TEXT DEFAULT '',            -- legacy plaintext override for GARMIN_PASSWORD; read for back-compat
   garmin_password_encrypted TEXT DEFAULT '',  -- encrypted override when CAIRN_SETTINGS_SECRET_KEY is set
+  garmin_personal_api_key TEXT DEFAULT '',            -- legacy plaintext override for GARMIN_PERSONAL_API_KEY; read for back-compat
+  garmin_personal_api_key_encrypted TEXT DEFAULT '',  -- encrypted override when CAIRN_SETTINGS_SECRET_KEY is set
   gemini_api_key TEXT DEFAULT '',             -- legacy plaintext override for GEMINI_API_KEY / GOOGLE_AI_KEY; read for back-compat
   gemini_api_key_encrypted TEXT DEFAULT '',   -- encrypted override when CAIRN_SETTINGS_SECRET_KEY is set
   art_enabled_at TEXT DEFAULT '',             -- when art_enabled last flipped on (spend telemetry window)

@@ -176,7 +176,7 @@ test("the payload builder carries the Cairn encodings through untouched", () => 
 
   assert.equal(payload.mode, "replace");
   assert.equal(payload.written, 3);
-  const [bench, assisted, plank] = payload.body.exerciseSets;
+  const [bench, assisted, plank] = payload.body.exerciseSets.filter((slot) => slot.setType === "ACTIVE");
   assert.equal(bench.weight, 45359);
   assert.equal(bench.repetitionCount, 8);
   assert.deepEqual(bench.exercises, [{ category: "BENCH_PRESS", name: "BARBELL_BENCH_PRESS", probability: 100 }]);
@@ -259,7 +259,7 @@ test("FILL only when the watch's ACTIVE slot count matches Cairn's sets", () => 
     existing: { exerciseSets: [active(0), rest(1), active(2), rest(3), active(4), rest(5), active(6)] },
   });
   assert.equal(extra.mode, "replace");
-  assert.equal(extra.body.exerciseSets.length, 3);
+  assert.equal(extra.body.exerciseSets.filter((slot) => slot.setType === "ACTIVE").length, 3);
 });
 
 test("FILL overlays a timed hold's duration, not the watch's slot length", () => {

@@ -46,6 +46,7 @@ test("cardio sync helper detects configured Garmin credentials", () => {
   assert.equal(sync.configured({ garmin_credentials_source: "env" }), true);
   assert.equal(sync.configured({ garmin_username: "athlete" }), true);
   assert.equal(sync.configured({ garmin_password_configured: true }), true);
+  assert.equal(sync.configured({ garmin_personal_api_key_configured: true }), true);
 });
 
 test("cardio sync helper stays silent when Garmin is not configured", () => {
