@@ -911,7 +911,7 @@ function readActivityDetail(request: Extract<CoachReadToolRequest, { tool: "read
               g.avg_power, g.max_power, g.norm_power, g.avg_speed, g.max_speed, g.gap_speed, g.avg_temp,
               g.steps, g.avg_stride_len, g.avg_ground_contact_ms, g.avg_vertical_osc_cm, g.avg_vertical_ratio,
               g.body_battery_delta, g.lap_count, g.hr_zones_json AS zones, g.structure_json AS structure,
-              g.laps_json AS laps,
+              g.laps_json AS laps, g.fit_telemetry_json AS fit_telemetry,
               COALESCE(g.moving_min, g.duration_min, a.duration_min) AS hr_minutes
          FROM activities a LEFT JOIN garmin_activities g ON g.activity_id = a.id
         WHERE a.id = ?
@@ -951,6 +951,12 @@ function readActivityDetail(request: Extract<CoachReadToolRequest, { tool: "read
     });
   }
   let zones: unknown = null;
+  let fitTelemetry: unknown = null;
+  try {
+    fitTelemetry = typeof row.fit_telemetry === "string" ? JSON.parse(row.fit_telemetry) : null;
+  } catch {
+    fitTelemetry = null;
+  }
   try {
     const parsed = typeof row.zones === "string" ? JSON.parse(row.zones) : null;
     zones = Array.isArray(parsed)
@@ -997,6 +1003,7 @@ function readActivityDetail(request: Extract<CoachReadToolRequest, { tool: "read
           ? { effort: personal.effort, hard: personal.hard, easy_ceiling_bpm: model ? easyCeiling(model) : null }
           : null,
         hr_time_in_bands: zones,
+        fit_telemetry: fitTelemetry,
       },
       structure: {
         interval_session: isStructuredIntervalSession(structure),

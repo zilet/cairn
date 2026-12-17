@@ -1690,6 +1690,7 @@ function renderRecentCardioRows(read: any, focus: "chat" | "weekly"): string {
     if (r.personal_effort) facts.push(`their own HR model reads it ${r.personal_effort}`);
     if (r.note) facts.push(`note: ${r.note}`);
     if (r.structure) facts.push(`shape: ${r.structure}`);
+    if (r.telemetry) facts.push(r.telemetry);
     return `- ${when} — ${what}: ${facts.join(" · ") || "no metrics recorded"}`;
   });
   const head = `\nRECENT RUNS & CARDIO (last ${days} days, newest first; what they logged or their watch synced; distance and pace in ${read.units === "mi" ? "miles" : "km"}):\n${lines.join("\n")}\n`;

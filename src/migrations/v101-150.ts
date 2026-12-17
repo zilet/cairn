@@ -819,4 +819,15 @@ export const MIGRATIONS_101_150: Migration[] = [
       addColumn(db, "settings", "garmin_personal_api_key_encrypted TEXT DEFAULT ''");
     },
   },
+  {
+    version: 136,
+    name: "garmin-activity-fit-telemetry",
+    // Session-level .FIT record read (decoupling, drift, normalized power, cadence,
+    // climb) for the coach. NULL on existing rows until the next sync re-reads the
+    // file. Two-step: also in db.ts's garmin_activities create block.
+    up: (db) => {
+      if (!hasTable(db, "garmin_activities")) return;
+      addColumn(db, "garmin_activities", "fit_telemetry_json TEXT");
+    },
+  },
 ];

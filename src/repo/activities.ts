@@ -793,7 +793,7 @@ export function setActivityEnrichStatus(id: number, status: string) {
 
 // ---------- Garmin source data ----------
 export interface GarminSourceInput {
-  mode?: "unofficial" | "official" | "manual" | "personal_api";
+  mode?: "unofficial" | "official" | "manual" | "personal_api" | "hybrid";
   label?: string | null;
   auth_status?: string | null;
   token_json?: any;
@@ -845,6 +845,7 @@ export interface GarminActivityInput {
   body_battery_delta?: number | null;
   structure?: any; // RunStructureSegment[] — serialized to structure_json
   laps?: any; // RunLap[] — serialized to laps_json
+  fit_telemetry?: any; // FitTelemetry — serialized to fit_telemetry_json (migration v136)
   raw?: any;
 }
 
@@ -975,8 +976,8 @@ export function hydrateJson(row: any, key = "raw_json") {
   return { ...row, raw };
 }
 
-function cleanGarminMode(mode: any): "unofficial" | "official" | "manual" | "personal_api" {
-  return ["unofficial", "official", "manual", "personal_api"].includes(mode) ? mode : "unofficial";
+function cleanGarminMode(mode: any): "unofficial" | "official" | "manual" | "personal_api" | "hybrid" {
+  return ["unofficial", "official", "manual", "personal_api", "hybrid"].includes(mode) ? mode : "unofficial";
 }
 
 // normalizeGarminType (fold an activity type to a coarse run/ride/swim/hike/other
@@ -1112,10 +1113,11 @@ const GARMIN_ACTIVITY_MERGE_COLS: Array<[string, keyof GarminActivityInput]> = [
   ["body_battery_delta", "body_battery_delta"],
   ["structure_json", "structure"],
   ["laps_json", "laps"],
+  ["fit_telemetry_json", "fit_telemetry"],
   ["raw_json", "raw"],
 ];
 
-const GARMIN_ACTIVITY_JSON_KEYS = new Set(["hr_zones", "exercise_sets", "structure", "laps", "raw"]);
+const GARMIN_ACTIVITY_JSON_KEYS = new Set(["hr_zones", "exercise_sets", "structure", "laps", "fit_telemetry", "raw"]);
 
 /** Are this activity's laps already stored? (The sync fetches laps once.) */
 export function garminLapsStored(externalId: string): boolean {
@@ -1677,7 +1679,7 @@ export function sleepNightsMissing(
 function hydrateGarminActivity(r: any) {
   if (!r) return r;
   const out = hydrateJson(r) as any;
-  for (const key of ["hr_zones_json", "exercise_sets_json", "structure_json", "laps_json"] as const) {
+  for (const key of ["hr_zones_json", "exercise_sets_json", "structure_json", "laps_json", "fit_telemetry_json"] as const) {
     const field = key.replace(/_json$/, "");
     let v: any = null;
     try {

@@ -397,10 +397,15 @@ export function isGarminConfigured(): boolean {
 }
 
 function usePersonalApi(): boolean {
-  return !clientFactoryForTests && getGarminPersonalApiKey().configured;
+  // A test's unofficial client still drives the legacy pass, even when a Personal
+  // API key happens to be configured in that process.
+  if (clientFactoryForTests) return false;
+  if (personalClientForTests) return true;
+  return getGarminPersonalApiKey().configured;
 }
 
 function personalApiClient(): GarminPersonalApiClient {
+  if (personalClientForTests) return personalClientForTests();
   const key = getGarminPersonalApiKey();
   return new GarminPersonalApiClient({ apiKey: key.apiKey, baseUrl: key.baseUrl, tokenDir: TOKEN_DIR });
 }
@@ -419,6 +424,24 @@ let clientFactoryForTests: (() => Promise<any> | any) | null = null;
 
 export function setGarminClientForTests(factory: (() => Promise<any> | any) | null): void {
   clientFactoryForTests = factory;
+}
+
+/** Replace the Personal API client (tests only). Null restores the real one. */
+let personalClientForTests: (() => GarminPersonalApiClient) | null = null;
+
+export function setGarminPersonalClientForTests(factory: (() => GarminPersonalApiClient) | null): void {
+  personalClientForTests = factory;
+}
+
+/**
+ * Replace the legacy client the hybrid gap-fill uses (tests only). Null restores
+ * `makeClient()`. A throw from this factory is the auth/MFA failure the gap-fill
+ * must swallow.
+ */
+let hybridGapFillForTests: (() => Promise<any> | any) | null = null;
+
+export function setGarminHybridGapFillForTests(factory: (() => Promise<any> | any) | null): void {
+  hybridGapFillForTests = factory;
 }
 
 // ---- Keeping a refreshed token ------------------------------------------------------
@@ -1153,6 +1176,103 @@ function metricByDate(rows: { iso: string; metric: GarminDailyMetricInput }[], i
   return rows.find((row) => row.iso === iso)?.metric ?? null;
 }
 
+/** Proprietary Connect endpoints the Personal API 404s. The gap-fill never outlives this. */
+const GARMIN_GAP_FILL_DEADLINE_MS = 25_000;
+
+function withGapFillDeadline<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error("Garmin proprietary gap-fill timed out")), GARMIN_GAP_FILL_DEADLINE_MS);
+  timer.unref?.();
+  const onAbort = () => ctrl.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) ctrl.abort(signal.reason);
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
+  return new Promise<T>((resolve, reject) => {
+    const fail = () => reject(ctrl.signal.reason ?? new Error("Garmin proprietary gap-fill timed out"));
+    if (ctrl.signal.aborted) fail();
+    else ctrl.signal.addEventListener("abort", fail, { once: true });
+    work.then(resolve, reject);
+  }).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  });
+}
+
+/**
+ * Best-effort fill of the five Garmin-proprietary daily metrics the Personal API does
+ * not serve. Any login, MFA, Cloudflare or timeout failure is logged and swallowed —
+ * the Personal API sync has already read what it can.
+ */
+async function gapFillProprietaryGarminMetrics(
+  rows: { iso: string; metric: GarminDailyMetricInput }[],
+  signal?: AbortSignal
+): Promise<void> {
+  if (!rows.length) return;
+  let legacyClient: any = null;
+  const fill = async () => {
+    legacyClient = hybridGapFillForTests ? await hybridGapFillForTests() : await makeClient();
+    stopIfAbandoned(signal);
+    const displayName = await getDisplayName(legacyClient, []);
+    const recent = rows.slice(-Math.min(rows.length, 3));
+    for (const row of recent) {
+      stopIfAbandoned(signal);
+      const tr = await rawGet(legacyClient, `/metrics-service/metrics/trainingreadiness/${row.iso}`);
+      if (tr) {
+        foldReadiness(tr, row.metric);
+        row.metric.raw = { ...((row.metric.raw as any) || {}), trainingReadiness: tr };
+      }
+    }
+    const latest = rows[rows.length - 1];
+    const [status, racePred, endur, hill] = await Promise.all([
+      rawGet(legacyClient, `/metrics-service/metrics/trainingstatus/aggregated/${latest.iso}`),
+      displayName
+        ? rawGet(legacyClient, `/metrics-service/metrics/racepredictions/latest/${displayName}`)
+        : null,
+      rawGet(legacyClient, `/metrics-service/metrics/endurancescore?calendarDate=${latest.iso}`),
+      rawGet(legacyClient, `/metrics-service/metrics/hillscore?calendarDate=${latest.iso}`),
+    ]);
+    if (status) {
+      const ts = extractTrainingStatus(status);
+      latest.metric.training_status = ts.training_status;
+      latest.metric.acute_load = ts.acute_load;
+      latest.metric.training_load_balance = ts.training_load_balance;
+    }
+    if (displayName && racePred) {
+      const rp = Array.isArray(racePred) ? racePred[racePred.length - 1] : racePred;
+      latest.metric.race_predict_5k_sec = pickNumDeep(rp, ["time5K", "raceTime5K", "fiveK"]);
+      latest.metric.race_predict_10k_sec = pickNumDeep(rp, ["time10K", "raceTime10K", "tenK"]);
+      latest.metric.race_predict_half_sec = pickNumDeep(rp, ["timeHalfMarathon", "raceTimeHalfMarathon", "halfMarathon"]);
+      latest.metric.race_predict_marathon_sec = pickNumDeep(rp, ["timeMarathon", "raceTimeMarathon", "marathon"]);
+    }
+    if (endur) latest.metric.endurance_score = pickNumDeep(endur, ["overallScore", "enduranceScore", "score", "avg"]);
+    if (hill) latest.metric.hill_score = pickNumDeep(hill, ["overallScore", "hillScore", "score", "strengthScore"]);
+    if (SKIN_TEMP_ENABLED) {
+      const skin = await rawGet(
+        legacyClient,
+        `/wellness-service/wellness/daily/skinTemperature?startDate=${latest.iso}&endDate=${latest.iso}`,
+        { quietStatuses: [403, 404, 410] }
+      );
+      if (skin) {
+        latest.metric.skin_temp_dev_c = pickNumDeep(skin, [
+          "avgDeviation",
+          "deviation",
+          "sleepTemperatureDeviation",
+          "temperatureDeviation",
+          "avgDeviationSleep",
+        ]);
+      }
+    }
+  };
+  try {
+    await withGapFillDeadline(fill(), signal);
+  } catch (e: any) {
+    log.warn(`[garmin] proprietary gap-fill skipped: ${e?.message ?? e}`);
+  } finally {
+    persistRefreshedGarminToken(legacyClient);
+  }
+}
+
 async function syncPersonalDailyMetrics(
   client: GarminPersonalApiClient,
   sourceId: number,
@@ -1242,6 +1362,9 @@ async function syncPersonalDailyMetrics(
     row.metric.raw = { ...((row.metric.raw as any) || {}), shellSummary: summary };
   }
 
+  // Legacy login, when it is also configured, fills the proprietary scores the
+  // Personal API does not serve. A failure here never fails the pass.
+  if (getGarminCredentials().configured) await gapFillProprietaryGarminMetrics(rows, signal);
   const metrics = rows.map(({ metric }) => metric).filter((metric) => Object.keys(metric).length > 1);
   stopIfAbandoned(signal);
   upsertGarminDailyMetrics(metrics, sourceId, { emitEvent: false });
@@ -1651,6 +1774,7 @@ async function enrichPersonalActivity(
   let zones: { zone: number | null; secs: number | null; low_hr: number | null }[] | null = null;
   let laps: any = null;
   let sets: any = null;
+  let telemetry: any = null;
   if (zip && Buffer.isBuffer(zip)) {
     const fitBuf = await extractFitFromZip(zip);
     if (fitBuf) {
@@ -1660,6 +1784,7 @@ async function enrichPersonalActivity(
       }
       if (fit.laps.length && (flags.laps || !garminLapsStored(activityId))) laps = fit.laps;
       if (flags.sets && fit.exerciseSets?.length) sets = fit.exerciseSets;
+      if (fit.telemetry) telemetry = fit.telemetry;
       const merged = {
         training_load: detail?.training_load ?? null,
         avg_ground_contact_ms: detail?.avg_ground_contact_ms ?? fit.avg_ground_contact_ms,
@@ -1676,7 +1801,7 @@ async function enrichPersonalActivity(
       }
     }
   }
-  return [detail, zones, laps, sets] as const;
+  return [detail, zones, laps, sets, telemetry] as const;
 }
 
 async function runGarminLightCheck(): Promise<GarminLightCheckResult> {
@@ -1735,19 +1860,23 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
   // the unofficial pass, and email/password remains the path for everyone else —
   // including strength write-back, which this read transport does not perform.
   const personal = usePersonalApi();
-  const mode = personal ? "personal_api" : "unofficial";
+  // Legacy email/password beside a Personal API key is hybrid: official reads stay
+  // primary, and a best-effort gap-fill asks the proprietary endpoints the Personal
+  // API 404s. A test's unofficial client (clientFactoryForTests) never takes this path.
+  const hasLegacy = personal && getGarminCredentials().configured;
+  const sourceMode = personal ? (hasLegacy ? "hybrid" : "personal_api") : "unofficial";
   // Ensures the source row exists (a new one starts "not_configured") WITHOUT stating a
   // connection state: a pass on a healthy connector used to stamp "not_configured" and
   // then "connected" again on every run, two writes that each moved the response
   // freshness key for nothing. The state is stated below once the client is known.
   const source = upsertGarminSource({
     label: garminSourceLabel(),
-    mode,
+    mode: sourceMode,
   }) as any;
   try {
     const client = personal ? personalApiClient() : await makeClient();
     stopIfAbandoned(signal);
-    upsertGarminSource({ label: source.label, mode, auth_status: "connected" });
+    upsertGarminSource({ label: source.label, mode: sourceMode, auth_status: "connected" });
     const since = isoDaysAgo(days);
     let rows: any;
     try {
@@ -1810,7 +1939,7 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
       if (wantsSets) strengthFetches++;
       // The independent calls for one activity go out together (at most three: detail,
       // zones, and laps OR sets); each only fills its own fields of `input`.
-      const [detail, zones, laps, sets] = personal
+      const [detail, zones, laps, sets, telemetry] = personal
         ? await enrichPersonalActivity(
             client as GarminPersonalApiClient,
             String(input.external_id),
@@ -1818,12 +1947,15 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
             personalFloors,
             signal
           )
-        : await Promise.all([
-            wantsDetail ? fetchActivityDetail(client, input.external_id) : null,
-            wantsZones ? fetchHrZones(client, input.external_id) : null,
-            fetchLapsNow ? fetchLaps(client, input.external_id) : null,
-            wantsSets ? fetchExerciseSets(client, input.external_id) : null,
-          ]);
+        : [
+            ...(await Promise.all([
+              wantsDetail ? fetchActivityDetail(client, input.external_id) : null,
+              wantsZones ? fetchHrZones(client, input.external_id) : null,
+              fetchLapsNow ? fetchLaps(client, input.external_id) : null,
+              wantsSets ? fetchExerciseSets(client, input.external_id) : null,
+            ])),
+            null,
+          ];
       stopIfAbandoned(signal);
       if (detail) {
         // Fill, never blank: the detail's summaryDTO answered null for running
@@ -1837,6 +1969,7 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
       if (zones) input.hr_zones = zones;
       if (laps) input.laps = laps;
       if (sets) input.exercise_sets = sets;
+      if (telemetry) input.fit_telemetry = telemetry;
       const saved = upsertGarminActivity(input, source.id, { defer }) as any;
       if (strength && saved?.id) strengthIds.push(saved.id);
       if (!strength && saved?.id && /run/i.test(String(saved.type ?? input.type ?? ""))) runIds.push(Number(saved.id));
@@ -1902,7 +2035,7 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     }
     upsertGarminSource({
       label: source.label,
-      mode,
+      mode: sourceMode,
       auth_status: "connected",
       last_sync_at: new Date().toISOString(),
     });
@@ -1933,7 +2066,7 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     // line); recording anything now could only overwrite a newer pass's.
     if (signal?.aborted) throw e;
     const msg = e?.message ?? String(e);
-    upsertGarminSource({ label: source.label, mode, auth_status: "failed" });
+    upsertGarminSource({ label: source.label, mode: sourceMode, auth_status: "failed" });
     setGarminSyncStatus(`failed: ${msg}`);
     return { ok: false, source_id: source.id, error: msg };
   }

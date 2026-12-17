@@ -88,7 +88,12 @@ function writeDiskBearer(file: string, key: string, entry: CachedBearer): void {
   parsed.entries[key] = entry;
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    /* a volume that rejects chmod still got the mkdir mode */
+  }
+  const tmp = path.join(dir, `.personal-api-bearer-token.${process.pid}.tmp`);
   fs.writeFileSync(tmp, JSON.stringify(parsed), { mode: 0o600 });
   fs.chmodSync(tmp, 0o600);
   fs.renameSync(tmp, file);

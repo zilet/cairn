@@ -35,6 +35,8 @@ type SettingsScreenWorkingModel = {
   garmin_username: string;
   garmin_password: string;
   garmin_personal_api_key: string;
+  clear_garmin_password?: boolean;
+  clear_garmin_personal_api_key?: boolean;
   garmin_export_strength: boolean;
   coach_day: number;
   coach_hour: number;
@@ -72,6 +74,8 @@ type SettingsScreenPersistBody = {
   gemini_api_key?: string;
   garmin_password?: string;
   garmin_personal_api_key?: string;
+  clear_garmin_password?: boolean;
+  clear_garmin_personal_api_key?: boolean;
 };
 
 type SettingsScreenAgentInfo = {

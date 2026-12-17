@@ -146,7 +146,7 @@ export const COACH_READ_TOOL_CATALOG: Readonly<Record<CoachReadToolName, CoachRe
   read_activity_detail: {
     name: "read_activity_detail",
     description:
-      "ONE run or cardio activity in full, by its activity_id (from the RECENT RUNS lines or read_training_window): every lap with its time, distance, pace, grade-adjusted pace, average/max heart rate, climb and cadence; the workout's segments (warm-up, work bouts, recoveries, walking); time in each heart-rate band; running form (ground contact, vertical oscillation/ratio, stride); power, temperature, Body Battery change, the athlete's stated effort and their own HR model's read. Use it when a question turns on how a run went inside — the reps of an interval day, a fade, a hill — not for every run. No second-by-second stream or GPS track exists. found:false when the id is not an activity.",
+      "ONE run or cardio activity in full, by its activity_id (from the RECENT RUNS lines or read_training_window): every lap with its time, distance, pace, grade-adjusted pace, average/max heart rate, climb and cadence; the workout's segments (warm-up, work bouts, recoveries, walking); time in each heart-rate band; running form (ground contact, vertical oscillation/ratio, stride); power, temperature, Body Battery change, the athlete's stated effort and their own HR model's read; and fit_telemetry from the activity file when it was read (aerobic decoupling, heart-rate drift, pace fade, normalized power). Use it when a question turns on how a run went inside — the reps of an interval day, a fade, a hill — not for every run. No second-by-second stream or GPS track exists. found:false when the id is not an activity.",
     effect: "read",
     launches_agent: false,
     exposes_sensitive_raw_data: false,

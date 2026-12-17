@@ -73,6 +73,8 @@ export interface RecentCardioRow {
    * pace on a hilly run, each work rep (run-structure.ts `structureNote`). Null on a
    * plain run with nothing beyond its summary. */
   structure: string | null;
+  /** A short .FIT cue (drift, negative split, normalized power) when the file was read. */
+  telemetry: string | null;
   source: string | null;
 }
 
@@ -114,6 +116,30 @@ function formatPace(km: number | null, minutes: number | null, units: "km" | "mi
   return `${whole}:${String(seconds).padStart(2, "0")}/${units}`;
 }
 
+function signedTenth(value: number): string {
+  const text = (Math.round(value * 10) / 10).toFixed(1);
+  return value > 0 ? `+${text}` : text;
+}
+
+/** One compact cue for the recent-run line. The full object stays on read_activity_detail. */
+function fitTelemetryCue(raw: unknown): string | null {
+  let parsed: any = null;
+  try {
+    parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const bits: string[] = [];
+  const drift = Number(parsed.aerobic_decoupling_pct);
+  if (Number.isFinite(drift)) bits.push(`drift ${signedTenth(drift)}%`);
+  const fade = Number(parsed.pace_fade_pct);
+  if (Number.isFinite(fade) && fade < 0) bits.push(`neg split ${signedTenth(fade)}%`);
+  const np = Number(parsed.normalized_power_w);
+  if (Number.isFinite(np)) bits.push(`NP ${Math.round(np)}W`);
+  return bits.length ? bits.join(", ") : null;
+}
+
 function runUnits(): "km" | "mi" {
   try {
     return athleteUnits().distance;
@@ -137,6 +163,7 @@ export function recentCardioRead(asOf: string = localDateISO(), days: number = R
               g.start_time AS g_start, g.name AS g_name, g.avg_hr, g.max_hr, g.calories AS g_kcal,
               COALESCE(g.moving_min, g.duration_min, a.duration_min) AS hr_minutes,
               g.hr_zones_json AS zones, g.structure_json AS structure, g.laps_json AS laps,
+              g.fit_telemetry_json AS fit_telemetry,
               g.gap_speed AS gap_speed, g.ascent_m AS g_ascent
          FROM activities a
          LEFT JOIN garmin_activities g ON g.activity_id = a.id
@@ -198,6 +225,7 @@ export function recentCardioRead(asOf: string = localDateISO(), days: number = R
       // athlete's words and ride along.
       note: !synced && r.notes ? clipText(r.notes, 160) : null,
       structure: structureNote(r.structure, r.laps, units, { gap_speed: num(r.gap_speed), ascent_m: num(r.g_ascent) }),
+      telemetry: fitTelemetryCue(r.fit_telemetry),
       source: r.source ?? null,
     });
     if (rows.length >= RECENT_CARDIO_MAX_ROWS) break;

@@ -573,6 +573,7 @@ CREATE TABLE IF NOT EXISTS garmin_activities (
   body_battery_delta REAL,    -- Body Battery change across the activity
   structure_json TEXT,        -- [{kind,bouts,secs,meters,ascent_m,descent_m,avg_speed}] warm-up/work/recovery/walk segments
   laps_json TEXT,             -- [{n,kind,secs,meters,avg_hr,max_hr,avg_speed,gap_speed,ascent_m,descent_m,cadence,avg_power}]
+  fit_telemetry_json TEXT,    -- session .FIT read (migration v136): decoupling, drift, NP, cadence, climb
   session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL, -- reconciled Cairn session (strength activities)
   raw_json TEXT,
   created_at TEXT DEFAULT (datetime('now')),

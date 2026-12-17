@@ -56,6 +56,10 @@ export interface Settings {
   garmin_username: string;
   garmin_password_configured: boolean;
   garmin_personal_api_key_configured: boolean;
+  /** How Garmin is connected right now, from which secrets are actually configured. */
+  garmin_mode: "hybrid" | "personal_api" | "unofficial" | "none";
+  /** True when CAIRN_SETTINGS_SECRET_KEY is set, so saved secrets use AES-256-GCM. */
+  secrets_encrypted_at_rest: boolean;
   garmin_credentials_source: "settings" | "env" | "mixed" | "none";
   garmin_last_sync_at: string | null; // UTC ISO of the last completed sync (ok or failed)
   garmin_last_sync_status: string; // short result line: "ok: 12 activities · 14 daily" | "failed: …"
@@ -663,6 +667,17 @@ const SECRET_ENCRYPTED_COLUMNS: Record<SettingsSecretField, string> = {
   gemini_api_key: "gemini_api_key_encrypted",
 };
 
+function secretsEncryptedAtRest(): boolean {
+  return settingsEncryptionKey() != null;
+}
+
+function garminModeOf(personal: boolean, legacy: boolean): Settings["garmin_mode"] {
+  if (personal && legacy) return "hybrid";
+  if (personal) return "personal_api";
+  if (legacy) return "unofficial";
+  return "none";
+}
+
 function settingsEncryptionKey(): Buffer | null {
   const raw = String(process.env[SECRET_ENV_KEY] ?? "").trim();
   if (!raw) return null;
@@ -811,6 +826,11 @@ function defaultSettings(): Settings {
     garmin_username: process.env.GARMIN_USERNAME || "",
     garmin_password_configured: !!process.env.GARMIN_PASSWORD,
     garmin_personal_api_key_configured: !!process.env.GARMIN_PERSONAL_API_KEY,
+    garmin_mode: garminModeOf(
+      !!process.env.GARMIN_PERSONAL_API_KEY,
+      !!(process.env.GARMIN_USERNAME && process.env.GARMIN_PASSWORD)
+    ),
+    secrets_encrypted_at_rest: secretsEncryptedAtRest(),
     garmin_credentials_source: process.env.GARMIN_USERNAME || process.env.GARMIN_PASSWORD ? "env" : "none",
     garmin_last_sync_at: null,
     garmin_last_sync_status: "",
@@ -910,6 +930,11 @@ function rowToSettings(row: any): Settings {
     garmin_personal_api_key_configured: !!(
       readStoredSecret(row, "garmin_personal_api_key") || process.env.GARMIN_PERSONAL_API_KEY
     ),
+    garmin_mode: garminModeOf(
+      !!(readStoredSecret(row, "garmin_personal_api_key") || process.env.GARMIN_PERSONAL_API_KEY),
+      !!((rowGarminUser || envGarminUser) && (rowGarminPass || envGarminPass))
+    ),
+    secrets_encrypted_at_rest: secretsEncryptedAtRest(),
     garmin_credentials_source: garminSource,
     garmin_last_sync_at: String(row.garmin_last_sync_at ?? "").trim() || null,
     garmin_last_sync_status: row.garmin_last_sync_status == null ? "" : String(row.garmin_last_sync_status),
@@ -1203,6 +1228,16 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
     garmin_password_configured: !!garminPasswordForStatus || cur.garmin_password_configured,
     garmin_personal_api_key_configured:
       !!garminPersonalApiKeyForStatus || cur.garmin_personal_api_key_configured,
+    garmin_mode: garminModeOf(
+      !!(garminPersonalApiKeyForStatus || process.env.GARMIN_PERSONAL_API_KEY),
+      !!(
+        (patch.garmin_username !== undefined
+          ? String(patch.garmin_username).trim()
+          : String(raw?.garmin_username ?? "").trim() || process.env.GARMIN_USERNAME) &&
+        (garminPasswordForStatus || process.env.GARMIN_PASSWORD)
+      )
+    ),
+    secrets_encrypted_at_rest: secretsEncryptedAtRest(),
     garmin_credentials_source: cur.garmin_credentials_source,
     // Sync status is read-only here — recorded by setGarminSyncStatus() and not
     // part of the UPDATE below, so a settings save never clobbers it.

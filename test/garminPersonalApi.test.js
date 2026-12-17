@@ -10,6 +10,11 @@ import { db, repo } from "./_seed.js";
 import { GarminPersonalApiClient } from "../dist/garminPersonalApi.js";
 import { extractFitFromZip, parseFitActivity } from "../dist/garminFit.js";
 import {
+  setGarminHybridGapFillForTests,
+  setGarminPersonalClientForTests,
+  syncGarmin,
+} from "../dist/garmin.js";
+import {
   foldPersonalDailySleep,
   foldPersonalDailySummaryV2,
   foldPersonalHrvSummary,
@@ -20,12 +25,18 @@ const savedEnv = {
   key: process.env.CAIRN_SETTINGS_SECRET_KEY,
   api: process.env.GARMIN_PERSONAL_API_KEY,
   base: process.env.GARMIN_PERSONAL_API_BASE_URL,
+  user: process.env.GARMIN_USERNAME,
+  pass: process.env.GARMIN_PASSWORD,
 };
 
 afterEach(() => {
   restore("CAIRN_SETTINGS_SECRET_KEY", savedEnv.key);
   restore("GARMIN_PERSONAL_API_KEY", savedEnv.api);
   restore("GARMIN_PERSONAL_API_BASE_URL", savedEnv.base);
+  restore("GARMIN_USERNAME", savedEnv.user);
+  restore("GARMIN_PASSWORD", savedEnv.pass);
+  setGarminPersonalClientForTests(null);
+  setGarminHybridGapFillForTests(null);
 });
 
 function restore(name, value) {
@@ -336,6 +347,7 @@ test("parseFitActivity reads laps, heart-rate zones and an active strength set",
   assert.equal(parsed.exerciseSets[0].duration_sec, 45);
   assert.equal(parsed.exerciseSets[0].set_type, "ACTIVE");
   assert.equal(parsed.exerciseSets[0].category, "0");
+  assert.equal(parsed.telemetry, null);
 
   assert.deepEqual(parseFitActivity(Buffer.from("not a fit file")).laps, []);
   assert.equal(await extractFitFromZip(fit), fit);
@@ -380,4 +392,193 @@ test("a saved Personal API key is encrypted, cleared, and never returned on sett
   process.env.GARMIN_PERSONAL_API_KEY = "from-env";
   assert.equal(repo.getGarminPersonalApiKey().apiKey, "from-env");
   assert.equal(repo.getGarminPersonalApiKey().configured, true);
+});
+
+function personalStub() {
+  const empty = async () => [];
+  return {
+    searchActivities: empty,
+    getHeartRateZones: async () => [],
+    getDailySummariesV2: empty,
+    getDailySleepSummaries: empty,
+    getDailyHrvSummaries: empty,
+    getWeightRange: empty,
+    getDailyVo2Max: empty,
+    getFitnessAge: async () => null,
+    getDailyHeartRate: async () => null,
+    getDailySummary: async () => null,
+    getActivity: async () => null,
+    downloadActivityZip: async () => null,
+  };
+}
+
+function gapFillClient() {
+  return {
+    getUserProfile: async () => ({ displayName: "runner-1" }),
+    get: async (url) => {
+      const path = String(url);
+      if (path.includes("/trainingreadiness/")) return [{ score: 81 }];
+      if (path.includes("/trainingstatus/aggregated/")) {
+        return {
+          mostRecentTrainingStatus: {
+            latestTrainingStatusData: {
+              dev: { trainingStatusFeedbackPhrase: "PRODUCTIVE", acuteTrainingLoad: 420 },
+            },
+          },
+          mostRecentTrainingLoadBalance: {
+            metricsTrainingLoadBalanceDTOMap: { dev: { trainingBalanceFeedbackPhrase: "BALANCED" } },
+          },
+        };
+      }
+      if (path.includes("/racepredictions/")) {
+        return { time5K: 1230, time10K: 2560, timeHalfMarathon: 5600, timeMarathon: 12000 };
+      }
+      if (path.includes("/endurancescore")) return { overallScore: 6200 };
+      if (path.includes("/hillscore")) return { overallScore: 48 };
+      return null;
+    },
+  };
+}
+
+function silenceGarminEnv() {
+  delete process.env.GARMIN_PERSONAL_API_KEY;
+  delete process.env.GARMIN_USERNAME;
+  delete process.env.GARMIN_PASSWORD;
+}
+
+test("hybrid mode gap-fills proprietary scores and survives a legacy auth failure", async () => {
+  silenceGarminEnv();
+  db.prepare("DELETE FROM settings WHERE id = 1").run();
+  repo.setSettings({
+    garmin_username: "athlete@example.com",
+    garmin_password: "secret",
+    garmin_personal_api_key: "personal-key",
+  });
+  setGarminPersonalClientForTests(() => personalStub());
+  setGarminHybridGapFillForTests(() => gapFillClient());
+  const filled = await syncGarmin({ days: 3, limit: 5 });
+  assert.equal(filled.ok, true);
+  assert.equal(db.prepare(`SELECT mode FROM garmin_sources ORDER BY id DESC LIMIT 1`).get().mode, "hybrid");
+  const metrics = db.prepare(`SELECT * FROM garmin_daily_metrics ORDER BY date DESC`).all();
+  assert.equal(metrics.length, 3);
+  assert.equal(metrics.filter((row) => row.training_readiness === 81).length, 3);
+  assert.equal(metrics[0].training_status, "PRODUCTIVE");
+  assert.equal(metrics[0].acute_load, 420);
+  assert.equal(metrics[0].training_load_balance, "BALANCED");
+  assert.equal(metrics[0].race_predict_5k_sec, 1230);
+  assert.equal(metrics[0].race_predict_10k_sec, 2560);
+  assert.equal(metrics[0].race_predict_half_sec, 5600);
+  assert.equal(metrics[0].race_predict_marathon_sec, 12000);
+  assert.equal(metrics[0].endurance_score, 6200);
+  assert.equal(metrics[0].hill_score, 48);
+
+  setGarminHybridGapFillForTests(async () => {
+    throw new Error("Garmin MFA required");
+  });
+  const survived = await syncGarmin({ days: 3, limit: 5 });
+  assert.equal(survived.ok, true);
+  assert.equal(db.prepare(`SELECT mode FROM garmin_sources ORDER BY id DESC LIMIT 1`).get().mode, "hybrid");
+});
+
+test("a 30-minute .FIT record stream reports drift, heart rate, fade, power and climb", () => {
+  const records = [
+    definition(0, 20, [
+      [253, 4, 6],
+      [3, 1, 2],
+      [4, 1, 2],
+      [6, 2, 4],
+      [7, 2, 4],
+      [2, 2, 4],
+    ]),
+  ];
+  for (let i = 0; i <= 180; i++) {
+    const secondHalf = i * 10 > 900;
+    const hr = secondHalf ? 145 : 130;
+    const speed = secondHalf ? 2700 : 3000;
+    const altitude = Math.round((100 + i * 0.5 + 500) * 5);
+    records.push(
+      Buffer.concat([
+        Buffer.from([0x00]),
+        le32(1_700_000_000 + i * 10),
+        Buffer.from([hr, 80]),
+        le16(speed),
+        le16(200),
+        le16(altitude),
+      ])
+    );
+  }
+  const parsed = parseFitActivity(fitFile(records));
+  const telemetry = parsed.telemetry;
+  assert.ok(telemetry);
+  assert.equal(telemetry.duration_sec, 1800);
+  assert.equal(telemetry.samples, 181);
+  assert.equal(telemetry.hr_first_half, 130);
+  assert.equal(telemetry.hr_second_half, 145);
+  assert.equal(telemetry.hr_drift_bpm, 15);
+  assert.equal(telemetry.pace_fade_pct, 10);
+  assert.equal(telemetry.normalized_power_w, 200);
+  assert.equal(telemetry.ascent_m, 90);
+  assert.ok(telemetry.aerobic_decoupling_pct > 9 && telemetry.aerobic_decoupling_pct < 12);
+  assert.equal(telemetry.cadence_avg_spm, 160);
+  assert.equal(telemetry.cadence_cv_pct, 0);
+});
+
+test("garmin_mode follows which secrets are saved, and encryption is reported", () => {
+  silenceGarminEnv();
+  delete process.env.CAIRN_SETTINGS_SECRET_KEY;
+  db.prepare("DELETE FROM settings WHERE id = 1").run();
+  assert.equal(repo.getSettings().garmin_mode, "none");
+  assert.equal(repo.getSettings().secrets_encrypted_at_rest, false);
+
+  process.env.CAIRN_SETTINGS_SECRET_KEY = "0".repeat(64);
+  repo.setSettings({ garmin_personal_api_key: "personal-key" });
+  assert.equal(repo.getSettings().garmin_mode, "personal_api");
+  assert.equal(repo.getSettings().secrets_encrypted_at_rest, true);
+
+  repo.setSettings({ garmin_username: "athlete@example.com", garmin_password: "secret" });
+  const hybrid = repo.getSettings();
+  assert.equal(hybrid.garmin_mode, "hybrid");
+  const raw = db
+    .prepare(
+      `SELECT garmin_password, garmin_password_encrypted, garmin_personal_api_key, garmin_personal_api_key_encrypted
+         FROM settings WHERE id = 1`
+    )
+    .get();
+  assert.equal(raw.garmin_password, "");
+  assert.equal(raw.garmin_personal_api_key, "");
+  assert.match(raw.garmin_password_encrypted, /^enc:v1:/);
+  assert.match(raw.garmin_personal_api_key_encrypted, /^enc:v1:/);
+  assert.equal(repo.getGarminCredentials().password, "secret");
+  assert.equal(repo.getGarminPersonalApiKey().apiKey, "personal-key");
+
+  repo.setSettings({ clear_garmin_personal_api_key: true });
+  assert.equal(repo.getSettings().garmin_mode, "unofficial");
+});
+
+test("bearer token cache is an atomic owner-only write", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "garmin-personal-"));
+  fs.chmodSync(dir, 0o755);
+  const exp = Math.floor(Date.now() / 1000) + 48 * 3600;
+  const token = jwt(exp);
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith("/personal-api-key/token")) return new Response(token, { status: 200 });
+    return jsonResponse({ ok: true });
+  };
+  const client = new GarminPersonalApiClient({
+    apiKey: "atomic-key",
+    baseUrl: "https://personal.example.test",
+    tokenDir: dir,
+    fetchImpl,
+  });
+  await client.getHeartRateZones();
+  const file = path.join(dir, "personal-api-bearer-token.json");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(
+    fs.readdirSync(dir).some((name) => name.endsWith(".tmp")),
+    false
+  );
+  const cached = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(Object.values(cached.entries)[0].token, token);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

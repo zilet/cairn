@@ -43,13 +43,41 @@ GARMIN_PERSONAL_API_BASE_URL="https://personal.connectapi.garmin.com"
 ```
 
 A saved key overrides the env var. Blank leaves the saved key in place;
-`clear_garmin_personal_api_key` (MCP `set_settings`) clears it. With
-`CAIRN_SETTINGS_SECRET_KEY` set, the key is encrypted at rest the same way as
-the Garmin password. The raw key is never returned by settings.
+`clear_garmin_personal_api_key` (MCP `set_settings`, or **Clear saved key** in
+Settings) clears it. With `CAIRN_SETTINGS_SECRET_KEY` set, the key is encrypted
+at rest the same way as the Garmin password (AES-256-GCM, `enc:v1`). The raw
+key is never returned by settings. `getSettings().secrets_encrypted_at_rest`
+is true only while that env key is configured; the Settings screen says so.
 
 Email and password stay the path for **strength write-back** (Cairn → Garmin)
-and for anyone who has not created a Personal API key. When a key is configured,
-reads use it (`garmin_sources.mode = personal_api`) and skip the unofficial client.
+and for anyone who has not created a Personal API key. When a key is configured
+and no legacy login is, reads use it (`garmin_sources.mode = personal_api`) and
+skip the unofficial client.
+
+### Hybrid mode
+
+When a Personal API key **and** a Garmin email/password are both configured,
+the source mode is `hybrid` (`getSettings().garmin_mode` reports the same:
+`hybrid`, `personal_api`, `unofficial`, or `none`).
+
+The Personal API stays the primary read: activities, the activity `.FIT` file,
+and the daily wellness ranges. Immediately before those daily rows are saved, a
+best-effort gap-fill logs in with the legacy connector and asks only for the
+proprietary endpoints the Personal API 404s:
+
+- training readiness, for the most recent three days in the window
+- training status, acute load, and training-load balance
+- race predictions (5K, 10K, half, marathon)
+- endurance score and hill score
+- skin-temperature deviation, only when `GARMIN_SKIN_TEMP_ENABLED` is set
+
+That helper has a 25-second deadline. A login, MFA, Cloudflare, or timeout
+failure is logged and dropped. It never fails the Personal API sync and never
+blocks strength write-back, which still uses the unofficial connector on its
+own. The bearer cache for the Personal API is written atomically
+(`.personal-api-bearer-token.<pid>.tmp`, mode `0600`, then renamed) under a
+`0700` token directory, so a crash mid-write cannot leave a half token, and
+the file stays owner-only inside the container.
 
 ## Current Local Connector
 
@@ -68,12 +96,18 @@ GARMIN_TOKEN_DIR="/path/to/token-dir"
 
 You can also enter the Garmin email/password in the PWA Settings tab. Saved
 settings override `GARMIN_USERNAME` / `GARMIN_PASSWORD`; blank secret fields in
-Settings preserve the current saved/env value. For the lowest plaintext exposure,
-prefer env vars. If you use Settings for the password or the Personal API key, set a stable
-`CAIRN_SETTINGS_SECRET_KEY` in `.env`; Cairn will store new Settings secrets
-encrypted at rest and will seal older plaintext rows the next time settings or
-Garmin credentials are read. Keep that key backed up: if it is lost, encrypted
-Settings secrets must be re-entered.
+Settings preserve the current saved/env value. **Clear saved key** and **Clear
+saved password** send `clear_garmin_personal_api_key` / `clear_garmin_password`
+on the next settings save, so a credential can be rotated or removed without
+editing the database. For the lowest plaintext exposure, prefer env vars. If
+you use Settings for the password or the Personal API key, set a stable
+`CAIRN_SETTINGS_SECRET_KEY` in the container environment (64 hex characters, or
+any string — Cairn hashes it to an AES-256 key). Cairn stores new Settings
+secrets encrypted at rest and seals older plaintext rows the next time settings
+or Garmin credentials are read. The Garmin password and the Personal API key
+use that same seal. Keep the key backed up: if it is lost, encrypted Settings
+secrets must be re-entered. Without it, Settings says so and stores the
+secrets as they were typed.
 
 Manual sync:
 
@@ -281,9 +315,29 @@ What reads it:
   the same note per activity.
 - The **`read_activity_detail`** coach read (`src/brain/read-tools.ts`) returns one
   activity in full — every lap, the segments, HR time in bands, running form, power,
-  Body Battery change, stated effort and the personal HR model's read — so chat, the
-  day read and conferences can look inside a run only when a question turns on it.
+  Body Battery change, stated effort, the personal HR model's read, and
+  `fit_telemetry` when the activity file was parsed — so chat, the day read and
+  conferences can look inside a run only when a question turns on it.
   Garmin's training effect, its label and its EPOC load never ride there.
+- The recent-run line carries a short cue from that same object when it is
+  present (`drift +3.4%`, `neg split -1.8%`, `NP 285W`). The full record stays
+  on `read_activity_detail`.
+
+### Deep `.FIT` telemetry (migration v136)
+
+`parseFitActivity` reads the record stream (message 20) into `fit_telemetry_json`
+on `garmin_activities`. It is null when the file has fewer than ten moving
+samples (a manual strength shell). Fields:
+
+| Field | Meaning |
+|---|---|
+| `aerobic_decoupling_pct` | First-half vs second-half efficiency drift (power/HR, else speed/HR). Null under 20 minutes, or when either half has fewer than 30 paired samples. |
+| `efficiency_factor` | Normalized power / average HR, else average speed in m/min / average HR. |
+| `hr_first_half`, `hr_second_half`, `hr_drift_bpm` | Heart rate either side of the elapsed midpoint, and the difference. |
+| `pace_fade_pct` | Speed change first half to second. Negative is a negative split. |
+| `normalized_power_w` | 30-second rolling-mean power, raised to the fourth, averaged, then the fourth root. Needs 30 power samples. |
+| `cadence_avg_spm`, `cadence_cv_pct` | Running cadence at or below 120 is doubled to steps per minute. CV is the coefficient of variation. |
+| `ascent_m`, `descent_m` | Altitude gain and loss after a 3 m hysteresis, from enhanced altitude when the file has it. |
 - The **hard read** (`personalRunRead`, `run-intensity.ts`): a run executed as a
   structured interval workout (≥3 work bouts, ≥2 recoveries, ≥6 min of work) is
   quality work, the same standing as a title that names it — unless its own work laps,

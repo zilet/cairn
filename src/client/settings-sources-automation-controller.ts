@@ -56,14 +56,39 @@
       "input",
       (event) => {
         wm.garmin_personal_api_key = settingsSourcesAutomationInput(event).value;
+        if (wm.garmin_personal_api_key.trim()) wm.clear_garmin_personal_api_key = false;
       }
     );
     settingsSourcesAutomationRequired<HTMLInputElement>(deps.root, "#garminPassword").addEventListener(
       "input",
       (event) => {
         wm.garmin_password = settingsSourcesAutomationInput(event).value;
+        if (wm.garmin_password.trim()) wm.clear_garmin_password = false;
       }
     );
+    const clearGarminPersonalApiKey = settingsSourcesAutomationOptional<HTMLButtonElement>(
+      deps.root,
+      "#clearGarminPersonalApiKey"
+    );
+    if (clearGarminPersonalApiKey) {
+      clearGarminPersonalApiKey.addEventListener("click", () => {
+        wm.clear_garmin_personal_api_key = true;
+        wm.garmin_personal_api_key = "";
+        if (typeof clearGarminPersonalApiKey.dispatchEvent === "function" && typeof Event !== "undefined") {
+          clearGarminPersonalApiKey.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+    }
+    const clearGarminPassword = settingsSourcesAutomationOptional<HTMLButtonElement>(deps.root, "#clearGarminPassword");
+    if (clearGarminPassword) {
+      clearGarminPassword.addEventListener("click", () => {
+        wm.clear_garmin_password = true;
+        wm.garmin_password = "";
+        if (typeof clearGarminPassword.dispatchEvent === "function" && typeof Event !== "undefined") {
+          clearGarminPassword.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+    }
     settingsSourcesAutomationRequired<HTMLInputElement>(deps.root, "#garminExportStrength").addEventListener(
       "change",
       (event) => {

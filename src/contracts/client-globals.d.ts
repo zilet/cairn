@@ -854,6 +854,8 @@ declare global {
       | "garmin_username"
       | "garmin_password"
       | "garmin_personal_api_key"
+      | "clear_garmin_password"
+      | "clear_garmin_personal_api_key"
       | "garmin_export_strength"
       | "enrich_enabled"
       | "art_enabled"
