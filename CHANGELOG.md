@@ -5,6 +5,23 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.6.0] — 2026-12-17
+
+Garmin sync moves to official Connect Personal API reads in a hybrid architecture with deep `.FIT` run telemetry, full sleep and recovery physiology, accurate strength-session durations on Garmin Connect, and hardened container secret storage.
+
+### Added
+
+- **Garmin Connect Personal API + hybrid sync mode.** Configure a Personal API key in **Settings → Devices → Garmin** (or `GARMIN_PERSONAL_API_KEY`) for fast range reads of daily summaries, sleep, HRV, Body Battery, weight, VO2 max, biometric HR zones, and raw `.FIT` files. When both the Personal API key and a Garmin Connect login are configured, Cairn runs in `hybrid` mode: primary reads use the official Personal API, while a bounded, non-blocking gap-fill pulls the proprietary Garmin metrics that the Personal API does not expose (`training readiness`, `training status`, `endurance score`, `hill score`, `race predictions`, and opt-in `skin temperature`) and keeps two-way strength session export working.
+- **Deep `.FIT` activity telemetry.** Endurance activities downloaded from Garmin now parse raw `.FIT` record streams (zero new npm dependencies) to compute aerobic decoupling (`Pa:Hr`), efficiency factor, first- vs. second-half HR drift, pace fade, normalized power, cadence average and coefficient of variation, and ascent/descent — stored in `garmin_activities.fit_telemetry_json` (schema v136), backfilled on stored runs, and surfaced in `recent_cardio` and `read_activity_detail`.
+- **Full sleep, HRV baseline, stress, Body Battery, and LTHR daily telemetry.** Daily sync extracts bedtime/wake local times and 7-day bedtime drift, time in bed, sleep efficiency %, awake count, sleep average HR and gap above resting HR, REM/Deep/Light percentages and Garmin qualifiers/feedback, Garmin sleep need and tonight's target, breathing disruption severity, HRV personal balanced band / weekly average / 5-minute high, stress rest/low/med-high percentages, overnight Body Battery recharge, and Garmin LTHR / max HR — stored in `garmin_daily_metrics.daily_telemetry_json` (schema v137) and surfaced in `/api/garmin/summary`, the unified recovery read, and per-day `read_recovery_window` coach reads.
+- **Container secret security controls in Settings.** **Settings → Devices → Garmin** displays the active sync mode (`hybrid`, `personal_api`, `legacy`, or `unconfigured`), whether stored credentials are encrypted at rest (`CAIRN_SETTINGS_SECRET_KEY`), and one-tap **Clear saved key** / **Clear saved password** actions.
+
+### Fixed
+
+- **Strength sessions pushed to Garmin Connect show accurate duration and rest periods.** Exported strength sessions now interleave `REST` slots between working sets, guard `deriveSessionDurationMin()` against batch-logged short spans and left-open multi-hour sessions while preserving explicit or watch-recorded durations, and update `summaryDTO.duration` when re-exporting an existing manual Cairn shell.
+- **Strict token file permissions.** Both the Personal API bearer token cache and legacy Garmin OAuth token files (`oauth1_token.json`, `oauth2_token.json`) are written atomically and enforced to `0600` inside a `0700` `DATA_DIR/garmin-token` directory.
+- **Refreshed bundled clinical evidence review window.** Updated the offline clinical evidence and guideline packs (`2026.12.1`) so bundled citations stay fresh through June 2027.
+
 ## [2.5.9] — 2026-12-08
 
 ### Fixed
