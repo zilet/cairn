@@ -164,65 +164,46 @@ function settingsGarminExportStateHtml(options: SettingsSourcesSliceOptions): st
   return `<div class="sess-line" style="color:var(--muted);margin-top:6px"><span${title}>${text}</span></div>${retry}`;
 }
 
-function garminConnectionCopy(settings: Record<string, unknown>): { mode: string; security: string } {
-  const mode = settings.garmin_mode;
-  const modeLine =
-    mode === "hybrid"
-      ? "Hybrid mode — Official Personal API for reads & .FIT telemetry + legacy login for strength write-back and Garmin readiness scores."
-      : mode === "personal_api"
-        ? "Official Personal API (read-only) — add email & password below to enable strength write-back and Garmin readiness gap-fill."
-        : mode === "unofficial"
-          ? "Legacy login — add a Personal API key above for faster, MFA-safe official reads and .FIT telemetry."
-          : "Not connected — add a Personal API key (recommended) or Garmin login.";
-  const security = settings.secrets_encrypted_at_rest
+function garminConnectionCopy(s: Record<string, unknown>): { mode: string; security: string } {
+  const mode =
+    s.garmin_mode === "hybrid" ? "Hybrid mode — Official Personal API for reads & .FIT telemetry + legacy login for strength write-back and Garmin readiness scores."
+    : s.garmin_mode === "personal_api" ? "Official Personal API (read-only) — add email & password below to enable strength write-back and Garmin readiness gap-fill."
+    : s.garmin_mode === "unofficial" ? "Legacy login — add a Personal API key above for faster, MFA-safe official reads and .FIT telemetry."
+    : "Not connected — add a Personal API key (recommended) or Garmin login.";
+  const security = s.secrets_encrypted_at_rest
     ? "Saved credentials are encrypted at rest."
     : "Set CAIRN_SETTINGS_SECRET_KEY in your container environment to encrypt saved credentials at rest.";
-  return { mode: modeLine, security };
+  return { mode, security };
 }
 
 function settingsSourcesSliceHtml(options: SettingsSourcesSliceOptions): string {
   const s = settingsSurfaceRecord(options.settings);
   const wm = options.workingModel;
-  const garminPlaceholder = s.garmin_password_configured
-    ? `Configured via ${escAttr(s.garmin_credentials_source)}`
-    : "Optional: GARMIN_PASSWORD";
-  const personalKeyPlaceholder = s.garmin_personal_api_key_configured
-    ? "Personal API key saved"
-    : "Optional: GARMIN_PERSONAL_API_KEY";
+  const garminPlaceholder = s.garmin_password_configured ? `Configured via ${escAttr(s.garmin_credentials_source)}` : "Optional: GARMIN_PASSWORD";
+  const personalKeyPlaceholder = s.garmin_personal_api_key_configured ? "Personal API key saved" : "Optional: GARMIN_PERSONAL_API_KEY";
   const connection = garminConnectionCopy(s);
-  const clearKey = s.garmin_personal_api_key_configured
-    ? `<button type="button" class="ghostbtn" id="clearGarminPersonalApiKey">Clear saved key</button>`
-    : "";
-  const clearPassword = s.garmin_password_configured
-    ? `<button type="button" class="ghostbtn" id="clearGarminPassword">Clear saved password</button>`
-    : "";
+  const clearKey = s.garmin_personal_api_key_configured ? `<button type="button" class="ghostbtn" id="clearGarminPersonalApiKey">Clear saved key</button>` : "";
+  const clearPassword = s.garmin_password_configured ? `<button type="button" class="ghostbtn" id="clearGarminPassword">Clear saved password</button>` : "";
   return `
       <section class="set-group set-group--flush">
         <p class="set-group-sub">Where your recovery and activity data come in. Both are optional and gracefully absent.</p>
-
         <div class="set-card">
           <div class="set-card-head"><h2 class="set-card-h">Garmin Connect</h2><span class="lbl">runs · sleep · recovery</span></div>
           <div class="syncrow"><div class="syncstatus" id="garminStatus">${options.garminStatusHtml}</div><button id="garminSyncBtn" class="ghostbtn syncbtn">Sync now</button></div>
-          <div class="sess-line" id="garminModeLine" style="color:var(--muted)">${escHtml(connection.mode)}</div>
-          <div class="sess-line" id="garminSecretLine" style="color:var(--muted)">${escHtml(connection.security)}</div>
+          <div class="sess-line muted" id="garminModeLine">${escHtml(connection.mode)}</div>
+          <div class="sess-line muted" id="garminSecretLine">${escHtml(connection.security)}</div>
           <div class="field"><label>Personal API key</label>
-            <input id="garminPersonalApiKey" type="password" autocomplete="off" placeholder="${personalKeyPlaceholder}">
-            ${clearKey}
-            <div class="sess-line" style="color:var(--muted)">Recommended. A read-only key from Garmin Connect on the web: Settings → Personal API Key. Email and password are only needed to send strength sessions back.</div></div>
-          <div class="field"><label>Garmin email</label>
-            <input id="garminUsername" type="email" autocomplete="username" value="${escAttr(wm.garmin_username)}" placeholder="you@example.com"></div>
-          <div class="field"><label>Garmin password</label>
-            <input id="garminPassword" type="password" autocomplete="current-password" placeholder="${garminPlaceholder}">
-            ${clearPassword}</div>
-          <label class="toggle set-toggle"><input type="checkbox" id="garminExportStrength" ${wm.garmin_export_strength ? "checked" : ""}>
-            <span>Send finished strength sessions back to Garmin</span></label>
+            <input id="garminPersonalApiKey" type="password" autocomplete="off" placeholder="${personalKeyPlaceholder}">${clearKey}
+            <div class="sess-line muted">Recommended. A read-only key from Garmin Connect on the web: Settings → Personal API Key. Email and password are only needed to send strength sessions back.</div></div>
+          <div class="field"><label>Garmin email</label><input id="garminUsername" type="email" autocomplete="username" value="${escAttr(wm.garmin_username)}" placeholder="you@example.com"></div>
+          <div class="field"><label>Garmin password</label><input id="garminPassword" type="password" autocomplete="current-password" placeholder="${garminPlaceholder}">${clearPassword}</div>
+          <label class="toggle set-toggle"><input type="checkbox" id="garminExportStrength" ${wm.garmin_export_strength ? "checked" : ""}><span>Send finished strength sessions back to Garmin</span></label>
           ${settingsGarminExportStateHtml(options)}
           <details class="set-more"><summary>How Garmin works here</summary>
             <div class="sess-line">Once configured, Cairn syncs automatically every ~6 hours. A Personal API key reads runs, sleep, recovery and the activity file. Email and password add strength write-back and Garmin's readiness scores (hybrid, when both are saved). They override GARMIN_USERNAME / GARMIN_PASSWORD.</div>
             <div class="sess-line">When you finish a session here, its exercises and sets are added to that day on Garmin — onto the watch's own recording when there is one, so heart rate and calories stay as they are. A day Garmin already logged itself is left alone.</div>
           </details>
         </div>
-
         <div id="appleHealthCard" class="set-card">${appleHealthCardHtml(options.appleHealth ?? { loading: true })}</div>
       </section>`;
 }

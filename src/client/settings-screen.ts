@@ -157,8 +157,7 @@ function renderSettingsBundle(bundle: SettingsScreenBundle): void {
       lead_mode: wm.lead_mode,
       run_units: wm.run_units, weight_units: wm.weight_units, lab_units: wm.lab_units,
     };
-    // password / api-key fields: blank means "leave the configured value intact" — only
-    // send a typed value (matches the old per-field placeholder behavior).
+    // password / api-key fields: blank leaves the configured value intact.
     if (wm.gemini_api_key.trim()) body.gemini_api_key = wm.gemini_api_key.trim();
     if (wm.garmin_personal_api_key.trim()) body.garmin_personal_api_key = wm.garmin_personal_api_key.trim();
     if (wm.garmin_password.trim()) body.garmin_password = wm.garmin_password.trim();
@@ -166,12 +165,9 @@ function renderSettingsBundle(bundle: SettingsScreenBundle): void {
     if (wm.clear_garmin_password) body.clear_garmin_password = true;
     await api("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     swrInvalidate(SETTINGS_SCREEN_CACHE_KEY);
-    // Units follow the athlete everywhere: hand the formatter the saved units and drop every cache that
-    // holds prose written in the old units (the broadest write-reach row; the eager table
-    // has no budget for a row of its own), so each surface re-reads on its next paint.
+    // Units follow the athlete everywhere: update formatter and drop prose caches.
     CairnFmt.set(wm);
     if (typeof CairnWriteInvalidation !== "undefined") {
-      // Lab values print in the lab-unit system, so the health/marker caches go too.
       for (const a of ["revert_decision", "log_health"]) CairnWriteInvalidation.invalidate(CairnWriteInvalidation.targetsForChatAction(a));
     }
     artEnabled = wm.art_enabled; // take effect on the next render, no reload

@@ -5,7 +5,7 @@
 // returns an empty read; it never throws.
 
 import yauzl, { type Entry, type ZipFile } from "yauzl";
-import { round1 } from "./lib/numbers.js";
+import { round1, round2 } from "./lib/numbers.js";
 import type { RunLap, RunLapKind } from "./repo/run-structure.js";
 
 export interface GarminFitHrZone {
@@ -510,10 +510,6 @@ function fitAltitude(raw: number | null): number | null {
 function avg(values: number[]): number | null {
   if (!values.length) return null;
   return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 /** A record counts when the athlete is moving or the heart rate is a real reading. */
