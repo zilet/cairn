@@ -76,9 +76,9 @@ test("a stored Garmin activity reports which per-activity fetches it already hol
   );
   repo.upsertGarminActivity({ external_id: "g-bare", date: "2026-01-01", type: "running" }, null);
   const held = repo.garminStoredFetchState("g-held");
-  assert.deepEqual(held, { detail: true, zones: true, sets: false });
+  assert.deepEqual(held, { detail: true, zones: true, sets: false, fitTelemetry: false });
   const bare = repo.garminStoredFetchState("g-bare");
-  assert.deepEqual(bare, { detail: false, zones: false, sets: false });
+  assert.deepEqual(bare, { detail: false, zones: false, sets: false, fitTelemetry: false });
 });
 
 test("a stale how-to is served at once while the rewrite runs off the request", async () => {

@@ -22,9 +22,9 @@
 
 import { evidenceFreshness, type EvidenceFreshness, type EvidenceSourceScope } from "./evidenceGovernance.js";
 
-export const EVIDENCE_PACK_VERSION = "2026.07.1";
-export const EVIDENCE_PACK_REVIEWED_AT = "2026-07-09";
-export const EVIDENCE_PACK_EXPIRES_AT = "2027-01-09";
+export const EVIDENCE_PACK_VERSION = "2026.12.1";
+export const EVIDENCE_PACK_REVIEWED_AT = "2026-12-17";
+export const EVIDENCE_PACK_EXPIRES_AT = "2027-06-17";
 
 export interface EvidenceEntry {
   /** stable slug (test/debug anchor) */

@@ -27,9 +27,9 @@ import {
   isPlausibleSourceUrl,
 } from "./evidenceGovernance.js";
 
-export const TRUSTED_GUIDELINES_PACK_VERSION = "2026.07.1";
-export const TRUSTED_GUIDELINES_REVIEWED_AT = "2026-07-09";
-export const TRUSTED_GUIDELINES_EXPIRES_AT = "2027-01-09";
+export const TRUSTED_GUIDELINES_PACK_VERSION = "2026.12.1";
+export const TRUSTED_GUIDELINES_REVIEWED_AT = "2026-12-17";
+export const TRUSTED_GUIDELINES_EXPIRES_AT = "2027-06-17";
 
 export interface GuidelineEntry {
   // canonical short key (stable; aligns to an OPTIMAL_ZONES label / marker-canon key)
