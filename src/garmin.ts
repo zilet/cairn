@@ -475,14 +475,25 @@ function garminTokenPair(client: any): { oauth1: any; oauth2: any } | null {
   }
 }
 
+function tightenTokenFilePerms(dir: string): void {
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    /* best effort */
+  }
+  for (const name of ["oauth1_token.json", "oauth2_token.json"]) {
+    try {
+      const file = path.join(dir, name);
+      if (fs.existsSync(file)) fs.chmodSync(file, 0o600);
+    } catch {
+      /* best effort */
+    }
+  }
+}
+
 function writeTokenFileAtomically(dir: string, name: string, value: unknown): void {
   const file = path.join(dir, name);
-  let mode = 0o600;
-  try {
-    mode = fs.statSync(file).mode & 0o777; // keep the file's own permissions
-  } catch {
-    /* a first write gets owner-only */
-  }
+  const mode = 0o600;
   const tmp = path.join(dir, `.${name}.${process.pid}.${Date.now()}.tmp`);
   try {
     fs.writeFileSync(tmp, JSON.stringify(value), { mode });
@@ -545,13 +556,15 @@ async function makeClient() {
   }
   const client = new GarminConnect(credentials);
   if (hasTokenFiles) {
+    tightenTokenFilePerms(TOKEN_DIR);
     client.loadTokenByFile(TOKEN_DIR);
     persistedAccessToken.set(client, garminTokenPair(client)?.oauth2?.access_token ?? null);
     return client;
   }
   await client.login();
-  fs.mkdirSync(TOKEN_DIR, { recursive: true });
+  fs.mkdirSync(TOKEN_DIR, { recursive: true, mode: 0o700 });
   client.exportTokenToFile(TOKEN_DIR);
+  tightenTokenFilePerms(TOKEN_DIR);
   persistedAccessToken.set(client, garminTokenPair(client)?.oauth2?.access_token ?? null);
   return client;
 }
@@ -1751,11 +1764,11 @@ function withLightDeadline<T>(work: Promise<T>): Promise<T> {
 async function enrichPersonalActivity(
   client: GarminPersonalApiClient,
   activityId: string,
-  flags: { detail: boolean; zones: boolean; laps: boolean; sets: boolean },
+  flags: { detail: boolean; zones: boolean; laps: boolean; sets: boolean; telemetry?: boolean },
   floors: number[] | null,
   signal?: AbortSignal
 ) {
-  const needFit = flags.zones || flags.laps || flags.sets;
+  const needFit = flags.zones || flags.laps || flags.sets || !!flags.telemetry;
   const [detailPayload, zip] = await Promise.all([
     flags.detail
       ? client.getActivity(activityId, signal).catch((err) => {
@@ -1893,6 +1906,7 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     let strengthFetches = 0;
     let detailFetches = 0;
     let lapFetches = 0;
+    let telemetryFetches = 0;
     const strengthIds: number[] = [];
     // Runs landed by THIS sync — the calibration reader below looks only at them,
     // so a 200-activity backfill doesn't re-read the whole history every pass.
@@ -1933,17 +1947,20 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
       const fetchLapsNow = wantsLaps && lapFetches < LAPS_LIMIT && !garminLapsStored(input.external_id);
       // Pull detected exercise sets for recent strength activities (bounded calls).
       const wantsSets = strength && strengthFetches < STRENGTH_LIMIT && !stored?.sets;
+      // Backfill deep .FIT telemetry on recent endurance activities that predate v136 (bounded calls).
+      const wantsTelemetry = personal && !strength && telemetryFetches < HR_ZONE_LIMIT && !stored?.fitTelemetry;
       if (wantsDetail) detailFetches++;
       if (wantsZones) zoneFetches++;
       if (fetchLapsNow) lapFetches++;
       if (wantsSets) strengthFetches++;
+      if (wantsTelemetry) telemetryFetches++;
       // The independent calls for one activity go out together (at most three: detail,
       // zones, and laps OR sets); each only fills its own fields of `input`.
       const [detail, zones, laps, sets, telemetry] = personal
         ? await enrichPersonalActivity(
             client as GarminPersonalApiClient,
             String(input.external_id),
-            { detail: wantsDetail, zones: wantsZones, laps: fetchLapsNow, sets: wantsSets },
+            { detail: wantsDetail, zones: wantsZones, laps: fetchLapsNow, sets: wantsSets, telemetry: wantsTelemetry },
             personalFloors,
             signal
           )

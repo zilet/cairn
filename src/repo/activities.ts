@@ -1127,14 +1127,19 @@ export function garminLapsStored(externalId: string): boolean {
 }
 
 /** Which per-activity fetches a stored activity already holds (the sync skips those for a finished one). */
-export function garminStoredFetchState(externalId: string): { detail: boolean; zones: boolean; sets: boolean } | null {
+export function garminStoredFetchState(
+  externalId: string
+): { detail: boolean; zones: boolean; sets: boolean; fitTelemetry: boolean } | null {
   const row = db
     .prepare(
-      `SELECT training_load IS NOT NULL AS detail, hr_zones_json IS NOT NULL AS zones, exercise_sets_json IS NOT NULL AS sets
+      `SELECT training_load IS NOT NULL AS detail,
+              hr_zones_json IS NOT NULL AS zones,
+              exercise_sets_json IS NOT NULL AS sets,
+              fit_telemetry_json IS NOT NULL AS fit_telemetry
          FROM garmin_activities WHERE external_id = ? LIMIT 1`
     )
     .get(String(externalId)) as any;
-  return row ? { detail: !!row.detail, zones: !!row.zones, sets: !!row.sets } : null;
+  return row ? { detail: !!row.detail, zones: !!row.zones, sets: !!row.sets, fitTelemetry: !!row.fit_telemetry } : null;
 }
 
 /**
