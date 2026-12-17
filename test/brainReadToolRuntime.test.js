@@ -292,3 +292,29 @@ test("the response byte budget trims rows rather than leaking an oversized resul
     "truncated"
   );
 });
+
+test("read_recovery_window surfaces per-day daily_telemetry from garmin_daily_metrics", () => {
+  const sourceId = Number(
+    db.prepare(`INSERT INTO garmin_sources (provider, mode, label) VALUES ('garmin', 'hybrid', 'test')`).run()
+      .lastInsertRowid
+  );
+  const telemetry = {
+    sleep: { start_local: "22:15", end_local: "06:30", efficiency_pct: 96.4, awake_count: 1 },
+    hrv: { baseline_balanced_low: 42, baseline_balanced_high: 56, five_min_high_ms: 71 },
+    biometrics: { lthr_bpm: 168, max_hr_bpm: 184 },
+  };
+  db.prepare(
+    `INSERT INTO garmin_daily_metrics (source_id, date, sleep_min, sleep_score, resting_hr, hrv_ms, daily_telemetry_json)
+     VALUES (?, '2026-07-09', 480, 84, 54, 48, ?)`
+  ).run(sourceId, JSON.stringify(telemetry));
+
+  const result = executeCoachReadTool(
+    { tool: "read_recovery_window", args: { end_date: "2026-07-09", days: 3 } },
+    { run_id: "run-daily-telemetry", today: "2026-07-09" }
+  );
+  const day = result.data.days.find((d) => d.date === "2026-07-09");
+  assert.ok(day, "expected 2026-07-09 day row");
+  assert.equal(day.daily_telemetry?.sleep?.start_local, "22:15");
+  assert.equal(day.daily_telemetry?.sleep?.efficiency_pct, 96.4);
+  assert.equal(day.daily_telemetry?.biometrics?.lthr_bpm, 168);
+});

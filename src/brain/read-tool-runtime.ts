@@ -529,7 +529,8 @@ function readRecoveryWindow(
       `SELECT id, date, steps, sleep_min, sleep_score, resting_hr, hrv_ms, stress_avg,
             body_battery_avg, body_battery_min, body_battery_max, active_calories,
             deep_sleep_min, rem_sleep_min, awake_min, avg_sleep_stress, hrv_status,
-            training_readiness, acute_load, training_status, spo2_avg, skin_temp_dev_c
+            training_readiness, acute_load, training_status, spo2_avg, skin_temp_dev_c,
+            daily_telemetry_json
        FROM garmin_daily_metrics WHERE date BETWEEN ? AND ? ORDER BY date DESC, updated_at DESC, id DESC LIMIT 500`
     )
     .all(start, end) as MutableRow[];
@@ -571,6 +572,7 @@ function readRecoveryWindow(
       training_status: cappedText(g.training_status, 80),
       spo2_avg: g.spo2_avg ?? null,
       skin_temp_dev_c: g.skin_temp_dev_c ?? null,
+      daily_telemetry: parsedObject(g.daily_telemetry_json),
     };
   });
   // The recovery summary (baselines, trends, per-metric freshness) beside the raw days,
