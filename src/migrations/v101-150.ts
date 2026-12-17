@@ -830,4 +830,15 @@ export const MIGRATIONS_101_150: Migration[] = [
       addColumn(db, "garmin_activities", "fit_telemetry_json TEXT");
     },
   },
+  {
+    version: 137,
+    name: "garmin-daily-telemetry",
+    // Compact sleep architecture, HRV baseline, stress split, overnight Body Battery
+    // and lactate threshold already present on the daily payloads. NULL until the next
+    // sync. Two-step: also in db.ts's garmin_daily_metrics create block.
+    up: (db) => {
+      if (!hasTable(db, "garmin_daily_metrics")) return;
+      addColumn(db, "garmin_daily_metrics", "daily_telemetry_json TEXT");
+    },
+  },
 ];

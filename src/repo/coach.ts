@@ -2840,6 +2840,24 @@ function getRecoverySummaryRead(days: number, garminSummary: any, asOfDate: stri
     };
   };
   const verified = { resting_hr: verifiedSeries("resting_hr"), hrv_ms: verifiedSeries("hrv_ms") };
+  // The compact Garmin read (bedtime, sleep need, HRV band, stress split, lactate
+  // threshold) lives on the Garmin summary. Copy it onto this view so the Brief,
+  // which carries `recovery` and not the Garmin blob, sees the same night.
+  const garminRecovery = garmin?.recovery;
+  if (garminRecovery && typeof garminRecovery === "object") {
+    for (const key of [
+      "sleep_analysis",
+      "hrv_baseline_band",
+      "hrv_weekly_avg_ms",
+      "hrv_5min_high_ms",
+      "stress_rest_pct",
+      "stress_med_high_pct",
+      "lthr_bpm",
+      "max_hr_bpm",
+    ]) {
+      if (garminRecovery[key] != null) recovery[key] = garminRecovery[key];
+    }
+  }
   const sources = [...new Set(Object.values(quality).flatMap((entry: any) => entry.sources ?? []))] as string[];
   const surfaced = Object.entries(recovery).filter(([key]) => key !== "last_date" && key !== "quality");
   const has_data = surfaced.some(([, value]) => value != null);

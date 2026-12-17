@@ -952,6 +952,239 @@ export function foldPersonalWeightRange(weightRange: any, iso: string, m: Garmin
   if (visceral != null) m.visceral_fat = visceral;
 }
 
+/**
+ * Compact physiological read of one Garmin day. Every field is optional; a missing
+ * sub-object is omitted. `null` when the payloads carried nothing usable.
+ *
+ * Sleep clock times are Garmin's local epoch: `sleepStartTimestampLocal` is UTC
+ * milliseconds shifted so `getUTCHours()` / `getUTCMinutes()` are the wall clock.
+ * Verified: `1797372298000` → 22:04, `1797403438000` → 06:43.
+ */
+export interface GarminDailyTelemetry {
+  sleep?: {
+    start_local?: string | null;
+    end_local?: string | null;
+    in_bed_min?: number | null;
+    efficiency_pct?: number | null;
+    awake_count?: number | null;
+    avg_hr?: number | null;
+    hr_above_rhr_bpm?: number | null;
+    rem_pct?: number | null;
+    deep_pct?: number | null;
+    light_pct?: number | null;
+    rem_qualifier?: string | null;
+    deep_qualifier?: string | null;
+    restlessness_qualifier?: string | null;
+    feedback?: string | null;
+    need_baseline_min?: number | null;
+    need_actual_min?: number | null;
+    need_delta_min?: number | null;
+    next_need_min?: number | null;
+    need_training_feedback?: string | null;
+    need_hrv_adjustment?: string | null;
+    breathing_disruption?: string | null;
+  };
+  hrv?: {
+    weekly_avg_ms?: number | null;
+    five_min_high_ms?: number | null;
+    baseline_low_upper?: number | null;
+    baseline_balanced_low?: number | null;
+    baseline_balanced_high?: number | null;
+    feedback?: string | null;
+  };
+  stress?: {
+    rest_pct?: number | null;
+    low_pct?: number | null;
+    med_high_pct?: number | null;
+    qualifier?: string | null;
+  };
+  body_battery?: {
+    overnight_recharge?: number | null;
+    activity_drain?: number | null;
+  };
+  biometrics?: {
+    lthr_bpm?: number | null;
+    max_hr_bpm?: number | null;
+  };
+}
+
+function compactTelemetry<T extends Record<string, unknown>>(section: T): Partial<T> | null {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(section)) {
+    if (value == null) continue;
+    if (typeof value === "number" && !Number.isFinite(value)) continue;
+    if (typeof value === "string" && !value.trim()) continue;
+    out[key] = value;
+  }
+  return Object.keys(out).length ? (out as Partial<T>) : null;
+}
+
+/** Epoch milliseconds. Garmin's shifted local timestamps are already ms; a seconds value is scaled. */
+function garminEpochMs(value: unknown): number | null {
+  const n = asNum(value);
+  if (n == null) return null;
+  return Math.abs(n) < 1e11 ? n * 1000 : n;
+}
+
+function garminLocalClock(value: unknown): string | null {
+  if (typeof value === "string") {
+    const iso = /T(\d{2}):(\d{2})/.exec(value);
+    if (iso) return `${iso[1]}:${iso[2]}`;
+    if (/^\d{2}:\d{2}$/.test(value)) return value;
+  }
+  const ms = garminEpochMs(value);
+  if (ms == null) return null;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+function sleepRecord(sleep: any): any | null {
+  if (!sleep || typeof sleep !== "object") return null;
+  if (sleep.dailySleepDTO && typeof sleep.dailySleepDTO === "object") return sleep.dailySleepDTO;
+  if (Array.isArray(sleep.dailySleepSummaries) && sleep.dailySleepSummaries[0]) return sleep.dailySleepSummaries[0];
+  if (Array.isArray(sleep)) return sleep[0] ?? null;
+  return sleep;
+}
+
+function hrvRecord(hrv: any): any | null {
+  if (!hrv || typeof hrv !== "object") return null;
+  if (hrv.hrvSummary && typeof hrv.hrvSummary === "object") return hrv.hrvSummary;
+  if (Array.isArray(hrv.hrvSummaries)) return hrv.hrvSummaries[0] ?? null;
+  if (hrv.weeklyAvg != null || hrv.lastNight5MinHigh != null || hrv.baseline) return hrv;
+  return null;
+}
+
+function zoneRows(hrZones: any): any[] {
+  if (Array.isArray(hrZones)) return hrZones;
+  if (Array.isArray(hrZones?.data)) return hrZones.data;
+  if (Array.isArray(hrZones?.heartRateZones)) return hrZones.heartRateZones;
+  return [];
+}
+
+function zoneBpm(hrZones: any, key: "lactateThresholdHeartRateUsed" | "maxHeartRateUsed"): number | null {
+  const rows = zoneRows(hrZones).filter((row) => row && typeof row === "object");
+  const running = rows.find((row) => String(row.sport ?? "").toUpperCase() === "RUNNING" && asNum(row[key]) != null);
+  const lactate = rows.find(
+    (row) => String(row.trainingMethod ?? "").toUpperCase() === "LACTATE_THRESHOLD" && asNum(row[key]) != null
+  );
+  const fallback = rows.find((row) => String(row.sport ?? "").toUpperCase() === "DEFAULT" && asNum(row[key]) != null);
+  const any = rows.find((row) => asNum(row[key]) != null);
+  const row = running ?? lactate ?? fallback ?? any;
+  const n = row ? asNum(row[key]) : null;
+  return n == null || n <= 0 ? null : n;
+}
+
+function proportionPct(value: unknown): number | null {
+  const n = asNum(value);
+  if (n == null || n < 0) return null;
+  return round1(n * 100);
+}
+
+export function extractGarminDailyTelemetry(input: {
+  sleep?: any;
+  hrv?: any;
+  summaryV2?: any;
+  restingHr?: number | null;
+  hrZones?: any;
+}): GarminDailyTelemetry | null {
+  const sleep = input?.sleep;
+  const dto = sleepRecord(sleep);
+  const summary = hrvRecord(input?.hrv);
+  const day = input?.summaryV2 && typeof input.summaryV2 === "object" ? input.summaryV2 : null;
+
+  let sleepSection: GarminDailyTelemetry["sleep"] | null = null;
+  if (dto) {
+    const startMs = garminEpochMs(dto.sleepStartTimestampLocal ?? dto.sleepStartTimestampGMT);
+    const endMs = garminEpochMs(dto.sleepEndTimestampLocal ?? dto.sleepEndTimestampGMT);
+    const inBedSec = startMs != null && endMs != null && endMs > startMs ? (endMs - startMs) / 1000 : null;
+    const asleepSec = asNonNegNum(dto.sleepTimeSeconds);
+    const awakeSec = asNonNegNum(dto.awakeSleepSeconds);
+    const inBedFromParts = asleepSec != null && awakeSec != null ? asleepSec + awakeSec : null;
+    const bedSeconds = inBedSec ?? (inBedFromParts != null && inBedFromParts > 0 ? inBedFromParts : null);
+    const sleepMin = secToMin(dto.sleepTimeSeconds);
+    const avgHr = asNonNegNum(dto.avgHeartRate) ?? asNonNegNum(dto.averageSpO2HRSleep);
+    const resting =
+      asNum(input?.restingHr) ?? asNum(sleep?.restingHeartRate) ?? asNum(dto.restingHeartRate);
+    const needActual = asNonNegNum(dto.sleepNeed?.actual);
+    const scores = dto.sleepScores ?? {};
+    sleepSection = compactTelemetry({
+      start_local: garminLocalClock(dto.sleepStartTimestampLocal),
+      end_local: garminLocalClock(dto.sleepEndTimestampLocal),
+      in_bed_min: bedSeconds == null ? null : round1(bedSeconds / 60),
+      efficiency_pct:
+        asleepSec != null && bedSeconds != null && bedSeconds > 0 ? round1((asleepSec / bedSeconds) * 100) : null,
+      awake_count: asNonNegNum(dto.awakeCount),
+      avg_hr: avgHr,
+      hr_above_rhr_bpm: avgHr != null && resting != null ? round1(avgHr - resting) : null,
+      rem_pct: asNonNegNum(scores.remPercentage?.value),
+      deep_pct: asNonNegNum(scores.deepPercentage?.value),
+      light_pct: asNonNegNum(scores.lightPercentage?.value),
+      rem_qualifier: pickStr(scores.remPercentage, ["qualifierKey"]),
+      deep_qualifier: pickStr(scores.deepPercentage, ["qualifierKey"]),
+      restlessness_qualifier: pickStr(scores.restlessness, ["qualifierKey"]),
+      feedback: pickStr(dto, ["sleepScoreFeedback"]),
+      need_baseline_min: asNonNegNum(dto.sleepNeed?.baseline),
+      need_actual_min: needActual,
+      need_delta_min: sleepMin != null && needActual != null ? round1(sleepMin - needActual) : null,
+      next_need_min: asNonNegNum(dto.nextSleepNeed?.actual),
+      need_training_feedback: pickStr(dto.sleepNeed, ["trainingFeedback"]),
+      need_hrv_adjustment: pickStr(dto.sleepNeed, ["hrvAdjustment"]),
+      breathing_disruption:
+        pickStr(dto, ["breathingDisruptionSeverity"]) ?? pickStr(sleep, ["breathingDisruptionSeverity"]),
+    });
+  }
+
+  const baseline = summary?.baseline;
+  const hrvSection = summary
+    ? compactTelemetry({
+        weekly_avg_ms: asNonNegNum(summary.weeklyAvg),
+        five_min_high_ms: asNonNegNum(summary.lastNight5MinHigh),
+        baseline_low_upper: asNonNegNum(baseline?.lowUpper),
+        baseline_balanced_low: asNonNegNum(baseline?.balancedLow),
+        baseline_balanced_high: asNonNegNum(baseline?.balancedUpper),
+        feedback: pickStr(summary, ["feedbackPhrase"]),
+      })
+    : null;
+
+  const stress = day?.stress;
+  const med = asNonNegNum(stress?.mediumStressProportion);
+  const high = asNonNegNum(stress?.highStressProportion);
+  const stressSection = stress
+    ? compactTelemetry({
+        rest_pct: proportionPct(stress.restProportion),
+        low_pct: proportionPct(stress.lowStressProportion),
+        med_high_pct: med == null && high == null ? null : proportionPct((med ?? 0) + (high ?? 0)),
+        qualifier: pickStr(stress, ["qualifier"]),
+      })
+    : null;
+
+  const events = Array.isArray(day?.bodyBattery?.activityEvents) ? day.bodyBattery.activityEvents : [];
+  const sleepEvent = events.find((event: any) => String(event?.eventType ?? "").toUpperCase() === "SLEEP");
+  const activityEvents = events.filter((event: any) => String(event?.eventType ?? "").toUpperCase() === "ACTIVITY");
+  const activityDrain = activityEvents.reduce((sum: number, event: any) => sum + (asNum(event?.bodyBatteryImpact) ?? 0), 0);
+  const batterySection =
+    sleepEvent || activityEvents.length
+      ? compactTelemetry({
+          overnight_recharge: sleepEvent ? asNum(sleepEvent.bodyBatteryImpact) : null,
+          activity_drain: activityEvents.length ? activityDrain : null,
+        })
+      : null;
+
+  const biometrics = compactTelemetry({
+    lthr_bpm: zoneBpm(input?.hrZones, "lactateThresholdHeartRateUsed"),
+    max_hr_bpm: zoneBpm(input?.hrZones, "maxHeartRateUsed"),
+  });
+
+  const telemetry: GarminDailyTelemetry = {};
+  if (sleepSection) telemetry.sleep = sleepSection;
+  if (hrvSection) telemetry.hrv = hrvSection;
+  if (stressSection) telemetry.stress = stressSection;
+  if (batterySection) telemetry.body_battery = batterySection;
+  if (biometrics) telemetry.biometrics = biometrics;
+  return Object.keys(telemetry).length ? telemetry : null;
+}
+
 /** Running zone floors when Garmin sent them, else the account default. */
 export function personalHrZoneFloors(zones: any): number[] | null {
   const list = Array.isArray(zones) ? zones : [];
@@ -990,6 +1223,18 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
+}
+
+function attachDailyTelemetry(metric: GarminDailyMetricInput, hrZones?: any) {
+  const raw = (metric.raw ?? null) as any;
+  const telemetry = extractGarminDailyTelemetry({
+    sleep: raw?.fullSleep ?? raw?.sleep,
+    hrv: raw?.hrv,
+    summaryV2: raw?.summary,
+    restingHr: metric.resting_hr ?? null,
+    hrZones,
+  });
+  if (telemetry) metric.daily_telemetry = telemetry;
 }
 
 async function syncDailyMetrics(
@@ -1098,6 +1343,7 @@ async function syncDailyMetrics(
       }
     } catch (err) { log.debug("[garmin] weight unavailable for this day", { date: iso, error: err }); }
 
+    attachDailyTelemetry(metric);
     return Object.keys(metric).length > 1 ? { iso, metric } : null;
   };
   const rows = (await mapLimit(
@@ -1290,7 +1536,8 @@ async function syncPersonalDailyMetrics(
   client: GarminPersonalApiClient,
   sourceId: number,
   days: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  hrZones?: any
 ) {
   stopIfAbandoned(signal);
   const dates = Array.from({ length: days }, (_, k) => localDateISO(new Date(Date.now() - (days - 1 - k) * 864e5)));
@@ -1378,6 +1625,7 @@ async function syncPersonalDailyMetrics(
   // Legacy login, when it is also configured, fills the proprietary scores the
   // Personal API does not serve. A failure here never fails the pass.
   if (getGarminCredentials().configured) await gapFillProprietaryGarminMetrics(rows, signal);
+  for (const row of rows) attachDailyTelemetry(row.metric, hrZones);
   const metrics = rows.map(({ metric }) => metric).filter((metric) => Object.keys(metric).length > 1);
   stopIfAbandoned(signal);
   upsertGarminDailyMetrics(metrics, sourceId, { emitEvent: false });
@@ -1919,9 +2167,11 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     // reconcile, so the surviving compare reads the pass's FINAL state.
     const defer = newGarminSyncDeferral();
     let personalFloors: number[] | null = null;
+    let personalZonePayload: any = null;
     if (personal) {
       try {
-        personalFloors = personalHrZoneFloors(await (client as GarminPersonalApiClient).getHeartRateZones(signal));
+        personalZonePayload = await (client as GarminPersonalApiClient).getHeartRateZones(signal);
+        personalFloors = personalHrZoneFloors(personalZonePayload);
       } catch (err) {
         log.debug("[garmin] personal heart-rate zones unavailable", { error: err });
       }
@@ -2031,7 +2281,13 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     const dailyCount = Math.min(days, 14);
     const daily = window.daily
       ? personal
-        ? await syncPersonalDailyMetrics(client as GarminPersonalApiClient, source.id, dailyCount, signal)
+        ? await syncPersonalDailyMetrics(
+            client as GarminPersonalApiClient,
+            source.id,
+            dailyCount,
+            signal,
+            personalZonePayload
+          )
         : await syncDailyMetrics(client, source.id, dailyCount, displayName, signal)
       : 0;
     // The last await: past this line the pass only writes synchronously, so a pass

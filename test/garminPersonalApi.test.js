@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { crc32 } from "node:zlib";
-import { db, repo } from "./_seed.js";
+import { db, localDaysAgo, repo } from "./_seed.js";
 import { GarminPersonalApiClient } from "../dist/garminPersonalApi.js";
 import { extractFitFromZip, parseFitActivity } from "../dist/garminFit.js";
 import {
@@ -15,11 +15,13 @@ import {
   syncGarmin,
 } from "../dist/garmin.js";
 import {
+  extractGarminDailyTelemetry,
   foldPersonalDailySleep,
   foldPersonalDailySummaryV2,
   foldPersonalHrvSummary,
   foldPersonalWeightRange,
 } from "../dist/garmin.js";
+import { bedtimeDriftMinutes } from "../dist/repo/activities.js";
 
 const savedEnv = {
   key: process.env.CAIRN_SETTINGS_SECRET_KEY,
@@ -581,4 +583,227 @@ test("bearer token cache is an atomic owner-only write", async () => {
   const cached = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(Object.values(cached.entries)[0].token, token);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// Live Personal API shapes (2026-12-16). Local timestamps are epoch-ms shifted
+// so UTC accessors are the wall clock: 1797372298000 → 22:04, 1797403438000 → 06:43.
+const PERSONAL_SLEEP = {
+  calendarDate: "2026-12-16",
+  sleepTimeSeconds: 29160,
+  sleepStartTimestampGMT: 1797390298000,
+  sleepEndTimestampGMT: 1797421438000,
+  sleepStartTimestampLocal: 1797372298000,
+  sleepEndTimestampLocal: 1797403438000,
+  awakeSleepSeconds: 1980,
+  awakeCount: 3,
+  avgHeartRate: 60,
+  averageSpO2HRSleep: 60,
+  sleepScoreFeedback: "NEGATIVE_LONG_BUT_NOT_ENOUGH_REM",
+  sleepScores: {
+    remPercentage: { value: 7, qualifierKey: "POOR" },
+    deepPercentage: { value: 9, qualifierKey: "FAIR" },
+    lightPercentage: { value: 84, qualifierKey: "POOR" },
+    restlessness: { qualifierKey: "FAIR" },
+  },
+  sleepNeed: { baseline: 470, actual: 490, trainingFeedback: "CHRONIC", hrvAdjustment: "INCREASING" },
+  nextSleepNeed: { actual: 500 },
+  breathingDisruptionSeverity: "NONE",
+};
+
+const PERSONAL_HRV = {
+  weeklyAvg: 36,
+  lastNight5MinHigh: 61,
+  baseline: { lowUpper: 37, balancedLow: 40, balancedUpper: 52 },
+  feedbackPhrase: "HRV_LOW_7",
+};
+
+const PERSONAL_SUMMARY = {
+  stress: {
+    restProportion: 0.43,
+    lowStressProportion: 0.21,
+    mediumStressProportion: 0.06,
+    highStressProportion: 0,
+    qualifier: "balanced",
+  },
+  bodyBattery: {
+    activityEvents: [{ eventType: "SLEEP", bodyBatteryImpact: 51 }],
+  },
+};
+
+const PERSONAL_ZONES = [
+  { trainingMethod: "LACTATE_THRESHOLD", lactateThresholdHeartRateUsed: 167, maxHeartRateUsed: 184, sport: "DEFAULT" },
+  { trainingMethod: "HR_MAX", lactateThresholdHeartRateUsed: 168, maxHeartRateUsed: 184, sport: "RUNNING" },
+];
+
+test("extractGarminDailyTelemetry reads the personal API sleep, HRV, stress, body battery and zones", () => {
+  const telemetry = extractGarminDailyTelemetry({
+    sleep: PERSONAL_SLEEP,
+    hrv: PERSONAL_HRV,
+    summaryV2: PERSONAL_SUMMARY,
+    restingHr: 56,
+    hrZones: PERSONAL_ZONES,
+  });
+  assert.equal(telemetry.sleep.start_local, "22:04");
+  assert.equal(telemetry.sleep.end_local, "06:43");
+  assert.equal(telemetry.sleep.in_bed_min, 519);
+  assert.equal(telemetry.sleep.efficiency_pct, 93.6);
+  assert.equal(telemetry.sleep.awake_count, 3);
+  assert.equal(telemetry.sleep.avg_hr, 60);
+  assert.equal(telemetry.sleep.hr_above_rhr_bpm, 4);
+  assert.equal(telemetry.sleep.rem_pct, 7);
+  assert.equal(telemetry.sleep.deep_pct, 9);
+  assert.equal(telemetry.sleep.light_pct, 84);
+  assert.equal(telemetry.sleep.rem_qualifier, "POOR");
+  assert.equal(telemetry.sleep.deep_qualifier, "FAIR");
+  assert.equal(telemetry.sleep.restlessness_qualifier, "FAIR");
+  assert.equal(telemetry.sleep.feedback, "NEGATIVE_LONG_BUT_NOT_ENOUGH_REM");
+  assert.equal(telemetry.sleep.need_baseline_min, 470);
+  assert.equal(telemetry.sleep.need_actual_min, 490);
+  assert.equal(telemetry.sleep.need_delta_min, -4);
+  assert.equal(telemetry.sleep.next_need_min, 500);
+  assert.equal(telemetry.sleep.need_training_feedback, "CHRONIC");
+  assert.equal(telemetry.sleep.need_hrv_adjustment, "INCREASING");
+  assert.equal(telemetry.sleep.breathing_disruption, "NONE");
+  assert.equal(telemetry.hrv.weekly_avg_ms, 36);
+  assert.equal(telemetry.hrv.five_min_high_ms, 61);
+  assert.equal(telemetry.hrv.baseline_low_upper, 37);
+  assert.equal(telemetry.hrv.baseline_balanced_low, 40);
+  assert.equal(telemetry.hrv.baseline_balanced_high, 52);
+  assert.equal(telemetry.hrv.feedback, "HRV_LOW_7");
+  assert.equal(telemetry.stress.rest_pct, 43);
+  assert.equal(telemetry.stress.low_pct, 21);
+  assert.equal(telemetry.stress.med_high_pct, 6);
+  assert.equal(telemetry.stress.qualifier, "balanced");
+  assert.equal(telemetry.body_battery.overnight_recharge, 51);
+  assert.equal(telemetry.body_battery.activity_drain, undefined);
+  assert.equal(telemetry.biometrics.lthr_bpm, 168);
+  assert.equal(telemetry.biometrics.max_hr_bpm, 184);
+
+  const drained = extractGarminDailyTelemetry({
+    summaryV2: {
+      bodyBattery: {
+        activityEvents: [
+          { eventType: "SLEEP", bodyBatteryImpact: 51 },
+          { eventType: "ACTIVITY", bodyBatteryImpact: -18 },
+          { eventType: "ACTIVITY", bodyBatteryImpact: -12 },
+        ],
+      },
+    },
+  });
+  assert.equal(drained.body_battery.overnight_recharge, 51);
+  assert.equal(drained.body_battery.activity_drain, -30);
+
+  const legacy = extractGarminDailyTelemetry({
+    sleep: {
+      restingHeartRate: 48,
+      dailySleepDTO: {
+        sleepTimeSeconds: 28800,
+        awakeSleepSeconds: 1200,
+        awakeCount: 1,
+        avgHeartRate: 52,
+        sleepScores: { remPercentage: { value: 22, qualifierKey: "GOOD" } },
+      },
+    },
+    hrv: {
+      hrvSummary: {
+        weeklyAvg: 45,
+        lastNight5MinHigh: 70,
+        baseline: { balancedLow: 40, balancedUpper: 52 },
+        feedbackPhrase: "HRV_BALANCED",
+      },
+    },
+  });
+  assert.equal(legacy.sleep.awake_count, 1);
+  assert.equal(legacy.sleep.avg_hr, 52);
+  assert.equal(legacy.sleep.hr_above_rhr_bpm, 4);
+  assert.equal(legacy.sleep.in_bed_min, 500);
+  assert.equal(legacy.sleep.efficiency_pct, 96);
+  assert.equal(legacy.hrv.weekly_avg_ms, 45);
+  assert.equal(legacy.stress, undefined);
+  assert.equal(extractGarminDailyTelemetry({}), null);
+  assert.equal(extractGarminDailyTelemetry({ sleep: {}, hrv: {}, summaryV2: {}, hrZones: [] }), null);
+});
+
+test("bedtime drift wraps midnight, and daily telemetry reaches the coach summary", () => {
+  assert.equal(bedtimeDriftMinutes(["23:45", "00:15"]), null);
+  assert.equal(bedtimeDriftMinutes(["23:45", "00:10", "23:55"]), 25);
+  assert.equal(bedtimeDriftMinutes(["23:45", "00:15", "23:50"]), 30);
+
+  const night = (back, start, extra = {}) =>
+    repo.upsertGarminDailyMetric({
+      date: localDaysAgo(back),
+      sleep_min: 470,
+      resting_hr: 54,
+      daily_telemetry: {
+        sleep: {
+          start_local: start,
+          end_local: "06:40",
+          efficiency_pct: 90 + back,
+          awake_count: 2,
+          avg_hr: 58,
+          hr_above_rhr_bpm: 4,
+          rem_pct: 18,
+          deep_pct: 15,
+          feedback: "POSITIVE_LONG_AND_CONTINUOUS",
+          need_actual_min: 480,
+          need_delta_min: -10,
+          next_need_min: 490,
+          breathing_disruption: back === 0 ? "NONE" : "OCCASIONAL",
+        },
+        hrv: {
+          weekly_avg_ms: 36,
+          five_min_high_ms: 61,
+          baseline_balanced_low: 40,
+          baseline_balanced_high: 52,
+        },
+        stress: { rest_pct: 43, med_high_pct: 6 },
+        body_battery: { overnight_recharge: 51 },
+        biometrics: { lthr_bpm: 167, max_hr_bpm: 184 },
+        ...extra,
+      },
+    });
+  night(2, "23:45");
+  night(1, "00:10");
+  night(0, "23:55");
+
+  const listed = repo.listGarminDailyMetrics(5);
+  assert.equal(listed[0].date, localDaysAgo(0));
+  assert.equal(listed[0].daily_telemetry.sleep.start_local, "23:55");
+  assert.equal(listed[0].daily_telemetry_json, undefined);
+  const stored = db.prepare(`SELECT daily_telemetry_json FROM garmin_daily_metrics WHERE date = ?`).get(localDaysAgo(0));
+  assert.equal(JSON.parse(stored.daily_telemetry_json).biometrics.lthr_bpm, 167);
+
+  repo.upsertGarminDailyMetric({ date: localDaysAgo(0), steps: 1200 });
+  const kept = db.prepare(`SELECT daily_telemetry_json, steps FROM garmin_daily_metrics WHERE date = ?`).get(localDaysAgo(0));
+  assert.equal(kept.steps, 1200);
+  assert.equal(JSON.parse(kept.daily_telemetry_json).sleep.start_local, "23:55");
+
+  const recovery = repo.getGarminCoachSummary(14).recovery;
+  assert.equal(recovery.sleep_analysis.latest_bedtime, "23:55");
+  assert.equal(recovery.sleep_analysis.latest_wake, "06:40");
+  assert.equal(recovery.sleep_analysis.bedtime_drift_min, 25);
+  assert.deepEqual(recovery.sleep_analysis.efficiency_pct, { latest: 90, avg_7d: 91 });
+  assert.equal(recovery.sleep_analysis.awake_count, 2);
+  assert.equal(recovery.sleep_analysis.sleep_avg_hr, 58);
+  assert.equal(recovery.sleep_analysis.sleep_hr_above_rhr_bpm, 4);
+  assert.equal(recovery.sleep_analysis.rem_pct, 18);
+  assert.equal(recovery.sleep_analysis.deep_pct, 15);
+  assert.equal(recovery.sleep_analysis.feedback, "POSITIVE_LONG_AND_CONTINUOUS");
+  assert.equal(recovery.sleep_analysis.sleep_need_min, 480);
+  assert.equal(recovery.sleep_analysis.sleep_need_delta_min, -10);
+  assert.equal(recovery.sleep_analysis.tonight_sleep_need_min, 490);
+  assert.equal(recovery.sleep_analysis.breathing_disruption, undefined);
+  assert.equal(recovery.sleep_analysis.overnight_bb_recharge, 51);
+  assert.equal(recovery.hrv_baseline_band, "40-52 ms");
+  assert.equal(recovery.hrv_weekly_avg_ms, 36);
+  assert.equal(recovery.hrv_5min_high_ms, 61);
+  assert.equal(recovery.stress_rest_pct, 43);
+  assert.equal(recovery.stress_med_high_pct, 6);
+  assert.equal(recovery.lthr_bpm, 167);
+  assert.equal(recovery.max_hr_bpm, 184);
+
+  const unified = repo.getRecoverySummary(14).recovery;
+  assert.equal(unified.sleep_analysis.bedtime_drift_min, 25);
+  assert.equal(unified.hrv_baseline_band, "40-52 ms");
+  assert.equal(unified.lthr_bpm, 167);
 });

@@ -650,6 +650,9 @@ CREATE TABLE IF NOT EXISTS garmin_daily_metrics (
   cairn_shell_kcal REAL,
   burned_calories REAL,          -- raw summary burnedKilocalories (manual activities)
   wellness_active_calories REAL, -- raw summary wellnessActiveKilocalories (watch-measured)
+  -- Compact sleep / HRV / stress / Body Battery / lactate-threshold read (migration v137).
+  -- The fields Garmin already returns beside the normalized columns; ~400 bytes, not raw_json.
+  daily_telemetry_json TEXT,
   raw_json TEXT,
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now')),

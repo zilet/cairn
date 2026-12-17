@@ -914,6 +914,7 @@ export interface GarminDailyMetricInput {
   cairn_shell_kcal?: number | null;
   burned_calories?: number | null;
   wellness_active_calories?: number | null;
+  daily_telemetry?: any; // GarminDailyTelemetry — serialized to daily_telemetry_json (migration v137)
   raw?: any;
 }
 
@@ -1453,6 +1454,9 @@ const GARMIN_DAILY_COLS = [
   "cairn_shell_kcal",
   "burned_calories",
   "wellness_active_calories",
+  // Compact coach read of the same day's payloads (migration v137). ~400 bytes,
+  // so it rides the window select; raw_json does not.
+  "daily_telemetry_json",
 ] as const;
 
 // Every stored column EXCEPT `raw_json`. The multi-day window reads (the coach
@@ -1487,6 +1491,11 @@ const GARMIN_DAILY_ROW_COL_LIST = [
 ];
 export const GARMIN_DAILY_ROW_COLS = GARMIN_DAILY_ROW_COL_LIST.join(", ");
 
+function garminDailyColumnValue(input: GarminDailyMetricInput, col: string): unknown {
+  if (col === "daily_telemetry_json") return stableJsonOrNull(input.daily_telemetry);
+  return (input as any)[col] ?? null;
+}
+
 function isRealIsoDate(value: unknown): value is string {
   const text = String(value ?? "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
@@ -1519,7 +1528,7 @@ function writeGarminDailyMetric(
   // set to null overwrites instead — an omitted key still preserves — so a wrong
   // stored reading can be corrected back to empty without the sync ever losing data.
   const sets = [...GARMIN_DAILY_COLS, "raw_json"].map((c): [string, string] => {
-    const key = c === "raw_json" ? "raw" : c;
+    const key = c === "raw_json" ? "raw" : c === "daily_telemetry_json" ? "daily_telemetry" : c;
     return [
       c,
       options.nullsClear && statedNull(input, key) ? `excluded.${c}` : `COALESCE(excluded.${c}, garmin_daily_metrics.${c})`,
@@ -1528,7 +1537,7 @@ function writeGarminDailyMetric(
   const updates = sets.map(([c, expr]) => `${c} = ${expr}`).join(", ");
   const changed = sets.map(([c, expr]) => `garmin_daily_metrics.${c} IS NOT (${expr})`).join(" OR ");
   const values: any[] = [source.id, input.date];
-  for (const c of GARMIN_DAILY_COLS) values.push((input as any)[c] ?? null);
+  for (const c of GARMIN_DAILY_COLS) values.push(garminDailyColumnValue(input, c));
   values.push(stableJsonOrNull(input.raw));
   const info = db
     .prepare(
@@ -1557,8 +1566,8 @@ export function upsertGarminDailyMetric(
     // retire today's Brief when the decision genuinely moved (see the helper's note).
     invalidateDayReadIfDecisionChanged();
   }
-  const row = hydrateJson(
-    db.prepare(`SELECT * FROM garmin_daily_metrics WHERE source_id = ? AND date = ?`).get(sid, input.date)
+  const row = hydrateGarminDaily(
+    hydrateJson(db.prepare(`SELECT * FROM garmin_daily_metrics WHERE source_id = ? AND date = ?`).get(sid, input.date))
   );
   if (wrote && options.emitEvent !== false) {
     emitBrainEvent({
@@ -2314,14 +2323,132 @@ export function updateSessionGarminNarrative(
 // caller (the Today wearable strip, the coach's recovery window) gets the normal
 // columns only; pass {raw:true} for the rare consumer that actually wants the
 // wire payload back (a full-data export, a debug dump).
+/** Parse `daily_telemetry_json` into `daily_telemetry` and drop the raw string. */
+function hydrateGarminDaily(row: any) {
+  if (!row || !Object.hasOwn(row, "daily_telemetry_json")) return row;
+  let daily_telemetry: any = null;
+  try {
+    daily_telemetry = row.daily_telemetry_json ? JSON.parse(row.daily_telemetry_json) : null;
+  } catch {
+    daily_telemetry = null;
+  }
+  const { daily_telemetry_json: _json, ...rest } = row;
+  return daily_telemetry == null ? rest : { ...rest, daily_telemetry };
+}
+
 export function listGarminDailyMetrics(limit = 30, opts: { raw?: boolean } = {}) {
   if (opts.raw) {
     return (db.prepare(`SELECT * FROM garmin_daily_metrics ORDER BY date DESC LIMIT ?`).all(limit) as any[]).map((r) =>
-      hydrateJson(r)
+      hydrateGarminDaily(hydrateJson(r))
     );
   }
   const cols = ["id", "source_id", "date", "created_at", "updated_at", ...GARMIN_DAILY_COLS].join(", ");
-  return db.prepare(`SELECT ${cols} FROM garmin_daily_metrics ORDER BY date DESC LIMIT ?`).all(limit) as any[];
+  return (db.prepare(`SELECT ${cols} FROM garmin_daily_metrics ORDER BY date DESC LIMIT ?`).all(limit) as any[]).map(
+    (r) => hydrateGarminDaily(r)
+  );
+}
+
+/**
+ * How far a set of bedtimes spreads, in minutes, on a 24-hour clock.
+ * 23:45 and 00:15 are 30 minutes apart. Needs three nights; fewer returns null.
+ */
+export function bedtimeDriftMinutes(clocks: readonly unknown[]): number | null {
+  const mins: number[] = [];
+  for (const clock of clocks) {
+    if (typeof clock !== "string") continue;
+    const match = /^(\d{2}):(\d{2})$/.exec(clock);
+    if (!match) continue;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour > 23 || minute > 59) continue;
+    mins.push(hour * 60 + minute);
+  }
+  if (mins.length < 3) return null;
+  const sorted = [...new Set(mins)].sort((a, b) => a - b);
+  if (sorted.length === 1) return 0;
+  let largestGap = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + 1440;
+    largestGap = Math.max(largestGap, next - sorted[i]);
+  }
+  return 1440 - largestGap;
+}
+
+function parsedDailyTelemetry(row: Record<string, any>): any | null {
+  const raw = row.daily_telemetry_json;
+  if (raw == null || raw === "") return null;
+  if (typeof raw === "object") return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatMs(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(round1(value));
+}
+
+/** Fold compact daily telemetry onto the coach summary. Absent nights add nothing. */
+function surfaceDailyTelemetry(daily: Record<string, any>, metricRows: Record<string, any>[], today: string) {
+  const nights = metricRows
+    .map((row) => ({ date: String(row.date), telemetry: parsedDailyTelemetry(row) }))
+    .filter((night) => night.telemetry);
+  if (!nights.length) return;
+  const weekSince = addDaysISO(today, -6) ?? today;
+  const week = nights.filter((night) => night.date >= weekSince && night.date <= today);
+  const latestSleep = nights.find((night) => night.telemetry.sleep)?.telemetry.sleep ?? null;
+  const block: Record<string, any> = {};
+  if (typeof latestSleep?.start_local === "string") block.latest_bedtime = latestSleep.start_local;
+  if (typeof latestSleep?.end_local === "string") block.latest_wake = latestSleep.end_local;
+  const drift = bedtimeDriftMinutes(week.map((night) => night.telemetry.sleep?.start_local));
+  if (drift != null) block.bedtime_drift_min = drift;
+  const efficiencies = week
+    .map((night) => night.telemetry.sleep?.efficiency_pct)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  if (latestSleep?.efficiency_pct != null || efficiencies.length) {
+    const efficiency: Record<string, number> = {};
+    if (typeof latestSleep?.efficiency_pct === "number") efficiency.latest = latestSleep.efficiency_pct;
+    if (efficiencies.length) {
+      efficiency.avg_7d = round1(efficiencies.reduce((sum, value) => sum + value, 0) / efficiencies.length);
+    }
+    block.efficiency_pct = efficiency;
+  }
+  if (latestSleep?.awake_count != null) block.awake_count = latestSleep.awake_count;
+  if (latestSleep?.avg_hr != null) block.sleep_avg_hr = latestSleep.avg_hr;
+  if (latestSleep?.hr_above_rhr_bpm != null) block.sleep_hr_above_rhr_bpm = latestSleep.hr_above_rhr_bpm;
+  if (latestSleep?.rem_pct != null) block.rem_pct = latestSleep.rem_pct;
+  if (latestSleep?.deep_pct != null) block.deep_pct = latestSleep.deep_pct;
+  if (typeof latestSleep?.feedback === "string") block.feedback = latestSleep.feedback;
+  if (latestSleep?.need_actual_min != null) block.sleep_need_min = latestSleep.need_actual_min;
+  if (latestSleep?.need_delta_min != null) block.sleep_need_delta_min = latestSleep.need_delta_min;
+  if (latestSleep?.next_need_min != null) block.tonight_sleep_need_min = latestSleep.next_need_min;
+  const breathing = latestSleep?.breathing_disruption;
+  if (typeof breathing === "string" && breathing.toUpperCase() !== "NONE") block.breathing_disruption = breathing;
+  const recharge = nights.find((night) => night.telemetry.body_battery?.overnight_recharge != null)?.telemetry
+    .body_battery.overnight_recharge;
+  if (recharge != null) block.overnight_bb_recharge = recharge;
+  if (Object.keys(block).length) daily.sleep_analysis = block;
+
+  const hrv = nights.find((night) => night.telemetry.hrv)?.telemetry.hrv;
+  if (hrv) {
+    if (hrv.baseline_balanced_low != null && hrv.baseline_balanced_high != null) {
+      daily.hrv_baseline_band = `${formatMs(Number(hrv.baseline_balanced_low))}-${formatMs(Number(hrv.baseline_balanced_high))} ms`;
+    }
+    if (hrv.weekly_avg_ms != null) daily.hrv_weekly_avg_ms = hrv.weekly_avg_ms;
+    if (hrv.five_min_high_ms != null) daily.hrv_5min_high_ms = hrv.five_min_high_ms;
+  }
+  const stress = nights.find((night) => night.telemetry.stress)?.telemetry.stress;
+  if (stress) {
+    if (stress.rest_pct != null) daily.stress_rest_pct = stress.rest_pct;
+    if (stress.med_high_pct != null) daily.stress_med_high_pct = stress.med_high_pct;
+  }
+  const bio = nights.find((night) => night.telemetry.biometrics)?.telemetry.biometrics;
+  if (bio) {
+    if (bio.lthr_bpm != null) daily.lthr_bpm = bio.lthr_bpm;
+    if (bio.max_hr_bpm != null) daily.max_hr_bpm = bio.max_hr_bpm;
+  }
 }
 
 export function getGarminCoachSummary(days = 14, asOfDate = localDateISO()) {
@@ -2500,6 +2627,7 @@ function getGarminCoachSummaryRead(days: number, asOfDate: string) {
       return null;
     }
   })();
+  surfaceDailyTelemetry(daily, metricRows, today);
   if (daily.vo2max == null && latestActivityVo2 != null) {
     daily.vo2max = latestActivityVo2.value;
     quality.vo2max = {

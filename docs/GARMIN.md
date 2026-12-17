@@ -187,6 +187,20 @@ to test it on a device/account that is known to report the metric.
 
 - **Sleep architecture**: total + deep/light/REM/awake/nap minutes, restlessness,
   average sleep stress, sleep score. (from `getSleepData`)
+- **Daily telemetry** (`daily_telemetry_json` on `garmin_daily_metrics`): a compact
+  read of fields the same payloads already carry, so the coach does not have to
+  open `raw_json`. Sleep bedtime and wake (`HH:MM`), time in bed, sleep efficiency,
+  awakenings, sleep heart rate above resting, REM/deep/light shares and their
+  qualifiers, Garmin's sleep-need target and tonight's next target, breathing
+  disruption when it is not `NONE`. HRV weekly average, 5-minute high, and the
+  balanced baseline band. Stress rest / low / medium-high shares. Overnight Body
+  Battery recharge and the activity drain. Lactate-threshold and max heart rate
+  from the heart-rate-zone payload already fetched for the activity pass. The
+  coach summary surfaces the latest night as `recovery.sleep_analysis`, plus
+  `hrv_baseline_band`, `hrv_weekly_avg_ms`, `hrv_5min_high_ms`, `stress_rest_pct`,
+  `stress_med_high_pct`, `lthr_bpm` and `max_hr_bpm` when that night has them.
+  Bedtime drift is the spread of the last seven bedtimes on a 24-hour clock
+  (23:45 and 00:15 are 30 minutes apart), and only once three nights exist.
 - **Heart**: resting HR, daily max/min HR, last-7-day avg resting HR. (sleep + daily summary)
 - **HRV**: overnight average + status (balanced/unbalanced/low). (`getSleepData` + `/hrv-service`)
 - **Stress & Body Battery**: avg/max stress, body-battery high/low/charged/drained.
