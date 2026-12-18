@@ -1,6 +1,7 @@
 // @ts-check
 // Chat's composer: the chat-mode mount of the shared food composer, plus the
-// Chat-only pieces (the durable retry store, the optimistic bubble, the monitor).
+// Chat-only pieces (the durable retry store, the persistent pending meal receipt,
+// compact context prepending on send, and the turn monitor).
 
 let chatComposerTeardown: (() => void) | null = null;
 
@@ -15,9 +16,6 @@ function chatComposerRetryStore(): Pick<ChatTurnRecordsApi, "clearRetry" | "load
     : null;
 }
 
-// Single source of truth for the retry envelope's lifetime, defined alongside
-// the storage it expires (chat-turn-records-client.ts). Falls back to the same
-// 15-minute window when that module hasn't loaded yet (e.g. an isolated test).
 function chatComposerRetryTtlMs(): number {
   const records = (globalThis as typeof globalThis & { CairnChatTurnRecords?: Partial<ChatTurnRecordsApi> })
     .CairnChatTurnRecords;
@@ -26,27 +24,87 @@ function chatComposerRetryTtlMs(): number {
     : 15 * 60 * 1000;
 }
 
-// Drops the previous Chat composer mount. Each render paints a fresh shell, so the
-// old mount's element listeners die with its DOM; the document-level paste
-// listener is the one that would outlive it, and this is what retires it.
 function clearChatComposerPasteHandler(): void {
   const teardown = chatComposerTeardown;
   chatComposerTeardown = null;
   teardown?.();
 }
 
-// Chat mounts the one food composer (food-composer-controller.ts) on the markup its
-// shell already painted, in chat mode: the athlete's words go out exactly, the
-// optimistic bubble lands instantly, and Chat's own turn monitor follows the turn.
-// The photo, paste, dictation, frequents, keyboard and retry machinery all live in
-// the composer, shared with Fuel.
+function parsePendingMealLabel(
+  message: string,
+  opts: { mealLabel?: string; isImage?: boolean } = {}
+): string {
+  const raw = String(message ?? "").replace(/\s+/g, " ").trim();
+  const slotMatch = /\b(breakfast|lunch|dinner|snack)\b/i.exec(raw);
+  const slot = slotMatch ? slotMatch[1][0].toUpperCase() + slotMatch[1].slice(1).toLowerCase() : "";
+  const attached = String(opts.mealLabel || "").trim();
+  let dish = raw
+    .replace(/^(?:please\s+)?(?:log|record|save)\s+(?:my\s+|a\s+|an\s+)?/i, "")
+    .replace(/^(?:breakfast|lunch|dinner|snack)\s*[:,-]\s*/i, "")
+    .replace(/\s+(?:for|at)\s+(?:breakfast|lunch|dinner|snack)\b.*$/i, "")
+    .trim();
+  if (/^(?:breakfast|lunch|dinner|snack|meal)$/i.test(dish)) dish = "";
+  if (dish.length > 42) dish = `${dish.slice(0, 39).trim()}…`;
+  if (dish) dish = dish[0].toUpperCase() + dish.slice(1);
+  if (attached && dish && !dish.toLowerCase().startsWith(attached.toLowerCase())) {
+    return `${attached} · ${dish}`;
+  }
+  if (slot && dish && dish.toLowerCase() !== slot.toLowerCase()) return `${slot} · ${dish}`;
+  return dish || slot || attached || (opts.isImage ? "Photo meal" : "Meal");
+}
+
+function isFoodChatSubmit(
+  message: string,
+  context: { mealId?: number; newMeal?: boolean } | undefined,
+  hasImage: boolean
+): boolean {
+  if (context?.mealId || context?.newMeal || hasImage) return true;
+  if (/^(?:log (?:my |a )?(?:meal|breakfast|lunch|dinner|snack)|(?:breakfast|lunch|dinner|snack)\s*:)/i.test(message)) {
+    return true;
+  }
+  return (
+    /\b(?:log|ate|eaten|had)\b/i.test(message) &&
+    /\b(?:breakfast|lunch|dinner|snack|meal|eggs?|oats?|chicken|yogurt|rice|salmon|salad|toast|coffee|protein|shake|bowl|food)\b/i.test(
+      message
+    )
+  );
+}
+
+function createPendingMealReceipt(
+  label: string,
+  message: string,
+  context: { mealId?: number; newMeal?: boolean } | undefined
+): HTMLElement | null {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+  const card = document.createElement("div");
+  card.className = "capture-pending capture-pending-receipt";
+  card.setAttribute("role", "status");
+  card.setAttribute("data-pending-receipt", "1");
+  card.dataset.pendingLabel = label;
+  card.dataset.pendingMessage = message;
+  if (context?.mealId) card.dataset.pendingMealId = String(context.mealId);
+  if (context?.newMeal) card.dataset.pendingNewMeal = "1";
+  card.textContent = `${label} · macros filling in…`;
+  return card;
+}
+
 function wireChatComposer(deps: ChatComposerControllerDeps): ChatComposerControllerHandle {
   clearChatComposerPasteHandler();
-  // Deep links (e.g. the compass nudge) arrive with the question pre-written --
-  // leave it editable rather than auto-sending; the composer restores the saved
-  // draft otherwise.
   const prefill = deps.state.chatPrefill;
   if (prefill) deps.state.chatPrefill = null;
+  let activePending: HTMLElement | null = null;
+  const apiWithContext: ChatComposerControllerDeps["api"] = (path, opts) => {
+    if (path === "/chat" && opts?.method === "POST" && typeof opts.body === "string" && deps.mealContext?.prependContext) {
+      try {
+        const parsed = JSON.parse(opts.body) as Record<string, unknown>;
+        if (typeof parsed.message === "string" || parsed.message === "") {
+          parsed.message = deps.mealContext.prependContext(String(parsed.message ?? ""));
+          return deps.api(path, { ...opts, body: JSON.stringify(parsed) });
+        }
+      } catch {}
+    }
+    return deps.api(path, opts);
+  };
   const composer = CairnFoodComposer.mount(deps.host || deps.input, {
     mode: "chat",
     mealContext: deps.mealContext?.request,
@@ -59,7 +117,7 @@ function wireChatComposer(deps: ChatComposerControllerDeps): ChatComposerControl
       mic: deps.mic ?? null,
       freqSlot: deps.freqSlot ?? null,
     },
-    api: deps.api,
+    api: apiWithContext,
     toast: deps.toast,
     isActive: () => deps.state.tab === "chat",
     measure: deps.measure,
@@ -69,9 +127,6 @@ function wireChatComposer(deps: ChatComposerControllerDeps): ChatComposerControl
     retryStore: chatComposerRetryStore(),
     retryTtlMs: chatComposerRetryTtlMs(),
     autofocus: true,
-    // Optimistic user bubble lands instantly (the server persists it too; a full
-    // re-render later draws from server truth, so no duplicate). A send that
-    // could not even enqueue rolls it back.
     onSubmit: ({ message, image }) => {
       const userMsg: ChatScreenMessage = {
         role: "user",
@@ -80,21 +135,32 @@ function wireChatComposer(deps: ChatComposerControllerDeps): ChatComposerControl
       };
       const userBubble = deps.appendMsg(userMsg);
       const context = deps.mealContext?.request(message);
-      if (context?.mealId || context?.newMeal || /^(?:log (?:my |a )?(?:meal|breakfast|lunch|dinner|snack)|(?:breakfast|lunch|dinner|snack)\s*:)/i.test(message)) {
-        const status = document.createElement("small");
-        status.className = "capture-pending";
-        status.setAttribute("role", "status");
-        const slot = /\b(breakfast|lunch|dinner|snack)\b/i.exec(message)?.[1]?.toLowerCase();
-        const label = slot ? slot[0]!.toUpperCase() + slot.slice(1) : "Meal";
-        status.textContent = label + " · sending…";
-        userBubble?.appendChild(status);
+      let pendingCard: HTMLElement | null = null;
+      if (isFoodChatSubmit(message, context, !!image)) {
+        const label = parsePendingMealLabel(message, {
+          mealLabel: deps.mealContext?.mealLabel?.(),
+          isImage: !!image,
+        });
+        pendingCard = createPendingMealReceipt(label, message, context);
+        if (pendingCard && typeof userBubble?.appendChild === "function") {
+          userBubble.appendChild(pendingCard);
+          activePending = pendingCard;
+        }
       }
       deps.rememberFuelContext(userMsg);
       void deps.loadFuel(deps.token);
-      return { rollback: () => userBubble?.remove() };
+      return {
+        rollback: () => {
+          pendingCard?.remove();
+          if (activePending === pendingCard) activePending = null;
+          userBubble?.remove();
+        },
+      };
     },
     onEnqueued: (turn) => {
-      deps.host?.closest?.(".chatview")?.querySelector?.(".capture-pending")?.remove();
+      const t = turn && typeof turn === "object" ? (turn as Record<string, unknown>) : {};
+      if (activePending && t.id != null) activePending.dataset.pendingTurn = String(t.id);
+      activePending = null;
       deps.mealContext?.clear();
       deps.spawnPendingBubble(turn);
       deps.ensureMonitor();
@@ -107,6 +173,7 @@ function wireChatComposer(deps: ChatComposerControllerDeps): ChatComposerControl
 const CAIRN_CHAT_COMPOSER_CONTROLLER = {
   wire: wireChatComposer,
   clearPasteHandler: clearChatComposerPasteHandler,
+  parseMealLabel: parsePendingMealLabel,
 };
 
 Object.assign(globalThis, { CairnChatComposerController: CAIRN_CHAT_COMPOSER_CONTROLLER });

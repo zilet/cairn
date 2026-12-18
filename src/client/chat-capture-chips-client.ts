@@ -14,6 +14,9 @@
 type CaptureFoodRow = CaptureMacroRow & { item?: unknown; amount?: unknown };
 type CaptureFood = {
   meal?: unknown;
+  date?: unknown;
+  eaten_at?: unknown;
+  created_at?: unknown;
   summary?: unknown;
   kcal?: unknown;
   protein_g?: unknown;
@@ -46,6 +49,9 @@ function captureFoodInfo(action: unknown): CaptureFoodInfo | null {
   if (!Number.isSafeInteger(id) || id <= 0) return null;
   const food: CaptureFood = result.food && typeof result.food === "object" ? { ...(result.food as CaptureFood) } : {};
   if (food.meal == null && result.meal != null) food.meal = result.meal;
+  if (food.date == null && result.date != null) food.date = result.date;
+  if (food.eaten_at == null && result.eaten_at != null) food.eaten_at = result.eaten_at;
+  if (food.created_at == null && result.created_at != null) food.created_at = result.created_at;
   return { id, status: String(result.enrichment_status || ""), food, missing: result.food_note_missing === true };
 }
 
@@ -67,6 +73,9 @@ function captureFoodFromRow(row: unknown): { status: string; food: CaptureFood }
     status: String(r.enrichment_status || ""),
     food: {
       meal: r.meal,
+      date: r.date ?? p.date,
+      eaten_at: r.eaten_at,
+      created_at: r.created_at,
       summary: p.summary,
       kcal: p.kcal,
       protein_g: p.protein_g,
@@ -183,6 +192,14 @@ function captureFoodAmongLead(food: unknown, opts: { preferThing?: boolean } = {
   return `${meal} logged`;
 }
 
+function captureDateTag(dateValue: unknown): string {
+  const iso = String(dateValue ?? "").trim();
+  if (!iso) return "";
+  const today = typeof localISO === "function" ? localISO() : "";
+  if (!today || iso === today) return "";
+  return typeof dateLabel === "function" ? dateLabel(iso) : iso;
+}
+
 // The chip over an amendment, where the correction was made: "✓ Lunch updated · 780 kcal · 65g protein".
 // Among other food chips in the same reply it names the entry: "✓ Chocolate corrected · 57 kcal".
 function amendedFoodTag(action: unknown, opts: FoodTagOpts = {}): string | null {
@@ -192,7 +209,8 @@ function amendedFoodTag(action: unknown, opts: FoodTagOpts = {}): string | null 
   const meal = capMealLabel(food.meal);
   const thing = foodThing(food);
   const lead = opts.among ? `${thing || meal} corrected` : `${meal} updated`;
-  return `✓ ${[lead, ...captureMacroBits(food)].join(" · ")}`;
+  const dateTag = captureDateTag(food.date);
+  return `✓ ${[lead, dateTag, ...captureMacroBits(food)].filter(Boolean).join(" · ")}`;
 }
 
 // The chip's inner HTML for a given status. Active -> a calm "filling in details…"
@@ -204,14 +222,19 @@ function captureFoodTagInner(status: unknown, food: unknown, opts: FoodTagOpts =
   const f = asCaptureFood(food);
   if (captureFoodActive(s)) return `<span class="enr-dot" aria-hidden="true"></span>filling in details…`;
   const meal = capMealLabel(f.meal);
-  if (s === "failed" || s === "skipped") return `✓ ${escHtml(meal)} logged — details unavailable`;
+  const dateTag = captureDateTag(f.date);
+  if (s === "failed" || s === "skipped") {
+    return dateTag
+      ? `✓ ${escHtml(`${meal} logged · ${dateTag}`)} — details unavailable`
+      : `✓ ${escHtml(meal)} logged — details unavailable`;
+  }
   const bits = captureMacroBits(f);
   if (opts.among) {
     const lead = captureFoodAmongLead(f, opts);
-    return bits.length ? `✓ ${escHtml(`${lead} · ${bits.join(" · ")}`)}` : `✓ ${escHtml(lead)}`;
+    return `✓ ${escHtml([lead, dateTag, ...bits].filter(Boolean).join(" · "))}`;
   }
-  if (!bits.length) return `✓ ${escHtml(meal)} logged`;
-  return `✓ ${escHtml(`${meal} · ${bits.join(" · ")}`)}`;
+  if (!bits.length) return dateTag ? `✓ ${escHtml(`${meal} logged · ${dateTag}`)}` : `✓ ${escHtml(meal)} logged`;
+  return `✓ ${escHtml([meal, dateTag, ...bits].filter(Boolean).join(" · "))}`;
 }
 
 // The instant capture's receipt promises a background estimate ("I’ll fill in the

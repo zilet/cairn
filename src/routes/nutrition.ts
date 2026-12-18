@@ -295,6 +295,8 @@ nutritionRouter.post("/mealplans/:id/:status", (req, res) => {
 });
 
 // ---- food notes (vision happens in the Claude client; this stores the result) ----
+// Composer context for meal logging and amendments: the most recent meal within
+// 3 hours (across midnight), frequent staple ingredients, and food-estimate facts.
 nutritionRouter.get("/nutrition/meal-context", (_req, res) => res.json(mealComposerContext()));
 
 nutritionRouter.get("/food-notes", (req, res) =>

@@ -2300,8 +2300,26 @@ declare global {
       today?: string;
     } | null
   ): void;
-  type MealChatOptions = { newMeal?: boolean; meal?: { id: number; meal: string; date: string } };
+  type ChatContextAttachment = {
+    kind: "today" | "session" | "intake" | "horizon" | "you";
+    label: string;
+    promptContext?: string;
+  };
+  type MealChatOptions = {
+    newMeal?: boolean;
+    meal?: { id: number; meal: string; date: string };
+    context?: ChatContextAttachment;
+  };
+  type ChatMealContextHandle = {
+    clear(): void;
+    request(text: string): { mealId?: number; newMeal?: boolean };
+    prependContext?(text: string): string;
+    mealLabel?(): string;
+  };
   declare function gotoChatWith(text: string, options?: MealChatOptions): void;
+  declare function wireChatMealContext(input: HTMLTextAreaElement, options?: MealChatOptions): ChatMealContextHandle;
+  declare function applyCaptureFoodRow(id: number, row: unknown): void;
+  declare function loadChatFuel(token: number, messages?: Partial<ChatScreenMessage>[]): Promise<void>;
   declare function enduranceComposerLock(): void;
   declare function enduranceComposerRestore(): void;
   declare function draftEnduranceRuns(instruction: unknown): void;
@@ -2777,6 +2795,26 @@ declare global {
     CairnChatComposerController: {
       wire(deps: ChatComposerControllerDeps): ChatComposerControllerHandle;
       clearPasteHandler(): void;
+      parseMealLabel(message: string, opts?: { mealLabel?: string; isImage?: boolean }): string;
+    };
+
+    CairnChatContext: {
+      wire(input: HTMLTextAreaElement, options?: MealChatOptions): ChatMealContextHandle;
+    };
+
+    CairnChatReceiptActions: {
+      COPY_ICON: string;
+      copyText(text: unknown): void;
+      attachLongPressCopy(el: Element, text: unknown): void;
+      wire(
+        el: Element,
+        opts?: { messageId?: unknown; mealOffer?: string | null; canCopy?: boolean; content?: unknown }
+      ): void;
+      settlePending(
+        log: HTMLElement | null,
+        m: Partial<ChatScreenMessage>,
+        applied: ChatScreenAppliedAction[]
+      ): void;
     };
 
     CairnChatLayout: ChatLayoutApi;
@@ -6067,6 +6105,8 @@ declare global {
   declare const CairnChatAttachment: Window["CairnChatAttachment"];
   declare const CairnChatComposerFocus: Window["CairnChatComposerFocus"];
   declare const CairnChatComposerController: Window["CairnChatComposerController"];
+  declare const CairnChatContext: Window["CairnChatContext"];
+  declare const CairnChatReceiptActions: Window["CairnChatReceiptActions"];
   declare const CairnChatTurnRecords: Window["CairnChatTurnRecords"];
   declare const CairnChatTurnStreamState: Window["CairnChatTurnStreamState"];
   declare const CairnChatLayout: Window["CairnChatLayout"];
@@ -6397,7 +6437,7 @@ declare global {
     CairnMealCardModel: CairnMealCardModelApi;
     CairnMealCard: {
       mealCardHtml(model: ClientMealCardModel, opts?: { totals?: boolean; editing?: boolean }): string;
-      readRowHtml(row: ClientMealCardRow): string;
+      readRowHtml(row: ClientMealCardRow, mealBasis?: unknown): string;
       rowKcalText(row: ClientMealCardRow): string;
       rowMacroText(row: ClientMealCardRow): string;
       macroSplitHtml(totals: ClientMealCardTotals): string;
@@ -6406,12 +6446,26 @@ declare global {
       rowNutriText(row: ClientMealCardRow): string;
       totalsText(totals: ClientMealCardTotals): string;
     };
+    CairnEstimateFacts: {
+      html(opts?: { className?: string }): string;
+      mount(
+        scope: ParentNode,
+        deps: {
+          api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
+          toast?(message: string): void;
+          escapeHtml?(value: unknown): string;
+          onEditInMemory?(): void;
+          signal?: AbortSignal;
+        }
+      ): void;
+    };
     CairnMealCardController: {
       mount(host: Element, deps: ClientMealCardDeps): () => void;
     };
   }
   declare const CairnMealCardModel: Window["CairnMealCardModel"];
   declare const CairnMealCard: Window["CairnMealCard"];
+  declare const CairnEstimateFacts: Window["CairnEstimateFacts"];
   declare const CairnMealCardController: Window["CairnMealCardController"];
   declare const CairnFoodComposerModel: Window["CairnFoodComposerModel"];
   declare const CairnFoodComposerClient: Window["CairnFoodComposerClient"];

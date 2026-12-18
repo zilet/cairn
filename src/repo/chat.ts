@@ -141,12 +141,15 @@ function stampCaptureFood(meta: any): void {
   const applied = Array.isArray(meta?.applied) ? meta.applied : null;
   if (!applied) return;
   for (const a of applied) {
-    if (!a || a.type !== "log_food") continue;
+    if (!a || (a.type !== "log_food" && a.type !== "update_food_note")) continue;
     const result = a.result;
     if (!result || typeof result !== "object") continue;
+    if (a.type === "update_food_note" && (result as any).error) continue;
     const id = Number((result as any).id);
     if (!Number.isSafeInteger(id) || id <= 0) continue;
-    const row = db.prepare(`SELECT meal, enrichment_status, parsed_json FROM food_notes WHERE id = ?`).get(id) as any;
+    const row = db
+      .prepare(`SELECT date, eaten_at, created_at, meal, enrichment_status, parsed_json FROM food_notes WHERE id = ?`)
+      .get(id) as any;
     if (!row) {
       (result as any).food_note_missing = true;
       continue;
@@ -161,8 +164,18 @@ function stampCaptureFood(meta: any): void {
     const review = captureReviewRows(parsed);
     const liveMeal = row.meal ?? (result as any).meal ?? null;
     (result as any).meal = liveMeal;
+    (result as any).date = row.date ?? (result as any).date ?? null;
+    (result as any).eaten_at = row.eaten_at ?? (result as any).eaten_at ?? null;
+    (result as any).created_at = row.created_at ?? (result as any).created_at ?? null;
+    if (a.type === "update_food_note") {
+      if (parsed) (result as any).parsed = parsed;
+      if (row.parsed_json != null) (result as any).parsed_json = row.parsed_json;
+    }
     (result as any).food = {
       meal: liveMeal,
+      date: row.date ?? null,
+      eaten_at: row.eaten_at ?? null,
+      created_at: row.created_at ?? null,
       summary: parsed && typeof parsed.summary === "string" ? parsed.summary : null,
       kcal: foodNoteMacro(parsed?.kcal),
       protein_g: foodNoteMacro(parsed?.protein_g),

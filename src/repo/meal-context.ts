@@ -1,26 +1,32 @@
 import { db } from "../db.js";
 import { listMemory } from "./memory.js";
 import { getFoodNote, listFoodNotes } from "./nutrition.js";
-import { localDateISO } from "./shared.js";
 
 // Older databases predate the food_estimate kind. Recognize their culinary vocabulary
 // at read time so an upgrade does not rewrite anyone's observations.
 const legacyFood = /\b(?:food\w*|meal\w*|eat(?:s|ing)?|lunch\w*|breakfast\w*|dinner\w*|snack\w*|allerg\w*|diet\w*|protein|calori\w*|kcal|vega?n?|vegetari\w*|supplement\w*|oil|cook\w*|restaurant\w*|caf[eé]|macro\w*|label\w*)\b/i;
 
-type FoodMemory = { id: number; kind?: string | null; source?: string | null; content: string };
+type FoodMemory = {
+  id: number;
+  kind?: string | null;
+  source?: string | null;
+  content: string;
+  superseded_by?: number | null;
+};
 
 export function captureMemories(context: FoodMemory[] = []) {
   const tagged = db.prepare(
     "SELECT id, kind, content FROM memory WHERE kind = 'food_estimate' AND superseded_by IS NULL ORDER BY id DESC LIMIT 12"
   ).all() as unknown as FoodMemory[];
-  const rows = Array.from(new Map([...context, ...listMemory(500, { raw: true }), ...tagged].map(row => [row.id, row])).values());
+  const base = context.length ? context.filter(row => row.superseded_by == null) : listMemory(500, { raw: true });
+  const rows = Array.from(new Map([...base, ...tagged].map(row => [row.id, row])).values());
   return rows.filter(row => row.kind === "food_estimate" || (row.source !== "reaction-model" && legacyFood.test(row.content)))
     .sort((a, b) => Number(b.kind === "food_estimate") - Number(a.kind === "food_estimate") || b.id - a.id)
     .slice(0, 12).map(({ id, kind, content }) => ({ id, kind, content: String(content).slice(0, 300) }));
 }
 
 export function mealComposerContext() {
-  const recent = db.prepare(`SELECT id, date, meal FROM food_notes WHERE date = ? AND created_at BETWEEN datetime('now','-3 hours') AND datetime('now') ORDER BY created_at DESC,id DESC LIMIT 1`).get(localDateISO());
+  const recent = db.prepare(`SELECT id, date, meal FROM food_notes WHERE created_at >= datetime('now','-3 hours') ORDER BY created_at DESC, id DESC LIMIT 1`).get();
   const ingredients = new Map<string, { item: string; amounts: Map<string, number>; count: number }>();
   for (const note of listFoodNotes(150)) {
     const seen = new Set<string>();

@@ -219,8 +219,13 @@
   function todayHtml(m: Model, opts: { summaryOnly?: boolean; countUp?: boolean; selected?: string | null } = {}): string {
     const countUp = !!opts.countUp;
     const analysis = opts.summaryOnly ? "" : analysisHtml(m, opts);
-    const why = opts.summaryOnly && m.energy.dayWords && m.energy.of
-      ? `<details class="fuel-why"><summary>Why ${escHtml(grouped(m.energy.of))} kcal today?</summary><p>${escHtml(m.energy.dayWords)}</p></details>` : "";
+    const why = opts.summaryOnly && m.energy.of
+      ? `<div class="fuel-today-number-note"><span class="fuel-today-number-lbl">today's number</span>${
+          m.energy.dayWords
+            ? `<details class="fuel-why"><summary>Why ${escHtml(grouped(m.energy.of))} kcal today?</summary><p>${escHtml(m.energy.dayWords)}</p></details>`
+            : ""
+        }</div>`
+      : "";
     if (!m.count) {
       return `<section class="fuel-today reveal" style="--i:0" aria-labelledby="fuelTodayTitle">
         ${headHtml(m)}

@@ -58,6 +58,16 @@
       sigs.clear();
       host.innerHTML = meals.length ? CairnFuelMeals.listHtml(meals, { isToday }) : CairnFuelMeals.emptyHtml(isToday);
       for (const meal of meals) sigs.set(meal.id, meal.sig);
+      if (meals.length && typeof CairnEstimateFacts !== "undefined") {
+        CairnEstimateFacts.mount(host, {
+          api: deps.api,
+          toast: deps.toast,
+          onEditInMemory: () => {
+            if (typeof state !== "undefined") state.meSeg = "memory";
+            if (typeof activateTab === "function") activateTab("me");
+          },
+        });
+      }
     }
 
     function leave(el: HTMLElement, id: number): void {
@@ -196,7 +206,8 @@
             const target = nums();
             if (target) target.textContent = CairnFuelTodayModel.mealNumsText(totals) || "not estimated";
           },
-          onSaved: () => {
+          onSaved: (note) => {
+            if (typeof applyCaptureFoodRow === "function" && note) applyCaptureFoodRow(meal.id, note);
             deps.swrInvalidate(key);
             deps.onChanged?.();
           },

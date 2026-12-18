@@ -229,14 +229,14 @@ body.chat-mode{padding-bottom:var(--vvb,0px)}
 
 /* change receipts: what landed this turn, how long it lasts, the way back */
 .rcpt-list{list-style:none;margin:var(--space-4) 0 0;padding:0;display:grid;gap:var(--space-2)}
-.rcpt{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--space-2);font-size:var(--text-xs);line-height:var(--leading-normal);color:var(--ink-2)}
+.rcpt{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);font-size:var(--text-xs);line-height:var(--leading-normal);color:var(--ink-2)}
 .rcpt-what{color:var(--ink)}
 .rcpt-until,.rcpt-state{color:var(--muted)}
 .rcpt .rcpt-open{min-height:44px;margin:var(--space-2) var(--space-3) var(--space-2) 0}
-.rcpt-acts{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--space-3)}
+.rcpt-acts{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
 .rcpt-acts .rcpt-open{margin:var(--space-2) 0}
 .rcpt-acts .rcpt-undo{margin:0}
-.rcpt .rcpt-undo{min-height:44px;display:inline-flex;align-items:center;margin:calc(var(--space-4) * -1) 0;padding:0 var(--space-3)}
+.rcpt .rcpt-undo{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 var(--space-6);margin:var(--space-1) 0;font-weight:var(--weight-semibold);color:var(--ink)}
 .rcpt .rcpt-undo:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .rcpt.is-undone .rcpt-what{text-decoration:line-through;text-decoration-color:var(--line-2)}
 
@@ -416,8 +416,29 @@ body.chat-mode{padding-bottom:var(--vvb,0px)}
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .25rem .5rem;
-  padding: .25rem 0;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
 }
 .chat-meal-context button, .bubble-tag[data-open-meal] { min-height: 44px; }
 .capture-pending { display: block; color: var(--muted); }
+.capture-pending-receipt {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+.capture-pending-receipt.is-failed { border-color: var(--warn); color: var(--warn); }
+.capture-pending-receipt .pillbtn { min-height: 44px; }
+.estimate-facts-list { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; gap: var(--space-2); }
+.estimate-facts-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); }
+.estimate-facts-row button { min-height: 44px; padding: 0 var(--space-3); }
+.estimate-facts-add { display: flex; gap: var(--space-3); align-items: center; margin: var(--space-3) 0; }
+.estimate-facts-add input { flex: 1; min-width: 0; min-height: 44px; }
+.estimate-facts-add button { min-height: 44px; flex: 0 0 auto; }

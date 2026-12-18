@@ -355,3 +355,87 @@ test("off the week menu a meal-plan action only invalidates: it never pulls the 
   assert.deepEqual(tabs, []);
   assert.equal(state.planSeg, "edit");
 });
+
+test("meal-card basis words support oil_allowance and remove row.basis === mealBasis suppression", () => {
+  const win = loadClientModule(["html-utils", "meal-card-model", "meal-card-client"]);
+  assert.equal(win.CairnMealCardModel.basisWords("oil_allowance"), "oil allowance");
+  assert.equal(win.CairnMealCardModel.basisWords("user_report"), "your grams");
+  assert.equal(win.CairnMealCardModel.basisWords("label"), "package label");
+  assert.equal(win.CairnMealCardModel.basisWords("estimated_from_foods"), "coach estimate");
+  const model = win.CairnMealCardModel.mealCardModel({
+    id: 10,
+    parsed: {
+      basis: "estimated_from_foods",
+      confidence: "medium",
+      ingredients: [
+        { item: "Chicken", amount: "150 g", kcal: 248, basis: "estimated_from_foods" },
+        { item: "Olive oil", amount: "4 g", kcal: 36, basis: "oil_allowance" },
+      ],
+    },
+  });
+  assert.equal(win.CairnMealCardModel.rowBasisLine(model.rows[0], "estimated_from_foods"), "coach estimate");
+  assert.equal(win.CairnMealCardModel.rowBasisLine(model.rows[1], "estimated_from_foods"), "oil allowance");
+  const html = win.CairnMealCard.readRowHtml(model.rows[1], "estimated_from_foods");
+  assert.match(html, /oil allowance/);
+});
+
+test("Intake meals disclosure supports inline add/remove of food_estimate facts and today's number label", async () => {
+  const apiCalls = [];
+  const win = loadClientModule(
+    ["html-utils", "date-utils", "ui-actions-client", "meal-card-model", "meal-card-client", "fuel-today-model", "fuel-week-client", "fuel-today-client", "fuel-today-controller", "fuel-meals-client", "fuel-meals-controller"],
+    {
+      globals: {
+        state: { meSeg: "profile" },
+        activateTab: (t) => apiCalls.push({ tab: t }),
+      },
+    }
+  );
+  // Today's number label beside "Why X kcal today?"
+  const todayModel = win.CairnFuelTodayModel.todayModel(
+    { date: TODAY, count: 1, totals: { kcal: 500, protein_g: 40 }, known: { kcal: true, protein_g: true }, target: { kcal: 2188, protein_g: 175, day_words: "Higher for long run." }, entries: [{ id: 1, summary: "Oats", kcal: 500, protein_g: 40 }] },
+    null,
+    { today: TODAY }
+  );
+  const summaryHtml = win.CairnFuelToday.todayHtml(todayModel, { summaryOnly: true });
+  assert.match(summaryHtml, /today's number/i);
+  assert.match(summaryHtml, /Why 2,188 kcal today\?/);
+
+  // Meals disclosure + inline add/remove
+  assert.equal(win.CairnFuelMeals.listHtml([], { isToday: true }), "");
+  const host = createHost(win.document);
+  const facts = [{ id: 5, kind: "food_estimate", content: "4g olive oil in stainless pan" }];
+  win.CairnFuelMealsController.mount(host, {
+    date: TODAY,
+    today: TODAY,
+    peekCached: () => null,
+    cachedApi: async () => ({ date: TODAY, count: 1, entries: [{ id: 1, meal: "lunch", summary: "Bowl", kcal: 500, protein_g: 40, ingredients: [] }], totals: {}, known: {} }),
+    swrInvalidate: () => {},
+    reducedMotion: () => true,
+    api: async (path, opts) => {
+      apiCalls.push({ path, method: opts?.method || "GET", body: opts?.body ? JSON.parse(opts.body) : null });
+      if (path === "/nutrition/meal-context") return { facts };
+      if (path === "/memory" && opts?.method === "POST") return { id: 9, kind: "food_estimate", content: JSON.parse(opts.body).content };
+      return { ok: true };
+    },
+    toast: () => {},
+  });
+  await flush();
+  const details = host.querySelector("[data-estimate-facts]");
+  assert.ok(details, "How Cairn estimates my food disclosure is rendered in Intake meals");
+  details.open = true;
+  details.dispatchEvent(new win.Event("toggle"));
+  await flush();
+  assert.match(details.textContent, /4g olive oil in stainless pan/);
+
+  const input = details.querySelector("[data-facts-add] input");
+  input.value = "Siggi's skyr is 170g";
+  const form = details.querySelector("[data-facts-add]");
+  form.dispatchEvent(new win.Event("submit", { cancelable: true }));
+  await flush();
+  assert.ok(apiCalls.some((c) => c.path === "/memory" && c.method === "POST" && c.body.kind === "food_estimate"));
+  assert.match(details.textContent, /Siggi's skyr is 170g/);
+
+  await details.querySelector('[data-fact-remove="5"]').click();
+  await flush();
+  assert.ok(apiCalls.some((c) => c.path === "/memory/5" && c.method === "DELETE"));
+});

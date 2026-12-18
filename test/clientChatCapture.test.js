@@ -361,7 +361,7 @@ test("the watcher rides the existing food-note SSE stream and refreshes the fuel
 
 test("applyCaptureFoodRow upgrades the chip in place by its note id", () => {
   assert.match(messageClient, /function applyCaptureFoodRow/);
-  assert.match(messageClient, /document\.querySelector\(`\.capture-food\[data-capture-note="\$\{id\}"\]`\)/);
+  assert.match(messageClient, /document\.querySelectorAll\(`\.capture-food\[data-capture-note="\$\{id\}"\]`\)/);
   assert.match(messageClient, /CairnChatClient\.captureFoodFromRow\(row\)/);
   assert.match(messageClient, /tag\.classList\.toggle\("pending", CairnChatClient\.captureFoodActive\(status\)\)/);
   assert.match(messageClient, /CairnChatClient\.captureFoodTagInner\(\s*status,\s*food,/);
@@ -375,14 +375,14 @@ test("the review fills the ORIGINAL message in place — a slot on render, fille
   assert.match(messageClient, /data-capture-review="\$\{escAttr\(info\.id\)\}"/);
   assert.match(messageClient, /applied\.map\(chatCaptureReviewHtml\)/);
   // Filled in place by the same watcher that upgrades the chip, found by note id.
-  assert.match(messageClient, /document\.querySelector\(`\.capture-review\[data-capture-review="\$\{id\}"\]`\)/);
+  assert.match(messageClient, /document\.querySelectorAll\(`\.capture-review\[data-capture-review="\$\{id\}"\]`\)/);
   assert.match(messageClient, /CairnChatClient\.captureFoodReviewInner\(status, food\)/);
   assert.match(messageClient, /review\.hidden = !inner/);
 });
 
 function loadMessageClient(globals = {}) {
   const document = createDocument();
-  const w = loadClientModule(["html-utils", "capture-macros-client", "chat-client", "chat-capture-chips-client", "change-receipt-client", "chat-message-client"], {
+  const w = loadClientModule(["html-utils", "capture-macros-client", "chat-client", "chat-capture-chips-client", "change-receipt-client", "chat-receipt-actions-client", "chat-message-client"], {
     document,
     globals: {
       $: () => null,
@@ -404,6 +404,7 @@ function loadMessageClient(globals = {}) {
 test("a failed agent check is calm on the chip and technical only in the title", () => {
   const { w, document } = loadMessageClient();
   const host = document.createElement("div");
+  document.body.appendChild(host);
   const bubble = w.appendMsg(
     {
       role: "assistant",
@@ -449,6 +450,7 @@ test("a failed agent check words itself by what happened, never naming a provide
 test("several food chips in one reply name the entry, and a repaint keeps the name", () => {
   const { w, document } = loadMessageClient();
   const host = document.createElement("div");
+  document.body.appendChild(host);
   const bubble = w.appendMsg(
     {
       role: "assistant",
@@ -559,4 +561,175 @@ test("meal offers require a tap and retry with the same request id", async () =>
   assert.equal(button.textContent, "Already sent");
   assert.deepEqual(sent[0], { capture: "food", message: meal, request_id: "meal-offer-7" });
   assert.deepEqual(sent[1], sent[0]);
+});
+
+test("past-day food chips carry an explicit date tag and amended chips render updated ingredient lines", () => {
+  const { w, document } = loadMessageClient({ dateLabel: (iso) => (iso === "2026-10-16" ? "Yesterday" : iso) });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const bubble = w.appendMsg(
+    {
+      role: "assistant",
+      content: "Updated.",
+      meta: {
+        applied: [
+          {
+            type: "update_food_note",
+            result: {
+              id: 55,
+              meal: "dinner",
+              date: "2026-10-16",
+              enrichment_status: "done",
+              parsed: {
+                kcal: 640,
+                protein_g: 42,
+                ingredients: [
+                  { item: "Salmon", amount: "140 g", kcal: 290, protein_g: 30 },
+                  { item: "Avocado", amount: "40 g", kcal: 64 },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    },
+    true,
+    host
+  );
+  const chip = bubble.querySelector('[data-capture-note="55"]');
+  assert.match(chip.textContent, /Dinner updated · Yesterday · 640 kcal · 42g protein/);
+  const review = bubble.querySelector('[data-capture-review="55"]');
+  assert.equal(review.hidden, false);
+  assert.match(review.textContent, /Salmon.*140 g/);
+  assert.match(review.textContent, /Avocado.*40 g/);
+
+  // Meal-sheet edit sync repaints both chip and ingredient lines in place.
+  w.applyCaptureFoodRow(55, {
+    id: 55,
+    meal: "dinner",
+    date: "2026-10-16",
+    enrichment_status: "done",
+    parsed: {
+      kcal: 710,
+      protein_g: 44,
+      ingredients: [{ item: "Salmon", amount: "180 g", kcal: 370, protein_g: 38 }],
+    },
+  });
+  assert.match(chip.textContent, /710 kcal · 44g protein/);
+  assert.match(review.textContent, /180 g/);
+});
+
+test("pending meal receipt persists across onEnqueued until replaced or marked failed with Retry", async () => {
+  const document = createDocument();
+  const log = document.createElement("div");
+  log.id = "chatlog";
+  document.body.appendChild(log);
+  const win = loadClientModule(
+    [
+      "html-utils",
+      "ui-actions-client",
+      "capture-macros-client",
+      "chat-client",
+      "chat-capture-chips-client",
+      "change-receipt-client",
+      "chat-receipt-actions-client",
+      "chat-message-client",
+      "food-composer-model",
+      "food-composer-client",
+      "food-composer-chips-controller",
+      "food-composer-turn-controller",
+      "food-composer-controller",
+      "chat-composer-controller",
+    ],
+    {
+      document,
+      globals: {
+        $: (sel) => (sel === "#chatlog" ? log : null),
+        mdToHtml: (s) => String(s ?? ""),
+        CairnChatSpeaker: { forTurn: () => "" },
+        localISO: () => "2026-10-17",
+        dateLabel: (iso) => iso,
+        state: { tab: "chat", chatPrefill: null },
+        withToken: (s) => s,
+        pollToken: 1,
+        toast: () => {},
+        activateTab: () => {},
+        matchMedia: () => ({ matches: true }),
+        CairnChatAttachment: { previewImage: () => null, resetFocusAfterNativePicker() {}, settleAfterNativePicker() {} },
+        CairnChatComposerFocus: { wireFocus() {} },
+      },
+    }
+  );
+  assert.equal(win.CairnChatComposerController.parseMealLabel("Log salmon rice bowl for lunch"), "Lunch · Salmon rice bowl");
+  const input = document.createElement("textarea");
+  input.value = "Log salmon rice bowl for lunch";
+  const sendBtn = document.createElement("button");
+  const fileInput = document.createElement("input");
+  const attachBtn = document.createElement("button");
+  const preview = document.createElement("div");
+  const handle = win.CairnChatComposerController.wire({
+    token: 1,
+    state: { tab: "chat", chatPrefill: null },
+    host: document.body,
+    input,
+    sendBtn,
+    fileInput,
+    attachBtn,
+    preview,
+    api: async () => ({ turn: { id: 88 } }),
+    toast() {},
+    appendMsg: (msg) => win.appendMsg(msg),
+    rememberFuelContext() {},
+    loadFuel: async () => {},
+    saveDraft() {},
+    loadDraft: () => "",
+    autosizeInput() {},
+    measure() {},
+    spawnPendingBubble() { return null; },
+    ensureMonitor() {},
+  });
+  await handle.send();
+  const pending = log.querySelector("[data-pending-receipt]");
+  assert.ok(pending, "pending receipt survives onEnqueued");
+  assert.match(pending.textContent, /Salmon rice bowl · macros filling in…/);
+  assert.equal(pending.dataset.pendingTurn, "88");
+
+  // Failed turn marks pending receipt with Retry while keeping confirmed totals untouched.
+  win.appendMsg({ role: "assistant", content: "Agent timed out", meta: {} });
+  const failed = log.querySelector("[data-pending-receipt].is-failed");
+  assert.ok(failed);
+  assert.ok(failed.querySelector("[data-pending-retry]"));
+});
+
+test("general context chips render, remove cleanly, prepend only on send, and preserve composer drafts", () => {
+  const document = createDocument();
+  const host = document.createElement("div");
+  host.id = "chatMealContext";
+  host.hidden = true;
+  document.body.appendChild(host);
+  const input = document.createElement("textarea");
+  input.value = "Existing unsent draft";
+  const win = loadClientModule(["chat-context-client"], {
+    document,
+    globals: {
+      api: async () => ({ recent: null, staples: [] }),
+    },
+  });
+  const ctx = win.CairnChatContext.wire(input, {
+    context: { kind: "today", label: "Today's plan", promptContext: "Upper · 2,188 kcal" },
+  });
+  assert.equal(host.hidden, false);
+  const chip = host.querySelector('[data-context-kind="today"]');
+  assert.ok(chip);
+  assert.match(chip.textContent, /Today's plan ×/);
+  assert.equal(ctx.prependContext("Why today?"), "[Today: Upper · 2,188 kcal]\nWhy today?");
+  assert.equal(input.value, "Existing unsent draft");
+  chip.click();
+  assert.equal(host.hidden, true);
+  assert.equal(ctx.prependContext("Why today?"), "Why today?");
+
+  // Verify chat-screen draft preservation condition.
+  const chatScreenSrc = readFileSync(join(root, "src/client/chat-screen.ts"), "utf8");
+  assert.match(chatScreenSrc, /if \(prefill \|\| !input\.value\)/);
+  assert.doesNotMatch(chatScreenSrc, /options\?\.meal \|\| options\?\.newMeal \|\| !input\.value/);
 });
