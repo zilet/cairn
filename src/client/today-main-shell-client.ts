@@ -150,6 +150,7 @@ type TodayMainShellApi = {
   // lands on screen. Left behind when still empty, the controller painted into a
   // detached node and the fresh Brief kept an empty, never-wired slot.
   function carryBriefSlots(from: Element): (into: Element) => void {
+    const activities = from.querySelector("[data-brief-activities]");
     const fuel = from.querySelector("#todayFuelSlot");
     const path = from.querySelector("#todayPathSlot");
     const strip = from.querySelector("#todayStripSlot");
@@ -158,6 +159,7 @@ type TodayMainShellApi = {
         CairnTodayFuelGlance?: { place?(brief: Element, slot: Element): void };
       };
       try {
+        if (activities) into.querySelector("[data-brief-activities]")?.replaceWith(activities);
         if (fuel) g.CairnTodayFuelGlance?.place?.(into, fuel);
       } catch {}
       for (const [node, id] of [

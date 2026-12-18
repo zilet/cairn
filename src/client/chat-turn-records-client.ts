@@ -29,6 +29,8 @@ type ChatTurnRecordsApi = {
 };
 
 type ChatTurnRetryState = {
+  mealId?: number;
+  newMeal?: boolean;
   requestId: string;
   text: string;
   hasImage: boolean;
@@ -133,7 +135,7 @@ function saveChatTurnRetry(value: ChatTurnRetryState): void {
   try {
     sessionStorage.setItem(
       CHAT_TURN_RETRY_KEY,
-      JSON.stringify({ requestId, text, hasImage: !!value.hasImage, expiresAt })
+      JSON.stringify({ requestId, text, hasImage: !!value.hasImage, expiresAt, mealId: value.mealId, newMeal: value.newMeal })
     );
     armChatTurnRetryExpiry(expiresAt);
   } catch {}
@@ -154,7 +156,7 @@ function loadChatTurnRetry(): ChatTurnRetryState | null {
       clearChatTurnRetry();
       return null;
     }
-    const retry = { requestId, text, hasImage, expiresAt };
+    const retry = { requestId, text, hasImage, expiresAt, ...(Number(value.mealId) > 0 ? {mealId:Number(value.mealId)} : {}), ...(value.newMeal === true ? {newMeal:true} : {}) };
     armChatTurnRetryExpiry(expiresAt);
     return retry;
   } catch {

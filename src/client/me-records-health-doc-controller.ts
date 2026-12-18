@@ -84,6 +84,14 @@ function wireHealthUpload(deps: HealthRecordsControllerDeps): void {
 }
 
 function wireHealthDoc(el: HTMLElement | null, deps: HealthRecordsControllerDeps): void {
+  const followUp = el?.querySelector<HTMLDetailsElement>("[data-record-followup]");
+  if (el && followUp) {
+    const docId = Number(el.dataset.hdoc);
+    followUp.ontoggle = () => {
+      const slot = followUp.querySelector<HTMLElement>("[data-result-slot]");
+      if (followUp.open && slot && Number.isSafeInteger(docId)) void mountHealthArrival(slot, false, docId);
+    };
+  }
   if (el?.classList.contains("imaging-card")) {
     const id = Number(el.dataset.hdoc);
     void deps.api(`/health-docs/${id}`).then((doc) => {

@@ -22,7 +22,7 @@
     return !!value && typeof value === "object" && (value as { kind?: unknown }).kind === "observation";
   }
 
-  function mountFuelToday(host: Element, deps: Deps): ClientFuelRefreshHandle {
+  function mountFuelToday(host: Element, deps: Deps, analysis?: Element | null): ClientFuelRefreshHandle {
     let generation = 0;
     let day: unknown = null;
     let band: unknown = null;
@@ -52,7 +52,14 @@
       week = model.week;
       if (selected && !week?.days.some((d) => d.date === selected)) selected = null;
       const countUp = !counted && !deps.reducedMotion();
-      host.innerHTML = CairnFuelToday.todayHtml(model, { countUp, selected });
+      const options = { countUp, selected, summaryOnly: !!analysis };
+      const expanded = host.querySelector(".fuel-why[open]");
+      host.innerHTML = CairnFuelToday.todayHtml(model, options);
+      if (expanded) host.querySelector(".fuel-why")?.setAttribute("open", "");
+      if (analysis) {
+        analysis.innerHTML = CairnFuelToday.analysisHtml(model, options);
+        if (countUp) deps.runCountUps?.(analysis);
+      }
       if (countUp) deps.runCountUps?.(host);
       counted = true;
     }
@@ -101,7 +108,7 @@
     // pressed state and the detail change, so focus stays on the tapped column.
     function selectDay(el: HTMLElement): void {
       const date = el.getAttribute("data-fuel-week-day") || "";
-      const strip = host.querySelector("[data-fuel-week]");
+      const strip = (analysis ?? host).querySelector("[data-fuel-week]");
       if (!week || !strip || !week.days.some((d) => d.date === date)) return;
       selected = date;
       for (const button of strip.querySelectorAll("[data-fuel-week-day]")) {
@@ -118,8 +125,11 @@
 
     const teardown = CairnUiActions.mount(host, "fuel-today", ({ delegate }) => {
       delegate("click", { "fuel-today-retry": () => void load(), "fuel-week-day": selectDay });
+      const release = analysis ? CairnUiActions.mount(analysis, "fuel-analysis", ({ delegate }) =>
+        delegate("click", { "fuel-week-day": selectDay })) : null;
       void load();
       return () => {
+        release?.();
         generation++;
         setRefreshing(false);
       };

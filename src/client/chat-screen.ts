@@ -144,7 +144,86 @@ function chatHeaderDeps(): ChatHeaderControllerDeps {
   };
 }
 
-async function renderChat(): Promise<void> {
+function wireChatMealContext(input: HTMLTextAreaElement, options?: MealChatOptions) {
+  const host = document.getElementById("chatMealContext");
+  // The durable retry restores its original target alongside its words.
+  const retry = !options ? chatComposerRetryStore()?.loadRetry() : null;
+  if (retry?.mealId) options = { meal: { id: retry.mealId, meal: "Attached meal", date: "" } };
+  else if (retry?.newMeal) options = { newMeal: true };
+  let meal = options?.meal;
+  let newMeal = options?.newMeal === true;
+  let automatic = false;
+  let cleared = false;
+  let generation = 0;
+  let lastFetch = 0;
+  let staples: { item: string; amount: string }[] = [];
+  function clear() {
+    cleared = true;
+    meal = undefined;
+    newMeal = false;
+    paint();
+  }
+  function paint() {
+    if (!host) return;
+    host.replaceChildren();
+    host.hidden = !meal && !newMeal;
+    if (host.hidden) return;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "pillbtn";
+    const label = meal ? [meal.meal || "Meal", meal.date].filter(Boolean).join(" · ") : "New meal";
+    remove.textContent = label + " ×";
+    remove.setAttribute("aria-label", "Remove " + label);
+    remove.onclick = () => { clear(); input.focus(); };
+    host.appendChild(remove);
+    for (const staple of meal ? staples : []) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "linkbtn";
+      chip.textContent = "+ " + staple.item + " · " + staple.amount;
+      chip.onclick = () => {
+        input.value += (input.value.trim() ? ", " : "Add ") + staple.amount + " " + staple.item;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+      };
+      host.appendChild(chip);
+    }
+  }
+  paint();
+  function refresh() {
+    if (!host || cleared || newMeal || (!meal && (options || new Date().getHours() < 17))) return;
+    if (Date.now() - lastFetch < 30_000) return;
+    lastFetch = Date.now();
+    const current = ++generation;
+    void api("/nutrition/meal-context").then(context => {
+      if (!host.isConnected || cleared || current !== generation) return;
+      if (!options?.meal) { meal = context?.recent ?? undefined; automatic = !!meal; }
+      staples = context?.staples || [];
+      paint();
+    }).catch(() => {});
+  }
+  refresh();
+  input.addEventListener("focus", refresh);
+  return {
+    clear() {
+      clear();
+      // The next focus may attach the meal that has just landed. Removing a chip by
+      // hand keeps it dismissed until a new send or navigation.
+      options = undefined;
+      cleared = false;
+      generation++;
+      lastFetch = 0;
+    },
+    request(text: string) {
+      if (newMeal) return { newMeal: true };
+      // An evening meal suggestion should never redirect a new food log or a general question.
+      const amendment = /^(?:add|include|remove|replace|swap|change|correct|adjust|actually|also|forgot|that was)\b|\b(?:that|this|my last) meal\b/i.test(text.trim());
+      return meal && (!automatic || amendment) ? { mealId: meal.id } : {};
+    },
+  };
+}
+
+async function renderChat(options?: MealChatOptions, prefill?: string): Promise<void> {
   headerTitle.textContent = "Ask";
   document.body.classList.add("chat-mode"); // the chat column owns the viewport; drop body's tab-bar padding
   chatTeardownMonitor(); // the log is about to be rebuilt -- drop the old stream + bubble map
@@ -171,7 +250,9 @@ async function renderChat(): Promise<void> {
   // The one food composer, mounted on the shell's own composer markup: photo,
   // paste, press-to-talk dictation (hidden where Web Speech is absent) and the
   // "usual around now" prefill chips all come with it.
+  const mealContext = wireChatMealContext(input, options);
   CairnChatComposerController.wire({
+    mealContext,
     token,
     state,
     host: $<HTMLElement>(".chatdock"),
@@ -194,6 +275,11 @@ async function renderChat(): Promise<void> {
     spawnPendingBubble,
     ensureMonitor: chatMonitorEnsure,
   });
+  if (prefill !== undefined) {
+    if (prefill || options?.meal || options?.newMeal || !input.value) input.value = prefill;
+    autosizeChatInput(input);
+    input.focus();
+  }
   // No AI coach connected: the composer gives way to one calm connect card, so a
   // message never ends in a "No agents enabled" error bubble.
   const dock = $<HTMLElement>(".chatdock");

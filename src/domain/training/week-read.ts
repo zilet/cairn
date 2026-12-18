@@ -62,7 +62,7 @@ import {
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
 import { canonicalBodyweightSeries } from "../../repo/bodyweight.js";
 import { goalReviewRecords, type RaceReviewFacts } from "../../repo/goal-reviews.js";
-import { getProfile, getStandingEnduranceSchedule, getStrengthSchedule } from "../../repo/profile.js";
+import { optionalLongRunWords, getProfile, getStandingEnduranceSchedule, getStrengthSchedule } from "../../repo/profile.js";
 import { fmtClock, raceBuild, type RaceBuild } from "../../repo/race-build.js";
 import { finishedRacesBetween, latestFinishedRace } from "../../repo/race-recovery.js";
 import { raceRunActivity } from "../../repo/race-results.js";
@@ -1752,7 +1752,7 @@ export function weekRead(start?: string, opts: { today?: string; build?: RaceBui
     summary: summaryOf(frame.stage?.week_word ?? null, totals, stillOpen, when),
     totals,
     days,
-    layout_note: week && !week.layout.clean ? week.layout.suggestion : null,
+    layout_note: [when !== "past" ? optionalLongRunWords(asOf) : null, week && !week.layout.clean ? week.layout.suggestion : null].filter(Boolean).join(" ") || null,
     still_open: stillOpen,
     next_milestones: milestonesBeyond(path, weekEnd),
     goals,

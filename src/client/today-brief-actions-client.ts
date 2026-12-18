@@ -282,7 +282,7 @@ type TodayBriefActionsDayRead = import("../contracts/client.js").ClientDayRead &
           brief.querySelector(".brief-why-panel")?.remove();
           if (stamp) stamp.hidden = true;
           if (caveats) caveats.hidden = true;
-          whyBtn.textContent = "tap to see why";
+          whyBtn.textContent = "Why today?";
           whyBtn.setAttribute("aria-expanded", "false");
           return;
         }

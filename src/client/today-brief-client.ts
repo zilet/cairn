@@ -520,7 +520,7 @@ type TodayBriefHtmlOptions = {
       // ONE ACTION, ONE BUTTON, in the server's words (`open.label`); with no open session the
       // lift line / folded launch facts say whether work is logged.
       const inProgress = line?.state === "in_progress" || options.session?.started === true;
-      actions.push(todayBriefRedirect("start-session", options.open?.label || (inProgress ? "Continue session" : "Start session"), true));
+      actions.push(todayBriefRedirect("start-session", options.open?.label || `${inProgress ? "Continue" : "Start"} ${liftOpen ? line!.title : "session"}`, true));
       sessionFold = todayBriefSessionFoldHtml(options.session, {
         estMinutes: foldMinutes != null ? null : estMinutes,
         lines: [read?.headline, read?.focus, read?.why, strengthLine ? line?.text : ""],
@@ -557,7 +557,7 @@ type TodayBriefHtmlOptions = {
     if (leaning && !options.tradeRefused) {
       actions.push(`<button class="brief-redirect brief-trade" data-tradetomorrow>Train today, rest tomorrow</button>`);
     }
-    if (kind !== "done") actions.push(todayBriefRedirect("ask-session", "Ask for a session", false));
+    if (kind !== "done" && !today) actions.push(todayBriefRedirect("ask-session", "Ask for a session", false));
 
     const activeOverride = String(options.activeOverride || "");
     const steered = !!activeOverride;
@@ -571,11 +571,12 @@ type TodayBriefHtmlOptions = {
         )
         .join(`<span class="brief-steer-dot" aria-hidden="true">·</span>`);
       const reset = steered ? `<button class="brief-steer-reset" data-steerreset>back to today's read</button>` : "";
-      steer = `<div class="brief-steer">
+      steer = `<details class="brief-adjust"${steered ? " open" : ""}><summary>Adjust today</summary><div class="brief-steer">
         <span class="brief-steer-lead">${steered ? "Changed your mind?" : "Not quite right?"}</span>
         <span class="brief-steer-opts">${optBtns}</span>
         ${reset}
-      </div>`;
+        ${todayBriefRedirect("ask-session", "Ask for a session", false)}
+      </div></details>`;
     }
 
     const morph = options.morph ? " brief-morph" : "";
@@ -627,16 +628,17 @@ type TodayBriefHtmlOptions = {
       ${why ? `<p class="brief-why">${why}</p>` : ""}
       ${updated}
       ${caveatHtml}
-      <button class="brief-why-more" data-briefwhy aria-expanded="false" hidden>tap to see why</button>
+      <button class="brief-why-more" data-briefwhy aria-expanded="false" hidden>Why today?</button>
       ${reason}
       ${pushSlot}
       ${stateLine}
       ${checkinSlot}
-      ${pathSlot}${(globalThis as unknown as { CairnTodayBriefAsks?: { slotFor(r: unknown, today: boolean): string } }).CairnTodayBriefAsks?.slotFor(read, today) ?? "" /* the quiet questions, today-brief-asks-client.ts */}
-      ${weekWins}
       ${recovery}
       ${quietDay && !liftLeads ? now : ""}
       ${steer}
+      ${today ? '<div data-brief-activities></div>' : ""}
+      ${pathSlot}${(globalThis as unknown as { CairnTodayBriefAsks?: { slotFor(r: unknown, today: boolean): string } }).CairnTodayBriefAsks?.slotFor(read, today) ?? "" /* the quiet questions, today-brief-asks-client.ts */}
+      ${weekWins}
       ${context}
     </section>`;
   }

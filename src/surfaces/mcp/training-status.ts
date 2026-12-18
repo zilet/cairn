@@ -120,6 +120,7 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
         .describe(
           "pass null to clear the whole schedule (a call with no days, quality, cross_training or note also clears it); omit beside cross_training/note/quality to keep the stored run week"
         ),
+      optional_long_run: z.boolean().optional().describe("An optional longer outing in addition to the named weekdays. It is counted when logged."),
       cross_training: z
         .array(
           z.object({
@@ -186,14 +187,14 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
       // nothing at all. A call that names cross_training, a note or the quality session but
       // no days changes those and keeps the stored run week.
       const statesNothing =
-        input.days === undefined &&
+        input.days === undefined && input.optional_long_run === undefined &&
         input.quality === undefined &&
         input.cross_training === undefined &&
         input.note === undefined;
       if (input.days === null || statesNothing) return stated(setProfile({ endurance_schedule: null }));
       // A quality-only update: no days, a quality (or null). The stored run week, the
       // cross-training days and the note stand (profile.ts serializeEnduranceSchedule).
-      if (input.days === undefined && input.cross_training === undefined && input.note === undefined) {
+      if (input.days === undefined && input.optional_long_run === undefined && input.cross_training === undefined && input.note === undefined) {
         if (input.quality !== null && !normalizeStatedQuality(input.quality))
           return asText({ ok: false, error: "quality needs a readable type: threshold|tempo|vo2|hills" });
         return stated(setProfile({ endurance_schedule: { quality: input.quality } }));
@@ -224,6 +225,7 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
           ? { ...schedule, cross_training: schedule.cross_training ?? [] }
           : { ...schedule };
       // The quality session as said (null clears); omitted, setProfile keeps the stored one.
+      if (input.optional_long_run !== undefined) next.optional_long_run = input.optional_long_run;
       if (input.quality !== undefined) next.quality = input.quality;
       return stated(setProfile({ endurance_schedule: next }));
     }

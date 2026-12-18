@@ -739,7 +739,7 @@ test("teamWeekRead frames the endurance line as plan compliance when a run plan 
   assert.ok(comp.prescribed_sessions > 0);
   const read = repo.teamWeekRead({ asOf: ASOF });
   assert.ok(read.endurance);
-  assert.match(read.endurance.text, /of .* km this week/i, "compliance framing (actual of prescribed)");
+  assert.match(read.endurance.text, /km logged this week · .* km planned/i, "compliance framing (actual of prescribed)");
   assert.equal(read.endurance.text, `${comp.in_words.charAt(0).toUpperCase()}${comp.in_words.slice(1)}.`);
 });
 

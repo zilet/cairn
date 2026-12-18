@@ -139,8 +139,8 @@ test("Intake opens on today: the day so far, the meals, one idea, the composer â
   assert.equal(state.progressSeg, "intake");
   assert.equal(win.headerTitle.textContent, "Intake");
   assert.ok(view.querySelector('.seg[data-active="intake"]'), "it wears Train's group bar, Intake lit");
-  const ids = order(view).filter((id) => ["dayFuelSlot", "fuelMealsSlot", "fuelIdeasSlot", "fuelLogSlot", "intakeProgress", "deeper"].includes(id));
-  assert.deepEqual(ids, ["dayFuelSlot", "fuelMealsSlot", "fuelIdeasSlot", "fuelLogSlot", "intakeProgress", "deeper"]);
+  const ids = order(view).filter((id) => ["dayFuelSlot", "fuelLogSlot", "fuelMealsSlot", "fuelIdeasSlot", "fuelAnalysisSlot", "intakeProgress", "deeper"].includes(id));
+  assert.deepEqual(ids, ["dayFuelSlot", "fuelLogSlot", "fuelMealsSlot", "fuelIdeasSlot", "fuelAnalysisSlot", "intakeProgress", "deeper"]);
   assert.ok(mounts.today.host === view.querySelector("#dayFuelSlot"), "mounted into #dayFuelSlot");
   assert.ok(mounts.meals.host === view.querySelector("#fuelMealsSlot"), "mounted into #fuelMealsSlot");
   assert.ok(mounts.ideas.host === view.querySelector("#fuelIdeasSlot"), "mounted into #fuelIdeasSlot");

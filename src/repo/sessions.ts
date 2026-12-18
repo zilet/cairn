@@ -49,7 +49,7 @@ import {
   trainingBackstopSignature,
 } from "./training-cache.js";
 import { loggedSessionTitle, sessionDayCandidates } from "./session-day.js";
-import { weightWords } from "./display-words.js";
+import { distanceWords, weightWords } from "./display-words.js";
 import { canonicalBodyweightSeries, resolvedCurrentBodyweight } from "./bodyweight.js";
 import {
   completeRepsObjectiveFromLoggedSet,
@@ -1840,7 +1840,10 @@ export function runComplianceInWords(parts: {
       ? `${parts.actual_sessions} run${parts.actual_sessions === 1 ? "" : "s"} this week, none prescribed`
       : "no runs prescribed this week";
   }
-  if (parts.prescribed_km > 0) return `${parts.actual_km} of ${parts.prescribed_km} km this week`;
+  if (parts.prescribed_km > 0) {
+    const units = athleteUnits().distance;
+    return `${distanceWords(parts.actual_km, units)} logged this week · ${distanceWords(parts.prescribed_km, units)} planned`;
+  }
   return `${parts.actual_sessions} of ${parts.prescribed_sessions} run${parts.prescribed_sessions === 1 ? "" : "s"} this week`;
 }
 

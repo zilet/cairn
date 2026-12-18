@@ -380,7 +380,7 @@ test("the review fills the ORIGINAL message in place — a slot on render, fille
   assert.match(messageClient, /review\.hidden = !inner/);
 });
 
-function loadMessageClient() {
+function loadMessageClient(globals = {}) {
   const document = createDocument();
   const w = loadClientModule(["html-utils", "capture-macros-client", "chat-client", "chat-capture-chips-client", "change-receipt-client", "chat-message-client"], {
     document,
@@ -395,6 +395,7 @@ function loadMessageClient() {
       pollToken: 1,
       toast: () => {},
       activateTab: () => {},
+      ...globals,
     },
   });
   return { w, document };
@@ -535,4 +536,27 @@ test("planLandingTag names a scheduled plan change and a today-scoped refusal", 
   assert.equal(chat.planLandingTag({ type: "plan_update", result: { ok: false, error: "nope" } }), null);
   assert.equal(chat.planLandingTag({ type: "log_food", result: { ok: true, scheduled: true } }), null);
   assert.equal(chat.planLandingTag(null), null);
+});
+
+test("meal offers require a tap and retry with the same request id", async () => {
+  const sent = [];
+  const { w, document } = loadMessageClient({
+    api: async (_path, opts) => {
+      sent.push(JSON.parse(opts.body));
+      if (sent.length === 1) throw new Error("offline");
+      return { turn: { id: 4 }, replayed: true };
+    },
+    CairnWriteInvalidation: { trackTurn: () => {} },
+  });
+  const meal = "170 g yogurt with pear";
+  const bubble = w.appendMsg({ id: 7, role: "assistant", content: "Try yogurt.\nMeal to log: " + meal }, true, document.body);
+  const button = bubble.querySelector("[data-log-meal-offer]");
+  assert.ok(button);
+  assert.equal(sent.length, 0);
+  await button.click();
+  assert.equal(button.disabled, false);
+  await button.click();
+  assert.equal(button.textContent, "Already sent");
+  assert.deepEqual(sent[0], { capture: "food", message: meal, request_id: "meal-offer-7" });
+  assert.deepEqual(sent[1], sent[0]);
 });

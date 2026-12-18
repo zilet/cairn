@@ -7,17 +7,18 @@ beforeEach(() => {
   resetTables("blood_pressure_readings", "health_documents", "health_directives");
 });
 
-test("bpRead interprets the latest reading and surfaces an improving trend", () => {
-  repo.addBloodPressureReading({ measured_at: "2026-02-24T08:00", systolic: 125, diastolic: 78 });
-  repo.addBloodPressureReading({ measured_at: "2026-03-10T08:00", systolic: 144, diastolic: 87 });
-  repo.addBloodPressureReading({ measured_at: "2026-03-11T08:00", systolic: 113, diastolic: 75 });
-  const read = repo.bpRead(repo.listBloodPressureReadings(12));
-  assert.equal(read.category, "optimal");
-  assert.equal(read.tone, "strong");
-  assert.equal(read.trajectory.dir, "improving");
-  assert.equal(read.trajectory.from.systolic, 144);
+test("bpRead separates clinic from home and compares disjoint repeated home series", () => {
+  const row = (date, sys, source = "manual") => ({ measured_at: date, systolic: sys, diastolic: 75, source });
+  const rows = [row("2026-03-01", 130), row("2026-03-02", 131), row("2026-03-03", 129),
+    row("2026-10-01", 114), row("2026-10-02", 112), row("2026-10-03", 113), row("2026-10-04", 144, "mychart")];
+  const read = repo.bpRead(rows);
+  assert.equal(read.trajectory.from.systolic, 130);
   assert.equal(read.trajectory.to.systolic, 113);
-  assert.match(read.read, /down from 144\/87/);
+  assert.equal(read.trajectory.dir, "improving");
+  assert.match(read.read, /3 readings across 3 days/);
+  assert.match(read.read, /Clinic reading 144\/75/);
+  assert.equal(repo.bpRead(rows.slice(-2)).trajectory, null);
+  assert.equal(repo.bpRead([rows[0], rows[0]]).home.days, 1);
 });
 
 test("bpRead flags an elevated reading without alarm", () => {

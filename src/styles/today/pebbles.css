@@ -225,3 +225,19 @@
 .today-wrap .weekfold .statstrip{gap:0}
 .today-wrap .weekfold .stat{background:none;border:0;box-shadow:none;border-radius:0}
 .today-wrap .weekfold .stat + .stat{border-left:1px solid var(--line)}
+
+/* Keep the two meal paths distinct even with long meal names or large text. */
+.today-wrap .tfuel-log,.tfuel-review,.brief-adjust summary,.tfuel summary{min-height:44px}
+.tfuel-review{display:flex;width:100%;align-items:center;justify-content:space-between;gap:var(--space-4);
+  background:none;border:0;padding:0;font:inherit;font-size:var(--text-sm);text-align:left;color:var(--ink2);cursor:pointer}
+.tfuel-review span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tfuel-review strong{flex:none;color:var(--accent);font-weight:var(--weight-medium)}
+.tfuel details,.brief-adjust{color:var(--ink2);font-size:var(--text-sm);line-height:1.5}
+.tfuel summary,.brief-adjust summary{box-sizing:border-box;padding-block:var(--space-3);cursor:pointer;color:var(--accent)}
+.brief-adjust .brief-steer{margin-top:0}
+.brief-change{border-inline-start:2px solid var(--line-2);padding-inline-start:var(--space-4);margin-block:var(--space-4);font-size:var(--text-sm)}
+.brief-change button{min-height:44px}
+@media(max-width:420px){
+  .tfuel-m{grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-2)}
+  .tfuel-v{white-space:normal;text-align:right}
+}

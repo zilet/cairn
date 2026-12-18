@@ -992,14 +992,14 @@ test("a routed Today date anchors weekly producers to that week", () => {
     repo.vouchedRunCompliance("2026-01-07").in_words,
     "a past Today date reads that week's own compliance"
   );
-  assert.match(pastRun?.title ?? "", /^0 of \d+(\.\d)? km this week$/, "past Today links do not borrow the current week's run");
+  assert.match(pastRun?.title ?? "", /^0 km logged this week · \d+(\.\d)? km planned$/, "past Today links do not borrow the current week's run");
   assert.ok(!past.some((c) => c.id === "lately"), "past Today links do not surface current-week activity as lately");
 
   repo.saveDayRead(localDaysAgo(0), { kind: "train", headline: "Train", why: "normal plan day" });
   const liveAgenda = repo.todayAgenda(isoDaysAgo(0));
   const liveRun = [...liveAgenda.primary, ...liveAgenda.more].find((c) => c.id === "run-compliance");
   assert.equal(liveRun?.title, repo.vouchedRunCompliance(isoDaysAgo(0)).in_words);
-  assert.match(liveRun?.title ?? "", /^10 of \d+(\.\d)? km this week$/, "the live week still reads the current run");
+  assert.match(liveRun?.title ?? "", /^10 km logged this week · \d+(\.\d)? km planned$/, "the live week still reads the current run");
 });
 
 // ---- one producer throwing never breaks the agenda (each read is isolated) ----

@@ -8,8 +8,7 @@
 //
 // Laws: a day with nothing logged is ABSENT, never low — no meters are drawn at zero,
 // only a quiet line and the way in. No score: a value beside its number, nothing
-// graded. Every tap opens Train › Intake, today's food's one home, where logging,
-// the meals and their corrections live.
+// graded. Capture goes straight to Ask. Review goes to Train › Intake.
 {
   type Day = import("../contracts/client.js").ClientDayIntake;
   type Ideas = import("../contracts/fuel.js").ClientFuelIdeas;
@@ -17,6 +16,8 @@
 
   type GlanceModel = {
     count: number;
+    last: string;
+    why: string;
     protein: { value: number | null; of: number | null };
     energy: { value: number | null; of: number | null };
     idea: { title: string; nums: string } | null;
@@ -27,6 +28,7 @@
     peek<T>(key: string): { data: T; fresh: boolean } | null;
     load<T>(path: string, options: { key: string }): Promise<T>;
     open(): void;
+    capture(): void;
   };
 
   const dayKey = (date: string): string => `food:day:${date}`;
@@ -71,6 +73,8 @@
     const first = ideas?.ideas?.find((idea) => idea && typeof idea.title === "string" && idea.title.trim()) || null;
     return {
       count,
+      last: String(day.entries.at(-1)?.summary || day.entries.at(-1)?.meal || "").trim(),
+      why: String(day.target?.day_words || "").trim(),
       protein: { value: known("protein_g"), of: proteinOf && proteinOf > 0 ? proteinOf : null },
       energy: { value: known("kcal"), of: energyOf && energyOf > 0 ? energyOf : null },
       idea: first ? { title: first.title.trim(), nums: ideaNums(first) } : null,
@@ -95,11 +99,11 @@
   function glanceHtml(model: GlanceModel | null): string {
     if (!model) return "";
     const meters =
-      model.count > 0 ? `${meterHtml("Protein", model.protein, " g")}${meterHtml("Energy", model.energy, "")}` : "";
+      model.count > 0 ? `${meterHtml("Protein", model.protein, " g")}${meterHtml("Energy", model.energy, " kcal")}` : "";
     // Nothing logged yet is a quiet line, never a pair of empty bars.
     const body = meters
       ? `<div class="tfuel-meters">${meters}</div>`
-      : `<p class="tfuel-empty">Nothing logged yet today.</p>`;
+      : `<p class="tfuel-empty">${model.count ? "Estimates pending." : "Nothing logged yet today."}</p>`;
     let idea = "";
     if (model.idea) {
       const visible = ["An idea for later", model.idea.title, model.idea.nums].filter((part) => !!part).join(" ");
@@ -111,8 +115,11 @@
         </button>`;
     }
     return `<section class="tfuel" aria-label="Fuel today">
-      <div class="tfuel-head"><span class="lbl">Fuel today</span><button class="tfuel-log" type="button" data-tfuel-open>Log a meal</button></div>
-      ${body}${idea}
+      <div class="tfuel-head"><span class="lbl">Fuel today</span><button class="tfuel-log" type="button" data-tfuel-capture>Log a meal</button></div>
+      ${body}
+      ${model.energy.of && model.why ? `<details class="tfuel-why"><summary>Why ${escHtml(grouped(model.energy.of))} kcal today?</summary>${escHtml(model.why)}</details>` : ""}
+      <button type="button" class="tfuel-review" data-tfuel-open><span>${model.last ? `Last logged · ${escHtml(model.last)}` : ""}</span><strong>View intake ›</strong></button>
+      ${idea ? `<details class="tfuel-later"><summary>An idea for later</summary>${idea}</details>` : ""}
     </section>`;
   }
 
@@ -126,7 +133,7 @@
         ? ""
         : `<div class="tfuel-idea tfuel-idea-skel" aria-hidden="true"><span class="hshimmer hshimmer-sm"></span><span class="hshimmer"></span></div>`;
     return `<section class="tfuel tfuel-skel" aria-busy="true" aria-label="Fuel today">
-      <div class="tfuel-head"><span class="lbl">Fuel today</span><span class="tfuel-log tfuel-log-ghost" aria-hidden="true">Log a meal</span></div>
+      <div class="tfuel-head"><span class="lbl">Fuel today</span><button class="tfuel-log" type="button" data-tfuel-capture>Log a meal</button></div>
       <div class="tfuel-meters"><span class="hshimmer hshimmer-sm"></span><span class="hshimmer hshimmer-sm"></span></div>${idea}
     </section>`;
   }
@@ -134,8 +141,11 @@
   // Under the NOW card (after its steer line), inside the Brief; under the Brief when
   // it carries no NOW. Moves the node only when it is not already there.
   function placeGlance(brief: Element, slot: Element): void {
-    // Last in the Brief's own run, just before its provenance line: the state line (NOW)
-    // now leads under the why, so anchoring after it would put fuel above the week.
+    const activities = brief.querySelector("[data-brief-activities]");
+    if (activities) {
+      if (activities.nextElementSibling !== slot) activities.after(slot);
+      return;
+    }
     const prov = brief.querySelector("#briefProvenance");
     if (prov && prov.parentNode === brief) {
       if (prov.previousElementSibling !== slot) prov.before(slot);
@@ -182,6 +192,7 @@
 
     const onClick = (event: Event): void => {
       const target = event.target as Element | null;
+      if (target?.closest?.("[data-tfuel-capture]")) return deps.capture();
       if (target && typeof target.closest === "function" && target.closest("[data-tfuel-open]")) deps.open();
     };
     host.addEventListener("click", onClick);
@@ -240,6 +251,7 @@
       peek: <T>(key: string) => peekCached<T>(key),
       load: <T>(path: string, options: { key: string }) => cachedApi(path, options) as Promise<T>,
       open: () => openIntake(),
+      capture: () => gotoChatWith("", { newMeal: true }),
     });
   }
 

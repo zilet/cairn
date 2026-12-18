@@ -16,7 +16,7 @@
 // softens, clears or rewrites a finding: it is listed beside them.
 
 import { getRecoverySummary } from "./coach.js";
-import { bpRead, listBloodPressureReadings } from "./health.js";
+import { bpRead, bloodPressureHistory } from "./health.js";
 import { markerAgingClause, readingAgeDays, readingPastValidity } from "./marker-validity.js";
 import { listWeight } from "./profile.js";
 import { prioritizeMarkers, weightChangeStaleness } from "./propagation.js";
@@ -80,7 +80,7 @@ export function riskReadingContext(profile: any, age: number | null): RiskReadin
     fitness: vo2 ? safe(() => fitnessComparison(vo2, profile, age), null) : null,
     bodyFat: safe(() => bodyFatReading(markers, profile, rec, { weights }), null),
     bloodworkAge: safe(() => bloodworkAgeReading(markers, age), null),
-    bp: bpRead(safe(() => listBloodPressureReadings(12) as any[], [] as any[])),
+    bp: bpRead(safe(() => bloodPressureHistory() as any[], [] as any[])),
     imaging: safe(() => cardiovascularImagingOnFile(), [] as CardiovascularImagingFact[]),
     weights,
   };
@@ -189,13 +189,13 @@ export function workingForYou(ctx: RiskReadingContext, profile: any, today?: str
       recheck: recheckNote("VO2max", ctx.vo2.date, ctx.weights, today),
     });
   }
-  if (ctx.bp.category === "optimal" && ctx.bp.latest) {
-    const latest = ctx.bp.latest;
-    const date = String(latest.measured_at ?? latest.date ?? "").slice(0, 10) || null;
+  if (ctx.bp.category === "optimal" && ctx.bp.home && ctx.bp.home.days >= 2) {
+    const latest = ctx.bp.home;
+    const date = latest.at;
     out.push({
       key: "home_bp",
       label: "Home blood pressure",
-      finding: `Home readings in the optimal range (latest ${Math.round(Number(latest.systolic))}/${Math.round(Number(latest.diastolic))} mmHg).`,
+      finding: `Home average in the optimal range (${Math.round(Number(latest.systolic))}/${Math.round(Number(latest.diastolic))} mmHg).`,
       date,
       recheck: recheckNote("Systolic BP", date, ctx.weights, today),
     });

@@ -27,18 +27,10 @@
 // precision the costs do not have. A day never drops under the absolute calorie floor.
 //
 // Which work, by where the day sits:
-//   - a day of this week or a later one is shaped by the PLAN, read as the week stood the
-//     day before it opened (`weekEve`): the run engine's week as planned at its boundary
-//     (last week's actuals, the legs, the recovery read and the program state of that
-//     eve, never this morning's re-decision), each run costed at its planned distance on
-//     the day the WEEK placed it, never on the day it was run or the day the agenda now
-//     suggests; the lifting weekdays as of that eve (a stated strength schedule applies at
-//     once, the observed pattern never sees this week's log) as an hour of lifting each;
-//     the known cross-training day as of that eve as an hour of it; the bodyweight as of
-//     that eve. So nothing logged this week, and no morning read, moves a day's PLAN
-//     number: a morning that turns a run to rest leaves its day the planned cost. A week
-//     the engine had no run plan for at its start carries no run cost; its logged runs are
-//     outcomes on their own days;
+//   - the week opens with the run engine's boundary prescription. The rolling agenda
+//     places its remaining runs on the same dates as the plan calendar, with completed,
+//     rested, and undated slots carrying no future fuel. Earlier days keep their plan
+//     shifts. Remaining shifts share the balance so the weekly average stays intact;
 //   - a week already over has no plan left (fuel-demand.ts holds the same law), so it is
 //     shaped by what was LOGGED, with the same costs and the same rules: runs at their
 //     logged distance, a day with a logged lifting session as an hour of lifting, other
@@ -62,7 +54,7 @@ import { crossTrainingDays, crossTrainingNoun } from "./cross-training-day.js";
 import { DAY_SHIFT_STEP_KCAL, inSteps } from "./day-energy-step.js";
 import type { CrossTrainingDay } from "./cross-training-day.js";
 import type { LoadFamily } from "./endurance-sports.js";
-import { weekRunClosures } from "./flexible-training-agenda.js";
+import { flexibleTrainingAgenda, weekRunClosures } from "./flexible-training-agenda.js";
 import type { FlexibleRunKind, RunClosure } from "./flexible-training-agenda.js";
 import { recentEnduranceImpacts, strengthLegLoad } from "./hybrid-load.js";
 import type { EnduranceImpact } from "./hybrid-load.js";
@@ -405,12 +397,29 @@ function shapeWeek(week: string, today: string, average: number): WeekShape {
 
   // Each run on the day the WEEK placed it, at its planned distance.
   const runs = safe(() => plannedRunWeek(week, eve), [] as RunPlanPrescription[]);
+  const baselineCosts = Array<number>(dates.length).fill(0);
+  const baselineRunDates = new Set<string>();
+  const agenda = current && runs.length ? safe(() => flexibleTrainingAgenda(today), null) : null;
+  const intentsAhead = agenda?.intents.filter(intent => intent.status === "open" && intent.suggested_date && intent.adjustment?.dose !== "rest");
   for (const run of runs) {
     const day = cost.get(dates[run.day_number - 1]);
     const km = finitePositive(run.target_distance_km);
     if (!day || km == null) continue;
+    baselineCosts[run.day_number - 1] += km * kg * RUN_KCAL_PER_KG_KM;
+    const date = dates[run.day_number - 1];
+    baselineRunDates.add(date);
+    // A completion today is still read against the boundary plan for the outcome.
+    if (intentsAhead && date >= today && !(date === today && agenda?.intents.some(i => i.completion?.date === today && i.provisional_date === today))) continue;
     day.kcal += km * kg * RUN_KCAL_PER_KG_KM;
     day.work.push(RUN_WORDS[run.kind_label as FlexibleRunKind] ?? "the run");
+    day.run = true;
+  }
+  for (const intent of intentsAhead ?? []) {
+    const day = cost.get(intent.suggested_date!);
+    const km = finitePositive(intent.target_distance_km);
+    if (!day || km == null || day.run) continue;
+    day.kcal += km * kg * RUN_KCAL_PER_KG_KM;
+    day.work.push(RUN_WORDS[intent.kind]);
     day.run = true;
   }
   // The lifting weekdays as of the eve, applied to all seven days: a stated strength
@@ -424,6 +433,7 @@ function shapeWeek(week: string, today: string, average: number): WeekShape {
     // A lifting weekday is the plan whether or not the lift was logged yet.
     if (lift.has(isoDow(date))) {
       day.kcal += kg * LIFT_NET_KCAL_PER_KG;
+      baselineCosts[dates.indexOf(date)] += kg * LIFT_NET_KCAL_PER_KG;
       day.work.push("lifting");
       day.lift = true;
     }
@@ -433,6 +443,7 @@ function shapeWeek(week: string, today: string, average: number): WeekShape {
     const counts =
       !!known &&
       (known.typical_load === "moderate" || known.typical_load === "heavy" || (known.source === "stated" && known.typical_load == null));
+    if (counts && !baselineRunDates.has(date)) baselineCosts[dates.indexOf(date)] += kg * CROSS_NET_KCAL_PER_KG;
     if (known && counts && !day.run) {
       const noun = crossTrainingNoun(known.sport_family);
       day.kcal += kg * CROSS_NET_KCAL_PER_KG;
@@ -443,6 +454,23 @@ function shapeWeek(week: string, today: string, average: number): WeekShape {
 
   const shifts = distribute(dates.map((d) => cost.get(d)!.kcal), average);
   const cap = capInSteps(average);
+  if (intentsAhead) {
+    // Keep yesterday's allocation while balancing today's remaining forecast. The
+    // original allocation proves the remainder fits within the same daily caps.
+    const baseline = distribute(baselineCosts, average);
+    const remaining = dates.flatMap((date, i) => date >= today ? [i] : []);
+    const forecast = [...shifts];
+    dates.forEach((date, i) => { if (date < today) shifts[i] = baseline[i]; });
+    let residual = shifts.reduce((sum, shift) => sum + shift, 0);
+    while (residual) {
+      const step = -Math.sign(residual) * DAY_SHIFT_STEP_KCAL;
+      const candidates = remaining.filter(i => Math.abs(shifts[i] + step) <= cap);
+      const pick = candidates.sort((a, b) => (shifts[a] - forecast[a] - shifts[b] + forecast[b]) * Math.sign(step))[0];
+      if (pick == null) break;
+      shifts[pick] += step;
+      residual += step;
+    }
+  }
   const lived = current ? dates.filter((d) => d <= today) : [];
   const impacts = lived.length ? safe(() => recentEnduranceImpacts(lived.length, today), [] as EnduranceImpact[]) : [];
   // This week's logged runs matched against the week as planned (the one week matcher);

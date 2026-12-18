@@ -2300,7 +2300,8 @@ declare global {
       today?: string;
     } | null
   ): void;
-  declare function gotoChatWith(text: string): void;
+  type MealChatOptions = { newMeal?: boolean; meal?: { id: number; meal: string; date: string } };
+  declare function gotoChatWith(text: string, options?: MealChatOptions): void;
   declare function enduranceComposerLock(): void;
   declare function enduranceComposerRestore(): void;
   declare function draftEnduranceRuns(instruction: unknown): void;
@@ -2352,7 +2353,7 @@ declare global {
     ): void;
   };
   declare function renderProgram(): unknown;
-  declare function renderChat(): unknown;
+  declare function renderChat(options?: MealChatOptions, prefill?: string): unknown;
   declare function autosizeChatInput(input: HTMLTextAreaElement | HTMLInputElement): void;
   declare function renderMe(): unknown;
   declare function renderMemory(): Promise<void>;
@@ -2517,6 +2518,7 @@ declare global {
     clearAttachment(): void;
   };
   type ChatComposerControllerDeps = {
+    mealContext?: ReturnType<typeof wireChatMealContext>;
     token: number;
     state: Pick<ClientAppState, "tab" | "chatPrefill">;
     // The composer's mount host (the shell's `.chatdock`); the input stands in when absent.
@@ -6249,6 +6251,7 @@ declare global {
   declare const CairnChangesLineController: Window["CairnChangesLineController"];
   type ClientChangesLineModel = { count: number; line: string; ids: number[] };
   type ClientChangesLineDeps = {
+    onRead?(read: import("./brain-changes.js").ClientBrainChanges): void;
     peek(key: string): { data: import("./brain-changes.js").ClientBrainChanges; fresh: boolean } | null;
     load(path: "/brain/changes", options: { key: string }): Promise<import("./brain-changes.js").ClientBrainChanges>;
     open(): void;
@@ -6444,10 +6447,11 @@ declare global {
     message: string;
     request_id: string;
     capture?: "food";
+    meal_note_id?: number;
     image_base64?: string;
     image_mime?: string;
   };
-  type FoodComposerRetryEnvelope = { requestId: string; text: string; hasImage: boolean; expiresAt: number };
+  type FoodComposerRetryEnvelope = { mealId?: number; newMeal?: boolean; requestId: string; text: string; hasImage: boolean; expiresAt: number };
   type FoodComposerDeps = {
     // Both send the words as typed; "food" marks the send `capture: "food"` and follows
     // the turn to its logged rows. Default "chat".
@@ -6459,6 +6463,7 @@ declare global {
     parts?: FoodComposerParts | null;
     api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
     toast(message: string): void;
+    mealContext?(text: string): { mealId?: number; newMeal?: boolean };
     // Whether the surface is showing; paste and keyboard settling bail otherwise.
     isActive?(): boolean;
     measure?(): void;
@@ -6642,7 +6647,8 @@ declare global {
       mealNumsText(totals: { kcal?: unknown; protein_g?: unknown }): string;
     };
     CairnFuelToday: {
-      todayHtml(model: ClientFuelTodayModel, opts?: { countUp?: boolean; selected?: string | null }): string;
+      analysisHtml(model: ClientFuelTodayModel, opts?: { countUp?: boolean; selected?: string | null }): string;
+      todayHtml(model: ClientFuelTodayModel, opts?: { summaryOnly?: boolean; countUp?: boolean; selected?: string | null }): string;
       demandHtml(model: ClientFuelTodayModel): string;
       carbsHtml(model: ClientFuelTodayModel): string;
       guidesHtml(model: ClientFuelTodayModel, countUp?: boolean): string;
@@ -6658,7 +6664,7 @@ declare global {
       bandKey(date: string): string;
       dayPath(date: string): string;
       bandPath(date: string): string;
-      mount(host: Element, deps: ClientFuelTodayDeps): ClientFuelRefreshHandle;
+      mount(host: Element, deps: ClientFuelTodayDeps, analysis?: Element | null): ClientFuelRefreshHandle;
     };
     CairnFuelMeals: {
       listHtml(meals: readonly ClientFuelMeal[], opts?: { isToday?: boolean }): string;

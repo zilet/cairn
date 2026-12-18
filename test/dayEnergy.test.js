@@ -19,6 +19,7 @@ import {
   RUN_KCAL_PER_KG_KM,
   WALK_NET_KCAL_PER_KG,
 } from "../dist/repo/day-energy.js";
+import { flexibleTrainingAgenda } from "../dist/repo/flexible-training-agenda.js";
 import { isoDow } from "../dist/repo/profile.js";
 import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
 import { LB_PER_KG, addDaysISO, localDateISO } from "../dist/repo/shared.js";
@@ -476,7 +477,7 @@ test("with stated run days, a run logged on Tuesday leaves Wednesday to Sunday e
   );
 });
 
-test("with no stated run days, a run logged on Tuesday leaves Wednesday to Sunday exactly as planned", () => {
+test("the remaining fuel week follows the open run agenda after two logged runs", () => {
   fixedAthlete();
   lastWeekRuns();
   const wednesday = at(2);
@@ -488,14 +489,12 @@ test("with no stated run days, a run logged on Tuesday leaves Wednesday to Sunda
   repo.addActivity({ date: at(1), type: "running", distance_km: 9, duration_min: 50 });
   repo.addActivity({ date: at(2), type: "running", distance_km: 5, duration_min: 30 });
   const after = fixedWeek(wednesday);
-  assertSame(before, after, [at(3), at(4), at(5), at(6)]);
-  for (const date of [at(1), at(2)]) {
-    assert.equal(
-      after[date].shift_kcal - after[date].outcome_shift_kcal,
-      before[date].shift_kcal,
-      `${date}'s plan part holds`
-    );
+  assertSame(before, after, [at(0)]);
+  const open = flexibleTrainingAgenda(wednesday).intents.filter(i => i.status === "open" && i.suggested_date && i.adjustment?.dose !== "rest");
+  for (const date of [at(3), at(4), at(5), at(6)]) {
+    assert.equal(after[date].work.some(w => /run/.test(w)), open.some(i => i.suggested_date === date), date);
   }
+  assert.equal(Object.values(after).reduce((sum, d) => sum + d.shift_kcal - d.outcome_shift_kcal, 0), 0);
 });
 
 test("with no run week at the week's start, a first run is an outcome on its own day and plans nothing", () => {
@@ -515,7 +514,7 @@ test("with no run week at the week's start, a first run is an outcome on its own
   );
 });
 
-test("a planned run done a day early: its placed day keeps its number, the day it was run gets the outcome", () => {
+test("a planned run done a day early: remove the closed slot from the forecast and count the actual run once", () => {
   fixedAthlete({
     endurance_schedule: {
       days: [
@@ -531,7 +530,10 @@ test("a planned run done a day early: its placed day keeps its number, the day i
   assert.ok(before[saturday].work.includes("the long run"), before[saturday].work.join(", "));
   repo.addActivity({ date: at(4), type: "running", distance_km: 14, duration_min: 80 });
   const after = fixedWeek(saturday);
-  assertSame(before, after, [at(0), at(1), at(2), at(3), at(5), at(6)]);
+  assertSame(before, after, [at(0), at(1), at(2), at(3)]);
+  assert.ok(!after[saturday].work.includes("the long run"));
+  assert.ok(after[saturday].kcal < before[saturday].kcal);
+  assert.equal(Object.values(after).reduce((sum, d) => sum + d.shift_kcal - d.outcome_shift_kcal, 0), 0);
   assert.equal(after[saturday].outcome_shift_kcal, 0, "the placed day gets nothing from it");
   const friday = after[at(4)];
   assert.ok(friday.outcome_shift_kcal > 0, `Friday took the run (${friday.outcome_shift_kcal})`);
@@ -608,4 +610,15 @@ test("with an observed lifting week, a lift logged on the week's Monday does not
       `${date} keeps its plan number`
     );
   }
+});
+
+test("optional long runs leave only the two stated weekday slots in the fuel and run plans", () => {
+  fixedAthlete({ endurance_schedule: { days: [{ dow: 3, kind: "easy" }, { dow: 5, kind: "easy" }], optional_long_run: true, source: "athlete" } });
+  lastWeekRuns();
+  const agenda = flexibleTrainingAgenda(MONDAY);
+  assert.match(agenda.optional_run_note, /optional/);
+  assert.deepEqual(agenda.intents.map(i => i.suggested_date).sort(), [at(2), at(4)]);
+  assert.ok(agenda.intents.every(i => i.kind !== "long"));
+  const week = fixedWeek(MONDAY);
+  assert.deepEqual(Object.keys(week).filter(date => week[date].work.some(w => /run/.test(w))), [at(2), at(4)]);
 });

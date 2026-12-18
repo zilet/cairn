@@ -102,9 +102,9 @@ test("healthStanding leads with momentum: live body-fat estimate, lab bio-age, t
   // Weight coming down since the scan.
   repo.logWeight(184, localDaysAgo(21));
   repo.logWeight(177.6, localDaysAgo(0));
-  // BP improving 144 -> 113 across home readings.
+  // A clinic peak between two home snapshots cannot establish a home trajectory.
   repo.addBloodPressureReading({ measured_at: "2026-02-24T08:00", systolic: 125, diastolic: 78 });
-  repo.addBloodPressureReading({ measured_at: "2026-03-10T08:00", systolic: 144, diastolic: 87 });
+  repo.addBloodPressureReading({ measured_at: "2026-03-10T08:00", systolic: 144, diastolic: 87, source: "mychart" });
   repo.addBloodPressureReading({ measured_at: "2026-03-11T08:00", systolic: 113, diastolic: 75 });
 
   const s = repo.healthStanding({ referenceAge: 20 });
@@ -128,7 +128,7 @@ test("healthStanding leads with momentum: live body-fat estimate, lab bio-age, t
   // Momentum chips are the wins in motion.
   assert.equal(s.momentum.has_momentum, true);
   assert.ok(s.momentum.chips.some((c) => c.kind === "fat"), "fat-off chip");
-  assert.ok(s.momentum.chips.some((c) => c.kind === "bp"), "bp-improving chip");
+  assert.ok(!s.momentum.chips.some((c) => c.kind === "bp"));
 
   // The one lever is lipids (reused from the connected brain), not body fat.
   assert.ok(s.lead_lever, "a lead lever is named");
@@ -136,8 +136,8 @@ test("healthStanding leads with momentum: live body-fat estimate, lab bio-age, t
 
   // BP reads with interpretation + the improving trajectory.
   assert.equal(s.blood_pressure.category, "optimal");
-  assert.equal(s.blood_pressure.trajectory.dir, "improving");
-  assert.equal(s.blood_pressure.trajectory.from.systolic, 144);
+  assert.equal(s.blood_pressure.trajectory, null);
+  assert.match(s.blood_pressure.read, /Clinic reading 144/);
 
   // A holistic permission line is present, and NO score ever leaks.
   assert.ok(typeof s.balance === "string" && s.balance.length > 0, "balance note present");

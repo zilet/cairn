@@ -302,6 +302,23 @@ type TodaySessionSetModelApi = {
     const inputs = timed
       ? [row.querySelector<HTMLInputElement>(".in-w"), row.querySelector<HTMLInputElement>(".in-dur")]
       : [row.querySelector<HTMLInputElement>(".in-w"), row.querySelector<HTMLInputElement>(".in-r")];
+    // Repeat fills the editable row. Only Log records a set.
+    const quantity = Number(timed ? data.duration_sec : data.reps);
+    if (lineEl.ownerDocument && inputs[1] && quantity > 0 && Number.isFinite(quantity)
+        && (data.weight == null || (inputs[0] && Number.isFinite(Number(data.weight))))) {
+      const repeat = lineEl.ownerDocument.createElement("button");
+      repeat.type = "button";
+      repeat.className = "linkbtn linkbtn-plain ex-repeat";
+      repeat.textContent = "Repeat last set";
+      repeat.setAttribute("aria-label", "Repeat last set · " + baseText);
+      repeat.addEventListener("click", () => {
+        if (data.weight != null) CairnTodayCards.revealLoadForLastSet(row, data);
+        if (inputs[0]) inputs[0].value = data.weight == null ? "" : String(data.weight);
+        inputs[1]!.value = timed ? deps.fmtDur(quantity) : String(quantity);
+        for (const input of inputs) input?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      lineEl.after(repeat);
+    }
     const update = () => {
       let beats: boolean;
       if (timed) {

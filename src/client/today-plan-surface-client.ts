@@ -234,7 +234,26 @@ type TodayRunLineDeps = Pick<TodayPlanSurfaceDeps, "escapeHtml"> & {
     const intent = (read.intents as Array<Record<string, unknown> | null>).find(
       (row) => !!row && row.status === "open" && String(row.suggested_date || "").slice(0, 10) === today,
     );
-    if (!intent) return "";
+    const optional = read.optional_run_note ? `<div class="wrun-note">${deps.escapeHtml(String(read.optional_run_note))}</div>` : "";
+    const finished = read.intents.find(row => row?.status === "completed" && row.completion?.date === today);
+    const actual = finished?.completion ?? (Array.isArray(read.extras) && read.extras.find(row => row?.date === today));
+    if (actual) {
+      const km = (value: number) => CairnFmt.distance(value, options.units ?? "km");
+      const facts = [
+        actual.distance_km > 0 && km(actual.distance_km),
+        actual.duration_min > 0 && Math.round(actual.duration_min) + " min",
+        actual.intensity_word,
+        actual.avg_hr > 0 && Math.round(actual.avg_hr) + " bpm",
+      ].filter(Boolean).join(" · ");
+      const planned = finished?.planned_distance_km;
+      return `<div class="today-run-line" data-today-run><div class="wrun-row">
+        <span class="wrun-kind">Run · logged</span>
+        <div class="wrun-label">${deps.escapeHtml(facts || "Run synced")}</div>
+        ${planned > 0 ? `<div class="wrun-note">Planned ${deps.escapeHtml(km(planned))}</div>` : ""}
+        <button class="linkbtn linkbtn-plain" type="button" data-today-run-go>See the week in Endurance →</button>
+      </div></div>`;
+    }
+    if (!intent) return optional;
     const kind = intent.kind === "quality" ? "quality" : intent.kind === "long" ? "long" : "easy";
     const kindWord = kind === "quality" ? "Quality" : kind === "long" ? "Long" : "Easy";
     // This morning's call on the run, in its own words (the server decided it — kind,
@@ -272,7 +291,7 @@ type TodayRunLineDeps = Pick<TodayPlanSurfaceDeps, "escapeHtml"> & {
           ${why ? `<div class="wrun-note" data-today-run-why>${deps.escapeHtml(why)}</div>` : ""}
           <div class="wrun-note"><button class="linkbtn linkbtn-plain linkbtn-sm" type="button" data-today-run-go>This week's runs, in Endurance →</button></div>
         </div>
-        ${options.syncLine || ""}
+        ${optional}${options.syncLine || ""}
       </div>`;
   }
 

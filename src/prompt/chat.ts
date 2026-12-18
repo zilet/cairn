@@ -1,3 +1,4 @@
+import { captureMemories } from "../repo/meal-context.js";
 // Conversational chat prompts + the prose-first reply contract (sentinels,
 // stripLeadingNarration, parseChatReply) and the memory/about-me distillers.
 import { FUEL_CLAIM_RULE } from "../repo/fuel-claims.js";
@@ -382,12 +383,7 @@ function renderAmendableMealRows(ctx: any): string {
 }
 
 function captureContext(ctx: any): Record<string, unknown> {
-  const foodMemoryPattern =
-    /\b(?:allerg|diet|food|meal|eat|breakfast|lunch|dinner|snack|fasted|veget|vegan|protein|calorie|macro|restaurant|cafe|café|supplement)\b/i;
-  const memories = (Array.isArray(ctx?.memory) ? ctx.memory : [])
-    .filter((row: any) => foodMemoryPattern.test(String(row?.content ?? "")))
-    .slice(0, 12)
-    .map((row: any) => ({ id: row.id, kind: row.kind ?? null, content: String(row.content ?? "").slice(0, 300) }));
+  const memories = captureMemories(ctx?.memory ?? []);
   const directives = (Array.isArray(ctx?.directives) ? ctx.directives : [])
     .filter((row: any) => {
       if (String(row?.status ?? "active") !== "active") return false;
@@ -606,6 +602,9 @@ ${MECHANICS_ENCODING}
   typical_training_hour/memory/day_intake answers it) MAY you ask ONE brief, low-friction question when
   it fits the conversation naturally — never a questionnaire, never more than one per turn — and emit
   an add_memory action capturing any durable answer they give. If nothing fits naturally, skip it.
+- If asked what to eat now, suggest one concrete meal and portion. End the reply with a separate plain-text line
+  "Meal to log: <dish and portions>" for that one meal. The athlete can tap to log it after eating. Omit the line
+  for questions about an existing meal, general guidance, and any meal you just logged.
 - FOOD MEMORY PROVENANCE: logging or discussing one meal, restaurant, takeout, cafe stop, or treat
   records an event, not a durable preference or future commitment. Do NOT emit add_memory for it
   unless the user explicitly states a stable habit, like/dislike, constraint, or schedule.
@@ -709,7 +708,7 @@ function chatDatedWeek(read: () => DatedWeek | null = datedWeek): Record<string,
 
 const DISTILL_SCHEMA = `{
   "memories": [
-    { "content": "<one short, self-contained durable fact>", "kind": "preference|constraint|decision|injury|milestone|observation" }
+    { "content": "<one short, self-contained durable fact>", "kind": "preference|constraint|decision|injury|milestone|observation|food_estimate" }
   ],
   "farewell": "<optional single warm sentence closing the conversation out>"
 }`;
@@ -735,6 +734,7 @@ Distill ONLY the durable facts from it that you should still know weeks from now
   turn it into a preference, routine, or future plan without an explicit durable statement by the user.
 - "Occasionally allowed," "workable option," and "not off-limits" describe flexibility, not a routine
   or request to schedule that food. Do not distill permission into a planning preference.
+- Use kind food_estimate for a stated recurring preparation, portion or package value that should inform food estimates.
 - Each memory is one short, self-contained sentence. An empty list is a perfectly good answer.
 
 ALREADY REMEMBERED (do not repeat or restate any of these):

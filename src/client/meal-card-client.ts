@@ -140,8 +140,9 @@
   }
 
   /** One read-only line: the item, its portion in words, a muted ~kcal, then its macros. */
-  function readRowHtml(row: Row): string {
+  function readRowHtml(row: Row, mealBasis?: unknown): string {
     const portion = model().portionWords(row.amount);
+    const note = model().rowNoteLine(row, mealBasis);
     const kcal = rowKcalText(row);
     const macros = rowMacroText(row);
     return `<li class="meal-card-row is-read" data-meal-card-row="${escAttr(row.key)}">
@@ -150,6 +151,7 @@
       }${kcal ? `<span class="meal-card-nutri">${escHtml(kcal)}</span>` : ""}${
         macros ? `<span class="meal-card-macros">${escHtml(macros)}</span>` : ""
       }
+      ${note ? `<small class="meal-card-prov">${escHtml(note)}</small>` : ""}
     </li>`;
   }
 
@@ -163,7 +165,7 @@
           aria-label="Edit the items in this meal">Edit</button>
       </div>
       ${macroSplitHtml(m.totals)}
-      <ul class="meal-card-rows is-read">${m.rows.map(readRowHtml).join("")}</ul>
+      <ul class="meal-card-rows is-read">${m.rows.map(row => readRowHtml(row, m.basis)).join("")}</ul>
       <p class="meal-card-status" role="status" aria-live="polite"></p>
     </section>`;
   }

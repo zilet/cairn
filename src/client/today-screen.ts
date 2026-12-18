@@ -554,6 +554,8 @@ async function renderToday(opts: any = {}) {
     html += `<div id="todayRunSlot">${cachedRunLine}</div>`;
   }
 
+  if (isToday) html += '<div id="healthArrivalSlot"></div>';
+
   // ---- Trajectory tier (this week), quiet, below the fold ----
   // ---- The digest, this week, then the road ahead (slots the today-ahead bundle fills) ----
   html += todayMainShell.digestSlotHtml() + todayMainShell.weekFoldHtml(todayCompass, todayMainShellDeps(), { currentWeight: curW, trendWords: stats?.weight_trend?.rate_words, runs: isEndurance() || isHybrid() || todayCompass.weekKm > 0, weekCardio: stats?.week_cardio }) + todayMainShell.aheadSlotsHtml();
@@ -605,6 +607,16 @@ async function renderToday(opts: any = {}) {
       preview: sessionPreview,
     });
   });
+
+  // Group the run with the lift without making it a strength exercise. Keep the
+  // original fallback position when there is no Brief (partial shell).
+  if (isToday) {
+    const activities = todayView.querySelector("[data-brief-activities]");
+    const run = todayView.querySelector("#todayRunSlot");
+    if (activities && run) activities.append(run);
+    const arrival = todayView.querySelector("#healthArrivalSlot");
+    if (arrival && typeof mountHealthArrival === "function") mountHealthArrival(arrival, true);
+  }
 
   // Today's run line lands on its own; a stale render never paints over a newer one.
   void runLinePromise.then((line) => {
@@ -1569,6 +1581,29 @@ async function renderSession(opts: any = {}): Promise<void> {
   // After wiring, so a restored draft's input event reaches the live last-set line.
   CairnTodaySessionSetActions.restoreExDrafts(todayView, sessionDrafts);
 
+  // Keep a single tab-local bookmark. Validate both the slot and the exercise
+  // before returning to it, since changing the plan can reorder the cards.
+  const sessionRoot = todayView.querySelector(".sess-dest") as HTMLElement | null;
+  let resume: HTMLElement | null = null;
+  if (sessionRoot && !isFinished) {
+    const store = CairnSessionSnapshot.storage();
+    const key = "cairn.session.place.v1";
+    const cards = () => Array.from(sessionRoot.querySelectorAll<HTMLElement>(".ex[data-card]"));
+    const identity = (el: HTMLElement, i: number) => JSON.stringify([enteredDate, day?.day_number, i, el.dataset.card, el.dataset.mode]);
+    const remember = (event: Event) => {
+      const card = event.target instanceof Element ? event.target.closest<HTMLElement>(".ex[data-card]") : null;
+      if (card) try { store?.setItem(key, identity(card, cards().indexOf(card))); } catch {}
+    };
+    sessionRoot.addEventListener("focusin", remember);
+    sessionRoot.addEventListener("pointerdown", remember);
+    if (fresh && !hadSurface && hasLoggedSets) {
+      try {
+        const saved = store?.getItem(key);
+        resume = cards().find((el, i) => identity(el, i) === saved) ?? null;
+      } catch {}
+    }
+  }
+
   // A fresh entry places assistive-tech focus on the one session heading. The
   // visual scroll remains at the top and reduced-motion users get no animation.
   if (fresh) {
@@ -1602,7 +1637,8 @@ async function renderSession(opts: any = {}): Promise<void> {
 
   if (fresh) {
     try {
-      window.scrollTo(0, 0);
+      if (resume) resume.scrollIntoView({ block: "start" });
+      else window.scrollTo(0, 0);
     } catch {}
   } else {
     try {

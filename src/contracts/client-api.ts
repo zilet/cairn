@@ -4341,6 +4341,7 @@ export interface ClientChatTurn {
 
 export interface ClientChatPostResponse {
   ok: true;
+  replayed?: boolean;
   turn: ClientChatTurn;
   user_message: ClientChatMessage;
 }
@@ -4656,6 +4657,7 @@ export interface ClientApiResponses {
   "/api/health/next-checkup": ClientNextCheckup;
   "/api/since-last": ClientTodayAgendaCandidate | null;
   "/api/guidelines": ClientGuidelinesResponse;
+  "/api/nutrition/meal-context": { recent: { id: number; meal: string; date: string } | null; staples: { item: string; amount: string }[]; facts: { id: number; content: string }[] };
   "/api/nutrition/day": ClientDayIntake;
   "/api/nutrition/progress": ClientNutritionProgress;
   "/api/next-step": ClientNextStep | null;
@@ -4727,6 +4729,7 @@ export interface ClientApiResponses {
   "/api/insights": ClientInsight[];
   "/api/insights/generate": ClientInsightGenerateResponse | ClientAgentJobEnvelope;
   "/api/health-docs": ClientHealthDocument[];
+  "/api/health-docs/arrival": import("./health-records.js").ClientHealthResultArrival | null;
   "/api/health-docs/draws": ClientLabDraw[];
   "/api/health-docs/imaging": ClientHealthDocument;
   "/api/health-docs/imaging/dicom-imports": ClientDicomImportJob;

@@ -20,6 +20,8 @@
 const FOOD_COMPOSER_RETRY_TTL_MS = 15 * 60 * 1000;
 
 type FoodComposerRetry = {
+  mealId?: number;
+  newMeal?: boolean;
   requestId: string;
   text: string;
   image: FoodComposerImage | null;
@@ -101,6 +103,7 @@ function wireFoodComposer(parts: FoodComposerParts, deps: FoodComposerDeps, sign
   const storedRetry = retryStore?.loadRetry() || null;
   let retry: FoodComposerRetry | null = storedRetry
     ? {
+        ...storedRetry,
         requestId: storedRetry.requestId,
         text: storedRetry.text,
         image: null,
@@ -114,6 +117,8 @@ function wireFoodComposer(parts: FoodComposerParts, deps: FoodComposerDeps, sign
       retryStore?.saveRetry({
         requestId: attempt.requestId,
         text: attempt.text,
+        ...(attempt.mealId ? {mealId:attempt.mealId} : {}),
+        ...(attempt.newMeal ? {newMeal:true} : {}),
         hasImage: !!attempt.image || attempt.needsImage,
         expiresAt: attempt.expiresAt,
       });
@@ -213,10 +218,13 @@ function wireFoodComposer(parts: FoodComposerParts, deps: FoodComposerDeps, sign
       deps.toast("Reattach the photo to retry this message");
       return;
     }
+    const context = deps.mealContext?.(text);
+    const sameMeal = !deps.mealContext || (retry?.mealId === context?.mealId && !!retry?.newMeal === !!context?.newMeal);
     const attempt =
-      retry && retry.text === text && retry.image === img && !retry.needsImage
+      retry && sameMeal && retry.text === text && retry.image === img && !retry.needsImage
         ? retry
         : {
+            ...context,
             requestId: foodComposerRequestId(),
             text,
             image: img,
@@ -234,7 +242,8 @@ function wireFoodComposer(parts: FoodComposerParts, deps: FoodComposerDeps, sign
     const receipt = deps.onSubmit?.({ message, image: img }) || null;
     if (deps.onLogged) setStatus("Logging it…");
     try {
-      const body = CairnFoodComposerModel.requestBody(message, { mode, requestId: attempt.requestId, image: img });
+      const body = CairnFoodComposerModel.requestBody(message, { mode: attempt.newMeal ? "food" : mode, requestId: attempt.requestId, image: img });
+      if (attempt.mealId) body.meal_note_id = attempt.mealId;
       const r = foodComposerRow(
         await deps.api("/chat", {
           method: "POST",

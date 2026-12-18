@@ -233,12 +233,32 @@ type FoodDetailControllerDeps = {
         </div>`).join("")}</div></div>` : ""}
       ${text && text !== title ? `<div class="detail-section"><div class="lbl">As logged</div><div class="detail-body">“${deps.escapeHtml(text)}”</div></div>` : ""}
       ${parsed?.notes ? `<div class="detail-section"><div class="detail-body fdet-note">${deps.escapeHtml(parsed.notes)}</div></div>` : ""}
+      <details data-estimate-facts class="detail-section"><summary>How Cairn estimates my food</summary><div data-facts-body></div></details>
       <div class="detail-actions">
+        <button class="pillbtn pill-accent" type="button" data-ask-meal>Tell the coach about this meal</button>
         <button class="pillbtn pill-warn" type="button" data-remove>Remove</button>
         <button class="pillbtn" type="button" data-close>Close</button>
       </div>`, photoSrc);
       deps.runCountUps(el);
       deps.wireDetailCommon();
+      el.querySelector("[data-ask-meal]")?.addEventListener("click", () => {
+        deps.closeDetail();
+        gotoChatWith("", { meal: { id: Number(row.id), meal: String(row.meal || "Meal"), date: String(row.date || "") } });
+      });
+      const facts = el.querySelector<HTMLDetailsElement>("[data-estimate-facts]");
+      facts?.addEventListener("toggle", async () => {
+        const body = facts.querySelector("[data-facts-body]");
+        if (!facts.open || !body || body.childElementCount) return;
+        try {
+          const context = await deps.api("/nutrition/meal-context") as { facts?: {content: string}[] };
+          const items = context?.facts ?? [];
+          body.innerHTML = items.map(f => `<p>${deps.escapeHtml(f.content)}</p>`).join("") || "<p>No food facts saved yet.</p>";
+          const button = document.createElement("button");
+          button.className = "linkbtn"; button.textContent = "Edit in Memory";
+          button.onclick = () => { deps.closeDetail(); state.meSeg = "memory"; activateTab("me"); };
+          body.appendChild(button);
+        } catch { body.textContent = "Couldn’t load your food facts."; }
+      });
       if (editable) mountMealCard(el, row, target, time, deps);
       el.querySelector("[data-remove]")?.addEventListener("click", async () => {
         try {

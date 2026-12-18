@@ -348,3 +348,20 @@ export interface ClientHealthReportJson {
   /** Always present, whatever is toggled. */
   disclaimer: string;
 }
+
+export interface ClientHealthResultArrival {
+  id: number;
+  date: string | null;
+  title: string;
+  summary: string;
+  imaging: boolean;
+  confirmed: boolean;
+  previousStudy: { id: number; date: string } | null;
+  clinicianNote: { id: number; text: string } | null;
+  comparison: string;
+  changes: Array<{ key: string; name: string; current: string; previous: string | null; previousDate: string | null; flagged: boolean }>;
+  more: number;
+  guides: string[];
+  question: string | null;
+  recheck: string | null;
+}

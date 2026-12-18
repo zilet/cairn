@@ -110,10 +110,10 @@ function chatAppliedTagHtml(a: ChatScreenAppliedAction, opts: FoodTagOpts = {}):
     const among = opts.among ? ` data-capture-among="1"` : "";
     const prefer = opts.among && opts.preferThing ? ` data-capture-prefer="1"` : "";
     const tagOpts = opts.among ? { among: true, preferThing: !!opts.preferThing } : undefined;
-    return `<span class="bubble-tag capture-food${active ? " pending" : ""}" data-capture-note="${escAttr(info.id)}"${among}${prefer}>${CairnChatClient.captureFoodTagInner(info.status, info.food, tagOpts)}</span>`;
+    return `<button type="button" data-open-meal="${escAttr(info.id)}" class="bubble-tag capture-food${active ? " pending" : ""}" data-capture-note="${escAttr(info.id)}"${among}${prefer}>${CairnChatClient.captureFoodTagInner(info.status, info.food, tagOpts)}</button>`;
   }
   const amendedTag = CairnChatClient.amendedFoodTag(a, opts.among ? { among: true } : undefined); // "✓ Lunch updated · 780 kcal"
-  if (amendedTag) return `<span class="bubble-tag capture-food">${escHtml(amendedTag)}</span>`;
+  if (amendedTag) return `<button type="button" data-open-meal="${escAttr(CairnChatClient.amendedFoodRow(a)?.id)}" class="bubble-tag capture-food">${escHtml(amendedTag)}</button>`;
   const landing = CairnChatClient.planLandingTag(a);
   if (landing) return `<span class="bubble-tag">${escHtml(landing.text)}</span>`;
   const record = a as Record<string, unknown>;
@@ -300,6 +300,10 @@ function appendMsg(
   const body = hideText ? "" : role === "assistant"
     ? CairnChatClient.captureReplyBodyHtml(m.content, applied) || `<div class="bubble-text md">${mdToHtml(m.content)}</div>`
     : `<div class="bubble-text">${escHtml(m.content)}</div>`;
+  const mealOffer = role === "assistant" && !readonly && !applied.length && m.id
+    ? /^Meal to log: ([^\n]{2,400})\s*$/im.exec(String(m.content ?? "").trim().split("\n").pop() ?? "")?.[1]?.trim()
+    : null;
+  if (mealOffer) extra += '<button type="button" class="pillbtn" data-log-meal-offer>Log this meal</button>';
   const rawPhoto = meta.image;
   const photoSrc = rawPhoto && String(rawPhoto).startsWith("/api/chat-images/")
     ? withToken(String(rawPhoto))
@@ -311,6 +315,39 @@ function appendMsg(
   el.innerHTML = `${copyBtn}${role === "assistant" && !cont ? CairnChatSpeaker.forTurn(applied, drafts) : ""}${photo}${body}${extra}${time}`;
   if (before) host.insertBefore(el, before);
   else host.appendChild(el);
+  el.querySelectorAll<HTMLButtonElement>("[data-open-meal]").forEach(btn => btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      const note = await api(`/food-notes/${Number(btn.dataset.openMeal)}`);
+      if (!note || !("id" in note) || !note.id) throw new Error("missing meal");
+      if (btn.isConnected) await openFoodDetail(note);
+    } catch { toast("This meal could not be opened"); }
+    finally { btn.disabled = false; }
+  }));
+  const offerBtn = el.querySelector<HTMLButtonElement>("[data-log-meal-offer]");
+  if (offerBtn && mealOffer) offerBtn.addEventListener("click", async () => {
+    offerBtn.disabled = true;
+    offerBtn.textContent = "Sending meal…";
+    try {
+      const result = await api("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ capture: "food", message: mealOffer, request_id: "meal-offer-" + m.id }),
+      });
+      if (!result || !("turn" in result) || !result.turn) throw new Error("Missing food turn");
+      CairnWriteInvalidation.trackTurn(result.turn);
+      offerBtn.textContent = result.replayed ? "Already sent" : "Sent to food log";
+      if (offerBtn.isConnected && state.tab === "chat" && !result.replayed) {
+        appendMsg({ ...result.user_message });
+        spawnPendingBubble(result.turn);
+        chatMonitorEnsure();
+      }
+    } catch {
+      offerBtn.disabled = false;
+      offerBtn.textContent = "Retry meal log";
+      toast("Couldn’t send this meal");
+    }
+  });
   el.querySelectorAll("[data-apply]").forEach((b) => {
     const btn = b instanceof HTMLButtonElement ? b : null;
     if (!btn) return;

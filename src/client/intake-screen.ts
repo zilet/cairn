@@ -114,7 +114,7 @@ function mountIntakeToday(token: number, today: string, refreshWeeks: () => void
   const slot = (id: string): Element | null => view.querySelector(`#${id}`);
   const deps = CairnFuelDeps;
   const todaySlot = slot("dayFuelSlot");
-  const fuelToday = todaySlot ? CairnFuelTodayController.mount(todaySlot, deps.today(today, today)) : null;
+  const fuelToday = todaySlot ? CairnFuelTodayController.mount(todaySlot, deps.today(today, today), slot("fuelAnalysisSlot")) : null;
   let ideas: ClientFuelRefreshHandle | null = null;
   const afterChange = (): void => {
     swrInvalidate("progress:energy");
@@ -136,16 +136,16 @@ function mountIntakeToday(token: number, today: string, refreshWeeks: () => void
 }
 
 function paintIntake(token: number, today: string): void {
-  // Top to bottom as the day reads: today so far, what was eaten, an idea for later and
-  // the place to write it; then the days before today; then the deeper rows.
+  // Top to bottom as the day reads: today so far, capture, meals, a suggestion, then analysis; then the days before today; then the deeper rows.
   view.innerHTML =
     segBar("intake", PROGRESS_SEG) +
     `<div class="intake fuel">
       <div class="intake-today">
         <div id="dayFuelSlot" class="fuel-slot"></div>
+        <div id="fuelLogSlot" class="fuel-slot"></div>
         <div id="fuelMealsSlot" class="fuel-slot"></div>
         <div id="fuelIdeasSlot" class="fuel-slot"></div>
-        <div id="fuelLogSlot" class="fuel-slot"></div>
+        <div id="fuelAnalysisSlot" class="fuel-slot"></div>
       </div>
       <div id="intakeProgress" class="intake-weeks"></div>
       <div data-train-deeper-slot></div>

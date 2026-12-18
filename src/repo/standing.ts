@@ -1,6 +1,6 @@
 import { getRecoverySummary } from "./coach.js";
 import { parseDexaRegional } from "./dexa-canon.js";
-import { bpRead, listBloodPressureReadings } from "./health.js";
+import { bpRead, bloodPressureHistory } from "./health.js";
 import { getProfile, listWeight } from "./profile.js";
 import { bodyFatEstimate, bodyFatRangeText } from "./body-fat-estimate.js";
 import { resolvedCurrentBodyweight } from "./bodyweight.js";
@@ -529,7 +529,7 @@ export function standingMomentum(
   const currentWeight = currentWeightLb(profile, weights);
   const stats = (opts.weeklyStats ?? (() => { try { return getWeeklyStats(); } catch { return null; } })()) as any;
   const comp = opts.bodyComp ?? bodyCompositionRead(markers, currentWeight, new Date().toISOString(), profile);
-  const bp = opts.bp ?? bpRead((() => { try { return listBloodPressureReadings(12); } catch { return []; } })());
+  const bp = opts.bp ?? bpRead((() => { try { return bloodPressureHistory(); } catch { return []; } })());
 
   const chips: { kind: string; text: string; dir: string }[] = [];
   if (comp?.fat_mass?.delta_lbs != null && comp.fat_mass.delta_lbs <= -1) {
@@ -542,7 +542,7 @@ export function standingMomentum(
     else if (goalMode === "gain" && trend > 0.1) chips.push({ kind: "weight", text: `building ${Math.round(trend * 10) / 10} lb/wk`, dir: "good" });
   }
   if (bp.trajectory?.dir === "improving") {
-    chips.push({ kind: "bp", text: `BP ${bp.trajectory.from.systolic}→${bp.trajectory.to.systolic}`, dir: "good" });
+    chips.push({ kind: "bp", text: `Home BP average ${bp.trajectory.from.systolic}→${bp.trajectory.to.systolic}`, dir: "good" });
   }
   const has_momentum = chips.some((c) => c.dir === "good");
   return { has_momentum, chips, summary: chips.filter((c) => c.dir === "good").map((c) => c.text).join(" · "), body_comp: comp, bp, current_weight: currentWeight };
@@ -669,8 +669,9 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
   const { markers } = prioritizeMarkers() as any;
   const recovery = (() => { try { return getRecoverySummary(30); } catch { return null; } })() as any;
   const rec = recovery?.recovery ?? {};
-  const bpRows = listBloodPressureReadings(12);
+  const bpRows = bloodPressureHistory();
   const bpInterp = bpRead(bpRows);
+  const bpLevel = bpInterp.home ?? bpInterp.latest;
   const nowISO = new Date().toISOString();
   const stats = (() => { try { return getWeeklyStats(); } catch { return null; } })() as any;
   const weights = (() => { try { return listWeight(60); } catch { return []; } })();
@@ -804,11 +805,11 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
       id: "bp",
       label: "Blood pressure",
       tone: bpInterp.latest ? bpInterp.tone : "missing",
-      headline: bpInterp.latest ? `${Math.round(Number(bpInterp.latest.systolic))}/${Math.round(Number(bpInterp.latest.diastolic))} mmHg` : "No BP trend yet",
+      headline: bpInterp.latest ? `${Math.round(Number(bpLevel!.systolic))}/${Math.round(Number(bpLevel!.diastolic))} mmHg` : "No BP trend yet",
       body: bpInterp.latest ? bpInterp.read : "Log a couple of resting home readings and Cairn can read the pattern.",
       measures: [
-        bpInterp.latest ? { label: "Systolic", value: Math.round(Number(bpInterp.latest.systolic)), unit: "mmHg" } : null,
-        bpInterp.latest ? { label: "Diastolic", value: Math.round(Number(bpInterp.latest.diastolic)), unit: "mmHg" } : null,
+        bpInterp.latest ? { label: "Systolic", value: Math.round(Number(bpLevel!.systolic)), unit: "mmHg" } : null,
+        bpInterp.latest ? { label: "Diastolic", value: Math.round(Number(bpLevel!.diastolic)), unit: "mmHg" } : null,
       ].filter(Boolean),
     },
     {
@@ -883,7 +884,7 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
     dimensions,
     blood_pressure: {
       latest: bpInterp.latest,
-      recent: bpRows,
+      recent: bpRows.slice(0,12),
       category: bpInterp.category,
       label: bpInterp.label,
       tone: bpInterp.tone,

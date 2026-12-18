@@ -84,3 +84,20 @@
 .you-add-src-t{font-weight:var(--weight-semibold);font-size:var(--text-base)}
 .you-add-src-s{font-size:var(--text-sm);color:var(--muted)}
 .you-add-src .chev{color:var(--muted);font-size:var(--text-lead)}
+
+.health-arrival {
+  margin-block: var(--space-6);
+  padding: var(--space-6);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.health-arrival h2 { margin: var(--space-2) 0; font-size: var(--text-lg); }
+.health-arrival p, .health-arrival li { font-size: var(--text-sm); line-height: 1.5; }
+.health-arrival li span { display: block; color: var(--ink2); }
+.health-arrival ul { margin-block: var(--space-3); padding-inline-start: 1.25em; }
+.health-arrival summary, .health-arrival button { min-height: 44px; align-content: center; }
+.health-arrival summary { cursor: pointer; }
+.health-arrival-actions { border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: var(--space-3); }

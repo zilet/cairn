@@ -72,6 +72,7 @@ function chatShellHtml(): string {
           <span class="chat-preview-hint">Photo attached — I'll estimate &amp; log it</span>
           <button id="chatPreviewX" class="xbtn chip-x" aria-label="Remove photo">✕</button>
         </div>
+        <div id="chatMealContext" class="chat-meal-context" hidden></div>
         <div id="chatFreqSlot" class="chat-freq-slot" hidden></div>
         <div class="chatbar">
           <button id="chatAttach" class="attachbtn" aria-label="Attach a photo — camera, library, or files">

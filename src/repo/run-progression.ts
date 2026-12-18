@@ -1880,7 +1880,8 @@ function weeklyRunPlanRead(
   const movedLongSlot = weekMove && statedSchedule?.days.length ? longSlotFromSchedule(statedSchedule, true) : null;
   // A moved week whose days hold no long run (only a quality day, say) places none: the
   // engine never invents one on a day the athlete did not name.
-  const placesLong = !(weekMove && statedSchedule?.days.length && movedLongSlot == null);
+  const optionalLong = statedSchedule?.optional_long_run && !statedSchedule.days.some(day => day.kind === "long");
+  const placesLong = !optionalLong && !(weekMove && statedSchedule?.days.length && movedLongSlot == null);
   const statedLongSlot = statedSchedule?.days.length
     ? weekMove
       ? movedLongSlot
@@ -2666,7 +2667,7 @@ function weeklyRunPlanRead(
   // run (recoveryEasyCapKm). Beside a quality session it carries the week's aerobic
   // volume instead, and its cap scales (easyRunCapKm) — see the easy caps below.
   const HOLD_WEEK_LONG_OF_LONGEST = 0.85;
-  const easyCount = Math.max(1, runDays - 1 - (qualityType ? 1 : 0));
+  const easyCount = Math.max(1, runDays - (optionalLong ? 0 : 1) - (qualityType ? 1 : 0));
   // Long run ~32–38% of weekly volume, but never a >10% jump on the recent longest.
   // Read at the anchor, not the plan date — the fourth member of the same family. Its
   // average_km caps the easy runs on the supporting-constrained arm, so read live it
@@ -3138,7 +3139,7 @@ function weeklyRunPlanRead(
   // Easy slots, prefer non-adjacent to the hard days — unless a stated schedule
   // already named the days, in which case remaining scheduled dows are the only ones.
   const scheduledUsed = new Set<number>([...(placesLong ? [longSlot] : []), ...(qualityRun ? [qualitySlot] : [])]);
-  const easyWanted = easyCount + (q && !qualityRun ? 1 : 0);
+  const easyWanted = optionalLong ? Math.max(0, runDays - (qualityRun ? 1 : 0)) : easyCount + (q && !qualityRun ? 1 : 0);
   const easySlots =
     scheduled && statedSchedule
       ? easySlotsFromSchedule(statedSchedule, scheduledUsed, easyWanted)

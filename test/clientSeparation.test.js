@@ -211,6 +211,13 @@ test("today's run is one line from the agenda, outside the lift card, and only f
   assert.equal(surface.runLineHtml(agenda, { date: "2031-09-25" }, deps), "", "nothing opened today, nothing said");
   const done = { available: true, intents: [{ ...agenda.intents[0], status: "completed" }] };
   assert.equal(surface.runLineHtml(done, { date: "2031-09-24" }, deps), "", "a run already in speaks in the Brief line");
+  done.intents[0].completion = { date: "2031-09-24", distance_km: 8, duration_min: 43, intensity_word: "steady" };
+  done.intents[0].planned_distance_km = 7;
+  const recap = surface.runLineHtml(done, { date: "2031-09-24", units: "mi" }, deps);
+  assert.match(recap, /Run · logged/);
+  assert.match(recap, /mi · 43 min · steady/);
+  assert.match(recap, /Planned .* mi/);
+  assert.doesNotMatch(recap, / km/);
   assert.equal(surface.runLineHtml(null, { date: "2031-09-24" }, deps), "");
 
   // One day, one voice: a run the morning rested under a lift the Brief keeps on says

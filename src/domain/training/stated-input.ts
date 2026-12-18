@@ -64,6 +64,7 @@ function ownedWords(schedule: EnduranceSchedule | null | undefined): OwnedWords 
 }
 
 interface CanonicalRunWeek {
+  optional_long_run?: true;
   days: Array<{ dow: number; kind: string }>;
   cross: Array<{ dow: number; sport: string }>;
   quality: EnduranceScheduleQuality | null;
@@ -72,6 +73,7 @@ interface CanonicalRunWeek {
 function canonical(schedule: EnduranceSchedule | null | undefined): CanonicalRunWeek | null {
   if (!schedule) return null;
   return {
+    ...(schedule.optional_long_run ? { optional_long_run: true as const } : {}),
     days: [...(schedule.days ?? [])]
       .map((d) => ({ dow: Number(d.dow), kind: String(d.kind) }))
       .sort((a, b) => a.dow - b.dow),
@@ -139,6 +141,10 @@ function describe(
       explanation: "The run engine picks the quality session by the phase of your build again.",
     };
   }
+  if (now?.optional_long_run && !before?.optional_long_run) return {
+    title: "Your longer run is optional",
+    explanation: "Your named weekdays carry the planned runs. A longer outing counts when you log it.",
+  };
   if (!now) {
     return {
       title: "Your stated run days are cleared",
@@ -254,6 +260,7 @@ export function revertStatedRunWeek(payload: unknown, today: string = localDateI
     setProfile({
       endurance_schedule: {
         days: prev.days,
+        optional_long_run: prev.optional_long_run === true,
         cross_training: prev.cross_training ?? [],
         quality: prev.quality ?? null,
         ...(prev.note ? { note: prev.note } : {}),

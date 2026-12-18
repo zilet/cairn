@@ -146,7 +146,8 @@
     }
 
     function paint(day: unknown): void {
-      const meals = CairnFuelTodayModel.mealModels(day);
+      // Day entries arrive in meal-time order. Reverse a fresh projection, never the shared read.
+      const meals = CairnFuelTodayModel.mealModels(day).reverse();
       current = meals;
       if (!loaded) paintAll(meals);
       else reconcile(meals);
@@ -306,6 +307,10 @@
     const teardown = CairnUiActions.mount(host, "fuel-meals", ({ delegate }) => {
       delegate("click", {
         "fuel-meals-toggle": (el) => toggle(el),
+        "fuel-meals-ask": (el) => {
+          const meal = mealFor(Number(el.closest<HTMLElement>("[data-fuel-meal]")?.dataset.fuelMeal));
+          if (meal) gotoChatWith("", { meal: { id: meal.id, meal: meal.slot || "Meal", date: deps.date } });
+        },
         "fuel-meals-remove": (el) => remove(el),
         "fuel-meals-fix": (el) => fix(el),
       });

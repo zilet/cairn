@@ -769,12 +769,13 @@ test("today's rest/easy Brief reads in one order, the lift line held light in th
     at('id="todayPushSlot"'),
     at('class="brief-strength"'),
     at('id="checkinSlot"'),
-    at('id="todayStripSlot"'),
-    at('id="todayPathSlot"'),
-    at('id="todayPushOfferSlot"'),
     at('class="brief-recovery"'),
     at('class="brief-now"'),
     at('class="brief-steer"'),
+    at('data-brief-activities'),
+    at('id="todayStripSlot"'),
+    at('id="todayPathSlot"'),
+    at('id="todayPushOfferSlot"'),
   ];
   assert.deepEqual([...order].sort((a, b) => a - b), order, "the run order holds");
   // The state line says the plan day is held light (Train's own word), escaped; the kicker

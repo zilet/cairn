@@ -1,7 +1,7 @@
 // Fuel today, the glance under Today's NOW card (today-fuel-glance-client.ts): protein
 // and energy as slim meters beside the day's numbers, ONE idea for later, and the
 // laws it holds — an unlogged day is absent (no meters at zero), nothing is graded,
-// every tap opens Train › Intake (today's food's one home), and the model never works a
+// capture and review have distinct destinations, and the model never works a
 // number out of thin air.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -47,7 +47,7 @@ test("a logged day shows protein then energy against the day's numbers, and one 
   assert.deepEqual(JSON.parse(JSON.stringify(model.energy)), { value: 640, of: 2050 });
   const host = renderHtml(win.CairnTodayFuelGlance.html(model), { document: win.document });
   const values = host.querySelectorAll(".tfuel-v").map((el) => el.textContent);
-  assert.deepEqual(values, ["42 / 185 g", "640 / 2,050"]);
+  assert.deepEqual(values, ["42 / 185 g", "640 / 2,050 kcal"]);
   assert.deepEqual(
     host.querySelectorAll(".tfuel-k").map((el) => el.textContent),
     ["Protein", "Energy"]
@@ -91,6 +91,7 @@ test("an unknown macro is not drawn, and no target means the value alone", () =>
 test("Today mounts the glance under the NOW card's steer line, paints from the warm cache, and opens Intake", async () => {
   const calls = { loads: [], tabs: [], intake: 0 };
   const win = load({
+    gotoChatWith: (text, opts) => calls.tabs.push([text, opts.newMeal]),
     openIntake: () => {
       calls.intake += 1;
     },
@@ -113,7 +114,10 @@ test("Today mounts the glance under the NOW card's steer line, paints from the w
   assert.deepEqual(calls.loads.sort(), [`food:day:${DATE}`, `fuel:ideas:${DATE}`], "Intake's own SWR keys");
   assert.ok(slot.querySelector(".tfuel-idea"), "the idea lands when its read does");
   await slot.querySelector(".tfuel-log").click();
-  assert.equal(calls.intake, 1, "Log a meal lands on Intake, where the composer is");
+  assert.deepEqual(calls.tabs, [["", true]]);
+  assert.equal(calls.intake, 0);
+  await slot.querySelector(".tfuel-review").click();
+  assert.equal(calls.intake, 1);
   await slot.querySelector(".tfuel-idea").click();
   assert.equal(calls.intake, 2, "the idea lands there too");
 });

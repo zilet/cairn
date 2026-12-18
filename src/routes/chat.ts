@@ -28,7 +28,7 @@ import {
 } from "../domain/person/index.js";
 import { classifyChatRoute } from "../chatRouting.js";
 import { frameFoodCaptureMessage } from "../chat-intent.js";
-import { hasRecentFoodNote } from "../domain/nutrition/index.js";
+import { getFoodNote, hasRecentFoodNote } from "../domain/nutrition/index.js";
 import { UPLOADS_DIR } from "../uploadPaths.js";
 import { extForMime, isAcceptedMime } from "../uploadMime.js";
 import { withChangeReceipts } from "../repo/change-receipt.js";
@@ -92,6 +92,11 @@ chatRouter.post("/", (req, res) => {
     }
   }
 
+  const mealId = b.meal_note_id == null ? null : Number(b.meal_note_id);
+  if (mealId !== null && (!Number.isSafeInteger(mealId) || mealId <= 0 || !getFoodNote(mealId))) {
+    return res.status(400).json({ error: "The attached meal is no longer available" });
+  }
+
   // Optional attached photo (plate shot etc.): saved like a health-doc upload,
   // then the agent gets the absolute path and looks at the file itself.
   let imagePath: string | null = null;
@@ -136,7 +141,7 @@ chatRouter.post("/", (req, res) => {
       agent: b.agent ?? null,
       request_id: requestId,
       user_content: message || "(photo)",
-      user_meta: imageUrl ? { image: imageUrl } : undefined,
+      user_meta: imageUrl || mealId ? { ...(imageUrl ? { image: imageUrl } : {}), ...(mealId ? { meal_note_id: mealId } : {}) } : undefined,
       ...(routing ? { routing } : {}),
     });
   } catch (error) {

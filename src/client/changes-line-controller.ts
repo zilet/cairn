@@ -13,6 +13,7 @@
     /** SWR read (`cachedApi`): resolves the fresh read, or the cached one when offline. */
     load(path: "/brain/changes", options: { key: string }): Promise<ChangesLineRead>;
     /** Open the Changes feed. */
+    onRead?(read: ChangesLineRead): void;
     open(): void;
     reducedMotion(): boolean;
   };
@@ -36,6 +37,7 @@
 
     function paint(read: ChangesLineRead | null | undefined, fromNetwork: boolean): void {
       if (!live || !host.isConnected) return;
+      if (read) deps.onRead?.(read);
       const model = CairnChangesLine.model(read);
       const shown = model && !alreadyOpened(model.ids) ? model : null;
       const line = shown ? shown.line : "";

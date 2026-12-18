@@ -14,7 +14,7 @@ import { intervalSessionEvidence } from "./run-structure.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
 import { mondayOf } from "../lib/dates.js";
-import { dowToDayNumber, getEnduranceSchedule, isoDow, nextScheduledRunWeekday } from "./profile.js";
+import { dowToDayNumber, optionalLongRunWords, getEnduranceSchedule, isoDow, nextScheduledRunWeekday } from "./profile.js";
 import { travelOn } from "./travel-days.js";
 import { crossTrainingLoadsLegs, crossTrainingNoun, impactFamily, isKnownCrossTrainingDate } from "./cross-training-day.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
@@ -73,6 +73,7 @@ export interface FlexibleRunIntent {
 }
 
 export interface FlexibleTrainingAgenda {
+  optional_run_note?: string | null;
   available: boolean;
   week_start: string;
   week_end: string;
@@ -1271,6 +1272,7 @@ function flexibleTrainingAgendaRead(
 
   return {
     available: true,
+    optional_run_note: optionalLongRunWords(asOf),
     week_start: weekStart,
     week_end: weekEnd,
     as_of: asOf,

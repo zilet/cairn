@@ -129,6 +129,7 @@
         : `${fixNoteHtml(meal)}${fixFormHtml(meal)}`;
     return `${card}${raw}
       <div class="fuel-meal-actions">
+        <button type="button" class="linkbtn" data-fuel-meals-ask>Tell the coach about this meal</button>
         <button class="linkbtn linkbtn-quiet fuel-meal-remove" type="button" data-fuel-meals-remove>Remove this meal</button>
       </div>`;
   }

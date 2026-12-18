@@ -11,6 +11,7 @@ import {
 import { listActivities } from "../repo/activities.js";
 import { listExercises } from "../repo/exercises.js";
 import { listMemory } from "../repo/memory.js";
+import { captureMemories } from "../repo/meal-context.js";
 import { getPlan } from "../repo/plan.js";
 import { computeGoalCheck, getProfile } from "../repo/profile.js";
 import { getSessionByDate } from "../repo/sessions.js";
@@ -79,6 +80,7 @@ const FOOD_PREPARATION_FATS = [
 export interface FoodPreparationContext {
   cooking_methods: string[];
   cooking_fats: string[];
+  light_oil_allowance?: true;
 }
 
 // Memory is scanned locally, but the prompt receives only canonical tokens from
@@ -86,14 +88,15 @@ export interface FoodPreparationContext {
 // prompt boundary, even when a note mixes preparation details with health,
 // medication, family, location, schedule, or other private context.
 export function foodEnrichmentPreparationContext(limit = 40): FoodPreparationContext {
-  const contents = (listMemory(limit) as any[]).map((memory) => String(memory?.content || ""));
+  const contents = [...captureMemories(), ...listMemory(limit)].map(memory => String(memory.content || ""));
   const cookingMethods = FOOD_PREPARATION_METHODS.filter(([, pattern]) =>
     contents.some((content) => pattern.test(content))
   ).map(([canonical]) => canonical);
   const cookingFats = FOOD_PREPARATION_FATS.filter(([, pattern]) =>
     contents.some((content) => pattern.test(content))
   ).map(([canonical]) => canonical);
-  return { cooking_methods: cookingMethods, cooking_fats: cookingFats };
+  const lightOil = contents.some(content => /\b(?:few grams? of|light (?:drizzle|coating) of) (?:olive |cooking )?oil\b/i.test(content));
+  return { cooking_methods: cookingMethods, cooking_fats: cookingFats, ...(lightOil ? { light_oil_allowance: true } : {}) };
 }
 
 // Background enrichment of a free-text log into cleaner structured data, plus

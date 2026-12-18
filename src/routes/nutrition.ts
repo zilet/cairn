@@ -1,3 +1,4 @@
+import { mealComposerContext } from "../repo/meal-context.js";
 import { Router } from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -294,6 +295,8 @@ nutritionRouter.post("/mealplans/:id/:status", (req, res) => {
 });
 
 // ---- food notes (vision happens in the Claude client; this stores the result) ----
+nutritionRouter.get("/nutrition/meal-context", (_req, res) => res.json(mealComposerContext()));
+
 nutritionRouter.get("/food-notes", (req, res) =>
   res.json(listFoodNotes(req.query.limit ? Number(req.query.limit) : 20))
 );

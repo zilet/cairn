@@ -1220,6 +1220,12 @@ CREATE TABLE IF NOT EXISTS health_documents (
   source_doc_id INTEGER               -- the upload this dated panel was split out of (NULL = standalone / the source itself)
 );
 
+-- The first completed read (UTC). Retries keep the same arrival.
+CREATE TABLE IF NOT EXISTS health_document_arrivals (
+  document_id INTEGER PRIMARY KEY REFERENCES health_documents(id) ON DELETE CASCADE,
+  processed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- A first-class imaging study is one health_documents row (kind = 'imaging').
 -- Its report + image pages live as ordered attachments here so a multi-file study
 -- remains one clinical record. DICOM is not ingested yet; the optional identifiers

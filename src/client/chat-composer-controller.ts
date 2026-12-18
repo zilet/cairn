@@ -49,6 +49,7 @@ function wireChatComposer(deps: ChatComposerControllerDeps): ChatComposerControl
   if (prefill) deps.state.chatPrefill = null;
   const composer = CairnFoodComposer.mount(deps.host || deps.input, {
     mode: "chat",
+    mealContext: deps.mealContext?.request,
     parts: {
       input: deps.input,
       sendBtn: deps.sendBtn,
@@ -78,11 +79,23 @@ function wireChatComposer(deps: ChatComposerControllerDeps): ChatComposerControl
         meta: image ? { image: image.dataUrl } : null,
       };
       const userBubble = deps.appendMsg(userMsg);
+      const context = deps.mealContext?.request(message);
+      if (context?.mealId || context?.newMeal || /^(?:log (?:my |a )?(?:meal|breakfast|lunch|dinner|snack)|(?:breakfast|lunch|dinner|snack)\s*:)/i.test(message)) {
+        const status = document.createElement("small");
+        status.className = "capture-pending";
+        status.setAttribute("role", "status");
+        const slot = /\b(breakfast|lunch|dinner|snack)\b/i.exec(message)?.[1]?.toLowerCase();
+        const label = slot ? slot[0]!.toUpperCase() + slot.slice(1) : "Meal";
+        status.textContent = label + " · sending…";
+        userBubble?.appendChild(status);
+      }
       deps.rememberFuelContext(userMsg);
       void deps.loadFuel(deps.token);
       return { rollback: () => userBubble?.remove() };
     },
     onEnqueued: (turn) => {
+      deps.host?.closest?.(".chatview")?.querySelector?.(".capture-pending")?.remove();
+      deps.mealContext?.clear();
       deps.spawnPendingBubble(turn);
       deps.ensureMonitor();
     },

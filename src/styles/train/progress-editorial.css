@@ -117,3 +117,9 @@
 .cal-legend i{width:12px;height:12px;border-radius:var(--radius-2xs);display:inline-block}
 .cal-consistency{margin:0 var(--space-1) var(--space-5);font-size:var(--text-md);color:var(--muted)}
 
+
+.trend-values{font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+.trend-values summary{cursor:pointer;color:var(--accent);min-height:44px;padding-block:var(--space-4)}
+.trend-values table{width:100%;border-collapse:collapse;text-align:right}
+.trend-values caption,.trend-values th:first-child{text-align:left}
+.trend-values :is(td,th){padding-block:var(--space-3);border-bottom:1px solid var(--line-2)}

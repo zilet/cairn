@@ -132,7 +132,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     if (target && typeof target.closest === "function" && target.closest("#hdrSearch")) openHeaderSearch();
   });
 }
-function gotoChatWith(text: string): void {
+function gotoChatWith(text: string, options?: MealChatOptions): void {
   state.tab = "chat";
   // The shell owns which tab-bar home is lit (chat lives under Ask); it is
   // defined by a later bundle, so it is reached lazily at call time.
@@ -141,12 +141,7 @@ function gotoChatWith(text: string): void {
   if (typeof syncRouteFromState === "function") syncRouteFromState();
   // The thread lives in the lazy ask bundle; a cold tap awaits it, and a newer
   // paint of #view in the meantime (the athlete moved on) wins.
-  void withLatestRender("ask", () =>
-    Promise.resolve(renderChat()).then(() => {
-      const i = $<HTMLTextAreaElement>("#chatInput");
-      if (i) { i.value = text; autosizeChatInput(i); i.focus(); }
-    })
-  );
+  void withLatestRender("ask", () => renderChat(options ?? {}, text));
 }
 
 // A sub-view reached from inside a home (Fuel from Today, Changes from Ask, the race

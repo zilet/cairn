@@ -208,16 +208,25 @@
    * carbs · fat · fiber as guide rows. A day with nothing on it draws no meter at
    * all — absent, never low. `countUp` marks the numerals for the cold-paint count-up.
    */
-  function todayHtml(m: Model, opts: { countUp?: boolean; selected?: string | null } = {}): string {
+  function analysisHtml(m: Model, opts: { countUp?: boolean; selected?: string | null } = {}): string {
+    const band = m.bandWords ? `<p class="fuel-today-line fuel-today-band">${escHtml(m.bandWords)}</p>` : "";
+    const guides = m.count ? guidesHtml(m, !!opts.countUp) + explainHtml(m) + band : carbsHtml(m);
+    const week = dayNumberHtml(m, { selected: opts.selected, enter: !!opts.countUp });
+    const body = guides + demandHtml(m) + week + patternHtml(m);
+    return body ? `<section class="fuel-today fuel-analysis" aria-label="Food guides and weekly allocation">${body}</section>` : "";
+  }
+
+  function todayHtml(m: Model, opts: { summaryOnly?: boolean; countUp?: boolean; selected?: string | null } = {}): string {
     const countUp = !!opts.countUp;
-    // The week's strip enters once, with the cold paint's count-up (never under reduced motion).
-    const dayOpts: DayOpts = { selected: opts.selected, enter: countUp };
+    const analysis = opts.summaryOnly ? "" : analysisHtml(m, opts);
+    const why = opts.summaryOnly && m.energy.dayWords && m.energy.of
+      ? `<details class="fuel-why"><summary>Why ${escHtml(grouped(m.energy.of))} kcal today?</summary><p>${escHtml(m.energy.dayWords)}</p></details>` : "";
     if (!m.count) {
       return `<section class="fuel-today reveal" style="--i:0" aria-labelledby="fuelTodayTitle">
         ${headHtml(m)}
         <p class="fuel-today-empty">${escHtml(EMPTY_LINE)}</p>
-        ${leftHtml(m)}${dayNumberHtml(m, dayOpts)}${demandHtml(m)}${carbsHtml(m)}${patternHtml(m)}
-      </section>`;
+        ${leftHtml(m)}${why}
+      </section>${analysis}`;
     }
     const pending =
       m.pending > 0
@@ -229,7 +238,6 @@
         : m.protein.aboutThere
           ? `<p class="fuel-today-togo">About there</p>`
           : "";
-    const band = m.bandWords ? `<p class="fuel-today-line fuel-today-band">${escHtml(m.bandWords)}</p>` : "";
     // The carbs are said once, in their row: no separate carb sentence beside it.
     return `<section class="fuel-today reveal" style="--i:0" aria-labelledby="fuelTodayTitle">
       ${headHtml(m)}
@@ -237,9 +245,8 @@
         ${meterHtml("Protein", m.protein.value, m.protein.anchor, "g", countUp)}
         ${meterHtml("Energy", m.energy.value, m.energy.of, "kcal", countUp)}
       </dl>
-      ${leftHtml(m)}${toGo}${dayNumberHtml(m, dayOpts)}${explainHtml(m)}${guidesHtml(m, countUp)}
-      ${pending}${band}${demandHtml(m)}${patternHtml(m)}
-    </section>`;
+      ${leftHtml(m)}${toGo}${pending}${why}
+    </section>${analysis}`;
   }
 
   /** Cold start: the house shimmer in the card's shape, saying nothing. */
@@ -258,6 +265,7 @@
 
   const CAIRN_FUEL_TODAY = {
     todayHtml,
+    analysisHtml,
     demandHtml,
     carbsHtml,
     guidesHtml,

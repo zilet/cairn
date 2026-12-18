@@ -42,7 +42,7 @@ import { createHash } from "node:crypto";
 import { getDayIntake, getMealPlan } from "./nutrition.js";
 import { mealPlanDayKcalTargets } from "./meal-plan-day-energy.js";
 import { estimateExpenditure } from "./expenditure.js";
-import { computeGoalCheck } from "./profile.js";
+import { computeGoalCheck, optionalLongRunWords } from "./profile.js";
 import { cutQualityRead, type CutQualityActive } from "./cut-quality.js";
 import { fuelingFollowThroughDue } from "./fueling.js";
 import { addDaysISO, clipText, localDateISO, localDayOfStamp } from "./shared.js";
@@ -1028,7 +1028,7 @@ function runComplianceCandidate(date: string): TodayAgendaCandidate | null {
     priority: 36,
     kicker: "RUNNING",
     title: rc?.in_words ? String(rc.in_words) : "This week's runs have a plan to compare against",
-    body: "Check the endurance view for the week shape and any synced-watch context.",
+    body: optionalLongRunWords(date) ?? "See this week’s runs and their place in the plan.",
     action: { label: "Open endurance", kind: "plan-endurance" },
   };
 }

@@ -227,6 +227,7 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     view.innerHTML = `<div class="you-landing">
       <div class="you-lede reveal"><p class="voice voice-sm you-voice">Six parts of you, read together.</p>
         <button class="you-search" type="button" data-you-view="stand" data-you-section="markers"><span class="you-search-glyph" aria-hidden="true"></span>Search markers, records, notes…</button></div>
+      <div id="youResultSlot"></div>
       <section class="you-data reveal" id="youDataSlot" aria-labelledby="youDataH"></section>
       <div class="you-cairn" id="cairnStackSlot"></div>
       ${youLandingHtml()}
@@ -239,6 +240,8 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
         )
       );
     if (takeSearchFocus()) view.querySelector<HTMLElement>(".you-search")?.focus({ preventScroll: true });
+    const resultSlot = view.querySelector<HTMLElement>("#youResultSlot");
+    if (resultSlot) mountHealthArrival(resultSlot, false);
     const dataSlot = view.querySelector("#youDataSlot");
     if (dataSlot && typeof CairnYouDataController !== "undefined") {
       dataTeardown = CairnYouDataController.mount(dataSlot, dataDeps());
@@ -293,4 +296,70 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
       },
     },
   });
+}
+
+// Today shows a processed result on the person's local day. You can always
+// reopen the same read, including when the Today card was dismissed on this device.
+async function mountHealthArrival(host: HTMLElement, today: boolean, documentId?: number): Promise<void> {
+  try {
+    const result = await api(documentId ? `/health-docs/arrival?document=${documentId}` : today ? "/health-docs/arrival?today=1" : "/health-docs/arrival");
+    if (!host.isConnected) return;
+    if (!result?.id) {
+      if (documentId) host.textContent = "A comparison is available once this record has been read.";
+      return;
+    }
+    const key = "cairn-result-dismissed";
+    if (today) {
+      try { if (localStorage.getItem(key) === String(result.id)) return; } catch { /* private browsing */ }
+    }
+    host.innerHTML = healthArrivalHtml(result, today, !!documentId);
+    host.querySelectorAll<HTMLButtonElement>("[data-result-record]").forEach(button => {
+      button.onclick = () => {
+        state.pendingHealthDocId = button.dataset.resultRecord;
+        state.standDomain = null;
+        state.standSeg = "records";
+        activateTab("stand");
+      };
+    });
+    host.querySelectorAll<HTMLButtonElement>("[data-result-section]").forEach(button => {
+      button.onclick = () => {
+        state.standDomain = null;
+        state.standSeg = button.dataset.resultSection as ClientStandSection;
+        activateTab("stand");
+      };
+    });
+    const dismiss = host.querySelector<HTMLButtonElement>("[data-result-dismiss]");
+    if (dismiss) dismiss.onclick = () => {
+      try { localStorage.setItem(key, String(result.id)); } catch { /* current visit only */ }
+      host.replaceChildren();
+    };
+  } catch {
+    if (documentId && host.isConnected) host.textContent = "Couldn’t load this comparison. Close it and open it again to retry.";
+  }
+}
+
+function healthArrivalHtml(r: import("../contracts/health-records.js").ClientHealthResultArrival, today: boolean, inRecord = false): string {
+  const record = (id: number, text: string) => `<button type="button" class="linkbtn" data-result-record="${escAttr(id)}">${escHtml(text)}</button>`;
+  const section = (target: string, text: string) => `<button type="button" class="linkbtn" data-result-section="${escAttr(target)}">${escHtml(text)}</button>`;
+  const row = (label: string, line: string) => line ? `<p><strong>${escHtml(label)}</strong> ${escHtml(line)}</p>` : "";
+  return `<article class="health-arrival" aria-labelledby="healthResultTitle-${escAttr(r.id)}">
+    <div class="lbl">${today ? "New result" : inRecord ? "Your result" : "Latest result"}</div>
+    <h2 id="healthResultTitle-${escAttr(r.id)}">${escHtml(r.title)}${r.date ? ` · ${escHtml(absDate(r.date))}` : ""}</h2>
+    ${r.summary ? row(r.imaging ? "Radiology report" : "", r.summary) : ""}
+    ${r.changes.length ? `<ul>${r.changes.slice(0,2).map(m => `<li><strong>${escHtml(m.name)}</strong> ${escHtml(m.current)} <span>${m.previous && m.previousDate ? `Previously ${escHtml(m.previous)} on ${escHtml(absDate(m.previousDate))}` : "First comparable reading"}</span></li>`).join("")}</ul>` : ""}
+    <details${inRecord ? " open" : ""}><summary>Follow up on this result</summary>
+      ${r.changes.slice(2).map(m => row(m.name, m.current + (m.previous && m.previousDate ? " · Previously " + m.previous + " on " + absDate(m.previousDate) : " · First comparable reading"))).join("")}
+      ${r.changes.length ? section("markers","All marker trends") : ""}
+      ${row("Comparison in the report", r.comparison)}
+      ${r.previousStudy ? record(r.previousStudy.id,"Open previous study · " + absDate(r.previousStudy.date)) : ""}
+      ${r.clinicianNote ? row("Linked clinician note", r.clinicianNote.text) + record(r.clinicianNote.id,"Read clinician note") : ""}
+      ${r.imaging && !r.confirmed ? row("In Cairn", "Check the extracted details against your report before using them in coaching.") : r.guides.map(g => row("Current guidance",g)).join("")}
+      ${r.guides.length ? section("connections","See connected guidance") : ""}
+      ${r.question || r.recheck ? '<h3>Visit preparation across your records</h3>' : ""}
+      ${row("Question",r.question || "")}${row("Next check", r.recheck || "")}
+      ${section("share","Questions & doctor packet")} ${section("checkup","Checkup")}
+    </details>
+    <div class="health-arrival-actions">${inRecord ? "" : record(r.id, r.imaging && !r.confirmed ? "Review report" : "Open record")}
+    ${today ? '<button class="linkbtn" data-result-dismiss type="button">Dismiss</button>' : ""}</div>
+  </article>`;
 }

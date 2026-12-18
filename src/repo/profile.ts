@@ -616,6 +616,8 @@ export type EnduranceScheduleWeekMove = {
   quality?: EnduranceScheduleQuality;
 };
 export type EnduranceSchedule = {
+  /** A long run the athlete can choose in addition to the named weekdays. */
+  optional_long_run?: true;
   days: EnduranceScheduleDay[];
   /** Stated recurring non-run days, at most one per weekday and three in all. */
   cross_training?: EnduranceScheduleCrossTraining[];
@@ -814,6 +816,7 @@ export function normalizeEnduranceSchedule(
   const week_moves = normalizeWeekMoves(raw.week_moves);
   return {
     days,
+    ...(raw.optional_long_run === true && !days.some((day) => day.kind === "long") && days.length ? { optional_long_run: true as const } : {}),
     ...(cross.length ? { cross_training: cross } : {}),
     ...(quality ? { quality } : {}),
     ...(note ? { note } : {}),
@@ -1091,6 +1094,7 @@ function serializeEnduranceSchedule(
   const moves = weekMovesAfter(moveWrite, storedNow?.week_moves ?? [], parsed.days);
   if (!moves) return null;
   const g = withWeekMoves(parsed, moves);
+  if (storedNow?.optional_long_run && raw?.optional_long_run === undefined && !raw?.standing_exact && g.days.length && !g.days.some(day => day.kind === "long")) g.optional_long_run = true;
   // A run-day update that says nothing (readable) about the quality session keeps the
   // stated one, exactly as it keeps the cross-training days: "Tuesday easy, Thursday
   // quality" restated must not erase "my Thursday is a hard threshold 5k". Only an
@@ -1203,6 +1207,12 @@ export function isStatedRunDay(dateISO: string): boolean | null {
   if (!schedule?.days.length) return null;
   const dow = isoDow(dateISO);
   return schedule.days.some((d) => d.dow === dow);
+}
+
+export function optionalLongRunWords(date: string): string | null {
+  const schedule = getEnduranceSchedule(date);
+  return schedule?.optional_long_run && !schedule.days.some(day => day.kind === "long")
+    ? "A longer run is optional this week." : null;
 }
 
 export function formatEnduranceScheduleDays(schedule: EnduranceSchedule): string {

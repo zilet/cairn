@@ -1,3 +1,4 @@
+import { bpSeries } from "./bp-series.js";
 import fs from "node:fs";
 import { db } from "../db.js";
 import { emitBrainEvent } from "../brainEvents.js";
@@ -441,6 +442,12 @@ export function listBloodPressureReadings(limit = 60) {
     .all(Math.max(1, Math.min(500, Math.round(Number(limit) || 60)))) as any[];
 }
 
+// Window comparisons need the earliest settled series even after years of cuff
+// readings. The paginated public log keeps its own limit.
+export function bloodPressureHistory() {
+  return db.prepare("SELECT measured_at,systolic,diastolic,pulse,source,position FROM blood_pressure_readings ORDER BY measured_at DESC,id DESC").all() as any[];
+}
+
 export function deleteBloodPressureReading(id: number) {
   const existing = db.prepare(`SELECT measured_at FROM blood_pressure_readings WHERE id = ?`).get(id) as any;
   const ok = db.prepare(`DELETE FROM blood_pressure_readings WHERE id = ?`).run(id).changes > 0;
@@ -459,90 +466,24 @@ export function deleteBloodPressureReading(id: number) {
   return { ok };
 }
 
-// A plain-language read of blood pressure: where the latest reading sits against the
-// calm home target, and which way the trend has moved. Optimal-zone framing, no score —
-// answers the "is this a good one?" question the bare number never does, and surfaces an
-// improving trend (e.g. 144→113) as the real win it is. `rows` come newest-first.
 export type BpCategory = "optimal" | "elevated" | "high" | "low";
-export function bpRead(rows: any[]): {
-  latest: any | null;
-  category: BpCategory | null;
-  label: string;
-  tone: "strong" | "steady" | "watch";
-  trajectory: {
-    from: { systolic: number; diastolic: number; at: string | null };
-    to: { systolic: number; diastolic: number; at: string | null };
-    dir: "improving" | "rising" | "holding";
-  } | null;
-  read: string;
-} {
-  const list = Array.isArray(rows)
-    ? rows.filter((r) => r && Number.isFinite(Number(r.systolic)) && Number.isFinite(Number(r.diastolic)))
-    : [];
-  const latest = list[0] ?? null;
-  if (!latest)
-    return {
-      latest: null,
-      category: null,
-      label: "No readings yet",
-      tone: "watch",
-      trajectory: null,
-      read: "Log a couple of resting home readings and Cairn can read the pattern.",
-    };
-  const sys = Number(latest.systolic);
-  const dia = Number(latest.diastolic);
-  const category: BpCategory =
-    sys < 90 || dia < 60 ? "low" : sys >= 130 || dia >= 80 ? "high" : sys >= 120 ? "elevated" : "optimal";
-  const label =
-    category === "optimal"
-      ? "in a calm, optimal home range"
-      : category === "elevated"
-        ? "a touch above the optimal target"
-        : category === "high"
-          ? "above the calm home target"
-          : "running on the low side";
-  const tone: "strong" | "steady" | "watch" =
-    category === "optimal" ? "strong" : category === "elevated" ? "steady" : "watch";
-
-  // Trajectory: the most striking honest move — the highest prior systolic vs the latest.
-  let trajectory: any = null;
-  const prior = list.slice(1);
-  if (prior.length) {
-    const priorMax = prior.reduce((a, b) => (Number(b.systolic) > Number(a.systolic) ? b : a));
-    const priorMin = prior.reduce((a, b) => (Number(b.systolic) < Number(a.systolic) ? b : a));
-    const at = (r: any) => (r?.measured_at ? String(r.measured_at).replace(" ", "T") : null);
-    if (sys <= Number(priorMax.systolic) - 10) {
-      trajectory = {
-        from: { systolic: Number(priorMax.systolic), diastolic: Number(priorMax.diastolic), at: at(priorMax) },
-        to: { systolic: sys, diastolic: dia, at: at(latest) },
-        dir: "improving",
-      };
-    } else if (sys >= Number(priorMin.systolic) + 10) {
-      trajectory = {
-        from: { systolic: Number(priorMin.systolic), diastolic: Number(priorMin.diastolic), at: at(priorMin) },
-        to: { systolic: sys, diastolic: dia, at: at(latest) },
-        dir: "rising",
-      };
-    } else {
-      trajectory = {
-        from: { systolic: Number(priorMax.systolic), diastolic: Number(priorMax.diastolic), at: at(priorMax) },
-        to: { systolic: sys, diastolic: dia, at: at(latest) },
-        dir: "holding",
-      };
-    }
-  }
-
-  const read =
-    trajectory?.dir === "improving"
-      ? `${sys}/${dia} ${label} — down from ${trajectory.from.systolic}/${trajectory.from.diastolic}. That's a real win.`
-      : category === "optimal"
-        ? `${sys}/${dia} — ${label}. Nice and steady.`
-        : category === "elevated"
-          ? `${sys}/${dia} — ${label}. Worth a few more resting readings to confirm the pattern.`
-          : category === "high"
-            ? `${sys}/${dia} — ${label}. Repeated home readings here are worth a conversation with your doctor.`
-            : `${sys}/${dia} — ${label}.`;
-  return { latest, category, label, tone, trajectory, read };
+export function bpRead(rows: any[]) {
+  const { home, baseline, clinic, latest } = bpSeries(rows);
+  const category: BpCategory | null = !home ? null : home.systolic < 90 || home.diastolic < 60 ? "low"
+    : home.systolic >= 130 || home.diastolic >= 80 ? "high" : home.systolic >= 120 ? "elevated" : "optimal";
+  const tone = category === "optimal" ? "strong" as const : category === "elevated" ? "steady" as const : "watch" as const;
+  const label = home ? (home.days === 1 ? "Home snapshot" : "Home average") : "No home series";
+  const trajectory = baseline && home ? {
+    from: baseline, to: home,
+    dir: home.systolic <= baseline.systolic - 10 && category === "optimal" ? "improving" as const
+      : home.systolic >= baseline.systolic + 10 ? "rising" as const : "holding" as const,
+  } : null;
+  const lines: string[] = [];
+  if (home) lines.push(`${label} ${home.systolic}/${home.diastolic} mmHg from ${home.readings} reading${home.readings === 1 ? "" : "s"} across ${home.days} day${home.days === 1 ? "" : "s"}, ending ${home.at}.`);
+  if (baseline) lines.push(`Earlier home average ${baseline.systolic}/${baseline.diastolic} mmHg across ${baseline.days} days, ${baseline.start} to ${baseline.at}.`);
+  if (clinic) lines.push(`Clinic reading ${clinic.systolic}/${clinic.diastolic} mmHg on ${clinic.measured_at.slice(0,10)}.`);
+  if (!lines.length && latest) lines.push(`Latest reading ${latest.systolic}/${latest.diastolic} mmHg on ${latest.measured_at.slice(0,10)}. Setting unspecified.`);
+  return { latest, home, category, label, tone, trajectory, read: lines.join(" ") || "Log a couple of resting home readings and Cairn can read the pattern." };
 }
 
 function bpFlag(name: "systolic" | "diastolic" | "pulse", value: number): string | null {
@@ -697,6 +638,7 @@ export function addHealthDocument(input: HealthDocInput) {
     );
   bumpMarkerHistoryVersion(); // a new doc (or a derived panel) can add marker series
   const row = getHealthDocument(Number(info.lastInsertRowid));
+  if (input.enrichment_status === "done" || (!input.enrichment_status && (input.summary || input.parsed_json))) recordFirstHealthArrival(Number(info.lastInsertRowid));
   if (kind === "metabolic_test") syncMeasuredRmrFromHealthDocs();
   emitHealthDocumentSignals(row);
   return row;
@@ -1103,10 +1045,15 @@ export function updateHealthDocFields(
   return row;
 }
 
+function recordFirstHealthArrival(id: number) {
+  db.prepare("INSERT OR IGNORE INTO health_document_arrivals(document_id) SELECT id FROM health_documents WHERE id=?").run(id);
+}
+
 export function setHealthDocEnrichStatus(id: number, status: string) {
   if (!enrichActive(status)) enrichSince.delete(id);
   else if (!enrichSince.has(id)) enrichSince.set(id, new Date().toISOString());
   db.prepare(`UPDATE health_documents SET enrichment_status = ? WHERE id = ?`).run(status, id);
+  if (status === "done") recordFirstHealthArrival(id);
   const row = getHealthDocument(id); // public shape — never leaks file_path
   emitEnrichTransition("health", id, row); // wake any SSE watcher on this row
   return row;

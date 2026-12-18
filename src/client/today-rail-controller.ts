@@ -214,7 +214,55 @@ type TodayRailDeps = {
       slot.className = "changes-line-slot";
       parent.insertBefore(slot, anchor);
     }
+    const group = root.querySelector("[data-brief-activities]");
+    const today = deps.state.logDate;
+    const tomorrow = new Date(today + "T00:00:00Z");
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const next = Number.isFinite(tomorrow.getTime()) ? tomorrow.toISOString().slice(0, 10) : "";
     return CairnChangesLineController.mount(slot, {
+      onRead: (read) => {
+        if (!group || !group.isConnected) return;
+        const change = read.days?.flatMap(day => day.changes).find(row =>
+          row.open_day && (row.open_day === today || row.open_day === next) &&
+          (row.state === "applied" || row.state === "announced") && (row.new || row.undo.available));
+        const previous = group.querySelector("[data-session-change]");
+        if (!change) { previous?.remove(); return; }
+        if (previous?.querySelector("[aria-busy=true]")) return;
+        const card = group.ownerDocument.createElement("div");
+        card.className = "brief-change";
+        card.dataset.sessionChange = String(change.id);
+        const heading = card.ownerDocument.createElement("strong");
+        heading.textContent = (change.open_day === today ? "Today · " : "Tomorrow · ") + change.title;
+        card.append(heading);
+        if (change.why) {
+          const why = card.ownerDocument.createElement("div");
+          why.textContent = change.why;
+          card.append(why);
+        }
+        if (change.undo.available) {
+          const button = card.ownerDocument.createElement("button");
+          button.type = "button";
+          button.className = "linkbtn linkbtn-plain";
+          const hold = change.state === "announced";
+          button.textContent = hold ? "Hold change" : "Undo";
+          if (change.undo.label) button.setAttribute("aria-label", button.textContent + " · " + change.undo.label);
+          button.addEventListener("click", () => void CairnDecisionUndoController.revert(button, change.id, deps, {
+            reason: "From the session on Today",
+            success: hold ? "Change held" : "Change undone",
+            stale: "This change can no longer be undone.",
+            failed: "Couldn’t undo the change. Try again.",
+            after: () => {
+              if (card.isConnected && deps.state.logDate === today) {
+                card.remove();
+                return deps.refreshToday({ soft: true });
+              }
+            },
+          }));
+          card.append(button);
+        }
+        if (previous) previous.replaceWith(card);
+        else group.append(card);
+      },
       peek: (key) => peekCached(key),
       load: (path, options) => cachedApi(path, options),
       reducedMotion: () => reducedMotion(),

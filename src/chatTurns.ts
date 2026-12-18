@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { db } from "./db.js";
 import { createProgressBus, createSerialRunner } from "./jobRunner.js";
+import { attachedMealPrompt } from "./repo/meal-context.js";
 import * as repo from "./repo.js";
 import { UPLOADS_DIR } from "./uploadPaths.js";
 import {
@@ -387,6 +388,12 @@ function answersCoachQuestion(turn: any): boolean {
 
 // The receipt lane: write the food note and its receipt with no agent. Null when the turn
 // is not (or no longer) an instant capture, so the caller runs the ordinary agent turn.
+function turnMealId(turn: { user_message_id?: number | null }): number | null {
+  if (!turn.user_message_id) return null;
+  const id = Number((repo.getChatMessage(turn.user_message_id) as any)?.meta?.meal_note_id);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 export function completeInstantFoodCapture(id: number, rawMessage?: string) {
   const turn = repo.getChatTurn(id) as any;
   if (!turn) return null;
@@ -398,7 +405,7 @@ export function completeInstantFoodCapture(id: number, rawMessage?: string) {
     };
   }
   if (!isInstantFoodCaptureDecision(turn.routing, turn.message)) return null;
-  if (answersCoachQuestion(turn)) return null;
+  if (turnMealId(turn) || answersCoachQuestion(turn)) return null;
   const photo = turn.routing.reason_codes.includes("photo_food_default") && !!turn.image_path;
   // The food row keeps the athlete's words, never the "Log food:" framing a food
   // surface put on the turn for routing (frameFoodCaptureMessage).
@@ -499,7 +506,9 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     clearAgentBusyDeferrals("chat", id);
     // Whether this turn looked anything up, and how — counts and tool names only.
     if (reads) log.info(chatReadLogLine(id, reads, promptBytes ?? null));
-    const { reply: replyText, actions } = parseChatReply(raw);
+    const { reply: replyText, actions: returnedActions } = parseChatReply(raw);
+    const mealId = turnMealId(turn);
+    const actions = mealId ? returnedActions.filter(a => a.type !== "log_food" && (a.type !== "update_food_note" || Number(a.id) === mealId)) : returnedActions;
     // Clearing a hold is a claim that the provider ANSWERED, so it waits for the
     // reply to actually come out of the raw output. A run that returned only a
     // limit banner never gets here (it classifies as a failure), and a run whose
@@ -518,7 +527,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     // When the chat agent DID see the photo and produced a log_food estimate, we
     // seed that note with it (so the instant entry already carries a first pass)
     // and skip the normal log_food application so the photo never double-logs.
-    const photoFood = turn.image_path ? logPhotoFood(actions, turn) : null;
+    const photoFood = turn.image_path && !mealId ? logPhotoFood(actions, turn) : null;
 
     // The ledger as it stood before this turn wrote anything: applyChatActions is
     // synchronous, so every decision row written between here and its return is this
@@ -2745,6 +2754,8 @@ export async function runChatCompletion(
           actionTypes: promptActionTypes,
           web,
         });
+        const mealId = turnMealId(turn);
+        if (mealId) parts = { ...parts, tail: parts.tail + "\n" + attachedMealPrompt(mealId) };
         partsByWeb.set(key, parts);
       }
       return parts;
@@ -3667,7 +3678,7 @@ export function applyChatActions(
           applied.push({
             type: a.type,
             result: repo.setProfile({
-              endurance_schedule: statesQuality ? { ...schedule, quality: a.quality ?? null } : schedule,
+              endurance_schedule: { ...schedule, ...(a.optional_long_run !== undefined ? { optional_long_run: a.optional_long_run } : {}), ...(statesQuality ? { quality: a.quality ?? null } : {}) },
             }),
           });
           recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });

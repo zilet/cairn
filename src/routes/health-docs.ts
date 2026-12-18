@@ -35,6 +35,7 @@ import { UPLOADS_DIR, safeUploadPath } from "../uploadPaths.js";
 import { extForMime, isAcceptedMime, isInlineMime } from "../uploadMime.js";
 import { streamEnrichRow } from "./enrich-stream.js";
 import { backgroundOp } from "./background-op.js";
+import { healthResultArrival } from "../domain/health/result-arrival.js";
 import { labDraws } from "../repo/lab-draws.js";
 import {
   createDicomImportJobFromStaged,
@@ -246,6 +247,13 @@ healthDocsRouter.get("/", (req, res) => res.json(listHealthDocuments(req.query.l
 healthDocsRouter.get("/draws", (req, res) =>
   res.json(labDraws({ limit: req.query.limit != null ? Number(req.query.limit) || undefined : undefined }))
 );
+
+healthDocsRouter.get("/arrival", (req, res) => {
+  privateNoStore(res);
+  const id = req.query.document == null ? null : Number(req.query.document);
+  if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) return res.status(400).json({ error: "invalid document" });
+  res.json(healthResultArrival(req.query.today === "1", id));
+});
 
 // Single row (poll fallback for watching enrichment_status).
 healthDocsRouter.get("/:id", (req, res) => {

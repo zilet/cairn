@@ -72,6 +72,7 @@
     }
     REPAINT.set(slot, paintHeader);
 
+    const placement = () => slot.closest?.(".brief")?.querySelector("[data-brief-activities]");
     function paint(value: unknown): void {
       if (!live || !slot.isConnected) return;
       week = value && typeof value === "object" ? (value as PlanWeek) : null;
@@ -79,6 +80,7 @@
       const cells = CairnTodayStrip.cellsOf(week, deps.date);
       if (!cells) {
         closeDay(false);
+        placement()?.querySelector("[data-tstrip-now]")?.remove();
         host.innerHTML = "";
         host.setAttribute("data-none", ""); // nothing to show: release the reserved space
         lastDays = "";
@@ -94,6 +96,12 @@
         host.removeAttribute("data-none");
         const head = header();
         host.innerHTML = CairnTodayStrip.stripHtml(week, deps.date, null, head);
+        const group = placement();
+        const note = q("[data-tstrip-now]");
+        if (group && note) {
+          group.querySelector("[data-tstrip-now]")?.remove();
+          group.prepend(note);
+        }
         lastDays = CairnTodayStrip.daysHtml(cells, null);
         lastNow = CairnTodayStrip.nowHtml(week, cells);
         lastBlock = String(head.block || "");
@@ -111,7 +119,7 @@
         lastDays = nextDays;
       }
       const nextNow = CairnTodayStrip.nowHtml(week, cells);
-      const now = q("[data-tstrip-now]");
+      const now = placement()?.querySelector("[data-tstrip-now]") ?? q("[data-tstrip-now]");
       if (now && nextNow !== lastNow) {
         now.innerHTML = nextNow;
         lastNow = nextNow;

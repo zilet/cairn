@@ -125,6 +125,7 @@ export function registerPersonTools(server: McpToolRegistrar) {
               })
             )
             .min(1),
+          optional_long_run: z.boolean().optional(),
           cross_training: z
             .array(
               z.object({

@@ -131,6 +131,16 @@ function weightToGoal(last: number, goal: number, profile: ProgressRecord, first
   return Math.max(0, Math.round((gaining ? goal - last : last - goal) * 10) / 10);
 }
 
+function trendValues(label: string, rows: {date: string; value: string; set?: string}[]): string {
+  if (!rows.length) return "";
+  const sets = rows.some(r => r.set);
+  const dates = rows.length === 1 ? rows[0].date : rows[0].date + " – " + rows[rows.length - 1].date;
+  return `<details class="trend-values"><summary>View values · ${escHtml(dates)}</summary>
+    <table><caption>${escHtml(label)} · newest first</caption>
+    <thead><tr><th scope="col">Date</th>${sets ? '<th scope="col">Set</th>' : ""}<th scope="col">${escHtml(label)}</th></tr></thead>
+    <tbody>${rows.slice().reverse().map(r => `<tr><th scope="row">${escHtml(r.date)}</th>${sets ? `<td>${escHtml(r.set || "—")}</td>` : ""}<td>${escHtml(r.value)}</td></tr>`).join("")}</tbody></table></details>`;
+}
+
 function paintWeightBody(rows: ProgressWeightRow[], profile: ProgressRecord): void {
   const head = segBar("weight", PROGRESS_SEG);
   const pts = rows.map((p) => ({ date: CairnProgressData.string(p.date), v: CairnProgressData.number(p.weight_lb) }));
@@ -162,7 +172,8 @@ function paintWeightBody(rows: ProgressWeightRow[], profile: ProgressRecord): vo
   });
   // The goal-pace read (when it resolves) is unified to LEAD, ahead of the numeral
   // hero — see mountGoalPaceChart in progress-screen.ts, which fills this anchor.
-  view.innerHTML = head + `<div id="weightLeadMount"></div>` + hero + `<canvas id="chart" class="pchart is-body"></canvas>`;
+  view.innerHTML = head + `<div id="weightLeadMount"></div>` + hero + `<canvas id="chart" class="pchart is-body" aria-label="Bodyweight trend"></canvas>` +
+    trendValues("Weight", pts.map(p => ({ date: p.date, value: w(p.v) })));
   wireSeg(PROGRESS_HANDLERS);
   runCountUps(view);
   drawLineChart($<HTMLCanvasElement>("#chart"), pts, { goal: goalW ?? null, fmt: (v) => w(v) });
@@ -170,36 +181,50 @@ function paintWeightBody(rows: ProgressWeightRow[], profile: ProgressRecord): vo
 
 async function drawProgress(name: string): Promise<void> {
   const data = await cachedApi(`/progress/${encodeURIComponent(name)}`, { key: ONE_RM_SERIES_KEY + name }).catch(() => null);
-  paintOneRm(name, data);
+  const picker = $<HTMLSelectElement>("#exsel");
+  if (!picker || picker.value === name) paintOneRm(name, data);
 }
 
 function paintOneRm(name: string, data: unknown): void {
   const row = CairnProgressData.record(data);
   const canvas = $<HTMLCanvasElement>("#chart"), stats = $<HTMLElement>("#pstats"), heroWrap = $<HTMLElement>("#trendHero");
   if (!canvas || !canvas.isConnected) return; // navigated away mid-fetch
-  const pts = CairnProgressData.rows<ProgressRecord>(row.points).map((p) => ({
+  const rows = CairnProgressData.rows<ProgressRecord>(row.points);
+  const pts = rows.filter(p => p.best1rm != null && Number(p.best1rm) > 0).map((p) => ({
     date: CairnProgressData.string(p.date),
     v: CairnProgressData.number(p.best1rm),
+  }));
+  const rawUnit = String(row.unit || "lb");
+  const unit = rawUnit === "lb" ? CairnFmt.units().weight : rawUnit;
+  const load = (n: number) => rawUnit === "lb" ? CairnFmt.weight(n) : n + " " + unit;
+  const values = trendValues("Est. 1RM", rows.map(p => {
+    const weight = Number(p.topWeight);
+    const set = weight < 0 ? load(-weight) + " assist" : weight === 0 ? "Bodyweight" : load(weight);
+    return {
+      date: CairnProgressData.string(p.date),
+      value: Number(p.best1rm) > 0 ? load(Number(p.best1rm)) : "—",
+      set: p.topWeight != null && p.topReps ? set + " × " + p.topReps : undefined,
+    };
   }));
   if (!pts.length) {
     if (heroWrap) heroWrap.innerHTML = progressHero("Estimated 1RM", []);
     canvas.style.display = "none";
-    if (stats) stats.innerHTML = emptyStateHtml(art("exercise", name), `No data for ${name} yet.`);
+    if (stats) stats.innerHTML = values || emptyStateHtml(art("exercise", name), `No data for ${name} yet.`);
     return;
   }
   canvas.style.display = "";
   // The read IS the voice line; one fact carries the number it is about.
   const first = pts[0].v, last = pts[pts.length - 1].v;
   const delta = Math.round((last - first) * 10) / 10;
-  const unit = String(row.unit || "lb");
+  canvas.setAttribute?.("aria-label", name + " estimated one-rep maximum");
   if (heroWrap) {
     heroWrap.innerHTML = progressHero("Estimated 1RM", [], {
       line: oneRmReadLine(name, pts),
-      fact: `est. 1RM ${Math.round(last)} ${unit}${pts.length > 1 ? ` · ${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${Math.abs(delta)} since the first` : ""}`,
+      fact: `est. 1RM ${load(last)}${pts.length > 1 ? ` · ${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${load(Math.abs(delta))} since the first` : ""}`,
     });
   }
-  drawLineChart(canvas, pts, { peak: true });
-  if (stats) stats.innerHTML = `<div class="chart-foot lbl">Epley est. · best set per day · ${escHtml(row.unit || "lb")} · ▲ all-time peak</div>`;
+  drawLineChart(canvas, pts, { peak: true, fmt: load });
+  if (stats) stats.innerHTML = `<div class="chart-foot lbl">Epley est. · best set per day · ${escHtml(unit)} · ▲ all-time peak</div>` + values;
 }
 
 const CAIRN_PROGRESS_TREND_WEIGHT = {

@@ -283,6 +283,7 @@ function healthDocInner(doc: HealthDocRow): string {
     <div class="hdoc-detail">
       ${doc.original_name && !derived ? `<div class="sess-line" style="color:var(--muted);font-size:.78rem">${escHtml(doc.original_name)}</div>` : ""}
       ${detail}
+      ${busy ? "" : '<details data-record-followup><summary>Compare &amp; follow up</summary><div data-result-slot></div></details>'}
     </div>
     <div class="hdoc-foot">
       <div class="hdoc-date-wrap">

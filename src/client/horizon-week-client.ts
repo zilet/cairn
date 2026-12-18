@@ -160,13 +160,12 @@
     const ahead = sectionHtml("ahead", road ? "Your road" : "Ahead", aheadHtml(model, opts));
     return `<div class="hwk${opts.enter ? " settle-in is-entering" : ""}">
       ${hero}
-      ${road ? ahead : ""}
+      ${sectionHtml("shape", "This week's shape", shapeHtml(model, opts.selected || null), totals)}
       ${proofHtml(model, !!opts.enter)}
       ${sectionHtml("goals", "Where you stand", CairnGoalRow.listHtml(model.goals, { label: "Where you stand" }))}
       <div class="hwk-link-slot" data-hwk-link-slot>${linkNoteHtml(opts.team)}</div>
       ${standingHtml(model)}
-      ${sectionHtml("shape", "This week's shape", shapeHtml(model, opts.selected || null), totals)}
-      ${road ? "" : ahead}
+      ${ahead}
       <div class="hwk-team-slot" data-hwk-team-slot>${teamHtml(opts.team, opts.changesHref)}</div>
     </div>`;
   }

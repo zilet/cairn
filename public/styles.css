@@ -523,6 +523,9 @@ html.kb-up .rest.show{opacity:0;transform:translateY(12px);visibility:hidden;poi
 .rest.rested .rest-time{color:var(--ink-2)}
 .rest.rested .rest-btn:not(.rest-skip){visibility:hidden}
 body.resting{padding-bottom:calc(152px + max(env(safe-area-inset-bottom),6px) + max(0px,var(--vvb,0px)))}
+.sess-dest .logrow .logbtn,.sess-dest .logrow input,.ex-repeat{min-height:44px}
+.ex-repeat{font-size:var(--text-sm)}
+.sess-dest .ex{scroll-margin-block-start:6rem}
 .seg{display:flex;gap:var(--space-1);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-pill);padding:var(--space-2);margin:var(--space-1) 0 var(--space-8);position:relative;overflow-x:auto;overflow-y:hidden;scroll-behavior:smooth;scrollbar-width:none;-ms-overflow-style:none}
 .seg::-webkit-scrollbar{display:none}
 .pill-group{display:flex;flex-wrap:wrap;gap:var(--space-3);background:transparent;border:none;padding:0;overflow:visible}
@@ -920,6 +923,9 @@ to{opacity:1;transform:none}
 @media (hover:hover){.chat-hist-back:hover{color:var(--ink)}
 }
 .chat-hist-convo{height:auto;flex:none;overflow:visible;overscroll-behavior:auto;text-align:left;gap:var(--space-5);display:flex;flex-direction:column}
+.chat-meal-context:not([hidden]){display: flex;flex-wrap: wrap;align-items: center;gap: .25rem .5rem;padding: .25rem 0}
+.chat-meal-context button,.bubble-tag[data-open-meal]{min-height: 44px}
+.capture-pending{display: block;color: var(--muted)}
 .memadd{display:flex;gap:var(--space-4);align-items:center}
 .memadd select{flex:0 0 auto;width:auto;background:var(--card-2);border:1px solid var(--line);color:var(--ink);border-radius:var(--radius-xs);padding:var(--space-5) var(--space-5);font-size:var(--text-md);text-transform:capitalize;color-scheme:light}
 .memadd input{flex:1;min-width:0;background:var(--card-2);border:1px solid var(--line);color:var(--ink);border-radius:var(--radius-xs);padding:var(--space-6) var(--space-6);font-size:var(--text-md)}
@@ -4729,6 +4735,18 @@ to{transform:scaleX(1)}
 .today-wrap .weekfold .statstrip{gap:0}
 .today-wrap .weekfold .stat{background:none;border:0;box-shadow:none;border-radius:0}
 .today-wrap .weekfold .stat + .stat{border-left:1px solid var(--line)}
+.today-wrap .tfuel-log,.tfuel-review,.brief-adjust summary,.tfuel summary{min-height:44px}
+.tfuel-review{display:flex;width:100%;align-items:center;justify-content:space-between;gap:var(--space-4);background:none;border:0;padding:0;font:inherit;font-size:var(--text-sm);text-align:left;color:var(--ink2);cursor:pointer}
+.tfuel-review span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tfuel-review strong{flex:none;color:var(--accent);font-weight:var(--weight-medium)}
+.tfuel details,.brief-adjust{color:var(--ink2);font-size:var(--text-sm);line-height:1.5}
+.tfuel summary,.brief-adjust summary{box-sizing:border-box;padding-block:var(--space-3);cursor:pointer;color:var(--accent)}
+.brief-adjust .brief-steer{margin-top:0}
+.brief-change{border-inline-start:2px solid var(--line-2);padding-inline-start:var(--space-4);margin-block:var(--space-4);font-size:var(--text-sm)}
+.brief-change button{min-height:44px}
+@media(max-width:420px){.tfuel-m{grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-2)}
+.tfuel-v{white-space:normal;text-align:right}
+}
 .tpath-slot:empty{display:none}
 .tpath-slot{margin-top:var(--space-4)}
 .tglance{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);min-height:44px;padding:var(--space-2) 0;border-top:1px solid var(--line);color:var(--ink2);font-size:var(--text-sm);line-height:var(--leading-snug);text-decoration:none}
@@ -5048,6 +5066,14 @@ a.stone-detail-link{color:inherit;text-decoration:none}
 .you-add-src-t{font-weight:var(--weight-semibold);font-size:var(--text-base)}
 .you-add-src-s{font-size:var(--text-sm);color:var(--muted)}
 .you-add-src .chev{color:var(--muted);font-size:var(--text-lead)}
+.health-arrival{margin-block: var(--space-6);padding: var(--space-6);background: var(--surface);border: 1px solid var(--line);border-radius: var(--radius-md);color: var(--ink);overflow-wrap: anywhere}
+.health-arrival h2{margin: var(--space-2) 0;font-size: var(--text-lg)}
+.health-arrival p,.health-arrival li{font-size: var(--text-sm);line-height: 1.5}
+.health-arrival li span{display: block;color: var(--ink2)}
+.health-arrival ul{margin-block: var(--space-3);padding-inline-start: 1.25em}
+.health-arrival summary,.health-arrival button{min-height: 44px;align-content: center}
+.health-arrival summary{cursor: pointer}
+.health-arrival-actions{border-top: 1px solid var(--line);display: flex;justify-content: space-between;gap: var(--space-3)}
 .app-readd-slot:empty{display:none}
 .app-readd{margin:var(--space-7) 0 var(--space-2)}
 .app-readd .app-readd-sub{margin-top:var(--space-2);color:var(--muted)}

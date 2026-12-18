@@ -1124,7 +1124,7 @@ test("the hero leads with the purpose, says the other once under it, and the rib
   // Section order: the road first when there is one, then stand and week.
   assert.deepEqual(
     host.querySelectorAll(".hwk-sec").map((s) => s.querySelector(".hwk-k").textContent),
-    ["Your road", "Since you started", "Where you stand", "This week's shape"]
+    ["This week's shape", "Since you started", "Where you stand", "Your road"]
   );
   // An older frame (no sub) keeps its line and plain kicker; the race end needs the flag.
   const old = landing(win, weekRead());
@@ -1840,7 +1840,7 @@ test("a goal with no lifts, or an empty list, renders exactly as before", () => 
   assert.ok(host.querySelector(".goalrow-thread"));
 });
 
-test("the landing draws 'The whole picture' under the goals and above the shape, and nothing without standing", () => {
+test("the landing draws 'The whole picture' after the shape and goals, and nothing without standing", () => {
   const win = load();
   assert.equal(landing(win).querySelector(".hwk-sec.is-standing"), null);
   const standing = [
@@ -1849,7 +1849,7 @@ test("the landing draws 'The whole picture' under the goals and above the shape,
   const host = landing(win, { ...weekRead(), standing });
   const secs = host.querySelectorAll(".hwk-sec").map((s) => s.className);
   const at = (k) => secs.findIndex((c) => c.includes(`is-${k}`));
-  assert.ok(at("goals") < at("standing") && at("standing") < at("shape"));
+  assert.ok(at("shape") < at("goals") && at("goals") < at("standing"));
   assert.equal(host.querySelector("#hwkH-standing").textContent, "The whole picture");
 });
 

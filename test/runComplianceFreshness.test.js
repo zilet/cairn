@@ -44,7 +44,7 @@ test("the raw read is actuals only; the live engine supplies this week's prescri
   assert.ok(read.prescribed_sessions > 0, "the live mix prescribes a real week");
   assert.ok(read.prescribed_km > 0, "the live plan supplies a real weekly target");
   assert.equal(read.actual_km, 9.1, "the actuals are the same logged efforts either way");
-  assert.match(read.in_words, /^9\.1 of \d+(\.\d)? km this week$/);
+  assert.match(read.in_words, /^9\.1 km logged this week · \d+(\.\d)? km planned$/);
   assert.equal(read.pct_km, Math.round((9.1 / read.prescribed_km) * 100) / 100);
 });
 
