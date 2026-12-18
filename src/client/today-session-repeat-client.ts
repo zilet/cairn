@@ -43,6 +43,7 @@ type TodaySessionRepeatApi = {
 
 (() => {
   let undoTimer: ReturnType<typeof setTimeout> | null = null;
+  let undoSeq = 0;
 
   function hasSetValues(value: unknown): value is TodaySessionRepeatData {
     if (!value || typeof value !== "object") return false;
@@ -202,6 +203,7 @@ type TodaySessionRepeatApi = {
   }
 
   function clearSetUndo(root?: ParentNode | null): void {
+    undoSeq += 1;
     if (undoTimer && typeof clearTimeout === "function") {
       clearTimeout(undoTimer);
       undoTimer = null;
@@ -219,7 +221,9 @@ type TodaySessionRepeatApi = {
     const id = result.id == null ? "" : String(result.id).trim();
     if (!id) return;
     clearSetUndo(deps.root);
+    const seq = undoSeq;
     const paint = (): boolean => {
+      if (seq !== undoSeq) return true;
       const host = card?.isConnected
         ? card
         : (deps.root.querySelector?.(`[data-set="${id}"]`)?.closest?.(".ex") as HTMLElement | null) ?? null;
@@ -259,7 +263,7 @@ type TodaySessionRepeatApi = {
     if (paint() || typeof setTimeout !== "function") return;
     let tries = 0;
     const retry = () => {
-      if (paint() || ++tries >= 20) return;
+      if (seq !== undoSeq || paint() || ++tries >= 20) return;
       setTimeout(retry, 50);
     };
     setTimeout(retry, 50);

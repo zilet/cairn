@@ -235,3 +235,29 @@ test("TodayMoveNotice shows ALL moves for today/tomorrow, deduplicates strip not
   assert.match(sheetHtml, /Different equipment/);
   assert.match(sheetHtml, /Ask Cairn about today/);
 });
+
+test("activityDebrief ignores zero avg_hr and separates non-run cardio from running targets", () => {
+  repo.setSettings({ run_units: "mi", weight_units: "lb" });
+  repo.setProfile({ endurance_sport: "run" });
+
+  // Prior runs with valid HR and one bogus 0 HR
+  insertRunWithHr({ date: isoDaysAgo(12), distance_km: 6.0, duration_min: 38, avg_hr: 140, notes: "easy" });
+  insertRunWithHr({ date: isoDaysAgo(8), distance_km: 6.0, duration_min: 38, avg_hr: 142, notes: "easy" });
+  insertRunWithHr({ date: isoDaysAgo(5), distance_km: 6.0, duration_min: 38, avg_hr: 0, notes: "easy" });
+
+  const today = isoDaysAgo(0);
+  // Zero avg_hr on today's run must not emit negative HR delta.
+  insertRunWithHr({ date: today, distance_km: 6.4, duration_min: 40, avg_hr: 0, notes: "easy", raw_text: "Easy run" });
+  const runDebrief = activityDebrief(today);
+  assert.equal(runDebrief.run.avg_hr, null);
+  assert.equal(runDebrief.run.comparison.typical_hr, null);
+  assert.doesNotMatch(runDebrief.run.comparison_line || "", /-141|-140|bpm vs/);
+
+  resetTables("activities", "garmin_activities", "garmin_sources");
+  const ride = repo.addActivity({ type: "ride", distance_km: 20, duration_min: 45, date: today, raw_text: "Morning spin" });
+  assert.ok(ride);
+  const rideDebrief = activityDebrief(today);
+  assert.equal(rideDebrief.run.sport, "ride");
+  assert.equal(rideDebrief.run.comparison.week_progress, null, "non-run cardio never prints weekly run progress");
+  assert.match(rideDebrief.ask_prompt, /ride go today/i);
+});

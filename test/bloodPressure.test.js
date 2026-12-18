@@ -1,6 +1,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { runWithTimeZone } from "../dist/tz.js";
+import { bpSeries } from "../dist/repo/bp-series.js";
 import { marker, repo, resetTables, seedHealthDoc } from "./_seed.js";
 
 beforeEach(() => {
@@ -181,4 +182,17 @@ test("bpRead broadens improving trajectory for drops from elevated/high baseline
   assert.equal(clinicOnly.tone, "strong");
   assert.equal(clinicOnly.label, "Clinic reading");
   assert.equal(clinicOnly.white_coat_note, null);
+});
+
+test("bpSeries ignores malformed/non-array inputs safely", () => {
+  const empty = bpSeries(null);
+  assert.equal(empty.home, null);
+  assert.equal(empty.clinic, null);
+  const filtered = bpSeries([
+    null,
+    { id: 1, measured_at: "bad-date", systolic: 120, diastolic: 80, source: "manual" },
+    { id: 2, measured_at: "2026-06-01T08:00", systolic: "122", diastolic: "78", source: "manual" },
+  ]);
+  assert.equal(filtered.home.systolic, 122);
+  assert.equal(filtered.home.diastolic, 78);
 });

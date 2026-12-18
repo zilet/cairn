@@ -238,10 +238,10 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     }
   }
 
-  async function mountDexaFollowup(host: HTMLElement, resultSlot: HTMLElement | null): Promise<void> {
+  async function mountDexaFollowup(host: HTMLElement, resultSlot: HTMLElement | null, arrivalDone: Promise<void> = Promise.resolve()): Promise<void> {
     if (typeof api !== "function" || typeof dexaCompareHtml !== "function") return;
     try {
-      const dexa = (await api("/health-docs/dexa-compare")) as DexaCompare | null;
+      const [dexa] = await Promise.all([api("/health-docs/dexa-compare") as Promise<DexaCompare | null>, arrivalDone]);
       if (!host.isConnected || !dexa?.available || !dexa.previous || !dexa.latest) return;
       if (resultSlot?.querySelector(`[aria-labelledby="healthResultTitle-${dexa.latest.id}"]`)) {
         host.replaceChildren();
@@ -338,9 +338,9 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     if (slot) teardown = CairnStackController.mount(slot, { ...readDeps(), openStone });
 
     const resultSlot = view.querySelector<HTMLElement>("#youResultSlot");
-    if (resultSlot && typeof mountHealthArrival === "function") void mountHealthArrival(resultSlot, false);
+    const arrivalDone = resultSlot && typeof mountHealthArrival === "function" ? mountHealthArrival(resultSlot, false) : Promise.resolve();
     const dexaSlot = view.querySelector<HTMLElement>("#youDexaSlot");
-    if (dexaSlot) void mountDexaFollowup(dexaSlot, resultSlot);
+    if (dexaSlot) void mountDexaFollowup(dexaSlot, resultSlot, arrivalDone);
     const directiveSlot = view.querySelector<HTMLElement>("#youDirectiveSlot");
     if (directiveSlot) void mountDirectiveFollowup(directiveSlot);
 

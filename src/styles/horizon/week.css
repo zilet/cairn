@@ -54,13 +54,14 @@ button.wkshape-day:active{transform:var(--press)}
 .wkshape-well{display:flex;align-items:flex-end;justify-content:center;width:100%;height:72px;border-bottom:1px solid var(--line)}
 .wkshape-bar{display:flex;flex-direction:column-reverse;gap:1px;width:18px;max-width:72%;height:max(4px,calc(var(--h,0) * 100%));
   border-radius:var(--radius-2xs) var(--radius-2xs) 0 0;overflow:hidden;transform-origin:bottom}
-.wkshape-seg{flex:1;min-height:2px;background:color-mix(in srgb,var(--c) 42%,var(--surface))}
+.wkshape-seg{flex:1;min-height:2px;background:none}
+.wkshape-seg-svg{display:block;width:100%;height:100%}
 .wkshape-seg.is-rest{background:var(--line)}
-.wkshape-day.is-done .wkshape-seg{background:var(--c)}
+.wkshape-day.is-done .wkshape-seg{background:none}
 /* a key session still ahead: hollow, its stone's deep line */
-.wkshape-day.is-key .wkshape-seg{background:transparent;box-shadow:inset 0 0 0 1.5px var(--cd)}
+.wkshape-day.is-key .wkshape-seg{background:transparent}
 /* planned work a past day did not get: dashed, quiet */
-.wkshape-day.is-missed .wkshape-seg{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.wkshape-day.is-missed .wkshape-seg{background:transparent}
 .wkshape-num{position:relative;font-family:var(--font-display);font-size:var(--text-lead);line-height:var(--leading-none);color:var(--ink)}
 .wkshape-tick{position:absolute;top:-4px;right:-12px;width:12px;height:12px;border-radius:50%;display:grid;place-items:center;
   background:var(--sage-text);color:var(--on-accent);font-family:var(--font-ui);font-size:var(--text-2xs);line-height:var(--leading-none)}

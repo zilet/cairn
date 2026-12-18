@@ -204,12 +204,14 @@ function paintOneRm(name: string, data: unknown): void {
   const unit = rawUnit === "lb" ? CairnFmt.units().weight : rawUnit;
   const load = (n: number) => rawUnit === "lb" ? CairnFmt.weight(n) : n + " " + unit;
   const mappedRows = rows.map((p) => {
-    const weight = Number(p.topWeight);
-    const set = weight < 0 ? load(-weight) + " assist" : weight === 0 ? "Bodyweight" : load(weight);
+    const reps = Number(p.topReps);
+    const hasWeight = p.topWeight != null;
+    const weight = hasWeight ? Number(p.topWeight) : 0;
+    const set = !hasWeight || weight === 0 ? "Bodyweight" : weight < 0 ? load(-weight) + " assist" : load(weight);
     return {
       date: CairnProgressData.string(p.date),
       value: Number(p.best1rm) > 0 ? load(Number(p.best1rm)) : "—",
-      set: p.topWeight != null && p.topReps ? set + " × " + p.topReps : undefined,
+      set: p.topReps != null && Number.isFinite(reps) && reps > 0 ? set + " × " + reps : undefined,
     };
   });
   if (!pts.length) {

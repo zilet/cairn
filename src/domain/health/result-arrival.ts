@@ -146,7 +146,14 @@ function imagingMeasurements(study: any): ClientHealthResultArrival["measurement
     for (const m of list) {
       const name = typeof m?.name === "string" ? m.name.trim() : typeof m?.label === "string" ? m.label.trim() : "";
       if (!name) continue;
-      const value = m?.value != null && Number.isFinite(Number(m.value)) ? Number(m.value) : null;
+      const rawVal = m?.value;
+      const value =
+        rawVal != null &&
+        typeof rawVal !== "boolean" &&
+        !(typeof rawVal === "string" && !rawVal.trim()) &&
+        Number.isFinite(Number(rawVal))
+          ? Number(rawVal)
+          : null;
       const valueText = m?.value_text != null ? String(m.value_text).trim() || null : null;
       if (value == null && !valueText) continue;
       raw.push({
@@ -321,7 +328,13 @@ export function healthResultArrival(
         },
       ];
     })
-    .sort((a, b) => Number(b.flagged) - Number(a.flagged));
+    .sort((a, b) => {
+      const flagDiff = Number(b.flagged) - Number(a.flagged);
+      if (flagDiff !== 0) return flagDiff;
+      const aChanged = a.previous != null && a.current !== a.previous ? 1 : 0;
+      const bChanged = b.previous != null && b.current !== b.previous ? 1 : 0;
+      return bChanged - aChanged;
+    });
 
   const changedCount = allChanges.filter((c) => c.previous != null && c.current !== c.previous).length;
   const previousDate =

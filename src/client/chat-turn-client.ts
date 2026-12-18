@@ -239,7 +239,7 @@ type ChatTurnRoot = typeof globalThis & {
             created_at: row.finished_at,
             id: row.assistant_message_id,
           };
-    appendFinalMessage(message, el);
+    appendFinalMessage(id != null ? { ...message, turn_id: id } : message, el);
     root.rememberChatFuelContext?.(message);
     if (el && el.isConnected) el.remove();
     const applied = Array.isArray(chatTurnRecord(row.meta).applied)

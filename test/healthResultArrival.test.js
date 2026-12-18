@@ -395,3 +395,45 @@ test("healthDocsRouter arrival, dismiss, and link-note routes enforce validation
   arrivalHandler({ query: { today: "1" } }, todayRes);
   assert.equal(todayRes.out.body, null);
 });
+
+test("healthResultArrival prioritizes changed markers above unchanged ones and ignores blank measurement values", () => {
+  addHealthDocument({
+    kind: "bloodwork",
+    doc_date: "2026-01-01",
+    enrichment_status: "done",
+    parsed_json: {
+      markers: [
+        { name: "Albumin", unit: "g/dL", value: 4.5, flag: "normal" },
+        { name: "Sodium", unit: "mmol/L", value: 140, flag: "normal" },
+        { name: "ApoB", unit: "mg/dL", value: 88, flag: "normal" },
+      ],
+    },
+  });
+  const latest = addHealthDocument({
+    kind: "bloodwork",
+    doc_date: "2026-03-01",
+    enrichment_status: "done",
+    parsed_json: {
+      markers: [
+        { name: "Albumin", unit: "g/dL", value: 4.5, flag: "normal" },
+        { name: "Sodium", unit: "mmol/L", value: 140, flag: "normal" },
+        { name: "ApoB", unit: "mg/dL", value: 76, flag: "normal" },
+      ],
+    },
+  });
+  const imaging = addHealthDocument({
+    kind: "imaging",
+    doc_date: "2026-03-02",
+    enrichment_status: "done",
+    parsed_json: {
+      imaging_study: {
+        study: { modality: "CT", procedure: "Coronary calcium scan" },
+        findings: [{ measurements: [{ name: "Agatston calcium score", value: "", unit: "AU" }] }],
+      },
+    },
+  });
+  const labArrival = healthResultArrival(false, latest.id);
+  assert.match(labArrival.changes[0].name, /ApoB/, "changed marker sorts ahead of unchanged normal markers");
+  const imgArrival = healthResultArrival(false, imaging.id);
+  assert.equal(imgArrival.measurements.length, 0, "blank string measurement does not coerce to 0");
+});

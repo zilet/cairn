@@ -285,6 +285,16 @@ const SCAN_MASS_MAX_DISAGREEMENT = 0.15;
 const BIA_DEVICE = /\b(?:inbody|bia|bioimpedance|bio-impedance|bioelectrical|tanita|withings|omron|evolt|styku|seca|smart scale)\b/i;
 const BIA_MARKERS = /body water|\becw\b|\bicw\b|phase angle|skeletal muscle mass|\bsmm\b|inbody score|segmental lean/i;
 
+export function isBioimpedanceDoc(
+  row: { original_name?: unknown; summary?: unknown },
+  parsed: any,
+  markers: readonly any[]
+): boolean {
+  const named = `${row.original_name ?? ""} ${row.summary ?? ""} ${parsed?.type ?? ""}`;
+  const markerNames = markers.map((m: any) => String(m?.name ?? "")).join("\n");
+  return BIA_DEVICE.test(named) || BIA_MARKERS.test(markerNames);
+}
+
 function documentReadings(): DocReading[] {
   let rows: any[] = [];
   try {
@@ -318,8 +328,7 @@ function documentReadings(): DocReading[] {
     // (the ingest files any body-fat printout as "dexa", so the kind alone is no proof).
     // Every other "body fat %" printout is bioimpedance — direction only.
     const named = `${row.original_name ?? ""} ${row.summary ?? ""} ${parsed?.type ?? ""}`;
-    const markerNames = markers.map((m: any) => String(m?.name ?? "")).join("\n");
-    const bioimpedance = BIA_DEVICE.test(named) || BIA_MARKERS.test(markerNames);
+    const bioimpedance = isBioimpedanceDoc(row, parsed, markers);
     const kind: BodyFatSourceKind = /bod ?pod|air[- ]displacement/i.test(named)
       ? "bod_pod"
       : /hydrostatic|underwater weigh/i.test(named)

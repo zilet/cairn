@@ -9,6 +9,7 @@ import type {
 } from "../../contracts/health-records.js";
 import { db } from "../../db.js";
 import { daysBetweenISO, isoDate } from "../../lib/dates.js";
+import { isBioimpedanceDoc } from "../../repo/body-fat-estimate.js";
 import { DEXA_MARKER_RES } from "../../repo/dexa-canon.js";
 import { LB_PER_KG, dateWords, lbFromKg, type WeightUnit } from "../../repo/display-words.js";
 import { athleteUnits } from "../../repo/settings.js";
@@ -42,6 +43,7 @@ interface MetricSpec {
 }
 
 const isMassUnit = (unit: string) => /\b(lbs?|pounds?|kgs?|kilos?|g|grams?)\b/i.test(unit);
+const isCanonicalMassUnit = (unit: string) => !unit || /^\s*(?:lbs?|pounds?|kgs?|kilos?|g|grams?)\.?\s*$/i.test(unit);
 const isPctOrBlank = (unit: string) => !unit || /^%$|percent/i.test(unit);
 
 const METRIC_SPECS: readonly MetricSpec[] = [
@@ -94,7 +96,7 @@ const METRIC_SPECS: readonly MetricSpec[] = [
     kind: "mass",
     decimals: 1,
     epsilon: 0.1,
-    match: (name) => DEXA_MARKER_RES.visceral_fat.test(name),
+    match: (name) => !/\b(volume|area)\b/i.test(name) && DEXA_MARKER_RES.visceral_fat.test(name),
     min: 0,
     max: 25,
   },
@@ -273,6 +275,8 @@ function extractValue(spec: MetricSpec, markers: RawMarker[], weightUnit: Weight
   for (const m of markers) {
     const unit = String(m.unit ?? "").trim();
     if (!spec.match(m.name, unit)) continue;
+    if (spec.kind === "mass" && !isCanonicalMassUnit(unit)) continue;
+    if (m.value == null || typeof m.value === "boolean" || (typeof m.value === "string" && !m.value.trim())) continue;
     const raw = Number(m.value);
     if (!Number.isFinite(raw)) continue;
     if (spec.kind === "mass") {
@@ -297,10 +301,10 @@ function formatMetricValue(value: number, unit: string, decimals: number, signed
   return `${sign}${numStr} ${unit}`;
 }
 
-function loadDexaScans(): DexaScanRow[] {
+function loadDexaScans(requestedId: number | null): DexaScanRow[] {
   const rows = db
     .prepare(
-      `SELECT id, doc_date, created_at, original_name, parsed_json, source_doc_id
+      `SELECT id, doc_date, created_at, original_name, summary, parsed_json, source_doc_id
        FROM health_documents
        WHERE lower(kind) = 'dexa'
          AND COALESCE(enrichment_status, 'done') = 'done'
@@ -309,31 +313,58 @@ function loadDexaScans(): DexaScanRow[] {
     )
     .all() as any[];
 
+  const filtered = rows.filter((row) => {
+    if (requestedId != null && Number(row.id) === requestedId) return true;
+    let parsed: any = null;
+    try {
+      parsed = JSON.parse(String(row.parsed_json ?? ""));
+    } catch {
+      parsed = null;
+    }
+    return !isBioimpedanceDoc(row, parsed, parseMarkers(row.parsed_json));
+  });
+
+  const parentDateKeys = new Set<string>();
+  for (const row of filtered) {
+    if (row.source_doc_id == null) {
+      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      parentDateKeys.add(`${row.id}|${date ?? ""}`);
+    }
+  }
+
   const childByParentDate = new Map<string, RawMarker[]>();
-  for (const row of rows) {
+  for (const row of filtered) {
     if (row.source_doc_id == null) continue;
     const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
     const key = `${row.source_doc_id}|${date ?? ""}`;
+    if (!parentDateKeys.has(key)) continue;
     const existing = childByParentDate.get(key) ?? [];
     existing.push(...parseMarkers(row.parsed_json));
     childByParentDate.set(key, existing);
   }
 
-  return rows.map((row) => {
-    const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
-    const markers = parseMarkers(row.parsed_json);
-    if (row.source_doc_id == null) {
-      const childMarkers = childByParentDate.get(`${row.id}|${date ?? ""}`);
-      if (childMarkers?.length) markers.push(...childMarkers);
-    }
-    return {
-      id: Number(row.id),
-      date,
-      label: row.original_name ? String(row.original_name).trim() : "DEXA scan",
-      sourceDocId: row.source_doc_id == null ? null : Number(row.source_doc_id),
-      markers,
-    };
-  });
+  return filtered
+    .filter((row) => {
+      if (row.source_doc_id == null) return true;
+      if (requestedId != null && Number(row.id) === requestedId) return true;
+      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      return !parentDateKeys.has(`${row.source_doc_id}|${date ?? ""}`);
+    })
+    .map((row) => {
+      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      const markers = parseMarkers(row.parsed_json);
+      if (row.source_doc_id == null) {
+        const childMarkers = childByParentDate.get(`${row.id}|${date ?? ""}`);
+        if (childMarkers?.length) markers.push(...childMarkers);
+      }
+      return {
+        id: Number(row.id),
+        date,
+        label: row.original_name ? String(row.original_name).trim() : "DEXA scan",
+        sourceDocId: row.source_doc_id == null ? null : Number(row.source_doc_id),
+        markers,
+      };
+    });
 }
 
 function toScanSummary(scan: DexaScanRow): ClientDexaScanSummary {
@@ -351,42 +382,33 @@ function buildDeltaNote(d: ClientDexaMetricDelta): string {
   return `${d.label} ${verb} ${d.deltaText.replace(/^[+-]/, "")} (${d.previousText} → ${d.currentText})`;
 }
 
+function emptyDexaCompare(): ClientDexaCompareRead {
+  return {
+    available: false,
+    latest: null,
+    previous: null,
+    days_between: null,
+    headline: null,
+    deltas: [],
+    notes: [],
+  };
+}
+
 /**
  * Compare a DEXA scan (defaults to the latest `kind = 'dexa'` scan) against the most recent
  * earlier DEXA scan across total/regional fat, lean mass, visceral fat, and BMD/T-score.
  */
 export function compareDexaScans(documentId: number | null = null): ClientDexaCompareRead {
-  const scans = loadDexaScans();
-  if (!scans.length) {
-    return {
-      available: false,
-      latest: null,
-      previous: null,
-      days_between: null,
-      headline: null,
-      deltas: [],
-      notes: [],
-    };
-  }
+  const scans = loadDexaScans(documentId);
+  if (!scans.length) return emptyDexaCompare();
 
-  const topLevel = scans.filter((s) => s.sourceDocId == null);
-  const pool = topLevel.length ? topLevel : scans;
+  const pool = scans;
   const latest =
     documentId != null
       ? (scans.find((s) => s.id === documentId) ?? null)
-      : (pool[0] ?? null);
+      : (scans.find((s) => s.sourceDocId == null) ?? pool[0] ?? null);
 
-  if (!latest) {
-    return {
-      available: false,
-      latest: null,
-      previous: null,
-      days_between: null,
-      headline: null,
-      deltas: [],
-      notes: [],
-    };
-  }
+  if (!latest) return emptyDexaCompare();
 
   const previous =
     pool.find((s) => {
@@ -426,6 +448,8 @@ export function compareDexaScans(documentId: number | null = null): ClientDexaCo
       direction,
     });
   }
+
+  if (!deltas.length) return emptyDexaCompare();
 
   const asOf = localDateISO();
   const latestWords = latest.date ? dateWords(latest.date, asOf) : "Latest scan";

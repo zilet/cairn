@@ -213,7 +213,7 @@
     const guides = m.count ? guidesHtml(m, !!opts.countUp) + explainHtml(m) + band : carbsHtml(m);
     const week = dayNumberHtml(m, { selected: opts.selected, enter: !!opts.countUp });
     const body = guides + demandHtml(m) + week + patternHtml(m);
-    return body ? `<section class="fuel-today fuel-analysis" aria-label="Food guides and weekly allocation">${body}</section>` : "";
+    return body ? `<section class="fuel-today fuel-analysis" aria-label="Food guides and weekly allocation"><div class="fuel-today-head"><h2 class="lbl fuel-today-title">Guides &amp; week</h2></div>${body}</section>` : "";
   }
 
   function todayHtml(m: Model, opts: { summaryOnly?: boolean; countUp?: boolean; selected?: string | null } = {}): string {
@@ -222,7 +222,7 @@
     const why = opts.summaryOnly && m.energy.of
       ? `<div class="fuel-today-number-note"><span class="fuel-today-number-lbl">today's number</span>${
           m.energy.dayWords
-            ? `<details class="fuel-why"><summary>Why ${escHtml(grouped(m.energy.of))} kcal today?</summary><p>${escHtml(m.energy.dayWords)}</p></details>`
+            ? `<details class="fuel-why"><summary>Why ${escHtml(grouped(m.energy.of))} kcal today?</summary><div class="fuel-why-body"><p>${escHtml(m.energy.dayWords)}</p></div></details>`
             : ""
         }</div>`
       : "";

@@ -120,22 +120,22 @@
           .join("")}</ul>`
       : "";
 
-    return `<section class="health-arrival-layer">
-        <h4>Radiologist report</h4>
-        ${impression ? rowHtml("Impression", impression) : ""}
-        ${findings ? rowHtml("Findings", findings) : ""}
-        ${measHtml}
-      </section>
-      <details${inRecord ? " open" : ""}><summary>Follow up on this result</summary>
-        ${sinceHtml}
+    const followupInner = `${sinceHtml}
         ${noteHtml}
         <section class="health-arrival-layer">
           <h4>What Cairn takes from it</h4>
           ${guidesHtml(r)}
           ${recsHtml}
         </section>
-        ${visitPrepHtml(r)}
-      </details>`;
+        ${visitPrepHtml(r)}`;
+
+    return `<section class="health-arrival-layer">
+        <h4>Radiologist report</h4>
+        ${impression ? rowHtml("Impression", impression) : ""}
+        ${findings ? rowHtml("Findings", findings) : ""}
+        ${measHtml}
+      </section>
+      ${inRecord ? followupInner : `<details><summary>Follow up on this result</summary>${followupInner}</details>`}`;
   }
 
   function visitPrepHtml(r: Arrival): string {
@@ -158,26 +158,27 @@
 
   function labsBodyHtml(r: Arrival, inRecord: boolean): string {
     const dexaHtml = dexaCompareHtml(r.dexaCompare);
-    const topChanges = r.changes.slice(0, 2);
-    const restChanges = r.changes.slice(2);
+    const hasDexa = !!r.dexaCompare?.available;
+    const topChanges = hasDexa ? [] : r.changes.slice(0, 2);
+    const restChanges = hasDexa ? [] : r.changes.slice(2);
+    const extraCount = hasDexa ? 0 : restChanges.length + r.more;
     const moreLine =
-      r.more > 0
+      !hasDexa && r.more > 0
         ? `<p class="health-arrival-more">+ ${escHtml(r.more)} more ${r.more === 1 ? "marker" : "markers"}</p>`
         : "";
     const layer3 = r.guides.length
       ? `<section class="health-arrival-layer"><h4>What Cairn takes from it</h4>${guidesHtml(r)}</section>`
       : "";
-    return `${!r.dexaCompare?.available && r.summary ? rowHtml("", r.summary) : ""}
-      ${dexaHtml}
-      ${topChanges.length ? `<ul>${topChanges.map(labChangeLine).join("")}</ul>` : ""}
-      ${!inRecord ? moreLine : ""}
-      <details${inRecord ? " open" : ""}><summary>Follow up on this result</summary>
-        ${restChanges.length ? `<ul>${restChanges.map(labChangeLine).join("")}</ul>` : ""}
-        ${inRecord ? moreLine : ""}
+    const followupInner = `${restChanges.length ? `<ul>${restChanges.map(labChangeLine).join("")}</ul>` : ""}
+        ${moreLine}
         ${r.changes.length ? sectionBtn("markers", "All marker trends") : ""}
         ${layer3}
-        ${visitPrepHtml(r)}
-      </details>`;
+        ${visitPrepHtml(r)}`;
+    const summaryLabel = extraCount > 0 ? `Follow up on this result · +${escHtml(extraCount)} more` : "Follow up on this result";
+    return `${!hasDexa && r.summary ? rowHtml("", r.summary) : ""}
+      ${dexaHtml}
+      ${topChanges.length ? `<ul>${topChanges.map(labChangeLine).join("")}</ul>` : ""}
+      ${inRecord ? followupInner : `<details><summary>${summaryLabel}</summary>${followupInner}</details>`}`;
   }
 
   function healthArrivalHtml(

@@ -98,12 +98,12 @@ function typicalHrComparison(
   allRows: RecentCardioRow[],
   date: string
 ): { typical_hr: number | null; hr_delta: number | null; hr_bucket: "easy" | "quality" | "recent" | null; sample_count: number } {
-  const hr = todayRow.avg_hr != null ? Math.round(todayRow.avg_hr) : null;
+  const hr = todayRow.avg_hr != null && todayRow.avg_hr > 0 ? Math.round(todayRow.avg_hr) : null;
   if (hr == null || canonicalEnduranceSport(todayRow.type).key !== "run") {
     return { typical_hr: null, hr_delta: null, hr_bucket: null, sample_count: 0 };
   }
   const priorRuns = allRows.filter(
-    (row) => row.date < date && canonicalEnduranceSport(row.type).key === "run" && row.avg_hr != null
+    (row) => row.date < date && canonicalEnduranceSport(row.type).key === "run" && row.avg_hr != null && row.avg_hr > 0
   );
   if (priorRuns.length < 2) {
     return { typical_hr: null, hr_delta: null, hr_bucket: null, sample_count: priorRuns.length };
@@ -142,26 +142,29 @@ function buildRunDebrief(
   const duration_min = row.duration_min != null && row.duration_min > 0 ? Math.round(row.duration_min) : null;
   const avg_hr = row.avg_hr != null && row.avg_hr > 0 ? Math.round(row.avg_hr) : null;
 
+  const isRun = sport === "run";
   const hrCmp = typicalHrComparison(row, recent!.rows, date);
-  const matchedIntent = agenda?.intents?.find(
-    (intent) => intent.completion?.date === date || (intent.suggested_date === date && intent.status === "completed")
-  );
+  const matchedIntent = isRun
+    ? agenda?.intents?.find(
+        (intent) => intent.completion?.date === date || (intent.suggested_date === date && intent.status === "completed")
+      )
+    : undefined;
   const plannedKm = matchedIntent?.planned_distance_km != null && matchedIntent.planned_distance_km > 0
     ? Number(matchedIntent.planned_distance_km)
     : null;
   const planned_distance = plannedKm != null ? distanceWords(plannedKm, units.distance) : null;
 
   let plannedPhrase: string | null = null;
-  if (plannedKm != null && row.distance_km != null && row.distance_km > 0) {
+  if (isRun && plannedKm != null && row.distance_km != null && row.distance_km > 0) {
     const tol = Math.max(0.4, plannedKm * 0.1);
     plannedPhrase = Math.abs(row.distance_km - plannedKm) <= tol
       ? `on target for planned ${planned_distance}`
       : `planned ${planned_distance}`;
-  } else if (planned_distance) {
+  } else if (isRun && planned_distance) {
     plannedPhrase = `planned ${planned_distance}`;
   }
 
-  const compliance = safe(() => runComplianceRead(date), null);
+  const compliance = isRun ? safe(() => runComplianceRead(date), null) : null;
   let week_progress: string | null = null;
   if (compliance && compliance.prescribed_km > 0) {
     week_progress = `${distanceOfWords(compliance.actual_km, compliance.prescribed_km, units.distance)} this week`;
@@ -279,7 +282,9 @@ function buildStrengthDebrief(date: string, units: AthleteUnits): StrengthDebrie
     const working_load = curLoad != null ? loadWords(curLoad, units.weight) : null;
     const delta_label =
       curLoad != null && prevLoad != null
-        ? loadChangeWords(prevLoad, curLoad, units.weight)
+        ? Math.abs(curLoad - prevLoad) < 0.01
+          ? "matched"
+          : loadChangeWords(prevLoad, curLoad, units.weight)
         : cmp.delta_label ?? null;
     highlights.push({
       exercise: cmp.exercise,
@@ -312,7 +317,8 @@ function buildStrengthDebrief(date: string, units: AthleteUnits): StrengthDebrie
   if (prs.length) {
     highlight_line = `New best: ${prs.slice(0, 2).map((pr) => `${pr.exercise} ${pr.label}`).join(", ")}`;
   } else {
-    const best = highlights.find((h) => h.working_load != null);
+    const changed = highlights.find((h) => h.working_load != null && h.delta_label && h.delta_label !== "matched");
+    const best = changed ?? highlights.find((h) => h.working_load != null);
     if (best) {
       const when = best.prev_date ? dateWords(best.prev_date, date) : "";
       const cmp = best.delta_label
@@ -350,7 +356,7 @@ export function activityDebrief(dateInput?: string): ActivityDebrief | null {
   if (!run && !strength) return null;
 
   const openRunToday =
-    !run &&
+    (!run || run.sport !== "run") &&
     agenda?.intents?.find((intent) => intent.status === "open" && intent.suggested_date === date);
   const remaining_planned = openRunToday
     ? `${openRunToday.label || "Planned run"} is still ahead on today's plan.`
@@ -379,7 +385,9 @@ export function activityDebrief(dateInput?: string): ActivityDebrief | null {
 
   const ask_prompt =
     run && !strength
-      ? "How did my run go today?"
+      ? run.sport === "run"
+        ? "How did my run go today?"
+        : `How did my ${run.title.toLowerCase()} go today?`
       : strength && !run
         ? `How did today's ${strength.title} session look?`
         : "How did today's training look?";

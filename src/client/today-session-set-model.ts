@@ -162,10 +162,10 @@ type TodaySessionSetModelApi = {
 
   function fmtAssistLoad(weight: number): string {
     const abs = Math.abs(weight);
-    const loadText = typeof CairnFmt !== "undefined" && typeof CairnFmt.weight === "function"
-      ? CairnFmt.weight(abs)
-      : `${abs} lb`;
-    return `${loadText} assist`;
+    const unit = typeof CairnFmt !== "undefined" && typeof CairnFmt.units === "function"
+      ? CairnFmt.units().weight
+      : "lb";
+    return `${abs} ${unit} assist`;
   }
 
   function lastSetLineText(

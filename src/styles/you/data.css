@@ -88,10 +88,11 @@
 .you-lede-bar{display:flex;align-items:center;gap:var(--space-4)}
 .you-lede-bar .you-search{flex:1 1 auto;min-width:0}
 .you-quick-add{flex:0 0 auto;min-height:44px;padding:var(--space-3) var(--space-6)}
-.you-attention:empty,.you-followup:empty{display:none}
+.you-attention:empty,.you-followup:not(:has(> :not(:empty))){display:none}
 .you-attention-card{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);
   margin:0 0 var(--space-6);padding:var(--space-5) var(--space-6);background:var(--surface);
   border:1px solid var(--dawn);border-radius:var(--radius-md)}
+.you-attention-card .linkbtn{min-height:44px}
 .you-attention-copy{min-width:0;display:flex;flex-direction:column;gap:var(--space-1);
   font-size:var(--text-sm);line-height:var(--leading-normal)}
 .you-attention-copy span{color:var(--ink2)}
@@ -125,3 +126,4 @@
 .health-arrival-more { color: var(--muted); margin: var(--space-2) 0; }
 .health-arrival-links { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .health-arrival-actions { border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: var(--space-3); }
+[data-record-followup] > summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }

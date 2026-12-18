@@ -273,7 +273,7 @@ function loadSessionHarness(overrides = {}) {
   return { context, cache, doc };
 }
 
-test("assist formatting uses CairnFmt.weight(Math.abs(weight)) + 'assist' in words without negative signs", () => {
+test("assist formatting uses CairnFmt.units().weight + 'assist' in words without negative signs or lb-to-kg conversion", () => {
   const { context } = loadSessionHarness();
   const model = context.CairnTodaySessionSetModel;
   const deps = { fmtDur: context.fmtDur };
@@ -283,7 +283,7 @@ test("assist formatting uses CairnFmt.weight(Math.abs(weight)) + 'assist' in wor
 
   context.CairnFmt.set({ weight_units: "kg" });
   const kgReps = model.lastSetLineText({ weight: -30, reps: 8 }, deps);
-  assert.match(kgReps, /^Last time: 13\.6 kg assist × 8$/);
+  assert.match(kgReps, /^Last time: 30 kg assist × 8$/);
   assert.doesNotMatch(kgReps, /-/);
   assert.doesNotMatch(kgReps, /\blb\b/);
 });
@@ -469,4 +469,28 @@ test("exercise.css enforces 44px touch targets for repeat, undo, and stopwatch b
   assert.match(context.view.innerHTML, /<summary>View values · Jun 1 – Jun 30<\/summary>/);
   assert.match(context.view.innerHTML, /<p class="trend-values-summary">2 weigh-ins \(Jun 1 – Jun 30\): 180 lb to 176 lb \(−4 lb\)\.<\/p>/);
   assert.match(context.view.innerHTML, /<caption>Weight · Jun 1 – Jun 30 · newest first<\/caption>/);
+});
+
+test("fmtAssistLoad keeps kg athletes in raw gym units without lb-to-kg conversion", () => {
+  const ctx = {
+    Math,
+    Number,
+    String,
+    Object,
+    Array,
+    JSON,
+    CairnFmt: {
+      units: () => ({ weight: "kg", distance: "km" }),
+      weight: (v) => `${Math.round(Number(v) * 0.45359237 * 10) / 10} kg`,
+    },
+    humanDate: () => "last week",
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.runInNewContext(readFileSync(join(root, "public/js/today-session-set-model.js"), "utf8"), ctx);
+  const text = ctx.CairnTodaySessionSetModel.lastSetLineText(
+    { weight: -30, reps: 8, date: "2026-06-10" },
+    { fmtDur: (s) => `${s}s` },
+  );
+  assert.equal(text, "Last time: 30 kg assist × 8 · last week");
 });

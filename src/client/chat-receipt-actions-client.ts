@@ -194,7 +194,15 @@
     applied: ChatScreenAppliedAction[]
   ): void {
     if (!log) return;
-    const pending = log.querySelectorAll<HTMLElement>("[data-pending-receipt]:not(.is-failed)");
+    const allPending = Array.from(log.querySelectorAll<HTMLElement>("[data-pending-receipt]:not(.is-failed)"));
+    if (!allPending.length) return;
+    const msgTurnId = m.turn_id ?? record(m.meta).turn_id;
+    const pending =
+      msgTurnId != null
+        ? allPending.filter((card) => !card.dataset.pendingTurn || card.dataset.pendingTurn === String(msgTurnId))
+        : allPending.length === 1
+          ? allPending
+          : allPending.filter((card) => !card.dataset.pendingTurn);
     if (!pending.length) return;
     const hasFood = applied.some(
       (a) => (a.type === "log_food" || a.type === "update_food_note") && !record(a.result).error

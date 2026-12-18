@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import "./_seed.js";
+import { resetTables } from "./_seed.js";
 import { addHealthDocument } from "../dist/repo/health.js";
 import { setSettings } from "../dist/repo/settings.js";
 import { compareDexaScans } from "../dist/domain/health/dexa-compare.js";
@@ -180,4 +180,56 @@ test("GET /api/health-docs/dexa-compare route serves DEXA comparison and validat
   const bad = mockRes();
   handler({ query: { document: "abc" } }, bad);
   assert.equal(bad.out.statusCode, 400);
+});
+
+test("compareDexaScans rejects null/blank values, non-mass units, BIA scans, empty deltas, and compares earlier derived scans", () => {
+  // InBody BIA printout filed as kind='dexa' must be excluded from DEXA comparisons.
+  addHealthDocument({
+    kind: "dexa",
+    doc_date: "2026-02-01",
+    original_name: "InBody 570 Scan",
+    enrichment_status: "done",
+    parsed_json: { markers: [{ name: "Body fat", value: 18, unit: "%" }] },
+  });
+  assert.equal(compareDexaScans().available, false);
+
+  // Sparse bone-only scan with no matching METRIC_SPECS -> available: false (never empty box).
+  const sparse = addHealthDocument({
+    kind: "dexa",
+    doc_date: "2026-02-05",
+    enrichment_status: "done",
+    parsed_json: { markers: [{ name: "L1-L4 BMD", value: 1.12, unit: "g/cm2" }] },
+  });
+  assert.equal(compareDexaScans(sparse.id).available, false);
+  resetTables("health_documents");
+
+  // Derived historical child DEXA scan from a multi-scan PDF stays eligible as `previous`.
+  const parent = addHealthDocument({
+    kind: "dexa",
+    doc_date: "2026-03-01",
+    enrichment_status: "done",
+    parsed_json: {
+      markers: [
+        { name: "Body fat", value: 21.5, unit: "%" },
+        { name: "Visceral fat", value: "", unit: "lb" },
+        { name: "Visceral Fat Volume", value: 19.2, unit: "in³" },
+        { name: "Lean mass", value: 78.5, unit: "%" },
+      ],
+    },
+  });
+  addHealthDocument({
+    kind: "dexa",
+    doc_date: "2025-11-01",
+    source_doc_id: parent.id,
+    enrichment_status: "done",
+    parsed_json: { markers: [{ name: "Body fat", value: 24.0, unit: "%" }] },
+  });
+
+  const cmp = compareDexaScans();
+  assert.equal(cmp.available, true);
+  assert.equal(cmp.latest.id, parent.id);
+  assert.equal(cmp.previous.date, "2025-11-01");
+  assert.equal(cmp.deltas.find((d) => d.key === "visceral_fat"), undefined, "blank value and volume in³ rejected");
+  assert.equal(cmp.deltas.find((d) => d.key === "lean_mass"), undefined, "percentage unit rejected on mass metric");
+  assert.equal(cmp.deltas.find((d) => d.key === "body_fat_pct").delta, -2.5);
 });

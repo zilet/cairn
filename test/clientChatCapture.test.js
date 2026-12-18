@@ -733,3 +733,30 @@ test("general context chips render, remove cleanly, prepend only on send, and pr
   assert.match(chatScreenSrc, /if \(prefill \|\| !input\.value\)/);
   assert.doesNotMatch(chatScreenSrc, /options\?\.meal \|\| options\?\.newMeal \|\| !input\.value/);
 });
+
+test("settlePending matches pendingTurn so an earlier non-food turn never drops a queued food turn receipt", () => {
+  const document = createDocument();
+  const log = document.createElement("div");
+  document.body.appendChild(log);
+  const cardA = document.createElement("div");
+  cardA.dataset.pendingReceipt = "1";
+  cardA.dataset.pendingTurn = "101";
+  cardA.dataset.pendingLabel = "Lunch";
+  const cardB = document.createElement("div");
+  cardB.dataset.pendingReceipt = "1";
+  cardB.dataset.pendingTurn = "102";
+  cardB.dataset.pendingLabel = "Snack";
+  log.appendChild(cardA);
+  log.appendChild(cardB);
+
+  const win = loadClientModule(["html-utils", "chat-receipt-actions-client"], { document });
+  // Turn 100 (non-food) finishes first — must leave both 101 and 102 intact.
+  win.CairnChatReceiptActions.settlePending(log, { id: 500, turn_id: 100 }, []);
+  assert.equal(log.querySelectorAll("[data-pending-receipt]").length, 2);
+
+  // Turn 101 settles — only 101 removes; 102 remains.
+  win.CairnChatReceiptActions.settlePending(log, { id: 501, turn_id: 101 }, [{ type: "log_food", result: { id: 1 } }]);
+  const remaining = log.querySelectorAll("[data-pending-receipt]");
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].dataset.pendingTurn, "102");
+});

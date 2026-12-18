@@ -15,7 +15,7 @@ function day(row: Reading) {
 }
 function summarize(rows: Reading[]) {
   if (!rows.length) return null;
-  const mean = (k: "systolic" | "diastolic") => Math.round(rows.reduce((sum, row) => sum + row[k], 0) / rows.length);
+  const mean = (k: "systolic" | "diastolic") => Math.round(rows.reduce((sum, row) => sum + Number(row[k]), 0) / rows.length);
   return {
     systolic: mean("systolic"),
     diastolic: mean("diastolic"),
@@ -26,8 +26,14 @@ function summarize(rows: Reading[]) {
   };
 }
 export function bpSeries(rows: Reading[]) {
-  const sorted = rows
-    .filter((r) => /^\d{4}-\d\d-\d\d/.test(String(r.measured_at)))
+  const sorted = (Array.isArray(rows) ? rows : [])
+    .filter(
+      (r) =>
+        r &&
+        /^\d{4}-\d\d-\d\d/.test(String(r.measured_at)) &&
+        Number.isFinite(Number(r.systolic)) &&
+        Number.isFinite(Number(r.diastolic))
+    )
     .slice()
     .sort((a, b) => a.measured_at.localeCompare(b.measured_at));
   const homes = sorted.filter((r) => setting(r) === "home");
