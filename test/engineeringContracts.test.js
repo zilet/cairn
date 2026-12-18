@@ -492,7 +492,10 @@ test("MCP modular tool sources are discovered without duplicate names", () => {
   // Mid-session additions: +3 (suggest_session_additions, append_daily_session_items,
   // remove_daily_session_item) in src/surfaces/mcp/day-coach.ts — the mirrors of
   // POST /api/session-additions and POST/DELETE /api/daily-session/items.
-  assert.equal(tools.length, 314,"tool count changes only for reviewed MCP additions");
+  // Results arrival & DEXA comparison: +2 (link_health_document_note, get_dexa_compare)
+  // in src/surfaces/mcp/health-records.ts — mirrors of POST /api/health-docs/:id/link-note
+  // and GET /api/health-docs/dexa-compare.
+  assert.equal(tools.length, 316,"tool count changes only for reviewed MCP additions");
   assert.equal(new Set(tools).size, tools.length, "MCP tool names must be unique across modules");
   assert.doesNotMatch(mcp, /server\.tool\(/, "src/mcp.ts should stay a registry, not a tool-definition file");
   assert.doesNotMatch(mcp, /server\.tool\("get_chat_history"/);
@@ -2184,10 +2187,10 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(clientGlobals, /serializeDays\(/);
   assert.match(clientGlobals, /CairnFuelToday:/);
   assert.match(clientGlobals, /CairnFuelTodayController:/);
-  assert.match(clientGlobals, /mount\(host: Element, deps: ClientFuelTodayDeps\): ClientFuelRefreshHandle/);
+  assert.match(clientGlobals, /mount\(host: Element, deps: ClientFuelTodayDeps, analysis\?: Element \| null\): ClientFuelRefreshHandle/);
   assert.match(
     clientGlobals,
-    /todayHtml\(model: ClientFuelTodayModel, opts\?: \{ countUp\?: boolean; selected\?: string \| null \}\): string/
+    /todayHtml\(model: ClientFuelTodayModel, opts\?: \{ summaryOnly\?: boolean; countUp\?: boolean; selected\?: string \| null \}\): string/
   );
   assert.match(clientGlobals, /CairnFuelWeek:/);
   assert.match(clientGlobals, /CairnIdeaCardController:/);
@@ -5196,7 +5199,7 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(chatHistoryClientSource, /function histSessionRow/);
   assert.match(chatHistoryClientSource, /function histHitRow/);
   assert.match(chatHistoryClientSource, /Object\.assign\(globalThis,\s*\{ openChatHistory \}\)/);
-  assert.match(chatScreenSource, /async function renderChat\(\): Promise<void>/);
+  assert.match(chatScreenSource, /async function renderChat\(options\?: MealChatOptions, prefill\?: string\): Promise<void>/);
   assert.doesNotMatch(chatScreenSource, /function appendMsg\(/);
   assert.doesNotMatch(chatScreenSource, /function chatDayISO\(ts: unknown\): string/);
   assert.doesNotMatch(
@@ -5286,10 +5289,10 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(planEditorControllerSource, /CairnPlanEditorController/);
   assert.match(
     fuelTodaySource,
-    /function todayHtml\(m: Model, opts: \{ countUp\?: boolean; selected\?: string \| null \} = \{\}\): string/
+    /function todayHtml\(m: Model, opts: \{ summaryOnly\?: boolean; countUp\?: boolean; selected\?: string \| null \} = \{\}\): string/
   );
   assert.match(fuelTodaySource, /CairnFuelToday/);
-  assert.match(fuelTodayControllerSource, /function mountFuelToday\(host: Element, deps: Deps\): ClientFuelRefreshHandle/);
+  assert.match(fuelTodayControllerSource, /function mountFuelToday\(host: Element, deps: Deps, analysis\?: Element \| null\): ClientFuelRefreshHandle/);
   assert.match(fuelTodayControllerSource, /CairnUiActions\.mount\(host, "fuel-today"/);
   assert.match(fuelTodayControllerSource, /CairnFuelTodayController/);
   assert.match(mealRowSource, /function mealSlotFor\(name: unknown, index: unknown\): string/);

@@ -230,7 +230,7 @@ test("a re-read keeps an open card's node; a new meal settles in; a gone meal le
   assert.ok(added.classList.contains("settle-in"), "the new meal settles in");
   assert.deepEqual(
     h.host.querySelectorAll("[data-fuel-meal]").map((el) => el.getAttribute("data-fuel-meal")),
-    ["42", "51"]
+    ["51", "42"]
   );
 });
 

@@ -537,7 +537,7 @@ test("runComplianceRead: the live run week's prescription vs this week's logged 
   assert.equal(rc.actual_sessions, 1);
   assert.equal(rc.actual_km, 10);
   assert.equal(rc.pct_km, Math.round((10 / rc.prescribed_km) * 100) / 100, "a proportion, not a 0-100 grade");
-  assert.equal(rc.in_words, `10 of ${rc.prescribed_km} km this week`, "plain ratio in words");
+  assert.equal(rc.in_words, `10 km logged this week · ${rc.prescribed_km} km planned`, "plain ratio in words");
   // Constitution: in_words is NOT a digit-only 0-100 score.
   assert.ok(!/^\s*\d{1,3}\s*$/.test(rc.in_words), "in_words is never a bare 0-100 number");
   assert.deepEqual(repo.vouchedRunCompliance(monday), rc, "the vouched read IS the live read");

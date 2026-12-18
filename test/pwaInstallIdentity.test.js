@@ -189,6 +189,8 @@ const PERSISTED_KEYS = {
   // The five-home navigation's one-time "what moved here" line (v2 wave 5).
   "cairn.nav.homes.v1": ["app/moved-note"],
   "cairn.nav.moved.v1.": ["app/moved-note"],
+  // Health arrival card dismissal fallback when offline (health-arrival-client.ts).
+  "cairn-result-dismissed": ["health-arrival-client"],
 };
 // Tab-scoped (sessionStorage) snapshots and non-storage literals: they never outlive
 // a launch, so they are listed only so the sweep below knows them.
@@ -206,6 +208,7 @@ const NOT_PERSISTED = new Set([
   "cairn:reveal-focused", // a DOM event (focused set field above the iOS keyboard), never stored
   "cairn-shell",
   "cairn-",
+  "cairn.session.place.v1", // sessionStorage: last focused exercise card on this tab
 ]);
 // Component namespaces whose literals are class names, data attributes and mount
 // names, never storage keys: the You home's cairn-stack (cairn-stack-*.ts).

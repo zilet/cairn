@@ -153,7 +153,7 @@ test("progress trend helper speaks the read as the hero's voice line, with one f
   await trendWeight.drawProgress("Bench Press");
 
   assert.match(hero.innerHTML, /class="phero-line">[^<]*Bench Press/);
-  assert.match(hero.innerHTML, /class="phero-fact lbl">est\. 1RM 216 lb · \+15\.5 since the first</);
+  assert.match(hero.innerHTML, /class="phero-fact lbl">est\. 1RM 215\.5 lb · \+15\.5 lb since the first</);
   assert.doesNotMatch(hero.innerHTML, /phero-stats|behind|low/i);
 });
 

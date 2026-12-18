@@ -478,7 +478,7 @@ test("a guide carrying its why prints a quiet disclosure: what it is made of, wh
   assert.match(text(whys[0]), /Why.*6–10 g per kg.*long running burns.*ACSM 2016\./s);
   const all = host.querySelectorAll(".fuel-why");
   assert.equal(all.length, 2);
-  assert.match(text(all[0]), /Why these two numbers.*Protein.*2\.5 g per kg/s);
+  assert.match(text(all[1]), /Why these two numbers.*Protein.*2\.5 g per kg/s);
 });
 
 test("the last two weeks: the lever first, then where the complete days landed; absent when there is none", () => {
