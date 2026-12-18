@@ -29,7 +29,7 @@ export type FoodConfidence = (typeof FOOD_CONFIDENCE_BANDS)[number];
 // How a number was obtained. Deliberately the SAME vocabulary the stored
 // nutrition_pattern already uses (src/repo/nutrition-progress.ts counts these
 // bands), so entry-level and pattern-level provenance are one register.
-export const FOOD_BASIS_VALUES = ["label", "user_report", "estimated_from_foods", "photo"] as const;
+export const FOOD_BASIS_VALUES = ["label", "user_report", "estimated_from_foods", "photo", "oil_allowance"] as const;
 export type FoodBasis = (typeof FOOD_BASIS_VALUES)[number];
 
 export const FOOD_MACRO_KEYS = ["kcal", "protein_g", "carbs_g", "fat_g", "fiber_g"] as const;
@@ -155,7 +155,7 @@ export const FOOD_PROVENANCE_SCHEMA = `"confidence": "${FOOD_CONFIDENCE_SCHEMA}"
 export const FOOD_CAPTURE_GUARDRAILS = [
   `Break the meal into ingredient ROWS and put the quantity in "amount" as its own field — "205 g" belongs in amount, never folded into the item name. Estimate each row's macros INCLUDING fiber_g so the meal total is built up from its parts instead of guessed from the top down; null any row value you genuinely cannot estimate rather than inventing one.`,
   `Read everyday portion words in context: "a block", "a square", or "a piece" of a chocolate bar means ONE single square/piece broken off the bar (~10 g, ~50–55 kcal), never the whole 100 g bar, unless the athlete says "whole bar/block" or states the bar's full weight.`,
-  `"confidence" and "basis" record HOW the numbers were obtained and must be honest: "label" = read off a package or menu label, "user_report" = the athlete stated the quantity or the macros, "estimated_from_foods" = inferred from ordinary serving sizes, "photo" = inferred from the picture. A stated or weighed quantity is high confidence; anything you inferred is low or medium. An estimate must never be made to look like a measurement.`,
+  `"confidence" and "basis" record HOW the numbers were obtained and must be honest: "label" = read off a package or menu label, "user_report" = the athlete stated the quantity or the macros, "estimated_from_foods" = inferred from ordinary serving sizes, "photo" = inferred from the picture, "oil_allowance" = cooking oil allowance from the athlete's preparation facts. A stated or weighed quantity is high confidence; anything you inferred is low or medium. An estimate must never be made to look like a measurement.`,
   `Give an ingredient row its own "basis" only when it differs from the meal's — a weighed chicken breast next to an eyeballed scoop of rice is exactly the case worth recording. Otherwise leave it null.`,
   `Use nutrition_pattern for COARSE bands, not invented micronutrient milligrams. Alcohol and caffeine stay null unless the meal actually identifies them. Whenever you estimate the meal's fat_g, also give saturated_fat_g (part of fat_g, from the foods' ordinary composition); null it only when the fat itself is unknown.`,
 ] as const;

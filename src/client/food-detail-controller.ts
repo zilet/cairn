@@ -165,13 +165,21 @@ type FoodDetailControllerDeps = {
       },
       onSaved: (note) => {
         // The Me log card for this note reprints from the saved row, the log's note
-        // cache takes the saved row (so the entry reopens as saved); Fuel and the
-        // intake reads refetch.
+        // cache takes the saved row (so the entry reopens as saved); Ask, Fuel and the
+        // intake reads stay in sync.
         const entry = document.querySelector(`.fnent[data-noteid="${row.id}"]`);
         const inner = deps.foodNote.noteEntryInner;
         if (entry && inner && note && typeof note === "object") entry.innerHTML = inner(note as FoodDetailControllerRecord);
         const cache = deps.state._notesById;
         if (cache && note && typeof note === "object") cache[String(row.id)] = note;
+        const savedId = Number((note && typeof note === "object" ? (note as FoodDetailControllerRecord).id : null) ?? row.id);
+        if (Number.isSafeInteger(savedId) && savedId > 0 && typeof applyCaptureFoodRow === "function") {
+          applyCaptureFoodRow(savedId, note);
+        }
+        if (typeof loadChatFuel === "function") {
+          void loadChatFuel(typeof pollToken === "number" ? pollToken : 0);
+        }
+        invalidate("food:day:");
         invalidate("progress:energy");
         invalidate("progress:intake");
       },
@@ -233,7 +241,7 @@ type FoodDetailControllerDeps = {
         </div>`).join("")}</div></div>` : ""}
       ${text && text !== title ? `<div class="detail-section"><div class="lbl">As logged</div><div class="detail-body">“${deps.escapeHtml(text)}”</div></div>` : ""}
       ${parsed?.notes ? `<div class="detail-section"><div class="detail-body fdet-note">${deps.escapeHtml(parsed.notes)}</div></div>` : ""}
-      <details data-estimate-facts class="detail-section"><summary>How Cairn estimates my food</summary><div data-facts-body></div></details>
+      ${typeof CairnEstimateFacts !== "undefined" ? CairnEstimateFacts.html() : `<details data-estimate-facts class="detail-section"><summary>How Cairn estimates my food</summary><div data-facts-body></div></details>`}
       <div class="detail-actions">
         <button class="pillbtn pill-accent" type="button" data-ask-meal>Tell the coach about this meal</button>
         <button class="pillbtn pill-warn" type="button" data-remove>Remove</button>
@@ -245,20 +253,18 @@ type FoodDetailControllerDeps = {
         deps.closeDetail();
         gotoChatWith("", { meal: { id: Number(row.id), meal: String(row.meal || "Meal"), date: String(row.date || "") } });
       });
-      const facts = el.querySelector<HTMLDetailsElement>("[data-estimate-facts]");
-      facts?.addEventListener("toggle", async () => {
-        const body = facts.querySelector("[data-facts-body]");
-        if (!facts.open || !body || body.childElementCount) return;
-        try {
-          const context = await deps.api("/nutrition/meal-context") as { facts?: {content: string}[] };
-          const items = context?.facts ?? [];
-          body.innerHTML = items.map(f => `<p>${deps.escapeHtml(f.content)}</p>`).join("") || "<p>No food facts saved yet.</p>";
-          const button = document.createElement("button");
-          button.className = "linkbtn"; button.textContent = "Edit in Memory";
-          button.onclick = () => { deps.closeDetail(); state.meSeg = "memory"; activateTab("me"); };
-          body.appendChild(button);
-        } catch { body.textContent = "Couldn’t load your food facts."; }
-      });
+      if (typeof CairnEstimateFacts !== "undefined") {
+        CairnEstimateFacts.mount(el, {
+          api: deps.api,
+          toast: deps.toast,
+          escapeHtml: deps.escapeHtml,
+          onEditInMemory: () => {
+            deps.closeDetail();
+            state.meSeg = "memory";
+            activateTab("me");
+          },
+        });
+      }
       if (editable) mountMealCard(el, row, target, time, deps);
       el.querySelector("[data-remove]")?.addEventListener("click", async () => {
         try {

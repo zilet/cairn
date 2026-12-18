@@ -23,7 +23,7 @@
     const label = status === "scheduled" ? "Hold" : "Undo";
     const act =
       !readonly && id > 0 && r.undo?.kind === "brain_decision" && (!words || label === "Hold")
-        ? `<button class="linkbtn-quiet rcpt-undo" type="button" data-rcpt-undo="${id}" aria-label="${escAttr(`${label}: ${what}`)}">${label}</button>`
+        ? `<button class="pillbtn pill-sm rcpt-undo" type="button" data-rcpt-undo="${id}" aria-label="${escAttr(`${label}: ${what}`)}">${label}</button>`
         : "";
     // The way forward (a session receipt's "Start Upper"): the server re-reads it on every
     // read and drops it once the session no longer owns the day, so draw exactly what came.

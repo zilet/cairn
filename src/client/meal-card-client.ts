@@ -142,7 +142,7 @@
   /** One read-only line: the item, its portion in words, a muted ~kcal, then its macros. */
   function readRowHtml(row: Row, mealBasis?: unknown): string {
     const portion = model().portionWords(row.amount);
-    const note = model().rowNoteLine(row, mealBasis);
+    const note = model().rowNoteLine(row, mealBasis) || (mealBasis ? model().basisWords(mealBasis) : "");
     const kcal = rowKcalText(row);
     const macros = rowMacroText(row);
     return `<li class="meal-card-row is-read" data-meal-card-row="${escAttr(row.key)}">
@@ -194,6 +194,109 @@
     </section>`;
   }
 
+  type EstimateFact = { id?: number; kind?: string; content: string };
+
+  function estimateFactsHtml(opts: { className?: string } = {}): string {
+    return `<details data-estimate-facts class="${escAttr(opts.className || "detail-section")}"><summary>How Cairn estimates my food</summary><div data-facts-body></div></details>`;
+  }
+
+  function mountEstimateFacts(
+    scope: ParentNode,
+    deps: {
+      api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
+      toast?(message: string): void;
+      escapeHtml?(value: unknown): string;
+      onEditInMemory?(): void;
+      signal?: AbortSignal;
+    }
+  ): void {
+    const facts = scope.querySelector<HTMLDetailsElement>("[data-estimate-facts]");
+    const body = facts?.querySelector<HTMLElement>("[data-facts-body]");
+    if (!facts || !body) return;
+    const esc = deps.escapeHtml ?? escHtml;
+    let items: EstimateFact[] = [];
+    let loaded = false;
+
+    function paint(): void {
+      if (!body) return;
+      const list = items.length
+        ? `<ul class="estimate-facts-list">${items
+            .map(
+              (f) => `<li class="estimate-facts-row"><span>${esc(f.content)}</span>${
+                f.id ? `<button type="button" class="linkbtn linkbtn-quiet" data-fact-remove="${escAttr(f.id)}">Remove</button>` : ""
+              }</li>`
+            )
+            .join("")}</ul>`
+        : `<p>No food facts saved yet.</p>`;
+      body.innerHTML = `${list}<form class="estimate-facts-add" data-facts-add><input type="text" maxlength="300" placeholder="Add a food estimate fact…" aria-label="Add a food estimate fact"><button type="submit" class="pillbtn pill-sm">Add</button></form><button type="button" class="linkbtn" data-facts-memory>Edit in Memory</button>`;
+
+      body.querySelectorAll<HTMLButtonElement>("[data-fact-remove]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = Number(btn.dataset.factRemove);
+          if (!id) return;
+          btn.disabled = true;
+          try {
+            await deps.api(`/memory/${id}`, { method: "DELETE" });
+            items = items.filter((f) => Number(f.id) !== id);
+            paint();
+            deps.toast?.("Removed");
+          } catch {
+            btn.disabled = false;
+            deps.toast?.("Couldn't remove fact");
+          }
+        });
+      });
+
+      const form = body.querySelector<HTMLFormElement>("[data-facts-add]");
+      form?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const input = form.querySelector<HTMLInputElement>("input");
+        const content = String(input?.value ?? "").trim();
+        if (!content) return;
+        const submit = form.querySelector<HTMLButtonElement>("button[type='submit']");
+        if (submit) submit.disabled = true;
+        try {
+          const created = (await deps.api("/memory", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content, kind: "food_estimate", source: "user" }),
+          })) as EstimateFact | null;
+          items = [created && created.content ? created : { content, kind: "food_estimate" }, ...items];
+          paint();
+          deps.toast?.("Saved");
+        } catch {
+          if (submit) submit.disabled = false;
+          deps.toast?.("Couldn't save fact");
+        }
+      });
+
+      body.querySelector<HTMLButtonElement>("[data-facts-memory]")?.addEventListener("click", () => {
+        if (deps.onEditInMemory) deps.onEditInMemory();
+        else {
+          if (typeof state !== "undefined") state.meSeg = "memory";
+          if (typeof activateTab === "function") activateTab("me");
+        }
+      });
+    }
+
+    facts.addEventListener(
+      "toggle",
+      async () => {
+        if (!facts.open || loaded) return;
+        loaded = true;
+        try {
+          const context = (await deps.api("/nutrition/meal-context")) as { facts?: EstimateFact[] } | null;
+          items = Array.isArray(context?.facts) ? context.facts : [];
+          paint();
+        } catch {
+          loaded = false;
+          body.textContent = "Couldn’t load your food facts.";
+        }
+      },
+      deps.signal ? { signal: deps.signal } : undefined
+    );
+  }
+
   const CAIRN_MEAL_CARD = {
     mealCardHtml,
     readRowHtml,
@@ -206,5 +309,8 @@
     totalsText,
   };
 
-  Object.assign(globalThis, { CairnMealCard: CAIRN_MEAL_CARD });
+  Object.assign(globalThis, {
+    CairnMealCard: CAIRN_MEAL_CARD,
+    CairnEstimateFacts: { html: estimateFactsHtml, mount: mountEstimateFacts },
+  });
 }

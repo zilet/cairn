@@ -57,10 +57,11 @@
   // The food-capture contract's own basis values, in the athlete's register — how a
   // number was obtained, never a grade.
   const BASIS_WORDS: Record<string, string> = {
-    label: "read off the label",
-    user_report: "as you said",
+    label: "package label",
+    user_report: "your grams",
     photo: "read from the photo",
-    estimated_from_foods: "estimated from usual servings",
+    estimated_from_foods: "coach estimate",
+    oil_allowance: "oil allowance",
   };
 
   function record(value: unknown): Record<string, unknown> {
@@ -321,9 +322,9 @@
     return line ? line.charAt(0).toUpperCase() + line.slice(1) : "";
   }
 
-  /** The row's own basis in words, only when it differs from the meal's. */
-  function rowBasisLine(row: Row, mealBasis: unknown): string {
-    if (!row.basis || row.basis === text(mealBasis)) return "";
+  /** The row's own basis in words. */
+  function rowBasisLine(row: Row, _mealBasis?: unknown): string {
+    if (!row.basis) return "";
     return basisWords(row.basis);
   }
 
