@@ -131,14 +131,17 @@ function weightToGoal(last: number, goal: number, profile: ProgressRecord, first
   return Math.max(0, Math.round((gaining ? goal - last : last - goal) * 10) / 10);
 }
 
-function trendValues(label: string, rows: {date: string; value: string; set?: string}[]): string {
+function trendValues(label: string, rows: { date: string; value: string; set?: string }[], summary = ""): string {
   if (!rows.length) return "";
-  const sets = rows.some(r => r.set);
-  const dates = rows.length === 1 ? rows[0].date : rows[0].date + " – " + rows[rows.length - 1].date;
-  return `<details class="trend-values"><summary>View values · ${escHtml(dates)}</summary>
-    <table><caption>${escHtml(label)} · newest first</caption>
+  const sets = rows.some((r) => r.set);
+  const firstDate = fmtShortDate(rows[0].date);
+  const lastDate = fmtShortDate(rows[rows.length - 1].date);
+  const range = rows.length === 1 ? firstDate : `${firstDate} – ${lastDate}`;
+  const summaryHtml = summary ? `<p class="trend-values-summary">${escHtml(summary)}</p>` : "";
+  return `<details class="trend-values"><summary>View values · ${escHtml(range)}</summary>
+    ${summaryHtml}<table><caption>${escHtml(label)} · ${escHtml(range)} · newest first</caption>
     <thead><tr><th scope="col">Date</th>${sets ? '<th scope="col">Set</th>' : ""}<th scope="col">${escHtml(label)}</th></tr></thead>
-    <tbody>${rows.slice().reverse().map(r => `<tr><th scope="row">${escHtml(r.date)}</th>${sets ? `<td>${escHtml(r.set || "—")}</td>` : ""}<td>${escHtml(r.value)}</td></tr>`).join("")}</tbody></table></details>`;
+    <tbody>${rows.slice().reverse().map((r) => `<tr><th scope="row">${escHtml(fmtShortDate(r.date))}</th>${sets ? `<td>${escHtml(r.set || "—")}</td>` : ""}<td>${escHtml(r.value)}</td></tr>`).join("")}</tbody></table></details>`;
 }
 
 function paintWeightBody(rows: ProgressWeightRow[], profile: ProgressRecord): void {
@@ -172,8 +175,11 @@ function paintWeightBody(rows: ProgressWeightRow[], profile: ProgressRecord): vo
   });
   // The goal-pace read (when it resolves) is unified to LEAD, ahead of the numeral
   // hero — see mountGoalPaceChart in progress-screen.ts, which fills this anchor.
+  const tableSummary = pts.length === 1
+    ? `1 weigh-in on ${fmtShortDate(pts[0].date)}: ${w(last)}.`
+    : `${pts.length} weigh-ins (${fmtShortDate(pts[0].date)} – ${fmtShortDate(pts[pts.length - 1].date)}): ${w(first)} to ${w(last)} (${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${w(Math.abs(delta))}).`;
   view.innerHTML = head + `<div id="weightLeadMount"></div>` + hero + `<canvas id="chart" class="pchart is-body" aria-label="Bodyweight trend"></canvas>` +
-    trendValues("Weight", pts.map(p => ({ date: p.date, value: w(p.v) })));
+    trendValues("Weight", pts.map(p => ({ date: p.date, value: w(p.v) })), tableSummary);
   wireSeg(PROGRESS_HANDLERS);
   runCountUps(view);
   drawLineChart($<HTMLCanvasElement>("#chart"), pts, { goal: goalW ?? null, fmt: (v) => w(v) });
@@ -197,7 +203,7 @@ function paintOneRm(name: string, data: unknown): void {
   const rawUnit = String(row.unit || "lb");
   const unit = rawUnit === "lb" ? CairnFmt.units().weight : rawUnit;
   const load = (n: number) => rawUnit === "lb" ? CairnFmt.weight(n) : n + " " + unit;
-  const values = trendValues("Est. 1RM", rows.map(p => {
+  const mappedRows = rows.map((p) => {
     const weight = Number(p.topWeight);
     const set = weight < 0 ? load(-weight) + " assist" : weight === 0 ? "Bodyweight" : load(weight);
     return {
@@ -205,10 +211,12 @@ function paintOneRm(name: string, data: unknown): void {
       value: Number(p.best1rm) > 0 ? load(Number(p.best1rm)) : "—",
       set: p.topWeight != null && p.topReps ? set + " × " + p.topReps : undefined,
     };
-  }));
+  });
   if (!pts.length) {
     if (heroWrap) heroWrap.innerHTML = progressHero("Estimated 1RM", []);
     canvas.style.display = "none";
+    const emptySummary = mappedRows.length ? `${mappedRows.length} logged session${mappedRows.length === 1 ? "" : "s"}.` : "";
+    const values = trendValues("Est. 1RM", mappedRows, emptySummary);
     if (stats) stats.innerHTML = values || emptyStateHtml(art("exercise", name), `No data for ${name} yet.`);
     return;
   }
@@ -216,6 +224,10 @@ function paintOneRm(name: string, data: unknown): void {
   // The read IS the voice line; one fact carries the number it is about.
   const first = pts[0].v, last = pts[pts.length - 1].v;
   const delta = Math.round((last - first) * 10) / 10;
+  const tableSummary = pts.length === 1
+    ? `1 session on ${fmtShortDate(pts[0].date)}: est. 1RM ${load(last)}.`
+    : `${pts.length} sessions (${fmtShortDate(pts[0].date)} – ${fmtShortDate(pts[pts.length - 1].date)}): est. 1RM ${load(first)} to ${load(last)} (${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${load(Math.abs(delta))}).`;
+  const values = trendValues("Est. 1RM", mappedRows, tableSummary);
   canvas.setAttribute?.("aria-label", name + " estimated one-rep maximum");
   if (heroWrap) {
     heroWrap.innerHTML = progressHero("Estimated 1RM", [], {

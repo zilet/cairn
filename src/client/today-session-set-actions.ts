@@ -60,6 +60,7 @@ type TodaySessionSetActionsApi = {
     bumpProgress(card);
     refreshFinishStat(deps);
     CairnTodaySessionSetModel.invalidateSetTruth(deps);
+    if (typeof CairnTodaySessionRepeat !== "undefined") CairnTodaySessionRepeat.clearSetUndo(deps.root);
     const held = CairnSessionSetLedger.forget(id); // a repaint mid-delete must not put it back
     try {
       const result = CairnTodaySessionSetModel.responseRecord(await deps.api(`/sets/${id}`, { method: "DELETE" }));
@@ -86,6 +87,9 @@ type TodaySessionSetActionsApi = {
     const complete = goal && done >= goal;
     prog.classList.toggle("done", !!complete);
     card.classList.toggle("ex-complete", !!complete);
+    if (typeof CairnTodaySessionRepeat !== "undefined") {
+      CairnTodaySessionRepeat.syncNextPreviews(card.closest?.(".plansurface") ?? card.parentElement);
+    }
   }
 
   // Returns true when the surface has no Finish block yet — the first set of a
@@ -118,7 +122,8 @@ type TodaySessionSetActionsApi = {
       }
     });
     const isToday = deps.state.logDate === deps.localISO();
-    stat.textContent = `${sets} sets · ${Math.round(tonnage).toLocaleString()} lb ${isToday ? "logged today" : "on " + CairnFmt.date(deps.state.logDate)}`;
+    const weightUnit = typeof CairnFmt !== "undefined" && typeof CairnFmt.units === "function" ? CairnFmt.units().weight : "lb";
+    stat.textContent = `${sets} sets · ${Math.round(tonnage).toLocaleString()} ${weightUnit} ${isToday ? "logged today" : "on " + CairnFmt.date(deps.state.logDate)}`;
     return false;
   }
 
@@ -333,6 +338,7 @@ type TodaySessionSetActionsApi = {
     const surfaceTab = deps.state.tab;
     const stopwatch = CairnTodaySessionStopwatch.wire(row, deps);
     logBtn.dataset.wired = "1";
+    if (typeof CairnTodaySessionRepeat !== "undefined") CairnTodaySessionRepeat.syncNextPreviews(deps.root);
     row.querySelectorAll("input").forEach((input) => {
       if (!(input instanceof HTMLElement) || input.dataset.draftWired) return;
       input.dataset.draftWired = "1";
@@ -483,6 +489,12 @@ type TodaySessionSetActionsApi = {
       // The Finish block only exists once the session has a set, so bringing it in
       // is the one repaint the first set of the day still owes.
       if (finishSurfaceMissing) refreshFinishStat(deps);
+      if (typeof CairnTodaySessionRepeat !== "undefined") {
+        CairnTodaySessionRepeat.showSetUndo(card, result, deps, (setId) => {
+          const del = deps.root.querySelector<HTMLElement>(`[data-del="${setId}"]`);
+          if (del) void deleteSet(del, deps);
+        });
+      }
       CairnTodaySetNotes.delivered(card, result, deps.toast);
     });
   }

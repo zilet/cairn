@@ -51,16 +51,29 @@
     </section>`;
   }
 
+  /** Keep moved/covered run status consistent with Today and the shape columns. */
+  function consistentGlances(
+    glances: ReadonlyArray<ClientDayGlance>,
+    days: ReadonlyArray<ClientWeekShapeDay>,
+  ): ClientDayGlance[] {
+    return glances.map((g, i) => {
+      const day = days.find((d) => d.date && d.date === g.date) ?? (days[i]?.date === g.date ? days[i] : undefined);
+      if (!day || !g.run || day.stones.includes("endurance")) return g;
+      return { ...g, run: null };
+    });
+  }
+
   /** The days as rows (the day view's row variant: Program's words), folded under the shape. */
-  function rowsHtml(glances: ReadonlyArray<ClientDayGlance>): string {
+  function rowsHtml(glances: ReadonlyArray<ClientDayGlance>, days: ReadonlyArray<ClientWeekShapeDay>): string {
     if (!glances.length || typeof CairnDayGlanceView === "undefined") return "";
+    const rows = consistentGlances(glances, days);
     return `<details class="hwk-days"><summary class="linkbtn-quiet hwk-days-sum">Day by day</summary>
-      <ol class="pahead-days hwk-days-list" aria-label="This week, day by day">${glances.map((g) => CairnDayGlanceView.rowHtml(g)).join("")}</ol>
+      <ol class="pahead-days hwk-days-list" aria-label="This week, day by day">${rows.map((g) => CairnDayGlanceView.rowHtml(g)).join("")}</ol>
     </details>`;
   }
 
   function shapeHtml(model: ClientWeekLanding, selected: string | null): string {
-    const shape = CairnWeekStrip.shapeHtml(model.days, { selected, controls: PEEK_ID });
+    const shape = CairnWeekStrip.shapeHtml(model.days, { selected, controls: PEEK_ID, glances: model.glances });
     if (!shape)
       return `<p class="hwk-empty">Nothing planned this week yet. A lifting plan in Train or run days in chat fill it in.</p>`;
     const open = !!selected;
@@ -71,7 +84,7 @@
       <div class="hwk-fold${open ? " is-open" : ""}" id="${PEEK_ID}" data-hwk-fold${open ? "" : " inert"} role="region" aria-label="The day opened"><div class="hwk-fold-in" data-hwk-peek></div></div>
       ${summary}
       ${model.layout_note ? `<p class="hwk-note">${escHtml(model.layout_note)}</p>` : ""}
-      ${rowsHtml(model.glances)}`;
+      ${rowsHtml(model.glances, model.days)}`;
   }
 
   /** True when the landing draws the trail (a journey with a dated mark, and the view loaded). */

@@ -2039,3 +2039,49 @@ test("your road: a long walked part keeps room ahead, and its week steps never c
   assert.equal(road.querySelector(".hjour-sum-k").textContent, "Five and a half months since Jun 6");
   assertClean(road, "a long road");
 });
+
+test("the shape distinguishes planned vs completed by shape/stroke/tick on two-activity days and keeps moved runs consistent with Today", () => {
+  const win = load();
+  const read = weekRead();
+  // Thursday's Easy run was moved earlier and covered on Tuesday; Tuesday has Push (open) + Easy run (completed).
+  read.days[3] = chip("2026-10-08", "Thu", "upcoming", {
+    lift: "Pull",
+    dose: "moderate",
+    run: { ...runOf("easy", "Easy run", "completed", 6, words(read.units).easy), covered: true },
+  });
+  const host = landing(win, read);
+  const cols = host.querySelectorAll("button.wkshape-day");
+
+  // Monday (done): solid fill + tick + data-seg-status="done".
+  const monSeg = cols[0].querySelector(".wkshape-seg");
+  assert.equal(monSeg.getAttribute("data-seg-status"), "done");
+  assert.ok(cols[0].querySelector(".wkshape-tick"));
+  assert.match(monSeg.innerHTML, /fill="var\(--c\)"/);
+
+  // Tuesday (two-activity day: Push open + Easy run completed): partial tick + per-segment stroke vs fill.
+  const tueSegs = cols[1].querySelectorAll(".wkshape-seg");
+  assert.equal(tueSegs.length, 2);
+  assert.equal(tueSegs[0].getAttribute("data-seg-status"), "planned");
+  assert.equal(tueSegs[1].getAttribute("data-seg-status"), "done");
+  assert.ok(tueSegs[1].classList.contains("is-done"));
+  assert.match(tueSegs[0].innerHTML, /stroke-dasharray=/);
+  assert.match(tueSegs[1].innerHTML, /fill="var\(--c\)"/);
+  assert.ok(cols[1].classList.contains("is-partial"));
+  assert.ok(cols[1].querySelector(".wkshape-tick.is-partial"));
+  assert.match(cols[1].getAttribute("aria-label"), /Easy run done/);
+  assert.match(cols[1].getAttribute("aria-label"), /Push planned/);
+
+  // Sunday (upcoming key run): hollow outline stroke, no tick.
+  const sunSeg = cols[6].querySelector(".wkshape-seg");
+  assert.equal(sunSeg.getAttribute("data-seg-status"), "key");
+  assert.match(sunSeg.innerHTML, /fill="none"/);
+  assert.equal(cols[6].querySelector(".wkshape-tick"), null);
+
+  // Thursday (covered run moved earlier): shape drops endurance stone AND day-by-day row stays consistent (no duplicate done run).
+  const thuSegs = cols[3].querySelectorAll(".wkshape-seg");
+  assert.equal(thuSegs.length, 1);
+  assert.ok(thuSegs[0].classList.contains("stone-strength"));
+  const thuRow = host.querySelector('.hwk-days [data-open-day="2026-10-08"]');
+  assert.ok(thuRow);
+  assert.doesNotMatch(thuRow.textContent, /Easy run/);
+});

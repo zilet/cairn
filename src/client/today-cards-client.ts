@@ -305,27 +305,21 @@ function exerciseCardHtml(
     (offPlan || addedMid) && !done
       ? `<button class="ex-skip ex-remove" ${removeAttr} title="Remove" aria-label="Remove ${escAttr(exercise)}">✕</button>`
       : "";
-  // The quiet "Last time: …" target line, only before anything's logged today for
-  // this exercise — mirrors loadLastSets' own not-yet-logged scoping (today-plan-
-  // session-data-client.ts). wireLastSetLine (today-session-set-model.ts) upgrades
-  // it live to "That beats last time" once the athlete's typed set out-scores it.
-  const lastSetLine = !done
-    ? CairnTodayPlanSurface.lastSetLineHtml(lastSet, {
-        escapeHtml: escHtml,
-        lastSetLineText: (ls) =>
-          CairnTodaySessionSetModel.lastSetLineText(ls, { fmtDur }, { perSide: input.per_side }),
-      })
-    : "";
-  // There is deliberately NO per-card pain widget. An exercise card asks the athlete
-  // to train, not to fill in a symptom form between sets; anything they want to say
-  // about how it felt goes in the session note, and the extraction lane reads it.
-  // ONE authoritative dose per card. When the header already carries today's load
-  // (or timed dose) — the composition target, already eased for this session — the
-  // standing progression verdict becomes explanation only. It follows the header
-  // exactly, so a re-grounding verdict (no header load, see above) keeps its full
-  // line and leads with the grounded number. Anything the server grounded (that
-  // header, the rx suggestion, or a real last set) also retires a fossilized
-  // "start light" note.
+  // Keep Previous + one-tap Repeat visible on sets 2+ too (not vanishing after set 1).
+  const lastSetLine =
+    typeof CairnTodaySessionRepeat !== "undefined"
+      ? CairnTodaySessionRepeat.previousLineHtml(exercise, lastSet, loggedSets, {
+          escapeHtml: escHtml,
+          escapeAttr: escAttr,
+          lastSetLineText: (ls, opts) =>
+            CairnTodaySessionSetModel.lastSetLineText(ls, { fmtDur }, { perSide: input.per_side, ...opts }),
+        })
+      : CairnTodayPlanSurface.lastSetLineHtml(lastSet, {
+          escapeHtml: escHtml,
+          lastSetLineText: (ls) => CairnTodaySessionSetModel.lastSetLineText(ls, { fmtDur }, { perSide: input.per_side }),
+        });
+  // There is no per-card pain widget; pain goes in the session note.
+  // ONE authoritative dose per card: composition target leads when present.
   const headlineDose = !offPlan && (timed ? item.target_seconds != null : showTargetLoad);
   const rxSuggested = todayRecord(todayRecord(rx).suggested);
   const lastSetRecord = todayRecord(lastSet);
