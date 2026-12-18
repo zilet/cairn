@@ -4730,6 +4730,7 @@ export interface ClientApiResponses {
   "/api/insights/generate": ClientInsightGenerateResponse | ClientAgentJobEnvelope;
   "/api/health-docs": ClientHealthDocument[];
   "/api/health-docs/arrival": import("./health-records.js").ClientHealthResultArrival | null;
+  "/api/health-docs/dexa-compare": import("./health-records.js").ClientDexaCompareRead;
   "/api/health-docs/draws": ClientLabDraw[];
   "/api/health-docs/imaging": ClientHealthDocument;
   "/api/health-docs/imaging/dicom-imports": ClientDicomImportJob;
@@ -4834,7 +4835,11 @@ type ClientApiResponseForCleanPath<Path extends string> = `/api${Path}` extends 
                                                     ? { ok: true; directive: ClientDirective }
                                                     : Path extends `/insights/${string}`
                                                       ? ClientInsight
-                                                      : Path extends `/health-docs/${string}/reanalyze`
+                                                      : Path extends `/health-docs/${string}/arrival/dismiss`
+                                                        ? { ok: true; document_id: number; dismissed_at: string }
+                                                        : Path extends `/health-docs/${string}/link-note`
+                                                          ? { ok: true; study_doc_id: number; note_doc_id: number; relation: string }
+                                                          : Path extends `/health-docs/${string}/reanalyze`
                                                         ? ClientHealthDocument
                                                         : Path extends `/health-docs/imaging/dicom-imports/${string}`
                                                           ? ClientDicomImportJob

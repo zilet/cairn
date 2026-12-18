@@ -14,6 +14,8 @@ import {
 import { asText, type McpToolRegistrar } from "./shared.js";
 import { queueMcpAgentJob } from "./background.js";
 import { labDraws } from "../../repo/lab-draws.js";
+import { compareDexaScans } from "../../domain/health/dexa-compare.js";
+import { linkHealthDocumentNote } from "../../domain/health/result-arrival.js";
 
 export function registerHealthRecordTools(server: McpToolRegistrar) {
   server.tool(
@@ -113,4 +115,25 @@ export function registerHealthRecordTools(server: McpToolRegistrar) {
     }
     return asText(result);
   });
+
+  server.tool(
+    "link_health_document_note",
+    "Link a clinician reading or visit note document to an imaging study so the study's 3-layer arrival/follow-up read surfaces the clinician note alongside the radiology report. Mirrors POST /api/health-docs/:id/link-note.",
+    {
+      study_doc_id: z.number().int().positive().describe("id of the imaging study health document"),
+      note_doc_id: z.number().int().positive().describe("id of the visit note / after-visit summary / clinician reading document"),
+      relation: z.string().optional().describe("link relation label (default 'clinician_reading')"),
+    },
+    async ({ study_doc_id, note_doc_id, relation }) =>
+      asText(linkHealthDocumentNote(study_doc_id, note_doc_id, relation ?? "clinician_reading"))
+  );
+
+  server.tool(
+    "get_dexa_compare",
+    "Compare the latest DEXA scan (or a specific document_id) against the previous DEXA scan by date across total/regional fat, lean mass, visceral fat, and BMD/T-score deltas. Read-only; mirrors GET /api/health-docs/dexa-compare.",
+    {
+      document_id: z.number().int().positive().optional().describe("optional DEXA document id to compare against its prior scan"),
+    },
+    async ({ document_id }) => asText(compareDexaScans(document_id ?? null))
+  );
 }

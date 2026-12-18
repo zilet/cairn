@@ -251,6 +251,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/stone-detail-controller.ts", output: "public/js/stone-detail-controller.js" },
   { source: "src/client/you-data-client.ts", output: "public/js/you-data-client.js" },
   { source: "src/client/you-data-controller.ts", output: "public/js/you-data-controller.js" },
+  { source: "src/client/health-arrival-client.ts", output: "public/js/health-arrival-client.js" },
   { source: "src/client/you-screen.ts", output: "public/js/you-screen.js" },
   { source: "src/client/body-metrics-client.ts", output: "public/js/body-metrics-client.js" },
   { source: "src/client/health-fan-in-client.ts", output: "public/js/health-fan-in-client.js" },
@@ -662,6 +663,7 @@ export const BUNDLES = [
       // write-invalidation snapshot, whose localStorage copy a write must clear even
       // before the lazy train bundle has loaded.
       "public/js/progress-overview-snapshot-client.js",
+      "public/js/health-arrival-client.js",
       "public/js/03-today.js",
       // v2 wave 5: the You landing, the cairn-stack and the stone detail. EAGER on
       // purpose: You paints as fast as Today and never waits on me-health.

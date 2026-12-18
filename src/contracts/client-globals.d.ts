@@ -2382,6 +2382,16 @@ declare global {
   declare function highlightHome(tab?: unknown): ClientHomeName;
   // The You and Horizon homes' landing renderers (you-screen.ts, horizon-screen.ts).
   declare function renderYou(): unknown;
+  declare function mountHealthArrival(host: HTMLElement, today: boolean, documentId?: number): Promise<void>;
+  declare function healthArrivalHtml(
+    r: import("./health-records.js").ClientHealthResultArrival,
+    today: boolean,
+    inRecord?: boolean
+  ): string;
+  declare function dexaCompareHtml(
+    dexa: import("./health-records.js").ClientDexaCompareRead | null | undefined,
+    opts?: { heading?: string }
+  ): string;
   declare function renderHorizon(): unknown;
   declare function syncRouteFromState(mode?: "push" | "replace"): void;
   declare function todaySkeleton(): string;

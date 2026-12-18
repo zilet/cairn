@@ -1223,7 +1223,17 @@ CREATE TABLE IF NOT EXISTS health_documents (
 -- The first completed read (UTC). Retries keep the same arrival.
 CREATE TABLE IF NOT EXISTS health_document_arrivals (
   document_id INTEGER PRIMARY KEY REFERENCES health_documents(id) ON DELETE CASCADE,
-  processed_at TEXT NOT NULL DEFAULT (datetime('now'))
+  processed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  dismissed_at TEXT
+);
+
+-- Clinician reading / visit notes explicitly linked to an imaging study (Layer 2).
+CREATE TABLE IF NOT EXISTS health_document_links (
+  study_doc_id INTEGER NOT NULL REFERENCES health_documents(id) ON DELETE CASCADE,
+  note_doc_id INTEGER NOT NULL REFERENCES health_documents(id) ON DELETE CASCADE,
+  relation TEXT NOT NULL DEFAULT 'clinician_reading',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (study_doc_id, note_doc_id)
 );
 
 -- A first-class imaging study is one health_documents row (kind = 'imaging').

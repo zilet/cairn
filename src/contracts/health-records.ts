@@ -349,19 +349,69 @@ export interface ClientHealthReportJson {
   disclaimer: string;
 }
 
+export interface ClientDexaMetricDelta {
+  key: string;
+  label: string;
+  category: "total" | "regional_fat" | "lean" | "visceral" | "bone";
+  current: number;
+  previous: number | null;
+  delta: number | null;
+  unit: string;
+  currentText: string;
+  previousText: string | null;
+  deltaText: string | null;
+  direction: "up" | "down" | "steady" | null;
+}
+
+export interface ClientDexaScanSummary {
+  id: number;
+  date: string | null;
+  label: string;
+}
+
+export interface ClientDexaCompareRead {
+  available: boolean;
+  latest: ClientDexaScanSummary | null;
+  previous: ClientDexaScanSummary | null;
+  days_between: number | null;
+  headline: string | null;
+  deltas: ClientDexaMetricDelta[];
+  notes: string[];
+}
+
 export interface ClientHealthResultArrival {
   id: number;
+  kind: string;
   date: string | null;
   title: string;
   summary: string;
   imaging: boolean;
   confirmed: boolean;
-  previousStudy: { id: number; date: string } | null;
-  clinicianNote: { id: number; text: string } | null;
+  impression: string | null;
+  findings: string | null;
+  measurements: Array<{
+    name: string;
+    value: number | null;
+    value_text: string | null;
+    unit: string | null;
+    qualifier: string | null;
+  }>;
+  previousStudy: { id: number; date: string; summary: string | null } | null;
+  clinicianNote: { id: number; date: string | null; kind: string; text: string } | null;
   comparison: string;
   changes: Array<{ key: string; name: string; current: string; previous: string | null; previousDate: string | null; flagged: boolean }>;
+  changedCount: number;
+  previousDate: string | null;
   more: number;
-  guides: string[];
+  guides: Array<{ id: number; domain: string; marker: string | null; text: string }>;
+  recommendations: Array<{
+    id: string | null;
+    text: string;
+    timeframe: string | null;
+    action: string | null;
+    status: string;
+  }>;
+  dexaCompare: ClientDexaCompareRead | null;
   question: string | null;
   recheck: string | null;
 }

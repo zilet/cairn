@@ -35,7 +35,12 @@ import { UPLOADS_DIR, safeUploadPath } from "../uploadPaths.js";
 import { extForMime, isAcceptedMime, isInlineMime } from "../uploadMime.js";
 import { streamEnrichRow } from "./enrich-stream.js";
 import { backgroundOp } from "./background-op.js";
-import { healthResultArrival } from "../domain/health/result-arrival.js";
+import { compareDexaScans } from "../domain/health/dexa-compare.js";
+import {
+  dismissHealthResultArrival,
+  healthResultArrival,
+  linkHealthDocumentNote,
+} from "../domain/health/result-arrival.js";
 import { labDraws } from "../repo/lab-draws.js";
 import {
   createDicomImportJobFromStaged,
@@ -248,11 +253,44 @@ healthDocsRouter.get("/draws", (req, res) =>
   res.json(labDraws({ limit: req.query.limit != null ? Number(req.query.limit) || undefined : undefined }))
 );
 
+// The latest processed health-document arrival (or a specific ?document=<id>), with
+// marker deltas, 3-layer imaging context, DEXA comparison, and follow-up links.
+// ?today=1 returns today's un-dismissed arrival only.
 healthDocsRouter.get("/arrival", (req, res) => {
   privateNoStore(res);
   const id = req.query.document == null ? null : Number(req.query.document);
   if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) return res.status(400).json({ error: "invalid document" });
   res.json(healthResultArrival(req.query.today === "1", id));
+});
+
+// DEXA-to-DEXA comparison: compares the latest DEXA scan (or ?document=<id>) against
+// the previous DEXA by date across total/regional fat, lean mass, visceral fat, and BMD/T-score deltas.
+healthDocsRouter.get("/dexa-compare", (req, res) => {
+  privateNoStore(res);
+  const id = req.query.document == null ? null : Number(req.query.document);
+  if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) return res.status(400).json({ error: "invalid document" });
+  res.json(compareDexaScans(id));
+});
+
+// Dismiss a result-arrival card on Today across devices without hiding the record from You or Records.
+healthDocsRouter.post("/:id/arrival/dismiss", (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "invalid document" });
+  const dismissed = dismissHealthResultArrival(id);
+  if (!dismissed) return res.status(404).json({ error: "not found" });
+  privateNoStore(res);
+  res.json(dismissed);
+});
+
+// Link a clinician reading or visit note document to an imaging study (Layer 2).
+healthDocsRouter.post("/:id/link-note", (req, res) => {
+  const studyId = Number(req.params.id);
+  const noteId = Number(req.body?.note_doc_id ?? req.body?.note_id);
+  const relation = typeof req.body?.relation === "string" ? req.body.relation : "clinician_reading";
+  const linked = linkHealthDocumentNote(studyId, noteId, relation);
+  if (!linked.ok) return res.status(linked.status).json({ error: linked.error });
+  privateNoStore(res);
+  res.json(linked);
 });
 
 // Single row (poll fallback for watching enrichment_status).

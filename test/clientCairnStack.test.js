@@ -435,9 +435,11 @@ test("the You landing leads with one voice line and the search, then the whole c
   const search = landing.children[0].querySelector(".you-search");
   assert.equal(search.getAttribute("data-you-view"), "stand");
   assert.equal(search.getAttribute("data-you-section"), "markers", "the search opens the searchable markers");
-  assert.equal(landing.children[1].id, "youDataSlot", "Your data is the first section, above the stones");
-  assert.equal(landing.children[2].className, "you-cairn", "the stack follows");
+  assert.equal(landing.children[1].id, "youAttentionSlot", "attention callout sits before the cairn");
+  assert.equal(landing.children[2].className, "you-cairn", "the six stones lead above Your data");
   assert.ok(landing.children[2].querySelector(".cairn-stack"));
+  assert.equal(landing.children[3].id, "youFollowupSlot", "follow-up of own data follows the stones");
+  assert.equal(landing.children[4].id, "youDataSlot", "Your data sits beneath the stones and follow-up");
   assert.equal(win.view.querySelectorAll(".cairn-stack-row").length, 6);
   assert.deepEqual(
     win.view.querySelectorAll(".you-group-h").map((h) => h.textContent),

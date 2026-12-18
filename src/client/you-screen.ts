@@ -1,14 +1,12 @@
 // @ts-check
-// The You home (/app/you, and /app/you/stone?id=<key>): the whole cairn, then Health,
-// About you and Settings.
+// The You home (/app/you, and /app/you/stone?id=<key>): the whole cairn, follow-up
+// on your data, Your data, then Health, About you and Settings.
 //
-// - The landing leads with "Your data" (you-data-*.ts, GET /api/health/data-coverage):
-//   every source Cairn reads about you, how fresh it is, one "+ Add" into Records'
-//   own upload, and at most two gaps that would sharpen the reads. Records and Sources
-//   (Garmin, Apple Health) are reached from its rows, so neither has a row of its own
-//   below. Then the full six-stone cairn-stack (cairn-stack-*.ts) off its own
-//   GET /api/today/stones read, then three quiet groups of rows into the surfaces
-//   that live under You.
+// - Leads with one voice line, obvious search + quick "+ Add" import, and a prominent
+//   source callout only when a connected source needs attention.
+// - Then the full six-stone cairn-stack (#cairnStackSlot) off GET /api/today/stones,
+//   above follow-up of own data (recent arrival, DEXA trend, directive ledger) and
+//   "Your data" (#youDataSlot, GET /api/health/data-coverage), then three quiet groups.
 // - A stone opens its detail (stone-detail-*.ts): its read, then the places that
 //   part of the picture already lives. The decade view is reached from Heart's.
 //
@@ -28,6 +26,7 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
 
 {
   type RouteSection = import("../contracts/client.js").ClientRoute["section"];
+  type DexaCompare = import("../contracts/health-records.js").ClientDexaCompareRead;
 
   const YOU_LANDING_GROUPS: readonly YouLandingGroup[] = [
     {
@@ -102,9 +101,6 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     }
   }
 
-  // ---- stones -------------------------------------------------------------------
-  // The stones read is today's, whatever day Today is showing: You is the whole
-  // picture as it stands now.
   function youHrefFor(target: ClientYouTarget): string | null {
     const routes = typeof routeApi === "function" ? routeApi() : null;
     return routes
@@ -134,9 +130,6 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     activateTab("you");
   }
 
-  // A stone's home is a view the router already knows: route it exactly as a deep
-  // link would (so progress/intake lands on Intake, stand/domain on the domain drill-in),
-  // then open it. Leaving the detail forgets it, so the You tab reopens the landing.
   function openStoneHome(target: ClientYouTarget): void {
     state.youSeg = null;
     state.youStone = null;
@@ -155,10 +148,6 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
   let teardown: (() => void) | null = null;
   let dataTeardown: (() => void) | null = null;
 
-  // ---- Your data ------------------------------------------------------------------
-  // Each source opens the screen it already lives on: Records (on that source's newest
-  // record, the deep link Records already honours), Sources under Settings, Health →
-  // Body, or Train → Measurements. Add hands what was picked to Records' own upload.
   function openRecords(docId: number | null, add: ClientAppState["pendingRecordsAdd"] = null): void {
     state.standSeg = "records";
     state.standDomain = null;
@@ -196,9 +185,6 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
   }
 
   function renderStoneDetail(stone: string): void {
-    // One page header, as on every You sub-page: the stone's name is the title and
-    // "‹ You" steps back under it (the home's "You" over a "‹ You" read twice). The
-    // title is the detail model's name, so the header and the hero never disagree.
     view.innerHTML = `<div class="you-stone" id="stoneDetailSlot"></div>`;
     const host = view.querySelector("#stoneDetailSlot");
     if (!host) return;
@@ -213,9 +199,6 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     });
   }
 
-  // The header's search button asks the landing to focus its search row. One shot, in
-  // memory, and only good for a few seconds: a request the landing never rendered for
-  // (a failed switch) must not focus the field on some later visit.
   let searchFocusAt = 0;
   function takeSearchFocus(): boolean {
     const fresh = searchFocusAt > 0 && Date.now() - searchFocusAt < 5000;
@@ -223,13 +206,116 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     return fresh;
   }
 
+  async function mountSourceAttention(host: HTMLElement): Promise<void> {
+    if (typeof cachedApi !== "function" || typeof CairnYouData === "undefined") return;
+    try {
+      const read = (await cachedApi(CairnYouData.PATH, { key: CairnYouData.KEY })) as ClientDataCoverageRead | null;
+      if (!host.isConnected) return;
+      const quiet = (read?.rows || []).filter((r) => r && r.quiet);
+      if (!quiet.length) {
+        host.replaceChildren();
+        return;
+      }
+      host.innerHTML = quiet
+        .map(
+          (row) => `<div class="you-attention-card" role="status">
+          <div class="you-attention-copy">
+            <strong>${escHtml(row.label)} needs attention</strong>
+            <span>${escHtml(row.holds)}${row.date_words ? ` · last updated ${escHtml(row.date_words)}` : ""}</span>
+          </div>
+          <button type="button" class="linkbtn" data-you-attention="${escAttr(row.key)}">Check source</button>
+        </div>`
+        )
+        .join("");
+      host.querySelectorAll<HTMLButtonElement>("[data-you-attention]").forEach((btn) => {
+        btn.onclick = () => {
+          const match = quiet.find((r) => r.key === btn.dataset.youAttention);
+          if (match) openDataRow(match);
+        };
+      });
+    } catch {
+      /* optional callout; Your data handles offline state */
+    }
+  }
+
+  async function mountDexaFollowup(host: HTMLElement, resultSlot: HTMLElement | null): Promise<void> {
+    if (typeof api !== "function" || typeof dexaCompareHtml !== "function") return;
+    try {
+      const dexa = (await api("/health-docs/dexa-compare")) as DexaCompare | null;
+      if (!host.isConnected || !dexa?.available || !dexa.previous || !dexa.latest) return;
+      if (resultSlot?.querySelector(`[aria-labelledby="healthResultTitle-${dexa.latest.id}"]`)) {
+        host.replaceChildren();
+        return;
+      }
+      host.innerHTML = `<article class="health-arrival you-dexa-card">
+        ${dexaCompareHtml(dexa, { heading: "Body composition trend" })}
+        <div class="health-arrival-actions">
+          <button type="button" class="linkbtn" data-you-dexa-body>Body composition</button>
+          <button type="button" class="linkbtn" data-you-dexa-doc="${escAttr(dexa.latest.id)}">Open scan</button>
+        </div>
+      </article>`;
+      host.querySelector<HTMLButtonElement>("[data-you-dexa-body]")?.addEventListener("click", () => {
+        openYouRow("stand", "body");
+      });
+      host.querySelector<HTMLButtonElement>("[data-you-dexa-doc]")?.addEventListener("click", (e) => {
+        const id = Number((e.currentTarget as HTMLButtonElement).dataset.youDexaDoc);
+        openRecords(Number.isSafeInteger(id) ? id : null);
+      });
+    } catch {
+      /* optional follow-up card */
+    }
+  }
+
+  async function mountDirectiveFollowup(host: HTMLElement): Promise<void> {
+    if (typeof api !== "function") return;
+    try {
+      const res = (await api("/directives")) as { directives?: Array<Record<string, unknown>> } | null;
+      if (!host.isConnected) return;
+      const active = (res?.directives || []).filter((d) => !d.status || d.status === "active");
+      if (!active.length) {
+        host.replaceChildren();
+        return;
+      }
+      const items = active
+        .slice(0, 3)
+        .map(
+          (d) =>
+            `<li><strong>${escHtml(String(d.domain || "watch"))}</strong> ${escHtml(String(d.directive || ""))}</li>`
+        )
+        .join("");
+      const extra = active.length > 3 ? `<p class="health-arrival-more">+ ${active.length - 3} more active</p>` : "";
+      host.innerHTML = `<article class="health-arrival you-directives-card">
+        <div class="lbl">Active guidance</div>
+        <ul>${items}</ul>
+        ${extra}
+        <div class="health-arrival-actions">
+          <button type="button" class="linkbtn" data-you-directives>Directive ledger</button>
+        </div>
+      </article>`;
+      host.querySelector<HTMLButtonElement>("[data-you-directives]")?.addEventListener("click", () => {
+        openYouRow("stand", "connections");
+      });
+    } catch {
+      /* optional ledger summary */
+    }
+  }
+
   function renderLanding(): void {
     view.innerHTML = `<div class="you-landing">
       <div class="you-lede reveal"><p class="voice voice-sm you-voice">Six parts of you, read together.</p>
-        <button class="you-search" type="button" data-you-view="stand" data-you-section="markers"><span class="you-search-glyph" aria-hidden="true"></span>Search markers, records, notes…</button></div>
-      <div id="youResultSlot"></div>
-      <section class="you-data reveal" id="youDataSlot" aria-labelledby="youDataH"></section>
+        <div class="you-lede-bar">
+          <button class="you-search" type="button" data-you-view="stand" data-you-section="markers"><span class="you-search-glyph" aria-hidden="true"></span>Search markers, records, notes…</button>
+          <button class="you-data-add you-quick-add" type="button" data-you-quick-add aria-haspopup="dialog"><span aria-hidden="true">+</span> Add</button>
+        </div>
+      </div>
+      <div class="you-attention" id="youAttentionSlot"></div>
       <div class="you-cairn" id="cairnStackSlot"></div>
+      <section class="you-followup reveal" id="youFollowupSlot" aria-label="Follow-up on your data">
+        <div id="youResultSlot"></div>
+        <div id="youDexaSlot"></div>
+        <div id="youDirectiveSlot"></div>
+      </section>
+      <section class="you-data reveal" id="youDataSlot" aria-labelledby="youDataH"></section>
       ${youLandingHtml()}
     </div>`;
     view
@@ -239,15 +325,29 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
           openYouRow(button.dataset.youView || "", button.dataset.youSection || "")
         )
       );
+    view.querySelector<HTMLButtonElement>("[data-you-quick-add]")?.addEventListener("click", () => {
+      if (typeof CairnYouDataController !== "undefined") CairnYouDataController.openAddSheet(dataDeps());
+      else openRecords(null, {});
+    });
     if (takeSearchFocus()) view.querySelector<HTMLElement>(".you-search")?.focus({ preventScroll: true });
+
+    const attentionSlot = view.querySelector<HTMLElement>("#youAttentionSlot");
+    if (attentionSlot) void mountSourceAttention(attentionSlot);
+
+    const slot = view.querySelector("#cairnStackSlot");
+    if (slot) teardown = CairnStackController.mount(slot, { ...readDeps(), openStone });
+
     const resultSlot = view.querySelector<HTMLElement>("#youResultSlot");
-    if (resultSlot) mountHealthArrival(resultSlot, false);
+    if (resultSlot && typeof mountHealthArrival === "function") void mountHealthArrival(resultSlot, false);
+    const dexaSlot = view.querySelector<HTMLElement>("#youDexaSlot");
+    if (dexaSlot) void mountDexaFollowup(dexaSlot, resultSlot);
+    const directiveSlot = view.querySelector<HTMLElement>("#youDirectiveSlot");
+    if (directiveSlot) void mountDirectiveFollowup(directiveSlot);
+
     const dataSlot = view.querySelector("#youDataSlot");
     if (dataSlot && typeof CairnYouDataController !== "undefined") {
       dataTeardown = CairnYouDataController.mount(dataSlot, dataDeps());
     }
-    const slot = view.querySelector("#cairnStackSlot");
-    if (slot) teardown = CairnStackController.mount(slot, { ...readDeps(), openStone });
   }
 
   function renderYou(): void {
@@ -261,8 +361,6 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
       renderStoneDetail(stone);
       return;
     }
-    // An unknown stone (a stale or hand-typed ?id=) is the landing, and the URL
-    // says so without a new history entry.
     if (state.youSeg || state.youStone) {
       state.youSeg = null;
       state.youStone = null;
@@ -271,8 +369,6 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     renderLanding();
   }
 
-  // Any tab-bar tap forgets the open stone, so the You tab (or a later '‹ You') opens
-  // the landing. The capture listener runs before the shell's own tab handler.
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener(
       "click",
@@ -296,70 +392,4 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
       },
     },
   });
-}
-
-// Today shows a processed result on the person's local day. You can always
-// reopen the same read, including when the Today card was dismissed on this device.
-async function mountHealthArrival(host: HTMLElement, today: boolean, documentId?: number): Promise<void> {
-  try {
-    const result = await api(documentId ? `/health-docs/arrival?document=${documentId}` : today ? "/health-docs/arrival?today=1" : "/health-docs/arrival");
-    if (!host.isConnected) return;
-    if (!result?.id) {
-      if (documentId) host.textContent = "A comparison is available once this record has been read.";
-      return;
-    }
-    const key = "cairn-result-dismissed";
-    if (today) {
-      try { if (localStorage.getItem(key) === String(result.id)) return; } catch { /* private browsing */ }
-    }
-    host.innerHTML = healthArrivalHtml(result, today, !!documentId);
-    host.querySelectorAll<HTMLButtonElement>("[data-result-record]").forEach(button => {
-      button.onclick = () => {
-        state.pendingHealthDocId = button.dataset.resultRecord;
-        state.standDomain = null;
-        state.standSeg = "records";
-        activateTab("stand");
-      };
-    });
-    host.querySelectorAll<HTMLButtonElement>("[data-result-section]").forEach(button => {
-      button.onclick = () => {
-        state.standDomain = null;
-        state.standSeg = button.dataset.resultSection as ClientStandSection;
-        activateTab("stand");
-      };
-    });
-    const dismiss = host.querySelector<HTMLButtonElement>("[data-result-dismiss]");
-    if (dismiss) dismiss.onclick = () => {
-      try { localStorage.setItem(key, String(result.id)); } catch { /* current visit only */ }
-      host.replaceChildren();
-    };
-  } catch {
-    if (documentId && host.isConnected) host.textContent = "Couldn’t load this comparison. Close it and open it again to retry.";
-  }
-}
-
-function healthArrivalHtml(r: import("../contracts/health-records.js").ClientHealthResultArrival, today: boolean, inRecord = false): string {
-  const record = (id: number, text: string) => `<button type="button" class="linkbtn" data-result-record="${escAttr(id)}">${escHtml(text)}</button>`;
-  const section = (target: string, text: string) => `<button type="button" class="linkbtn" data-result-section="${escAttr(target)}">${escHtml(text)}</button>`;
-  const row = (label: string, line: string) => line ? `<p><strong>${escHtml(label)}</strong> ${escHtml(line)}</p>` : "";
-  return `<article class="health-arrival" aria-labelledby="healthResultTitle-${escAttr(r.id)}">
-    <div class="lbl">${today ? "New result" : inRecord ? "Your result" : "Latest result"}</div>
-    <h2 id="healthResultTitle-${escAttr(r.id)}">${escHtml(r.title)}${r.date ? ` · ${escHtml(absDate(r.date))}` : ""}</h2>
-    ${r.summary ? row(r.imaging ? "Radiology report" : "", r.summary) : ""}
-    ${r.changes.length ? `<ul>${r.changes.slice(0,2).map(m => `<li><strong>${escHtml(m.name)}</strong> ${escHtml(m.current)} <span>${m.previous && m.previousDate ? `Previously ${escHtml(m.previous)} on ${escHtml(absDate(m.previousDate))}` : "First comparable reading"}</span></li>`).join("")}</ul>` : ""}
-    <details${inRecord ? " open" : ""}><summary>Follow up on this result</summary>
-      ${r.changes.slice(2).map(m => row(m.name, m.current + (m.previous && m.previousDate ? " · Previously " + m.previous + " on " + absDate(m.previousDate) : " · First comparable reading"))).join("")}
-      ${r.changes.length ? section("markers","All marker trends") : ""}
-      ${row("Comparison in the report", r.comparison)}
-      ${r.previousStudy ? record(r.previousStudy.id,"Open previous study · " + absDate(r.previousStudy.date)) : ""}
-      ${r.clinicianNote ? row("Linked clinician note", r.clinicianNote.text) + record(r.clinicianNote.id,"Read clinician note") : ""}
-      ${r.imaging && !r.confirmed ? row("In Cairn", "Check the extracted details against your report before using them in coaching.") : r.guides.map(g => row("Current guidance",g)).join("")}
-      ${r.guides.length ? section("connections","See connected guidance") : ""}
-      ${r.question || r.recheck ? '<h3>Visit preparation across your records</h3>' : ""}
-      ${row("Question",r.question || "")}${row("Next check", r.recheck || "")}
-      ${section("share","Questions & doctor packet")} ${section("checkup","Checkup")}
-    </details>
-    <div class="health-arrival-actions">${inRecord ? "" : record(r.id, r.imaging && !r.confirmed ? "Review report" : "Open record")}
-    ${today ? '<button class="linkbtn" data-result-dismiss type="button">Dismiss</button>' : ""}</div>
-  </article>`;
 }
