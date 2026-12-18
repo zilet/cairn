@@ -2,9 +2,9 @@
   "note": "Ratchet for scripts/check-client-style.mjs. Numbers may only go down; run it with --update after one does.",
   "totals": {
     "hex": 210,
-    "style": 328,
-    "over400": 25,
-    "over600": 11
+    "style": 327,
+    "over400": 24,
+    "over600": 10
   },
   "files": {
     "src/client/agent-login-session-client.ts": {
@@ -49,7 +49,7 @@
       "lines": 663
     },
     "src/client/health-docs-client.ts": {
-      "style": 7
+      "style": 6
     },
     "src/client/health-learned-client.ts": {
       "style": 6
@@ -148,7 +148,7 @@
       "style": 13
     },
     "src/client/settings-screen.ts": {
-      "lines": 438,
+      "lines": 437,
       "style": 1
     },
     "src/client/settings-surface-client.ts": {
@@ -166,7 +166,7 @@
       "style": 1
     },
     "src/client/today-brief-client.ts": {
-      "lines": 718
+      "lines": 710
     },
     "src/client/today-brief-controller.ts": {
       "lines": 410
@@ -179,10 +179,10 @@
       "style": 1
     },
     "src/client/today-screen.ts": {
-      "lines": 1640
+      "lines": 1635
     },
     "src/client/today-session-set-actions.ts": {
-      "lines": 671
+      "lines": 586
     },
     "src/client/today-session-status-client.ts": {
       "lines": 573

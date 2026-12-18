@@ -274,7 +274,7 @@ test("correcting grams in the sheet: the hero follows at once, one PUT, then the
     "the bars reprint from the saved totals"
   );
   assert.equal(entry.querySelector(".fn-macros").textContent, "700 kcal", "the log card reprints");
-  assert.deepEqual([...harness.invalidated], ["progress:energy", "progress:intake"]);
+  assert.deepEqual([...harness.invalidated], ["food:day:", "progress:energy", "progress:intake"]);
   assert.equal(harness.toasts.length, 0);
 });
 

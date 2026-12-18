@@ -12,7 +12,7 @@ The OAuth 2.1 doors an AI app signs in through for `/mcp` (`/.well-known/oauth-*
 [OPERATIONS.md](OPERATIONS.md) "Connect an AI app (MCP)".
 See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 
-**428 routes** across 140 groups.
+**432 routes** across 140 groups.
 
 ## `/activities`
 
@@ -460,6 +460,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | DELETE | `/api/health-docs/:id` |  |
 | GET | `/api/health-docs/:id` | Single row (poll fallback for watching enrichment_status). |
 | PUT | `/api/health-docs/:id` |  |
+| POST | `/api/health-docs/:id/arrival/dismiss` | Dismiss a result-arrival card on Today across devices without hiding the record from You or Records. |
 | POST | `/api/health-docs/:id/confirm` | Confirm a pending_confirm lab paste — the chat propose→apply gate for a bulk panel. When a transcriber is reachable it flips the draft into the completeness-first, Claude-first health ingest (the same path the paste box uses); otherwise it commits the chat agent's inline markers directly. Nothing writes to Health until this fires. |
 | GET | `/api/health-docs/:id/dicom/instances/:instanceId/file` |  |
 | GET | `/api/health-docs/:id/dicom/instances/:instanceId/frames/:frame` |  |
@@ -471,10 +472,12 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | POST | `/api/health-docs/:id/imaging-files` |  |
 | GET | `/api/health-docs/:id/imaging-files/:fileId` |  |
 | PUT | `/api/health-docs/:id/imaging-recommendations/:recommendationId/status` |  |
+| POST | `/api/health-docs/:id/link-note` | Link a clinician reading or visit note document to an imaging study (Layer 2). |
 | POST | `/api/health-docs/:id/reanalyze` | Re-run the agentic scan over a document's original file. |
 | GET | `/api/health-docs/:id/stream` | Live enrichment status for one health document (Server-Sent Events) — the SSE-first path the PWA uses instead of polling; snapshot then transitions, close on terminal. getHealthDocument returns the PUBLIC shape (never the raw file_path). EventSource can't set headers, so the PWA reaches this with ?token=. |
-| GET | `/api/health-docs/arrival` |  |
+| GET | `/api/health-docs/arrival` | The latest processed health-document arrival (or a specific ?document=<id>), with marker deltas, 3-layer imaging context, DEXA comparison, and follow-up links. ?today=1 returns today's un-dismissed arrival only. |
 | POST | `/api/health-docs/dedupe` | One panel per draw date, across the whole record set: fold records that carry the same draw (same date, agreeing readings) into one. A bare call only REPORTS the plan; the fold — which deletes twin records, and the file of an identical second upload — needs an explicit `apply: true`. Ingest runs the same fold scoped to its own upload.  `judge: true` (a dry run only) is the Records screen's check: an agent first judges every unjudged imaging near-twin, which is slow, so it answers with a queued job (`health_dedupe_check`) whose result is the same plan. The apply that follows folds from the remembered verdicts and asks no agent again. |
+| GET | `/api/health-docs/dexa-compare` | DEXA-to-DEXA comparison: compares the latest DEXA scan (or ?document=<id>) against the previous DEXA by date across total/regional fat, lean mass, visceral fat, and BMD/T-score deltas. |
 | GET | `/api/health-docs/draws` | One row per draw (kind + date), newest first: the Season's and the labs lane's list. A draw's upload and the panels split out of it are one draw, never three rows (repo/lab-draws.ts). Registered ahead of /:id. ?limit= caps the rows. |
 | POST | `/api/health-docs/imaging` | Create the durable study shell first; files can then arrive sequentially over separate bounded requests without pretending each page/image is a new record. |
 | POST | `/api/health-docs/imaging/dicom-imports` |  |
@@ -650,7 +653,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | GET | `/api/nutrition/fueling-followup` | Fueling follow-through. After a nutrition-target change applies, Today quietly offers a one-tap "how's fueling feeling?" read on days the athlete logs food, only inside the change's 7-day window. Read-only due-check + recent reads; `due:false` is the calm common answer, returned at status 200 like the other nutrition reads (never a 404). |
 | GET | `/api/nutrition/goal-pace` | Goal-pace series behind the motivational weight-progress chart: the canonical weigh-in points, the recent-trend line (with a short forward projection), and the straight line to the goal. Read-only, null-safe; ?days= clamps to 14–365. `read` is the ONE weight-trend read (weight-trend.ts): the rate, the ask, the on-pace verdict and the sentence every weight surface prints — a chart draws the series, it never re-judges the pace. |
 | GET | `/api/nutrition/intake-band` | The protein anchor and the observed intake band (src/repo/intake-band.ts): where the athlete's weight turned, read ONLY off complete logged days plus the bodyweight response over the same weeks. An observation — never a target, never a maintenance measurement; it bounds energy only and never trims protein. Too few complete days → `status:"too_few_days"`, `band:null`, and the words say so. ?date= overrides today. |
-| GET | `/api/nutrition/meal-context` |  |
+| GET | `/api/nutrition/meal-context` | Composer context for meal logging and amendments: the most recent meal within 3 hours (across midnight), frequent staple ingredients, and food-estimate facts. |
 | GET | `/api/nutrition/progress` | Meaning-first multi-week recorded-intake read. The domain clamps ?days= to 14–90, returns every local calendar day with honest unknowns, names record observation density (not full-day completeness), and conditions every target comparison/advice on the records reflecting most of the day. |
 | POST | `/api/nutrition/target` | THE ATHLETE'S OWN NUMBER: a direct set of the calorie target, effective today, stamped `source: "user"` — the provenance every downstream read (the next check-in's `previous`, the fuel card, the goal math) keys off. Every other way a target moves is Cairn's, so without this the only lever the athlete holds over a drifting number is arguing with the coach about it. The lean-safe kcal/protein floors still run inside setNutritionTarget; a number outside 1200-6000 kcal is a 400 with the reason rather than a silent clamp, because a typed number quietly changed underneath a person is worse than one they were told was refused. Stating a number also SUPERSEDES any automated change still waiting for a food-day boundary (`userSetNutritionTarget`) — the athlete outranks the machine, so nothing lands on top of their choice tomorrow. Body: { target_kcal, protein_g?, carbs_g?, fat_g?, note? }. Returns the saved row. |
 
@@ -844,6 +847,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | GET | `/api/sessions/:id/highlights` | Motivational progress for one session: PRs set, per-exercise comparison to last session, and a small trailing-7-day rollup. Soft read — an unknown session is a normal "no highlights" state, so return 200 + null (the /sessions?date= convention), not 404. Factual, never a score. |
 | PUT | `/api/sessions/:id/notes` | Edit a finished/past session's notes (history correction). |
 | POST | `/api/sessions/:id/reopen` | Reopen a finished session to keep logging (clears finished_at). |
+| GET | `/api/sessions/debrief` | Calm 2-3 line debrief synthesizing a completed run and/or finished strength session on ?date=YYYY-MM-DD. Soft read: returns 200 + null when nothing is logged. |
 | DELETE | `/api/sessions/skip` |  |
 | POST | `/api/sessions/skip` | Mark a planned exercise as intentionally skipped for today (or a passed date). Designed 200 + ok:false when there is no matching open session / plan item. |
 

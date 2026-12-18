@@ -2004,7 +2004,7 @@ test("lastSetLineText formats every weight encoding and appends a humanized date
 
   assert.equal(setModel.lastSetLineText({ weight: 165, reps: 10, date }, deps), "Last time: 165 × 10 · 3 days ago");
   assert.equal(setModel.lastSetLineText({ weight: null, reps: 12, date }, deps), "Last time: 12 reps · 3 days ago");
-  assert.equal(setModel.lastSetLineText({ weight: -30, reps: 8, date }, deps), "Last time: -30 lb assist × 8 · 3 days ago");
+  assert.equal(setModel.lastSetLineText({ weight: -30, reps: 8, date }, deps), "Last time: 30 lb assist × 8 · 3 days ago");
   assert.equal(setModel.lastSetLineText({ duration_sec: 90, date }, deps), "Last time: 90s · 3 days ago");
 });
 

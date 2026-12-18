@@ -116,10 +116,10 @@ test("a pasted 7-item meal renders one row per item, grams as decimal fields, pr
     "weights parse from g / kg; a count leaves the field empty"
   );
   assert.equal(rows[4].querySelector(".meal-card-amount").textContent, "2 eggs", "a count stays visible");
-  assert.equal(host.querySelector(".meal-card-prov").textContent, "Estimated from usual servings · medium confidence");
+  assert.equal(host.querySelector(".meal-card-prov").textContent, "Coach estimate · medium confidence");
   assert.equal(
     rows[0].querySelector(".meal-card-basis").textContent,
-    "read off the label",
+    "package label",
     "a row's own basis shows when it differs"
   );
   assert.equal(rows[1].querySelector(".meal-card-basis"), null);
@@ -186,7 +186,7 @@ test("at rest the card reads: portions in words, a muted kcal, no fields until E
   const edit = host.querySelector("[data-meal-card-edit]");
   assert.equal(edit.getAttribute("type"), "button");
   assert.equal(edit.textContent.trim(), "Edit");
-  assert.equal(host.querySelector(".meal-card-prov").textContent, "Estimated from usual servings · medium confidence");
+  assert.equal(host.querySelector(".meal-card-prov").textContent, "Coach estimate · medium confidence");
   assert.equal(calls.length, 0);
 });
 
@@ -560,7 +560,7 @@ test("a save whose answer reads low confidence repaints the provenance and marks
     return note;
   });
   const { host } = mount(win, pastedNote(), deps);
-  assert.equal(host.querySelector(".meal-card-prov").textContent, "Estimated from usual servings · medium confidence");
+  assert.equal(host.querySelector(".meal-card-prov").textContent, "Coach estimate · medium confidence");
 
   await host.querySelector("[data-meal-card-add]").click();
   const added = host.querySelector('[data-meal-card-row="n1"]');
@@ -576,11 +576,11 @@ test("a save whose answer reads low confidence repaints the provenance and marks
 
   assert.equal(
     host.querySelector(".meal-card-prov").textContent,
-    "Estimated from usual servings · low confidence",
+    "Coach estimate · low confidence",
     "the server's confidence replaces the one the card opened with"
   );
   const row = host.querySelector('[data-meal-card-row="n1"]');
-  assert.equal(row.querySelector(".meal-card-basis").textContent, "as you said · rough estimate");
+  assert.equal(row.querySelector(".meal-card-basis").textContent, "your grams · rough estimate");
   assert.equal(row.querySelector("[data-meal-card-name]"), null, "a saved row's name is text");
   assert.equal(row.querySelector(".meal-card-item").textContent, "Avocado");
   assert.equal(row.classList.contains("is-added"), false);

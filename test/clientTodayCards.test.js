@@ -322,7 +322,8 @@ test("Today exercise card helper renders the quiet last-time line only before an
     {},
     lastSet
   );
-  assert.doesNotMatch(alreadyLogged, /class="ex-lastset"/);
+  assert.match(alreadyLogged, /class="ex-lastset"/);
+  assert.match(alreadyLogged, /Last time: 165 × 10/);
 });
 
 test("Today exercise card helper renders no last-time line without last-set data", () => {
