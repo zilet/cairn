@@ -61,6 +61,9 @@ test("a logged day shows protein then energy against the day's numbers, and one 
   );
   assert.doesNotMatch(win.CairnTodayFuelGlance.html(model), /<hash>/, "the idea's words are escaped");
   assert.doesNotMatch(win.CairnTodayFuelGlance.html(model), /score|%|low\b|behind/i);
+  const fullHtml = win.CairnTodayFuelGlance.html(win.CairnTodayFuelGlance.model(day({ target: { kcal: 2050, protein_g: 170, mode: "cut", day_words: "Training day target." } }), IDEAS));
+  assert.match(fullHtml, /Why 2,050 kcal today\?/);
+  assert.match(fullHtml, /today's number/);
 });
 
 test("nothing logged yet is absent, never empty bars", () => {

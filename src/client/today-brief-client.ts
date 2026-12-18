@@ -563,20 +563,10 @@ type TodayBriefHtmlOptions = {
     const steered = !!activeOverride;
     const overrides = todayBriefVisibleOverrides({ kind, estMinutes, activeOverride });
     let steer = "";
-    if (options.isToday && kind !== "done" && (overrides.length || steered)) {
-      const optBtns = overrides
-        .map(
-          (option) =>
-            `<button class="brief-steer-opt" data-override="${escAttr(option.intent)}">${escHtml(option.label)}</button>`
-        )
-        .join(`<span class="brief-steer-dot" aria-hidden="true">·</span>`);
+    if (options.isToday && kind !== "done" && (overrides.length || steered || !options.nothingToStart)) {
       const reset = steered ? `<button class="brief-steer-reset" data-steerreset>back to today's read</button>` : "";
-      steer = `<details class="brief-adjust"${steered ? " open" : ""}><summary>Adjust today</summary><div class="brief-steer">
-        <span class="brief-steer-lead">${steered ? "Changed your mind?" : "Not quite right?"}</span>
-        <span class="brief-steer-opts">${optBtns}</span>
-        ${reset}
-        ${todayBriefRedirect("ask-session", "Ask for a session", false)}
-      </div></details>`;
+      const lead = steered ? `<span class="brief-steer-lead">Adjusted · ${escHtml(activeOverride)}</span>` : "";
+      steer = `<div class="brief-steer">${lead}<button type="button" class="linkbtn linkbtn-plain brief-adjust-trigger" data-adjust-today>${steered ? "Adjust again" : "Adjust today"}</button>${reset}${todayBriefRedirect("ask-session", "Ask for a session", false)}</div>`;
     }
 
     const morph = options.morph ? " brief-morph" : "";

@@ -2453,6 +2453,62 @@ export interface ClientCardioEffort {
   zones: ClientHrZone[] | null;
 }
 
+export interface ClientRunDebriefComparison {
+  typical_hr: number | null;
+  hr_delta: number | null;
+  hr_bucket: "easy" | "quality" | "recent" | null;
+  sample_count: number;
+  planned_distance: string | null;
+  week_progress: string | null;
+}
+
+export interface ClientRunDebrief {
+  activity_id: number;
+  title: string;
+  sport: string;
+  distance: string | null;
+  duration_min: number | null;
+  pace: string | null;
+  avg_hr: number | null;
+  personal_effort: "easy" | "steady" | "quality" | null;
+  stated_easy: boolean;
+  summary_line: string;
+  comparison_line: string | null;
+  comparison: ClientRunDebriefComparison;
+}
+
+export interface ClientStrengthDebriefHighlight {
+  exercise: string;
+  working_load: string | null;
+  delta_label: string | null;
+  prev_date: string | null;
+  pr_label: string | null;
+}
+
+export interface ClientStrengthDebrief {
+  session_id: number;
+  title: string;
+  sets_count: number;
+  exercises_count: number;
+  duration_min: number | null;
+  tonnage_words: string | null;
+  summary_line: string;
+  highlight_line: string | null;
+  highlights: ClientStrengthDebriefHighlight[];
+}
+
+export interface ClientActivityDebrief {
+  date: ISODateString | string;
+  units: { distance: "km" | "mi"; weight: "lb" | "kg" };
+  headline: string;
+  lines: string[];
+  run: ClientRunDebrief | null;
+  strength: ClientStrengthDebrief | null;
+  remaining_planned: string | null;
+  ask_prompt: string;
+  ask_context: { kind: "today"; label: string; promptContext: string };
+}
+
 export interface ClientEnduranceGoal {
   mode: "race" | "standing";
   event?: string | null;
@@ -4593,6 +4649,7 @@ export interface ClientApiResponses {
   "/api/exercise-guides/attach": ClientExerciseGuideAttachResponse;
   "/api/exercise-guides/detach": ClientExerciseGuideAttachResponse;
   "/api/sessions": ClientTrainingSession[] | ClientTrainingSession | null;
+  "/api/sessions/debrief": ClientActivityDebrief | null;
   "/api/sessions/skip": ClientOkResponse;
   "/api/sets": ClientLoggedSet;
   "/api/last-set": ClientLoggedSet | null;

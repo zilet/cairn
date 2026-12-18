@@ -66,7 +66,8 @@ test("Today Brief renders calm launch and steer controls safely", () => {
   assert.match(html, /recovered &amp; ready/);
   assert.match(html, /data-redirect="start-session"/);
   assert.match(html, /data-redirect="ask-session"/);
-  assert.match(html, /data-override="rough night"/);
+  assert.match(html, /data-adjust-today/);
+  assert.match(html, /Adjust today/);
   // Today's own Brief no longer carries the "Around today" fold: the road ahead is the
   // Coming up rail (the Today redesign). Another date's Brief keeps it.
   assert.doesNotMatch(html, /Next: legs|brief-around/);
@@ -97,7 +98,8 @@ test("Today Brief suppresses irrelevant steer chips and exposes reset when steer
   assert.doesNotMatch(html, /data-override="short on time"/);
   assert.doesNotMatch(html, /data-override="give me an easy day"/);
   assert.match(html, /back to today's read/);
-  assert.match(html, /Changed your mind\?/);
+  assert.match(html, /Adjusted · rough night/);
+  assert.match(html, /Adjust again/);
 });
 
 test("Today Brief shows the forward plan link on train AND done reads (not rest)", () => {
@@ -1064,7 +1066,7 @@ test("a session with logged work says Continue, carries its progress, and names 
     signals: {},
     strength_line: {
       state: "in_progress",
-      title: focus,
+      title: "Lower A",
       text: `${focus} · in progress`,
       caveat: null,
       suggestion: null,
@@ -1083,7 +1085,7 @@ test("a session with logged work says Continue, carries its progress, and names 
       lines: ["Anchor day · Back Squat", focus],
     },
   });
-  assert.match(html, /data-redirect="start-session">Continue session</);
+  assert.match(html, /data-redirect="start-session">Continue Lower A</);
   assert.doesNotMatch(html, /Start session/);
   assert.equal(html.match(/data-redirect="start-session"/g)?.length, 1, "one action, one button");
   // The card's progress rides as one quiet line in the NOW card, with the session's
@@ -1114,13 +1116,13 @@ test("the Brief's start follows the server lift line, and says Start before any 
   // The server line alone (no fold) is enough to say Continue.
   assert.match(
     brief.briefHtml({ ...base, strength_line: line("in_progress") }, { isToday: true }),
-    /data-redirect="start-session">Continue session</
+    /data-redirect="start-session">Continue Pull</
   );
   const fresh = brief.briefHtml(
     { ...base, strength_line: line("not_started") },
     { isToday: true, showPlan: true, session: { date: "d", started: false, progress: "5 movements", minutes: null, lines: [] } }
   );
-  assert.match(fresh, /data-redirect="start-session">Start session</);
+  assert.match(fresh, /data-redirect="start-session">Start Pull</);
   assert.match(fresh, /brief-session-meta">5 movements</);
   // No fold, no quiet line — nothing invented.
   assert.doesNotMatch(brief.briefHtml(base, { isToday: true }), /brief-session/);

@@ -92,6 +92,7 @@ export const CLIENT_API_CONTRACT_PATHS = [
   "/exercise-guides/detach",
   "/exercise-guides/:name",
   "/sessions",
+  "/sessions/debrief",
   "/sessions/:id",
   "/sessions/:id/finish",
   "/sessions/:id/reopen",

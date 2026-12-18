@@ -73,6 +73,16 @@
     REPAINT.set(slot, paintHeader);
 
     const placement = () => slot.closest?.(".brief")?.querySelector("[data-brief-activities]");
+    const coveredDates = (): Set<string> => {
+      const dates = new Set<string>();
+      const group = placement();
+      if (!group) return dates;
+      group.querySelectorAll(".brief-change[data-change-date]").forEach((el) => {
+        const d = el.getAttribute("data-change-date") || "";
+        if (d) dates.add(d);
+      });
+      return dates;
+    };
     function paint(value: unknown): void {
       if (!live || !slot.isConnected) return;
       week = value && typeof value === "object" ? (value as PlanWeek) : null;
@@ -98,12 +108,15 @@
         host.innerHTML = CairnTodayStrip.stripHtml(week, deps.date, null, head);
         const group = placement();
         const note = q("[data-tstrip-now]");
+        const skipDates = coveredDates();
+        const filteredNow = CairnTodayStrip.nowHtml(week, cells, { skipDates });
+        if (note && skipDates.size) note.innerHTML = filteredNow;
         if (group && note) {
           group.querySelector("[data-tstrip-now]")?.remove();
           group.prepend(note);
         }
         lastDays = CairnTodayStrip.daysHtml(cells, null);
-        lastNow = CairnTodayStrip.nowHtml(week, cells);
+        lastNow = filteredNow;
         lastBlock = String(head.block || "");
         // A day opened before Today repainted stays open across the repaint, and an
         // entry whose address names a peek (Back from the day's page) opens it again.
@@ -118,9 +131,9 @@
         days.innerHTML = nextDays;
         lastDays = nextDays;
       }
-      const nextNow = CairnTodayStrip.nowHtml(week, cells);
+      const nextNow = CairnTodayStrip.nowHtml(week, cells, { skipDates: coveredDates() });
       const now = placement()?.querySelector("[data-tstrip-now]") ?? q("[data-tstrip-now]");
-      if (now && nextNow !== lastNow) {
+      if (now && (nextNow !== lastNow || now.innerHTML !== nextNow)) {
         now.innerHTML = nextNow;
         lastNow = nextNow;
       }

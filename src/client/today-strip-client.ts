@@ -45,19 +45,26 @@
    * adapted to another plan day. The strength line itself is the Brief's (said once,
    * right above the strip), so it is never repeated here.
    */
-  function nowHtml(week: PlanWeek | null | undefined, cells: Cell[]): string {
+  function nowHtml(
+    week: PlanWeek | null | undefined,
+    cells: Cell[],
+    options?: { skipDates?: Set<string> | string[] },
+  ): string {
     const index = cells.findIndex(c => c.today);
     if (index < 0) return "";
+    const skip = options?.skipDates instanceof Set ? options.skipDates : new Set(options?.skipDates || []);
     return cells.slice(index, index + 2).map((today, offset) => {
+    if (!today?.date || skip.has(today.date)) return "";
     const prefix = offset ? "Tomorrow · " : "";
+    const dateAttr = ` data-tstrip-date="${escAttr(today.date)}"`;
     // The server's own line on why today differs from its usual slot says it all; no second sentence.
     const day = (Array.isArray(week?.days) ? week!.days : []).find((d) => d?.date === today?.date) as
       | { note?: { text?: unknown } | null; plan_day?: { note?: { text?: unknown } | null } | null }
       | undefined;
     const note = String(day?.note?.text ?? day?.plan_day?.note?.text ?? "").replace(/\s+/g, " ").trim();
-    if (note) return `<div class="tstrip-now"><span class="tstrip-swap tstrip-note">${escHtml(prefix + note)}</span></div>`;
+    if (note) return `<div class="tstrip-now"${dateAttr}><span class="tstrip-swap tstrip-note">${escHtml(prefix + note)}</span></div>`;
     return today?.swappedFrom && today.lift && today.swappedFrom !== today.lift.name
-      ? `<div class="tstrip-now"><span class="tstrip-swap">${escHtml(`${prefix}${today.lift.name} in place of ${today.swappedFrom}`)}</span></div>`
+      ? `<div class="tstrip-now"${dateAttr}><span class="tstrip-swap">${escHtml(`${prefix}${today.lift.name} in place of ${today.swappedFrom}`)}</span></div>`
       : "";
     }).join("");
   }

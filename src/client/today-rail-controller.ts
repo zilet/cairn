@@ -204,6 +204,7 @@ type TodayRailDeps = {
   // gets a fresh one; the component mounts into it and never looks outside it. A
   // tap opens the Changes feed the way every other Plan › Changes jump does.
   function mountChangesLine(root: ParentNode, deps: TodayRailDeps): () => void {
+    if (typeof CairnTodayMoveNotice !== "undefined") return CairnTodayMoveNotice.mountChangesLine(root, deps);
     const anchor = root.querySelector("#cfocusSlot") || root.querySelector("#attentionLead");
     const parent = anchor?.parentNode;
     if (!anchor || !parent) return () => {};
@@ -214,55 +215,7 @@ type TodayRailDeps = {
       slot.className = "changes-line-slot";
       parent.insertBefore(slot, anchor);
     }
-    const group = root.querySelector("[data-brief-activities]");
-    const today = deps.state.logDate;
-    const tomorrow = new Date(today + "T00:00:00Z");
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    const next = Number.isFinite(tomorrow.getTime()) ? tomorrow.toISOString().slice(0, 10) : "";
     return CairnChangesLineController.mount(slot, {
-      onRead: (read) => {
-        if (!group || !group.isConnected) return;
-        const change = read.days?.flatMap(day => day.changes).find(row =>
-          row.open_day && (row.open_day === today || row.open_day === next) &&
-          (row.state === "applied" || row.state === "announced") && (row.new || row.undo.available));
-        const previous = group.querySelector("[data-session-change]");
-        if (!change) { previous?.remove(); return; }
-        if (previous?.querySelector("[aria-busy=true]")) return;
-        const card = group.ownerDocument.createElement("div");
-        card.className = "brief-change";
-        card.dataset.sessionChange = String(change.id);
-        const heading = card.ownerDocument.createElement("strong");
-        heading.textContent = (change.open_day === today ? "Today · " : "Tomorrow · ") + change.title;
-        card.append(heading);
-        if (change.why) {
-          const why = card.ownerDocument.createElement("div");
-          why.textContent = change.why;
-          card.append(why);
-        }
-        if (change.undo.available) {
-          const button = card.ownerDocument.createElement("button");
-          button.type = "button";
-          button.className = "linkbtn linkbtn-plain";
-          const hold = change.state === "announced";
-          button.textContent = hold ? "Hold change" : "Undo";
-          if (change.undo.label) button.setAttribute("aria-label", button.textContent + " · " + change.undo.label);
-          button.addEventListener("click", () => void CairnDecisionUndoController.revert(button, change.id, deps, {
-            reason: "From the session on Today",
-            success: hold ? "Change held" : "Change undone",
-            stale: "This change can no longer be undone.",
-            failed: "Couldn’t undo the change. Try again.",
-            after: () => {
-              if (card.isConnected && deps.state.logDate === today) {
-                card.remove();
-                return deps.refreshToday({ soft: true });
-              }
-            },
-          }));
-          card.append(button);
-        }
-        if (previous) previous.replaceWith(card);
-        else group.append(card);
-      },
       peek: (key) => peekCached(key),
       load: (path, options) => cachedApi(path, options),
       reducedMotion: () => reducedMotion(),
@@ -291,28 +244,13 @@ type TodayRailDeps = {
               ? candidate.secondary_action
               : candidate?.action;
         const payload = action?.payload;
-        if (kind === "hold-decision") {
-          // Deterministic one-tap cancel: the server revert path flips the
-          // announced decision to canceled (and supersedes its draft); no agent
-          // turn is involved, so a held change never waits on a reachable coach.
+        if (kind === "hold-decision" || kind === "undo-decision") {
+          const hold = kind === "hold-decision";
           void CairnDecisionUndoController.revert(button, payload, deps, {
-            reason: "hold on — keep my current plan",
-            success: "Held — your current plan stays",
-            stale: "That change can no longer be held.",
-            failed: "Could not hold that change",
-            after: () => deps.refreshToday({ soft: true }),
-          });
-          return;
-        }
-        if (kind === "undo-decision") {
-          // Same server revert path as "hold-decision", but for a change that
-          // ALREADY landed quietly (e.g. a Garmin reconcile) rather than one still
-          // waiting at its natural boundary — same one tap, different wording.
-          void CairnDecisionUndoController.revert(button, payload, deps, {
-            reason: "undo — put it back",
-            success: "Undone",
-            stale: "That change could not be undone.",
-            failed: "Could not undo that change",
+            reason: hold ? "hold on — keep my current plan" : "undo — put it back",
+            success: hold ? "Held — your current plan stays" : "Undone",
+            stale: hold ? "That change can no longer be held." : "That change could not be undone.",
+            failed: hold ? "Could not hold that change" : "Could not undo that change",
             after: () => deps.refreshToday({ soft: true }),
           });
           return;
