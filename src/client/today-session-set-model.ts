@@ -4,55 +4,34 @@
 type TodaySessionSetPayloadResult =
   | { ok: true; body: Record<string, unknown> }
   | { ok: false; message: string; focus?: () => void };
-type TodaySessionIdState = ClientTodaySessionControllerDeps["state"] & {
-  sessionIdsByDate?: Record<string, string>;
-};
-
-// The last logged set for an exercise, as returned by GET /last-set — used for the
-// prefill AND for the "beat this" quiet target line.
-type TodayLastSetData = {
-  weight?: unknown;
-  reps?: unknown;
-  duration_sec?: unknown;
-  date?: unknown;
-} | null | undefined;
+type TodaySessionIdState = ClientTodaySessionControllerDeps["state"] & { sessionIdsByDate?: Record<string, string> };
+type TodayLastSetData = { weight?: unknown; reps?: unknown; duration_sec?: unknown; date?: unknown } | null | undefined;
+type TodayLastSetTextOpts = { perSide?: boolean; fromSession?: boolean };
 
 type TodaySessionSetModelApi = {
   responseRecord(value: unknown): Record<string, unknown>;
-  rememberMutationSessionId(
-    deps: Pick<ClientTodaySessionControllerDeps, "state">,
-    date: string,
-    value: unknown,
-  ): string | null;
-  rememberFullSessionId(
-    deps: Pick<ClientTodaySessionControllerDeps, "state">,
-    date: string,
-    value: unknown,
-  ): string | null;
-  sessionPathId(
-    session: Record<string, unknown>,
-    deps: Pick<ClientTodaySessionControllerDeps, "state">,
-    date: string,
-  ): string | null;
+  rememberMutationSessionId(deps: Pick<ClientTodaySessionControllerDeps, "state">, date: string, value: unknown): string | null;
+  rememberFullSessionId(deps: Pick<ClientTodaySessionControllerDeps, "state">, date: string, value: unknown): string | null;
+  sessionPathId(session: Record<string, unknown>, deps: Pick<ClientTodaySessionControllerDeps, "state">, date: string): string | null;
   cacheSessionTruth(deps: ClientTodaySessionControllerDeps, date: string, value: unknown): boolean;
   invalidateSessionTruth(deps: ClientTodaySessionControllerDeps): void;
   invalidateSetTruth(deps: ClientTodaySessionControllerDeps): void;
   logPayloadFromRow(row: HTMLElement, deps: ClientTodaySessionControllerDeps): TodaySessionSetPayloadResult;
   lastSetScore(weight: unknown, reps: unknown, durationSec: unknown): number;
-  lastSetLineText(
+  lastSetLineText(lastSet: TodayLastSetData, deps: ClientTodaySessionControllerDeps, opts?: TodayLastSetTextOpts): string;
+  currentSetScoreFromRow(row: HTMLElement, deps: Pick<ClientTodaySessionControllerDeps, "parseDur">): number | null;
+  wireLastSetLine(
+    row: Element | null | undefined,
     lastSet: TodayLastSetData,
-    deps: ClientTodaySessionControllerDeps,
-    opts?: { perSide?: boolean },
-  ): string;
-  currentSetScoreFromRow(row: HTMLElement, deps: ClientTodaySessionControllerDeps): number | null;
-  wireLastSetLine(row: Element | null | undefined, lastSet: TodayLastSetData, deps: ClientTodaySessionControllerDeps): void;
+    deps: Pick<ClientTodaySessionControllerDeps, "parseDur"> & { fmtDur?(seconds: number): string },
+  ): void;
   weightCheckLine(kind: unknown, weight: unknown): string | null;
   showWeightCheck(card: HTMLElement | null, result: Record<string, unknown>): void;
 };
 
 (() => {
   function responseRecord(value: unknown): Record<string, unknown> {
-    return value && typeof value === "object" ? value as Record<string, unknown> : {};
+    return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
   }
 
   function validSessionId(value: unknown): string | null {
@@ -64,11 +43,7 @@ type TodaySessionSetModelApi = {
     return value.date == null || String(value.date) === date;
   }
 
-  function rememberId(
-    deps: Pick<ClientTodaySessionControllerDeps, "state">,
-    date: string,
-    idValue: unknown,
-  ): string | null {
+  function rememberId(deps: Pick<ClientTodaySessionControllerDeps, "state">, date: string, idValue: unknown): string | null {
     const id = validSessionId(idValue);
     if (!id) return null;
     const state = deps.state as TodaySessionIdState;
@@ -76,35 +51,21 @@ type TodaySessionSetModelApi = {
     return id;
   }
 
-  // Mutation responses use `session_id`; their `id` is another entity (for a
-  // set-log response it is the logged-set ID). Never infer one from the other.
-  function rememberMutationSessionId(
-    deps: Pick<ClientTodaySessionControllerDeps, "state">,
-    date: string,
-    value: unknown,
-  ): string | null {
+  // Mutation responses use `session_id`; their `id` is the logged-set ID. Never infer one from the other.
+  function rememberMutationSessionId(deps: Pick<ClientTodaySessionControllerDeps, "state">, date: string, value: unknown): string | null {
     const result = responseRecord(value);
     if (!responseMatchesDate(result, date)) return null;
     return rememberId(deps, date, result.session_id);
   }
 
-  // Full GET/finish/reopen session rows use `id`. Validate their date when the
-  // server includes one before the ID can become date-scoped client truth.
-  function rememberFullSessionId(
-    deps: Pick<ClientTodaySessionControllerDeps, "state">,
-    date: string,
-    value: unknown,
-  ): string | null {
+  // Full GET/finish/reopen session rows use `id`. Validate their date before trusting them.
+  function rememberFullSessionId(deps: Pick<ClientTodaySessionControllerDeps, "state">, date: string, value: unknown): string | null {
     const session = responseRecord(value);
     if (!responseMatchesDate(session, date)) return null;
     return rememberId(deps, date, session.id);
   }
 
-  function sessionPathId(
-    session: Record<string, unknown>,
-    deps: Pick<ClientTodaySessionControllerDeps, "state">,
-    date: string,
-  ): string | null {
+  function sessionPathId(session: Record<string, unknown>, deps: Pick<ClientTodaySessionControllerDeps, "state">, date: string): string | null {
     const direct = responseMatchesDate(session, date) ? validSessionId(session.id) : null;
     const state = deps.state as TodaySessionIdState;
     const remembered = validSessionId(state.sessionIdsByDate?.[date]);
@@ -133,7 +94,6 @@ type TodaySessionSetModelApi = {
 
   function invalidateSetTruth(deps: ClientTodaySessionControllerDeps): void {
     deps.state.brief = null;
-    // The day's aggregate holds a copy of the session; left cached it can answer a failed read.
     deps.invalidate("today:aggregate:" + deps.state.logDate);
     deps.invalidate(sessionCacheKey(deps.state.logDate));
     deps.invalidate("stats");
@@ -155,7 +115,6 @@ type TodaySessionSetModelApi = {
         return { ok: false, message: "Time? e.g. 1:30 or 90", focus: () => durEl?.focus() };
       }
       if (durEl) durEl.value = deps.fmtDur(sec);
-      // Optional load for a carry/weighted hold; blank = unloaded.
       const weightRaw = row.querySelector<HTMLInputElement>(".in-w")?.value ?? "";
       const weight = weightRaw === "" || !Number.isFinite(Number(weightRaw)) ? null : Number(weightRaw);
       return {
@@ -179,9 +138,7 @@ type TodaySessionSetModelApi = {
     const weight = wEl?.value || "";
     const reps = rEl?.value || "";
     const rir = rirEl?.value || "";
-    if (reps === "") {
-      return { ok: false, message: "Reps?", focus: () => rEl?.focus() };
-    }
+    if (reps === "") return { ok: false, message: "Reps?", focus: () => rEl?.focus() };
     return {
       ok: true,
       body: {
@@ -195,11 +152,7 @@ type TodaySessionSetModelApi = {
     };
   }
 
-  // Score used to compare "this set" against "last time" for the quiet beat-this nudge.
-  // Timed: raw duration. Loaded (weight>0): Epley est-1RM. Bodyweight/assisted (weight
-  // null or negative): reps alone — a signed assist weight can't be folded into Epley
-  // without inverting its sign, so this mirrors progressHistorySessionSetScore's
-  // established convention for the same weight-encoding edge case.
+  // Timed: raw duration. Loaded (weight>0): Epley est-1RM. Bodyweight/assisted: reps alone.
   function lastSetScore(weight: unknown, reps: unknown, durationSec: unknown): number {
     if (durationSec != null) return Number(durationSec) || 0;
     const w = Number(weight);
@@ -207,41 +160,46 @@ type TodaySessionSetModelApi = {
     return w > 0 && r ? w * (1 + r / 30) : r || 0;
   }
 
+  function fmtAssistLoad(weight: number): string {
+    const abs = Math.abs(weight);
+    const loadText = typeof CairnFmt !== "undefined" && typeof CairnFmt.weight === "function"
+      ? CairnFmt.weight(abs)
+      : `${abs} lb`;
+    return `${loadText} assist`;
+  }
+
   function lastSetLineText(
     lastSet: TodayLastSetData,
     deps: ClientTodaySessionControllerDeps,
-    opts: { perSide?: boolean } = {},
+    opts: TodayLastSetTextOpts = {},
   ): string {
     const data = responseRecord(lastSet);
+    const lead = opts.fromSession ? "Previous set" : "Last time";
     let base = "";
     if (data.duration_sec != null) {
       const load = data.weight == null ? 0 : Number(data.weight);
       const time = deps.fmtDur(Number(data.duration_sec));
       base = Number.isFinite(load) && load !== 0
-        ? `Last time: ${load < 0 ? `${-load} lb assist` : load} × ${time}`
-        : `Last time: ${time}`;
+        ? `${lead}: ${load < 0 ? fmtAssistLoad(load) : load} × ${time}`
+        : `${lead}: ${time}`;
     } else if (data.reps != null) {
       const reps = Number(data.reps);
       if (!Number.isFinite(reps)) return "";
       if (data.weight == null) {
-        base = `Last time: ${reps} reps`;
+        base = `${lead}: ${reps} reps`;
       } else {
         const weight = Number(data.weight);
         if (!Number.isFinite(weight)) return "";
-        base = weight < 0 ? `Last time: ${weight} lb assist × ${reps}` : `Last time: ${weight} × ${reps}`;
+        base = weight < 0 ? `${lead}: ${fmtAssistLoad(weight)} × ${reps}` : `${lead}: ${weight} × ${reps}`;
       }
     } else {
       return "";
     }
-    // A per-side drill's count is each side's — say so, or "10 reps" reads as the total.
-    if (opts?.perSide) base = `${base} / side`;
+    if (opts.perSide) base = `${base} / side`;
     const dateIso = typeof data.date === "string" ? data.date : "";
-    return dateIso ? `${base} · ${humanDate(dateIso)}` : base;
+    return dateIso && !opts.fromSession ? `${base} · ${humanDate(dateIso)}` : base;
   }
 
-  // A timed set beats last time on load × time: a longer hold at the same or a
-  // heavier load, or a heavier load held at least as long (signed: less assist is
-  // heavier; blank = unloaded). Mirrors the server's isTimedPr against one prior set.
   function timedSetBeats(
     current: { weight: number | null; seconds: number },
     last: { weight?: unknown; duration_sec?: unknown },
@@ -263,61 +221,42 @@ type TodaySessionSetModelApi = {
     return { weight, seconds: sec };
   }
 
-  function currentSetScoreFromRow(row: HTMLElement, deps: ClientTodaySessionControllerDeps): number | null {
+  function currentSetScoreFromRow(row: HTMLElement, deps: Pick<ClientTodaySessionControllerDeps, "parseDur">): number | null {
     if (row.dataset.mode === "timed") {
-      const durEl = row.querySelector<HTMLInputElement>(".in-dur");
-      const sec = deps.parseDur(durEl?.value || "");
+      const sec = deps.parseDur(row.querySelector<HTMLInputElement>(".in-dur")?.value || "");
       return sec != null && sec > 0 ? lastSetScore(null, null, sec) : null;
     }
-    const rEl = row.querySelector<HTMLInputElement>(".in-r");
-    const repsRaw = rEl?.value ?? "";
+    const repsRaw = row.querySelector<HTMLInputElement>(".in-r")?.value ?? "";
     if (repsRaw === "") return null;
     const reps = Number(repsRaw);
     if (!Number.isFinite(reps) || reps <= 0) return null;
-    const wEl = row.querySelector<HTMLInputElement>(".in-w");
-    const weightRaw = wEl?.value ?? "";
+    const weightRaw = row.querySelector<HTMLInputElement>(".in-w")?.value ?? "";
     const weight = weightRaw === "" ? null : Number(weightRaw);
     return lastSetScore(weight, reps, null);
   }
 
-  // Live "beat this" affirmation: wires an input listener on the row's value fields
-  // (mirrors wireLogRow's per-row idempotent wiring in today-session-set-actions.ts) that
-  // swaps the quiet last-time line for a sage affirmation once the athlete's typed set
-  // out-scores it, and swaps back the moment it no longer does. Looks up the line via the
-  // shared .ex card ancestor (not DOM order) so it works regardless of where the caller
-  // places the .ex-lastset element relative to .logrow.
+  // Live "beat this" affirmation + one-tap Repeat button (via CairnTodaySessionRepeat).
   function wireLastSetLine(
     row: Element | null | undefined,
     lastSet: TodayLastSetData,
-    deps: ClientTodaySessionControllerDeps,
+    deps: Pick<ClientTodaySessionControllerDeps, "parseDur"> & { fmtDur?(seconds: number): string },
   ): void {
-    if (!(row instanceof HTMLElement) || !lastSet) return;
+    const resolved = typeof CairnTodaySessionRepeat !== "undefined"
+      ? CairnTodaySessionRepeat.resolveRowLastSet(row, lastSet)
+      : lastSet;
+    if (!(row instanceof HTMLElement) || !resolved) return;
     const lineEl = row.closest(".ex")?.querySelector<HTMLElement>(".ex-lastset");
     if (!lineEl || lineEl.dataset.wired) return;
     lineEl.dataset.wired = "1";
-    const data = responseRecord(lastSet);
+    const data = responseRecord(resolved);
     const baseline = lastSetScore(data.weight, data.reps, data.duration_sec);
     const baseText = lineEl.textContent || "";
     const timed = row.dataset.mode === "timed";
     const inputs = timed
       ? [row.querySelector<HTMLInputElement>(".in-w"), row.querySelector<HTMLInputElement>(".in-dur")]
       : [row.querySelector<HTMLInputElement>(".in-w"), row.querySelector<HTMLInputElement>(".in-r")];
-    // Repeat fills the editable row. Only Log records a set.
-    const quantity = Number(timed ? data.duration_sec : data.reps);
-    if (lineEl.ownerDocument && inputs[1] && quantity > 0 && Number.isFinite(quantity)
-        && (data.weight == null || (inputs[0] && Number.isFinite(Number(data.weight))))) {
-      const repeat = lineEl.ownerDocument.createElement("button");
-      repeat.type = "button";
-      repeat.className = "linkbtn linkbtn-plain ex-repeat";
-      repeat.textContent = "Repeat last set";
-      repeat.setAttribute("aria-label", "Repeat last set · " + baseText);
-      repeat.addEventListener("click", () => {
-        if (data.weight != null) CairnTodayCards.revealLoadForLastSet(row, data);
-        if (inputs[0]) inputs[0].value = data.weight == null ? "" : String(data.weight);
-        inputs[1]!.value = timed ? deps.fmtDur(quantity) : String(quantity);
-        for (const input of inputs) input?.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      lineEl.after(repeat);
+    if (typeof CairnTodaySessionRepeat !== "undefined") {
+      CairnTodaySessionRepeat.appendRepeatButton(lineEl, row, data, baseText, deps);
     }
     const update = () => {
       let beats: boolean;
@@ -336,7 +275,6 @@ type TodaySessionSetModelApi = {
     }
   }
 
-  // No number in the copy: the chip already shows the load, and this is not a verdict.
   function weightCheckLine(kind: unknown, weight: unknown): string | null {
     const assist = typeof weight === "number" && weight < 0;
     if (kind === "unusually_high") {
@@ -348,7 +286,6 @@ type TodaySessionSetModelApi = {
     return null;
   }
 
-  // Retries once: the first set of a session repaints, and the line has to land on the new card.
   function showWeightCheck(card: HTMLElement | null, result: Record<string, unknown>): void {
     const check = result.weight_check;
     const kind = check && typeof check === "object" ? (check as { kind?: unknown }).kind : null;
@@ -410,8 +347,5 @@ type TodaySessionSetModelApi = {
   };
 
   Object.assign(globalThis, { CairnTodaySessionSetModel: CAIRN_TODAY_SESSION_SET_MODEL });
-
-  if (typeof window !== "undefined") {
-    window.CairnTodaySessionSetModel = CAIRN_TODAY_SESSION_SET_MODEL;
-  }
+  if (typeof window !== "undefined") window.CairnTodaySessionSetModel = CAIRN_TODAY_SESSION_SET_MODEL;
 })();

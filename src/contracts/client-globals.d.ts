@@ -413,16 +413,49 @@ declare global {
     lastSetLineText(
       lastSet: unknown,
       deps: { fmtDur(seconds: number): string },
-      opts?: { perSide?: boolean }
+      opts?: { perSide?: boolean; fromSession?: boolean }
     ): string;
     currentSetScoreFromRow(row: HTMLElement, deps: Pick<ClientTodaySessionControllerDeps, "parseDur">): number | null;
     wireLastSetLine(
       row: Element | null | undefined,
       lastSet: unknown,
-      deps: Pick<ClientTodaySessionControllerDeps, "parseDur">
+      deps: Pick<ClientTodaySessionControllerDeps, "parseDur"> & { fmtDur?(seconds: number): string }
     ): void;
     weightCheckLine(kind: unknown, weight: unknown): string | null;
     showWeightCheck(card: HTMLElement | null, result: Record<string, unknown>): void;
+  };
+  type ClientTodaySessionRepeatApi = {
+    resolvePreviousSet(
+      exercise: string,
+      lastSet: unknown,
+      loggedSets?: unknown[]
+    ): { set: Record<string, unknown>; fromSession: boolean } | null;
+    previousLineHtml(
+      exercise: string,
+      lastSet: unknown,
+      loggedSets: unknown[],
+      deps: {
+        escapeHtml(value: unknown): string;
+        escapeAttr(value: unknown): string;
+        lastSetLineText(lastSet: unknown, opts?: { fromSession?: boolean }): string;
+      }
+    ): string;
+    resolveRowLastSet(row: Element | null | undefined, lastSet: unknown): Record<string, unknown> | null;
+    appendRepeatButton(
+      lineEl: HTMLElement,
+      row: HTMLElement,
+      data: Record<string, unknown>,
+      baseText: string,
+      deps: Pick<ClientTodaySessionControllerDeps, "parseDur"> & { fmtDur?(seconds: number): string }
+    ): void;
+    syncNextPreviews(root: ParentNode | null | undefined): void;
+    showSetUndo(
+      card: HTMLElement | null,
+      result: Record<string, unknown>,
+      deps: ClientTodaySessionControllerDeps,
+      onUndo: (id: string) => void
+    ): void;
+    clearSetUndo(root?: ParentNode | null): void;
   };
   // What one repaint of a logging surface must NOT cost the athlete: the values
   // typed into each card's log row, and the caret sitting in one of them.
@@ -5510,6 +5543,7 @@ declare global {
       wireSkips(deps: ClientTodaySessionSkipDeps): void;
     };
 
+    CairnTodaySessionRepeat: ClientTodaySessionRepeatApi;
     CairnTodaySessionSetModel: ClientTodaySessionSetModelApi;
     CairnTodaySetNotes: {
       setReactionLine(result: Record<string, unknown>): string | null;
@@ -6290,6 +6324,7 @@ declare global {
   declare const CairnTodaySessionSkip: Window["CairnTodaySessionSkip"];
   declare const CairnTodaySessionAskSheet: Window["CairnTodaySessionAskSheet"];
   declare const CairnTodayOpenSession: Window["CairnTodayOpenSession"];
+  declare const CairnTodaySessionRepeat: Window["CairnTodaySessionRepeat"];
   declare const CairnTodaySessionSetModel: Window["CairnTodaySessionSetModel"];
   declare const CairnTodaySetNotes: Window["CairnTodaySetNotes"];
   declare const CairnTodaySessionSetActions: Window["CairnTodaySessionSetActions"];
@@ -7754,7 +7789,7 @@ declare global {
     CairnWeekStrip: {
       shapeHtml(
         days: ReadonlyArray<ClientWeekShapeDay>,
-        opts?: { selected?: string | null; controls?: string; label?: string }
+        opts?: { selected?: string | null; controls?: string; label?: string; glances?: ReadonlyArray<ClientDayGlance> }
       ): string;
     };
     /** LAZY "calendar" bundle (milestone-row-model.ts). */

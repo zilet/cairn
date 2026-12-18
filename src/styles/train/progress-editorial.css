@@ -118,8 +118,15 @@
 .cal-consistency{margin:0 var(--space-1) var(--space-5);font-size:var(--text-md);color:var(--muted)}
 
 
-.trend-values{font-size:var(--text-sm);font-variant-numeric:tabular-nums}
-.trend-values summary{cursor:pointer;color:var(--accent);min-height:44px;padding-block:var(--space-4)}
-.trend-values table{width:100%;border-collapse:collapse;text-align:right}
+.trend-values{font-size:var(--text-sm);color:var(--ink);font-variant-numeric:tabular-nums lining-nums}
+.trend-values summary{cursor:pointer;color:var(--accent);min-height:44px;display:flex;align-items:center;padding-block:var(--space-3)}
+.trend-values-summary{margin:0 0 var(--space-4);font-size:var(--text-xs);line-height:var(--leading-normal);color:var(--ink-2)}
+.trend-values table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums lining-nums}
 .trend-values caption,.trend-values th:first-child{text-align:left}
-.trend-values :is(td,th){padding-block:var(--space-3);border-bottom:1px solid var(--line-2)}
+.trend-values caption{margin-bottom:var(--space-3);font-size:var(--text-xs);color:var(--muted)}
+.trend-values thead th{font-family:var(--font-mono);font-size:var(--text-2xs);letter-spacing:var(--tracking-mono);text-transform:uppercase;color:var(--muted);font-weight:var(--weight-medium)}
+.trend-values tbody th{font-weight:var(--weight-medium);color:var(--ink-2);white-space:nowrap}
+.trend-values tbody td{color:var(--ink);font-variant-numeric:tabular-nums lining-nums}
+.trend-values :is(td,th){padding:var(--space-3) var(--space-2);border-bottom:1px solid var(--line)}
+.trend-values :is(td,th):first-child{padding-left:0}
+.trend-values :is(td,th):last-child{padding-right:0}
