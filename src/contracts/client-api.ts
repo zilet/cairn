@@ -3121,6 +3121,15 @@ export interface ClientHealthStandingBodyComp {
   anchor_label?: string | null;
 }
 
+export interface ClientHealthStandingBloodPressureSeries {
+  systolic: number;
+  diastolic: number;
+  start: string;
+  at: string;
+  days: number;
+  readings: number;
+}
+
 export interface ClientHealthStandingBloodPressurePoint {
   systolic: number;
   diastolic: number;
@@ -3130,6 +3139,10 @@ export interface ClientHealthStandingBloodPressurePoint {
 export interface ClientHealthStandingBloodPressure {
   latest: ClientBloodPressureReading | null;
   recent: ClientBloodPressureReading[];
+  home?: ClientHealthStandingBloodPressureSeries | null;
+  baseline?: ClientHealthStandingBloodPressureSeries | null;
+  clinic?: ClientBloodPressureReading | null;
+  clinic_series?: ClientHealthStandingBloodPressureSeries | null;
   category: "optimal" | "elevated" | "high" | "low" | null;
   label: string;
   tone: "strong" | "steady" | "watch";
@@ -3138,6 +3151,7 @@ export interface ClientHealthStandingBloodPressure {
     to: ClientHealthStandingBloodPressurePoint;
     dir: "improving" | "rising" | "holding";
   } | null;
+  white_coat_note?: string | null;
   read: string;
   note: string;
 }

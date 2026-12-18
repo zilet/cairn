@@ -18,7 +18,8 @@ export type KnownMemoryKind =
   | "injury"
   | "decision"
   | "milestone"
-  | "learning";
+  | "learning"
+  | "food_estimate";
 export type MemoryKind = KnownMemoryKind | (string & {});
 
 export interface MemoryRow {

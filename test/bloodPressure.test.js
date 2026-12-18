@@ -101,3 +101,84 @@ test("BP validation rejects implausible or inverted readings", () => {
     /systolic and diastolic BP required/
   );
 });
+
+test("bloodPressureHistory preserves id and note and bpSeries summarizes clinic series", () => {
+  repo.addBloodPressureReading({
+    measured_at: "2026-06-20T09:00",
+    systolic: 138,
+    diastolic: 86,
+    source: "clinic",
+    note: "office cuff",
+  });
+  repo.addBloodPressureReading({
+    measured_at: "2026-06-24T08:00",
+    systolic: 142,
+    diastolic: 88,
+    source: "mychart",
+    note: "follow-up visit",
+  });
+  const history = repo.bloodPressureHistory();
+  assert.equal(history.length, 2);
+  assert.equal(typeof history[0].id, "number");
+  assert.equal(history[0].note, "follow-up visit");
+  assert.equal(history[1].note, "office cuff");
+
+  const read = repo.bpRead(history);
+  assert.equal(read.home, null);
+  assert.equal(read.clinic_series.systolic, 140);
+  assert.equal(read.clinic_series.diastolic, 87);
+  assert.equal(read.clinic_series.readings, 2);
+  assert.equal(read.clinic_series.days, 2);
+  assert.equal(read.clinic_series.start, "2026-06-20");
+  assert.equal(read.clinic_series.at, "2026-06-24");
+  assert.equal(read.label, "Clinic average");
+});
+
+test("bpRead emits white_coat_note when settled home average is >= 10 mmHg below clinic systolic", () => {
+  const row = (date, sys, dia = 74, source = "manual") => ({ measured_at: date, systolic: sys, diastolic: dia, source });
+  const settledWithWhiteCoat = [
+    row("2026-06-01", 116),
+    row("2026-06-02", 118),
+    row("2026-06-03", 114),
+    row("2026-06-04", 136, 84, "mychart"),
+    row("2026-06-05", 140, 86, "clinic"),
+  ];
+  const whiteCoatRead = repo.bpRead(settledWithWhiteCoat);
+  assert.match(whiteCoatRead.white_coat_note, /white-coat/i);
+
+  // Unsettled home series (only 2 days) must not emit white_coat_note.
+  const unsettled = [row("2026-06-01", 116), row("2026-06-02", 118), row("2026-06-04", 140, 86, "clinic")];
+  assert.equal(repo.bpRead(unsettled).white_coat_note, null);
+
+  // Latest clinic normalized (< 10 mmHg over home) must not emit white_coat_note.
+  const normalizedClinic = [
+    row("2026-06-01", 116),
+    row("2026-06-02", 118),
+    row("2026-06-03", 114),
+    row("2026-06-04", 142, 84, "clinic"),
+    row("2026-06-10", 120, 76, "clinic"),
+  ];
+  assert.equal(repo.bpRead(normalizedClinic).white_coat_note, null);
+});
+
+test("bpRead broadens improving trajectory for drops from elevated/high baseline and classifies clinic-only readings", () => {
+  const row = (date, sys, dia = 76, source = "manual") => ({ measured_at: date, systolic: sys, diastolic: dia, source });
+  const rows = [
+    row("2026-03-01", 148, 90),
+    row("2026-03-02", 147, 89),
+    row("2026-03-03", 149, 91),
+    row("2026-06-01", 124, 78),
+    row("2026-06-02", 123, 77),
+    row("2026-06-03", 125, 79),
+  ];
+  const dropRead = repo.bpRead(rows);
+  assert.equal(dropRead.category, "elevated");
+  assert.equal(dropRead.trajectory.dir, "improving");
+
+  const clinicOnly = repo.bpRead([row("2026-06-15", 115, 72, "clinic")]);
+  assert.equal(clinicOnly.home, null);
+  assert.equal(clinicOnly.category, "optimal");
+  assert.equal(clinicOnly.tone, "strong");
+  assert.equal(clinicOnly.label, "Clinic reading");
+  assert.equal(clinicOnly.white_coat_note, null);
+});

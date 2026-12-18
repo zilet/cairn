@@ -622,3 +622,28 @@ test("optional long runs leave only the two stated weekday slots in the fuel and
   const week = fixedWeek(MONDAY);
   assert.deepEqual(Object.keys(week).filter(date => week[date].work.some(w => /run/.test(w))), [at(2), at(4)]);
 });
+
+test("rebalance loop keeps the weekly plan zero-sum across remaining days and cap edges", () => {
+  fixedAthlete({
+    endurance_schedule: STATED_RUNS,
+    strength_schedule: { days: [{ dow: 1 }, { dow: 3 }, { dow: 5 }], source: "athlete", updated_at: MONDAY },
+  });
+  repo.savePlanDay(1, "Upper", "Upper", [{ exercise: "Barbell Bench Press", sets: 3, reps: "5" }], {
+    day_type: "training",
+  });
+  lastWeekRuns();
+  // Complete Tuesday's run and Thursday's run, leaving only Saturday/Sunday in the week.
+  repo.addActivity({ date: at(1), type: "running", distance_km: 8, duration_min: 45 });
+  repo.addActivity({ date: at(3), type: "running", distance_km: 10, duration_min: 55 });
+
+  for (const dayIdx of [2, 4, 5, 6]) {
+    const asOf = at(dayIdx);
+    const week = Object.fromEntries(Array.from({ length: 7 }, (_, i) => [at(i), dayEnergyTarget(at(i), AVERAGE, { today: asOf })]));
+    const planSum = Object.values(week).reduce((sum, d) => sum + (d.shift_kcal - d.outcome_shift_kcal), 0);
+    assert.equal(planSum, 0, `plan shifts stay zero-sum as of ${asOf}`);
+    for (const d of Object.values(week)) {
+      assert.ok(Math.abs(d.shift_kcal) <= CAP_STEPS, `${d.date} within cap as of ${asOf}`);
+      assert.equal(Math.abs(d.shift_kcal) % DAY_SHIFT_STEP_KCAL, 0, `${d.date} stays on 50-kcal step`);
+    }
+  }
+});

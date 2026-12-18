@@ -1255,8 +1255,12 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
           ...(statedQuality ? { quality: statedQuality } : {}),
         };
       }
+      const optionalLongRun =
+        typeof value.optional_long_run === "boolean" ? { optional_long_run: value.optional_long_run } : {};
       if (!Array.isArray(value.days)) {
-        return statedQuality !== undefined ? { type: "set_endurance_schedule", ...quality } : null;
+        return statedQuality !== undefined || typeof value.optional_long_run === "boolean"
+          ? { type: "set_endurance_schedule", ...quality, ...optionalLongRun }
+          : null;
       }
       const schedule = normalizeEnduranceSchedule({ ...value, source: "chat" });
       if (!schedule) return null;

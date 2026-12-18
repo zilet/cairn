@@ -1,6 +1,12 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { db, isoDaysAgo, localDaysAgo, marker, repo, resetTables, seedHealthDoc, seedTrainingDay } from "./_seed.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 beforeEach(() => {
   resetTables(
@@ -197,4 +203,68 @@ test("healthStanding stays descriptive with thin data", () => {
   assert.equal(standing.confidence, "early");
   assert.deepEqual(standing.comparisons, []);
   assert.ok(standing.dimensions.some((d) => d.tone === "missing"));
+});
+
+test("healthStanding formats weekly cardio distance in configured distance units and exposes two BP series", () => {
+  repo.setProfile({ age: 44, sex: "male" });
+  repo.addActivity({ type: "running", distance_km: 16.09344, duration_min: 90, date: localDaysAgo(0) });
+  repo.setSettings({ run_units: "mi" });
+  const miStanding = repo.healthStanding();
+  const miActivity = miStanding.dimensions.find((d) => d.id === "activity");
+  const miCardio = miActivity.measures.find((m) => m.label === "Cardio");
+  assert.equal(miCardio.value, 10);
+  assert.equal(miCardio.unit, "mi this week");
+
+  repo.setSettings({ run_units: "km" });
+  const kmStanding = repo.healthStanding();
+  const kmCardio = kmStanding.dimensions.find((d) => d.id === "activity").measures.find((m) => m.label === "Cardio");
+  assert.equal(kmCardio.value, 16.1);
+  assert.equal(kmCardio.unit, "km this week");
+
+  repo.addBloodPressureReading({ measured_at: "2026-03-01T08:00", systolic: 132, diastolic: 82, source: "home" });
+  repo.addBloodPressureReading({ measured_at: "2026-03-02T08:00", systolic: 134, diastolic: 83, source: "home" });
+  repo.addBloodPressureReading({ measured_at: "2026-03-03T08:00", systolic: 130, diastolic: 81, source: "home" });
+  repo.addBloodPressureReading({ measured_at: "2026-06-01T08:00", systolic: 116, diastolic: 74, source: "home" });
+  repo.addBloodPressureReading({ measured_at: "2026-06-02T08:00", systolic: 114, diastolic: 72, source: "home" });
+  repo.addBloodPressureReading({ measured_at: "2026-06-03T08:00", systolic: 115, diastolic: 73, source: "home" });
+  repo.addBloodPressureReading({ measured_at: "2026-06-04T10:00", systolic: 138, diastolic: 84, source: "clinic" });
+
+  const bpStanding = repo.healthStanding();
+  assert.equal(bpStanding.blood_pressure.home.systolic, 115);
+  assert.equal(bpStanding.blood_pressure.baseline.systolic, 132);
+  assert.equal(bpStanding.blood_pressure.clinic_series.systolic, 138);
+  assert.match(bpStanding.blood_pressure.white_coat_note, /white-coat/i);
+
+  const ctx = {
+    console,
+    Date,
+    Map,
+    Math,
+    Number,
+    Object,
+    RegExp,
+    String,
+    JSON,
+    stagger: (i) => `--i:${Math.min(i ?? 0, 12)}`,
+  };
+  ctx.window = ctx;
+  for (const file of [
+    "public/js/date-utils.js",
+    "public/js/ui-format.js",
+    "public/js/html-utils.js",
+    "public/js/ui-components.js",
+    "public/js/ui-reads.js",
+    "public/js/health-evidence-client.js",
+    "public/js/health-marker-order-client.js",
+    "public/js/health-client.js",
+    "public/js/health-standing-primitives-client.js",
+  ]) {
+    vm.runInNewContext(readFileSync(join(root, file), "utf8"), ctx);
+  }
+  const html = ctx.CairnHealthStandingPrimitives.hstandBpCardHtml(bpStanding.blood_pressure);
+  assert.match(html, /Home average/);
+  assert.match(html, /Baseline window/);
+  assert.match(html, /2026-03-01 to 2026-03-03/);
+  assert.match(html, /Clinic readings/);
+  assert.match(html, /possible white-coat pattern/i);
 });

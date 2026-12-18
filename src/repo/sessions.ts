@@ -1990,7 +1990,7 @@ export function weeklyAerobicLoad(weekStartISO?: string): WeeklyAerobicLoad {
     outings === 0
       ? "no aerobic outings this week"
       : km > 0
-        ? `${km} km over ${outingWord} this week${mix.length ? ` (${mix.join(", ")})` : ""}`
+        ? `${distanceWords(km, athleteUnits().distance)} over ${outingWord} this week${mix.length ? ` (${mix.join(", ")})` : ""}`
         : `${outingWord} this week${mix.length ? ` (${mix.join(", ")})` : ""}`;
   return { week_start: monday, outings, runs, hikes, rides, km, minutes, longest_km, longest_min, in_words };
 }

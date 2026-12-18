@@ -337,16 +337,59 @@ export function upvotedInsightTexts(limit = UPVOTED_STEER_LIMIT): string[] {
     .filter(Boolean);
 }
 
+export const INSIGHT_THEME_COOLDOWN_DAYS = 28;
+
+const LIFT_THEME_NOUN_RE = /\b(?:lifting|strength)\s+(?:sessions?|workouts?|days?)|lifting\b/i;
+const LIFT_WEEKLY_ADHERENCE_PRAISE_RE =
+  /\b(?:full\s+week|complete\s+week|perfect\s+week|put\s+together\s+a\s+(?:full|solid|strong|complete|consistent)\s+week|all\s+(?:\d+|two|three|four|five|six|seven)\s+(?:planned\s+)?(?:lifting|strength)|every\s+(?:planned\s+)?(?:lifting|strength)\s+(?:session|workout|day)|(?:\d+|three|four|five|six|seven)\s+(?:straight\s+)?(?:lifting|strength)\s+(?:sessions?|workouts?|days?)|week\s+of\s+(?:\d+|two|three|four|five|six|seven)\s+(?:lifting|strength))\b/i;
+const THEME_PROBLEM_RE =
+  /\b(?:miss(?:ed|ing)|skip(?:ped|ping)|drop(?:ped)?|dip(?:ped)?|soreness|fatigue|pain|strain|hurt|stalled|plateau)\b/i;
+
+/**
+ * Coarse theme identifier for repetitive praise patterns that rephrase past
+ * Jaccard text dedup (e.g. weekly lifting-adherence praise). Returns null for
+ * ordinary cross-domain connections.
+ */
+export function insightTheme(text: string): string | null {
+  const s = String(text ?? "").trim();
+  if (!s) return null;
+  if (LIFT_THEME_NOUN_RE.test(s) && LIFT_WEEKLY_ADHERENCE_PRAISE_RE.test(s) && !THEME_PROBLEM_RE.test(s)) {
+    return "weekly_lifting_adherence";
+  }
+  return null;
+}
+
+/** Themes present in recent insights within the cooldown window (and any downvoted rows). */
+export function recentInsightThemes(cooldownDays = INSIGHT_THEME_COOLDOWN_DAYS): Set<string> {
+  const days = Math.max(1, Math.min(180, Math.round(Number(cooldownDays) || INSIGHT_THEME_COOLDOWN_DAYS)));
+  const cutoff = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const rows = db
+    .prepare(
+      `SELECT text FROM insights
+        WHERE substr(created_at, 1, 10) >= ? OR feedback = 'down'
+        ORDER BY id DESC LIMIT 200`
+    )
+    .all(cutoff) as Array<{ text?: string | null }>;
+  const themes = new Set<string>();
+  for (const row of rows) {
+    const theme = insightTheme(String(row?.text ?? ""));
+    if (theme) themes.add(theme);
+  }
+  return themes;
+}
+
 // True when a candidate insight essentially repeats one of the recent ones:
-// exact-after-normalize, or a high word-overlap (Jaccard) match. Keeps the
-// quiet stream from echoing the same connection twice. Normalizes with the same
-// forgiving rule as memory dedup (memNorm) so "the same connection reworded"
-// collapses; unlike memory it keeps stopwords (short insight texts need them).
+// exact-after-normalize, high word-overlap (Jaccard), or a matching recent
+// praise theme (such as weekly lifting adherence). Keeps the quiet stream from
+// echoing the same connection or applause week after week. Normalizes with the
+// same forgiving rule as memory dedup (memNorm); unlike memory it keeps stopwords.
 export function isDuplicateInsight(candidate: string, recent: string[] = recentInsightTexts()): boolean {
   const cand = memNorm(candidate);
   if (!cand) return true; // nothing to say is a no-op, never a fresh insight
+  const candTheme = insightTheme(candidate);
   const candSet = new Set(cand.split(" "));
   for (const r of recent) {
+    if (candTheme && insightTheme(r) === candTheme) return true;
     const rn = memNorm(r);
     if (!rn) continue;
     if (rn === cand) return true;

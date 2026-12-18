@@ -6,7 +6,14 @@
 import { fingerprint, getAiCache, saveAiCache, saveDistilledMemories } from "../repo/chat.js";
 import { addContextEvent } from "../repo/health.js";
 import { insightIntentCorpus, isDuplicateInsightIntent, resolveInsightIntent } from "../repo/insight-intent.js";
-import { addInsight, isDuplicateInsight, recentInsightTexts, upvotedInsightTexts } from "../repo/insights.js";
+import {
+  addInsight,
+  insightTheme,
+  isDuplicateInsight,
+  recentInsightTexts,
+  recentInsightThemes,
+  upvotedInsightTexts,
+} from "../repo/insights.js";
 import { planWeeklyRead, storeWeeklyRead, weeklyReadGuardTexts } from "../repo/weekly-read-repeat.js";
 import type { WeeklyReadPlan } from "../repo/weekly-read-repeat.js";
 import { addMemory, listMemory, supersedeMemory, updateMemory } from "../repo/memory.js";
@@ -76,6 +83,8 @@ export function insightVerdict(opts: {
   kind: string;
   keyCorpus: string[];
   recentTexts: string[];
+  /** Themes still inside their cooldown window (e.g. weekly lifting adherence). */
+  recentThemes?: ReadonlySet<string> | string[];
   /** false when the fuel read does not back an under-eating claim; undefined skips the check. */
   underEatingSupported?: boolean;
 }): InsightVerdict {
@@ -92,6 +101,12 @@ export function insightVerdict(opts: {
   const intent = named.status === "invalid" ? resolveInsightIntent(undefined, text, p.rationale) : named;
   if (intent.status === "keyed" && isDuplicateInsightIntent(intent.key, opts.keyCorpus)) {
     return { accept: false, agent_ran: true };
+  }
+  const theme = insightTheme(text);
+  if (theme) {
+    const cooledThemes =
+      opts.recentThemes instanceof Set ? opts.recentThemes : new Set(opts.recentThemes ?? []);
+    if (cooledThemes.has(theme)) return { accept: false, agent_ran: true };
   }
   if (isDuplicateInsight(text, opts.recentTexts)) return { accept: false, agent_ran: true };
   return { accept: true, text, key: intent.key };
@@ -185,6 +200,7 @@ async function generateInsightOnce(
 ) {
   const k = kind === "weekly_read" ? "weekly_read" : "connection";
   const recent = recentInsightTexts(12);
+  const recentThemes = k === "connection" ? recentInsightThemes() : new Set<string>();
   // The territory already covered (facet-pair keys) + the residue of rows whose
   // territory couldn't be derived. Only the connection pass is keyed — a weekly read
   // legitimately recurs on the same territory every week.
@@ -194,7 +210,7 @@ async function generateInsightOnce(
   // guard identity are the same model (a new connection can't be masked by a stale
   // hit, and an identical same-window repeat returns instantly with no agent run).
   const cacheKind = k === "weekly_read" ? "weekly_read" : "insight";
-  const cacheKey = insightCacheKey(k, recent, corpus.keys);
+  const cacheKey = insightCacheKey(k, recent, corpus.keys, [...recentThemes]);
   const cached = getAiCache(cacheKind, cacheKey);
   if (cached && !cached.stale) {
     hooks?.onPhase?.("served from cache");
@@ -285,7 +301,14 @@ async function generateInsightOnce(
   const verdict =
     k === "weekly_read"
       ? weeklyReadVerdict({ parsed: p, underEatingSupported: underEating })
-      : insightVerdict({ parsed: p, kind: k, keyCorpus: corpus.keys, recentTexts: recent, underEatingSupported: underEating });
+      : insightVerdict({
+          parsed: p,
+          kind: k,
+          keyCorpus: corpus.keys,
+          recentTexts: recent,
+          recentThemes,
+          underEatingSupported: underEating,
+        });
   if (!verdict.accept) {
     // Distinguish "no agent configured / every attempt failed" from a legitimate
     // quiet answer (the agent ran and genuinely found nothing new). When the agent
@@ -367,13 +390,19 @@ function writeInsightAnswer(answer: RefreshAnswer): void {
 // the keys out would let a newly-covered connection be served from a cache built
 // before the guard knew about it. A new said-set, new territory, or a fresh hour
 // busts it.
-export function insightCacheKey(kind: string, recent: string[], keys: string[] = []): string {
+export function insightCacheKey(
+  kind: string,
+  recent: string[],
+  keys: string[] = [],
+  themes: string[] = []
+): string {
   const hourBucket = new Date().toISOString().slice(0, 13); // YYYY-MM-DDTHH
   return fingerprint({
     kind,
     hourBucket,
     recent: [...recent].map((t) => String(t).trim().toLowerCase()).sort(),
     keys: [...keys].map((k) => String(k).trim()).sort(),
+    themes: [...themes].map((t) => String(t).trim()).sort(),
   });
 }
 

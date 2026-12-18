@@ -128,6 +128,7 @@ import {
 } from "./run-capacity.js";
 import { isoDaysAgo, mondayOf } from "../lib/dates.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
+import { athleteUnits } from "./settings.js";
 
 // The run kilometres logged on one date (the race day's, for the restart above).
 function runKmOn(dateISO: string): number {
@@ -1880,8 +1881,19 @@ function weeklyRunPlanRead(
   const movedLongSlot = weekMove && statedSchedule?.days.length ? longSlotFromSchedule(statedSchedule, true) : null;
   // A moved week whose days hold no long run (only a quality day, say) places none: the
   // engine never invents one on a day the athlete did not name.
-  const optionalLong = statedSchedule?.optional_long_run && !statedSchedule.days.some(day => day.kind === "long");
-  const placesLong = !optionalLong && !(weekMove && statedSchedule?.days.length && movedLongSlot == null);
+  const optionalLong = !!statedSchedule?.optional_long_run && !statedSchedule.days.some((day) => day.kind === "long");
+  // When a stated schedule has <= 2 weekday runs and no weekend or explicit `kind: "long"`
+  // day, an ordinary weekday easy run must never be labelled "Long run".
+  const weekdayOnlyNoLong =
+    !!statedSchedule?.days.length &&
+    !statedSchedule.days.some((day) => day.kind === "long") &&
+    !statedSchedule.days.some((day) => {
+      const n = dowToDayNumber(day.dow);
+      return n === 6 || n === 7;
+    }) &&
+    statedSchedule.days.length <= 2;
+  const noLongScheduled = optionalLong || weekdayOnlyNoLong;
+  const placesLong = !noLongScheduled && !(weekMove && statedSchedule?.days.length && movedLongSlot == null);
   const statedLongSlot = statedSchedule?.days.length
     ? weekMove
       ? movedLongSlot
@@ -2667,7 +2679,7 @@ function weeklyRunPlanRead(
   // run (recoveryEasyCapKm). Beside a quality session it carries the week's aerobic
   // volume instead, and its cap scales (easyRunCapKm) — see the easy caps below.
   const HOLD_WEEK_LONG_OF_LONGEST = 0.85;
-  const easyCount = Math.max(1, runDays - (optionalLong ? 0 : 1) - (qualityType ? 1 : 0));
+  const easyCount = Math.max(1, runDays - (noLongScheduled ? 0 : 1) - (qualityType ? 1 : 0));
   // Long run ~32–38% of weekly volume, but never a >10% jump on the recent longest.
   // Read at the anchor, not the plan date — the fourth member of the same family. Its
   // average_km caps the easy runs on the supporting-constrained arm, so read live it
@@ -2773,7 +2785,7 @@ function weeklyRunPlanRead(
             ? round1(
                 Math.min(
                   weeklyKm * STATED_QUALITY_WEEK_SHARE_MAX,
-                  weeklyKm - easyCount * 3 - weeklyKm * STATED_QUALITY_LONG_FLOOR_SHARE
+                  weeklyKm - easyCount * 3 - (noLongScheduled ? 0 : weeklyKm * STATED_QUALITY_LONG_FLOOR_SHARE)
                 )
               )
             : null,
@@ -2912,7 +2924,7 @@ function weeklyRunPlanRead(
     ? Math.max(weeklyKm * 0.55, Math.min(prevLong, longRoomKm))
     : Math.max(weeklyKm * 0.55, freshStrainLongFloor);
   longKm = round1(Math.min(longKm, longShareCapKm));
-  if (holdsDemonstratedLong && longKm >= prevLong - 0.05) {
+  if (!noLongScheduled && holdsDemonstratedLong && longKm >= prevLong - 0.05) {
     rationale.push(
       `The long run holds at the ${round1(prevLong)} km you've already run well — the reset comes out of the easy days, not the capacity you've shown.`
     );
@@ -2924,7 +2936,7 @@ function weeklyRunPlanRead(
   // build passes it — the ramp's own curve stops there too.
   if (leverLongCeilingKm != null) longKm = round1(Math.min(longKm, leverLongCeilingKm));
 
-  let easyTotal = Math.max(easyCount * 3, round1(weeklyKm - longKm - qualityKm));
+  let easyTotal = Math.max(easyCount * 3, round1(weeklyKm - (noLongScheduled ? 0 : longKm) - qualityKm));
   let easyEach = round1(easyTotal / easyCount);
   if (supportingConstrained && recentDose?.average_km != null) {
     easyEach = round1(Math.min(easyEach, Math.max(3, recentDose.average_km * 1.1)));
@@ -2939,9 +2951,9 @@ function weeklyRunPlanRead(
   // on purpose, and growing it back to absorb the remainder undid the taper (a "long
   // run" the week before race week well over the ladder's taper long run). The easy runs come
   // down to meet it instead, and what they cannot carry stays off the card.
-  if (easyCount > 0 && longKm < easyEach && rampTaperLong != null) {
+  if (!noLongScheduled && easyCount > 0 && longKm < easyEach && rampTaperLong != null) {
     easyEach = longKm;
-  } else if (easyCount > 0 && longKm < easyEach) {
+  } else if (!noLongScheduled && easyCount > 0 && longKm < easyEach) {
     // A HELD week's long run never grows past its hold to absorb the remainder (a spike
     // week once handed a 13.5 km runner a 19.7 km "long run" this way): the easy runs
     // come down to meet it, and what they cannot carry stays off the card.
@@ -3139,7 +3151,7 @@ function weeklyRunPlanRead(
   // Easy slots, prefer non-adjacent to the hard days — unless a stated schedule
   // already named the days, in which case remaining scheduled dows are the only ones.
   const scheduledUsed = new Set<number>([...(placesLong ? [longSlot] : []), ...(qualityRun ? [qualitySlot] : [])]);
-  const easyWanted = optionalLong ? Math.max(0, runDays - (qualityRun ? 1 : 0)) : easyCount + (q && !qualityRun ? 1 : 0);
+  const easyWanted = noLongScheduled ? Math.max(0, runDays - (qualityRun ? 1 : 0)) : easyCount + (q && !qualityRun ? 1 : 0);
   const easySlots =
     scheduled && statedSchedule
       ? easySlotsFromSchedule(statedSchedule, scheduledUsed, easyWanted)
@@ -3324,7 +3336,7 @@ function weeklyRunPlanRead(
     const total = prescribedKm || weeklyKm;
     return `${distanceWords(total, units, { approx: true, whole: true })} this week (${phaseWord}): ${mix_summary}${qualityTail}${holdClause}.`;
   };
-  const why = weekWhy("km");
+  const why = weekWhy(athleteUnits().distance);
 
   // The fit, said plainly and only when it has something to say. A trajectory that
   // reaches what the distance leans on needs no sentence at all; one that does not
@@ -3347,7 +3359,7 @@ function weeklyRunPlanRead(
     // The ORDINARY week's count: a one-week move is this week only, never the build's shape.
     if (statedSchedule?.days.length) n = Math.min(n, weekMove?.standing_days.length || statedSchedule.days.length);
     const quality = n >= 3 && !(scheduled && scheduledQualitySlot == null);
-    return { easy_runs: Math.max(1, n - 1 - (quality ? 1 : 0)), quality };
+    return { easy_runs: Math.max(1, n - (noLongScheduled ? 0 : 1) - (quality ? 1 : 0)), quality };
   })();
   const fitRamp =
     ramp && capacityShape

@@ -205,6 +205,25 @@ function hstandBodyCompHtml(bodyComp: HealthStandingPrimitiveBodyComp | null | u
   </div>`;
 }
 
+type HealthStandingPrimitiveBpSeries = import("../contracts/client-api.js").ClientHealthStandingBloodPressureSeries;
+
+function hstandBpSetting(row: HealthStandingPrimitiveBpReading): "clinic" | "home" | "other" {
+  const source = String(row.source || "").toLowerCase().trim();
+  if (["mychart", "clinic", "clinical", "office", "ccda"].includes(source)) return "clinic";
+  if (["manual", "home", "omron", "garmin", "chat"].includes(source)) return "home";
+  return "other";
+}
+
+function hstandBpSeriesRow(title: string, series: HealthStandingPrimitiveBpSeries): string {
+  const bp = `${escHtml(String(series.systolic))}/${escHtml(String(series.diastolic))} mmHg`;
+  const counts = `${series.readings} reading${series.readings === 1 ? "" : "s"} · ${series.days} day${series.days === 1 ? "" : "s"}`;
+  const span = series.start === series.at ? series.at : `${series.start} to ${series.at}`;
+  return `<div class="bp-row">
+      <b>${bp}</b>
+      <div><span>${escHtml(title)}</span><span>${escHtml(counts)}</span><span>${escHtml(span)}</span></div>
+    </div>`;
+}
+
 function hstandBpCardHtml(bp: HealthStandingPrimitiveBloodPressure | null | undefined): string {
   if (!bp) {
     return `<div class="hstand-panel hstand-bp">
@@ -225,11 +244,36 @@ function hstandBpCardHtml(bp: HealthStandingPrimitiveBloodPressure | null | unde
     "No trend yet";
   const trajectory = data.trajectory;
   const improving = trajectory && trajectory.dir === "improving" && trajectory.from && trajectory.to;
+  const homeRows = recent.filter((row) => hstandBpSetting(row) === "home");
+  const clinicRows = recent.filter((row) => hstandBpSetting(row) === "clinic");
+  const otherRows = recent.filter((row) => hstandBpSetting(row) === "other");
+  const hasSeriesData = !!(data.home || data.baseline || data.clinic_series || homeRows.length || clinicRows.length);
+  const homeSection = hasSeriesData
+    ? `<div class="bp-recent">
+        <div class="lbl">${escHtml(data.home ? (data.home.days === 1 ? "Home snapshot" : "Home average") : "Home readings")}</div>
+        ${data.home ? hstandBpSeriesRow(data.home.days === 1 ? "Snapshot" : "Current window", data.home) : ""}
+        ${data.baseline ? hstandBpSeriesRow("Baseline window", data.baseline) : ""}
+        ${homeRows.length ? hstandBpRows(homeRows) : !data.home ? `<div class="bp-empty">No home readings yet.</div>` : ""}
+      </div>`
+    : "";
+  const clinicSection = data.clinic_series || clinicRows.length
+    ? `<div class="bp-recent">
+        <div class="lbl">Clinic readings</div>
+        ${data.clinic_series ? hstandBpSeriesRow(data.clinic_series.readings === 1 ? "Clinic reading" : "Clinic average", data.clinic_series) : ""}
+        ${clinicRows.length ? hstandBpRows(clinicRows) : ""}
+      </div>`
+    : "";
+  const fallbackSection = !hasSeriesData
+    ? `<div class="bp-recent">${hstandBpRows(recent)}</div>`
+    : otherRows.length
+      ? `<div class="bp-recent"><div class="lbl">Other readings</div>${hstandBpRows(otherRows)}</div>`
+      : "";
   return `<div class="hstand-panel hstand-bp">
     <div class="hstand-panel-head"><span class="lbl">Blood pressure</span>${data.latest ? `<span class="hstand-bp-cat hstand-${hstandTone(data.tone)}">${escHtml(categoryLabel)}</span>` : ""}</div>
     ${data.read ? `<div class="hstand-bp-read">${escHtml(data.read)}</div>` : `<div class="hstand-empty">Log a couple of resting home readings and Cairn can read the pattern.</div>`}
     ${improving ? `<div class="hstand-bp-traj"><span class="hstand-bp-was">${escHtml(String(trajectory.from?.systolic))}/${escHtml(String(trajectory.from?.diastolic))}</span><span class="hstand-bp-arrow">→</span><span class="hstand-bp-now">${escHtml(String(trajectory.to?.systolic))}/${escHtml(String(trajectory.to?.diastolic))}</span></div>` : ""}
-    <div class="bp-recent">${hstandBpRows(recent)}</div>
+    ${data.white_coat_note ? `<div class="hstand-bc-note">${escHtml(data.white_coat_note)}</div>` : ""}
+    ${homeSection}${clinicSection}${fallbackSection}
     <button class="ghostbtn hstand-bp-log" type="button" id="bpLogOpen">+ Log a reading</button>
     ${data.note ? `<div class="hstand-source lbl">${escHtml(data.note)}</div>` : ""}
   </div>`;

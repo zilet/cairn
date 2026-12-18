@@ -454,21 +454,28 @@ function shapeWeek(week: string, today: string, average: number): WeekShape {
 
   const shifts = distribute(dates.map((d) => cost.get(d)!.kcal), average);
   const cap = capInSteps(average);
-  if (intentsAhead) {
+  if (intentsAhead && cap > 0) {
     // Keep yesterday's allocation while balancing today's remaining forecast. The
     // original allocation proves the remainder fits within the same daily caps.
     const baseline = distribute(baselineCosts, average);
-    const remaining = dates.flatMap((date, i) => date >= today ? [i] : []);
-    const forecast = [...shifts];
-    dates.forEach((date, i) => { if (date < today) shifts[i] = baseline[i]; });
-    let residual = shifts.reduce((sum, shift) => sum + shift, 0);
-    while (residual) {
-      const step = -Math.sign(residual) * DAY_SHIFT_STEP_KCAL;
-      const candidates = remaining.filter(i => Math.abs(shifts[i] + step) <= cap);
-      const pick = candidates.sort((a, b) => (shifts[a] - forecast[a] - shifts[b] + forecast[b]) * Math.sign(step))[0];
-      if (pick == null) break;
-      shifts[pick] += step;
-      residual += step;
+    const remaining = dates.flatMap((date, i) => (date >= today ? [i] : []));
+    if (remaining.length) {
+      const forecast = [...shifts];
+      dates.forEach((date, i) => {
+        if (date < today) shifts[i] = baseline[i];
+      });
+      let residual = shifts.reduce((sum, shift) => sum + shift, 0);
+      const maxSteps = dates.length * Math.ceil((cap * 2) / DAY_SHIFT_STEP_KCAL) + 16;
+      for (let guard = 0; Math.abs(residual) >= DAY_SHIFT_STEP_KCAL / 2 && guard < maxSteps; guard++) {
+        const step = -Math.sign(residual) * DAY_SHIFT_STEP_KCAL;
+        const candidates = remaining.filter((i) => Math.abs(shifts[i] + step) <= cap);
+        const pick = candidates.sort(
+          (a, b) => (shifts[a] - forecast[a] - shifts[b] + forecast[b]) * Math.sign(step) || a - b
+        )[0];
+        if (pick == null) break;
+        shifts[pick] = shifts[pick] + step || 0;
+        residual += step;
+      }
     }
   }
   const lived = current ? dates.filter((d) => d <= today) : [];

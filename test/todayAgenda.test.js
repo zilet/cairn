@@ -33,6 +33,8 @@ import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 import { runWithTimeZone } from "../dist/tz.js";
 import { awaitingBrainDecisions, patchBrainDecision } from "../dist/repo/brain-decisions.js";
 import { measurementRequestCandidate } from "../dist/repo/measurement-request.js";
+import { insightTheme, isDuplicateInsight, recentInsightThemes } from "../dist/repo/insights.js";
+import { insightVerdict } from "../dist/coachOps.js";
 
 // Tables every candidate producer reads — wiped to a known floor each case so the
 // arbiter sees exactly (and only) what each test seeds.
@@ -1438,4 +1440,41 @@ test("a weigh-in request waits behind 'more'; a lab recheck is the doctor list's
     ![...lab.primary, ...lab.more].some((c) => c.id === "measurement-request-lab-recheck"),
     "a lab follow-up never reaches Today"
   );
+});
+
+test("memory food_estimate kind and insight theme cooldown suppress repetitive weekly lifting praise", () => {
+  const mem = repo.addMemory("Olive oil drizzle on bowls is roughly 1 tbsp.", "food_estimate", "chat");
+  assert.equal(mem.kind, "food_estimate");
+
+  const first = "You put together a full week of five lifting sessions while keeping your weekday routine steady.";
+  const second = "All five strength sessions landed again this week — great consistency across every planned day.";
+  assert.equal(insightTheme(first), "weekly_lifting_adherence");
+  assert.equal(insightTheme(second), "weekly_lifting_adherence");
+  assert.equal(isDuplicateInsight(second, [first]), true);
+
+  repo.addInsight({ kind: "connection", text: first, status: "seen" });
+  const cooled = recentInsightThemes();
+  assert.equal(cooled.has("weekly_lifting_adherence"), true);
+
+  const blocked = insightVerdict({
+    parsed: { found: true, text: second },
+    kind: "connection",
+    keyCorpus: [],
+    recentTexts: [],
+    recentThemes: cooled,
+  });
+  assert.equal(blocked.accept, false);
+  assert.equal(blocked.agent_ran, true);
+
+  const genuineConnection = insightVerdict({
+    parsed: {
+      found: true,
+      text: "Your sleep quality dipped on nights after heavy lower-body lifting sessions.",
+    },
+    kind: "connection",
+    keyCorpus: [],
+    recentTexts: [first],
+    recentThemes: cooled,
+  });
+  assert.equal(genuineConnection.accept, true);
 });

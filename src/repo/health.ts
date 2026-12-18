@@ -1,4 +1,5 @@
 import { bpSeries } from "./bp-series.js";
+import { SETTLED_MIN_DAYS } from "./blood-pressure-read.js";
 import fs from "node:fs";
 import { db } from "../db.js";
 import { emitBrainEvent } from "../brainEvents.js";
@@ -445,7 +446,11 @@ export function listBloodPressureReadings(limit = 60) {
 // Window comparisons need the earliest settled series even after years of cuff
 // readings. The paginated public log keeps its own limit.
 export function bloodPressureHistory() {
-  return db.prepare("SELECT measured_at,systolic,diastolic,pulse,source,position FROM blood_pressure_readings ORDER BY measured_at DESC,id DESC").all() as any[];
+  return db
+    .prepare(
+      "SELECT id,measured_at,systolic,diastolic,pulse,source,position,note FROM blood_pressure_readings ORDER BY measured_at DESC,id DESC"
+    )
+    .all() as any[];
 }
 
 export function deleteBloodPressureReading(id: number) {
@@ -468,22 +473,86 @@ export function deleteBloodPressureReading(id: number) {
 
 export type BpCategory = "optimal" | "elevated" | "high" | "low";
 export function bpRead(rows: any[]) {
-  const { home, baseline, clinic, latest } = bpSeries(rows);
-  const category: BpCategory | null = !home ? null : home.systolic < 90 || home.diastolic < 60 ? "low"
-    : home.systolic >= 130 || home.diastolic >= 80 ? "high" : home.systolic >= 120 ? "elevated" : "optimal";
-  const tone = category === "optimal" ? "strong" as const : category === "elevated" ? "steady" as const : "watch" as const;
-  const label = home ? (home.days === 1 ? "Home snapshot" : "Home average") : "No home series";
-  const trajectory = baseline && home ? {
-    from: baseline, to: home,
-    dir: home.systolic <= baseline.systolic - 10 && category === "optimal" ? "improving" as const
-      : home.systolic >= baseline.systolic + 10 ? "rising" as const : "holding" as const,
-  } : null;
+  const { home, baseline, clinic, clinicSeries, latest } = bpSeries(rows);
+  const level = home ?? clinicSeries ?? latest;
+  const category: BpCategory | null = !level
+    ? null
+    : level.systolic < 90 || level.diastolic < 60
+      ? "low"
+      : level.systolic >= 130 || level.diastolic >= 80
+        ? "high"
+        : level.systolic >= 120
+          ? "elevated"
+          : "optimal";
+  const tone = category === "optimal" ? ("strong" as const) : category === "elevated" ? ("steady" as const) : ("watch" as const);
+  const label = home
+    ? home.days === 1
+      ? "Home snapshot"
+      : "Home average"
+    : clinicSeries
+      ? clinicSeries.readings === 1
+        ? "Clinic reading"
+        : "Clinic average"
+      : "No home series";
+  const baselineElevatedOrHigh = baseline ? baseline.systolic >= 120 || baseline.diastolic >= 80 : false;
+  const trajectory =
+    baseline && home
+      ? {
+          from: baseline,
+          to: home,
+          dir:
+            home.systolic <= baseline.systolic - 10 &&
+            category !== "low" &&
+            (category === "optimal" || baselineElevatedOrHigh)
+              ? ("improving" as const)
+              : home.systolic >= baseline.systolic + 10
+                ? ("rising" as const)
+                : ("holding" as const),
+        }
+      : null;
+  const settledHome = home != null && home.days >= SETTLED_MIN_DAYS;
+  const white_coat_note =
+    settledHome &&
+    clinicSeries != null &&
+    clinic != null &&
+    clinicSeries.systolic >= home.systolic + 10 &&
+    clinic.systolic >= home.systolic + 10
+      ? "Clinic readings have run higher than your home average — a possible white-coat pattern."
+      : null;
   const lines: string[] = [];
-  if (home) lines.push(`${label} ${home.systolic}/${home.diastolic} mmHg from ${home.readings} reading${home.readings === 1 ? "" : "s"} across ${home.days} day${home.days === 1 ? "" : "s"}, ending ${home.at}.`);
-  if (baseline) lines.push(`Earlier home average ${baseline.systolic}/${baseline.diastolic} mmHg across ${baseline.days} days, ${baseline.start} to ${baseline.at}.`);
-  if (clinic) lines.push(`Clinic reading ${clinic.systolic}/${clinic.diastolic} mmHg on ${clinic.measured_at.slice(0,10)}.`);
-  if (!lines.length && latest) lines.push(`Latest reading ${latest.systolic}/${latest.diastolic} mmHg on ${latest.measured_at.slice(0,10)}. Setting unspecified.`);
-  return { latest, home, category, label, tone, trajectory, read: lines.join(" ") || "Log a couple of resting home readings and Cairn can read the pattern." };
+  if (home) {
+    lines.push(
+      `${label} ${home.systolic}/${home.diastolic} mmHg from ${home.readings} reading${home.readings === 1 ? "" : "s"} across ${home.days} day${home.days === 1 ? "" : "s"}, ending ${home.at}.`
+    );
+  }
+  if (baseline) {
+    lines.push(
+      `Earlier home average ${baseline.systolic}/${baseline.diastolic} mmHg across ${baseline.days} days, ${baseline.start} to ${baseline.at}.`
+    );
+  }
+  if (clinicSeries && clinicSeries.readings > 1 && clinic) {
+    lines.push(
+      `Clinic average ${clinicSeries.systolic}/${clinicSeries.diastolic} mmHg across ${clinicSeries.readings} readings, latest ${clinic.systolic}/${clinic.diastolic} mmHg on ${clinic.measured_at.slice(0, 10)}.`
+    );
+  } else if (clinic) {
+    lines.push(`Clinic reading ${clinic.systolic}/${clinic.diastolic} mmHg on ${clinic.measured_at.slice(0, 10)}.`);
+  }
+  if (!lines.length && latest) {
+    lines.push(`Latest reading ${latest.systolic}/${latest.diastolic} mmHg on ${latest.measured_at.slice(0, 10)}. Setting unspecified.`);
+  }
+  return {
+    latest,
+    home,
+    baseline,
+    clinic,
+    clinic_series: clinicSeries,
+    category,
+    label,
+    tone,
+    trajectory,
+    white_coat_note,
+    read: lines.join(" ") || "Log a couple of resting home readings and Cairn can read the pattern.",
+  };
 }
 
 function bpFlag(name: "systolic" | "diastolic" | "pulse", value: number): string | null {

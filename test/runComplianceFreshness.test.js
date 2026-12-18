@@ -13,6 +13,8 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { repo, resetTables, isoDaysAgo } from "./_seed.js";
 import { runComplianceRead } from "../dist/domain/training/index.js";
+import { normalizeChatAction } from "../dist/chatActions.js";
+import { applyChatActions } from "../dist/chatTurns.js";
 
 beforeEach(() => {
   resetTables("plan_days", "plan_items", "activities", "plan_proposals", "profile", "sessions");
@@ -128,4 +130,99 @@ test("the composer never recurses through weeklyRunPlan's own compliance read", 
   const read = runComplianceRead();
   assert.ok(Number.isFinite(read.prescribed_km));
   assert.equal(runComplianceRead(isoDaysAgo(0)).basis, read.basis);
+});
+
+test("weeklyAerobicLoad and weeklyRunPlan.why follow configured distance units", () => {
+  repo.addActivity({ type: "run", distance_km: 16.09344, duration_min: 90, date: isoDaysAgo(0) });
+  repo.setSettings({ run_units: "mi" });
+  const aero = repo.weeklyAerobicLoad();
+  assert.match(aero.in_words, /^10 mi over 1 outing/);
+
+  const plan = repo.weeklyRunPlan();
+  assert.equal(plan.available, true);
+  assert.match(plan.why, /\bmi this week\b/);
+  assert.doesNotMatch(plan.why, /\bkm this week\b/);
+});
+
+test("optional_long_run avoids phantom longKm subtraction and weekday <=2 schedules never label Long run", () => {
+  const MONDAY = "2026-04-20";
+  const before = (n) => new Date(Date.parse(`${MONDAY}T00:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
+  for (const off of [1, 3, 5, 8, 10, 12, 15, 17, 19]) {
+    repo.addActivity({ type: "run", distance_km: 10, duration_min: 55, date: before(off) });
+  }
+  repo.setProfile({
+    age: 38,
+    sex: "male",
+    primary_discipline: "hybrid",
+    endurance_sport: "running",
+    endurance_goal: { mode: "race", event: "Half", date: "2026-07-12", distance_km: 21.1, target: "1:40" },
+    endurance_schedule: {
+      days: [
+        { dow: 2, kind: "easy" },
+        { dow: 4, kind: "easy" },
+      ],
+      source: "athlete",
+    },
+  });
+
+  // Two weekday runs without optional_long_run and without explicit kind:"long": never "Long run".
+  const twoWeekday = repo.weeklyRunPlan(MONDAY);
+  assert.equal(twoWeekday.available, true);
+  assert.ok(twoWeekday.runs.every((r) => r.kind_label !== "long" && r.label !== "Long run"));
+  assert.equal(twoWeekday.runs.length, 2);
+
+  // Three weekday runs with optional_long_run: full weeklyKm distributed without subtracting phantom longKm.
+  repo.setProfile({
+    endurance_schedule: {
+      days: [
+        { dow: 1, kind: "easy" },
+        { dow: 3, kind: "quality" },
+        { dow: 5, kind: "easy" },
+      ],
+      optional_long_run: true,
+      source: "athlete",
+    },
+  });
+  const optThree = repo.weeklyRunPlan(MONDAY);
+  assert.equal(optThree.available, true);
+  assert.ok(optThree.runs.every((r) => r.kind_label !== "long"));
+  const easyRuns = optThree.runs.filter((r) => r.kind_label === "easy");
+  const qualityRun = optThree.runs.find((r) => r.kind_label === "quality");
+  assert.equal(easyRuns.length, 2);
+  assert.ok(qualityRun, "quality run placed");
+  assert.ok(easyRuns[0].target_distance_km > 6, `easy runs keep full share without phantom longKm deduction (${easyRuns[0].target_distance_km})`);
+  if (optThree.goal_feasibility?.capacity) {
+    assert.equal(optThree.goal_feasibility.capacity.easy_runs, 2);
+  }
+});
+
+test("set_endurance_schedule accepts optional_long_run alone without re-sending days[]", () => {
+  repo.setProfile({
+    endurance_schedule: {
+      days: [
+        { dow: 2, kind: "easy" },
+        { dow: 4, kind: "easy" },
+      ],
+      source: "athlete",
+    },
+  });
+  const normalized = normalizeChatAction({ type: "set_endurance_schedule", optional_long_run: true });
+  assert.deepEqual(normalized, { type: "set_endurance_schedule", optional_long_run: true });
+
+  const applied = applyChatActions(
+    { actions: [{ type: "set_endurance_schedule", optional_long_run: true }] },
+    { agent: "stub", message: "make my weekend long run optional" }
+  );
+  assert.equal(applied.applied[0]?.type, "set_endurance_schedule");
+  assert.equal(applied.applied[0]?.error, undefined);
+  const stored = repo.getStandingEnduranceSchedule();
+  assert.equal(stored.optional_long_run, true);
+  assert.equal(stored.days.length, 2);
+
+  const cleared = applyChatActions(
+    { actions: [{ type: "set_endurance_schedule", optional_long_run: false }] },
+    { agent: "stub", message: "put the long run back in as required" }
+  );
+  assert.equal(cleared.applied[0]?.error, undefined);
+  assert.equal(repo.getStandingEnduranceSchedule().optional_long_run, undefined);
 });

@@ -3655,16 +3655,43 @@ export function applyChatActions(
             recordRunWeekMove({ before: scheduleBefore, week_start: weekStart, words: message, via: "chat" });
             break;
           }
-          // Only the quality session was said: change it alone; the run week stands.
+          const statesOptionalLongRun = typeof a.optional_long_run === "boolean";
+          // Only the quality session or optional_long_run was said: change it alone; the run week stands.
           if (!Array.isArray(a.days)) {
-            if (!statesQuality) {
+            if (!statesQuality && !statesOptionalLongRun) {
               applied.push({ type: a.type, error: "invalid endurance_schedule" });
               break;
             }
-            applied.push({
-              type: a.type,
-              result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, source: "chat" } }),
-            });
+            if (statesOptionalLongRun) {
+              if (!scheduleBefore?.days.length) {
+                if (!statesQuality) {
+                  applied.push({ type: a.type, error: "invalid endurance_schedule" });
+                  break;
+                }
+                applied.push({
+                  type: a.type,
+                  result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, source: "chat" } }),
+                });
+              } else {
+                applied.push({
+                  type: a.type,
+                  result: repo.setProfile({
+                    endurance_schedule: {
+                      days: scheduleBefore.days,
+                      note: scheduleBefore.note,
+                      source: "chat",
+                      optional_long_run: a.optional_long_run,
+                      ...(statesQuality ? { quality: a.quality ?? null } : {}),
+                    },
+                  }),
+                });
+              }
+            } else {
+              applied.push({
+                type: a.type,
+                result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, source: "chat" } }),
+              });
+            }
             recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
             break;
           }

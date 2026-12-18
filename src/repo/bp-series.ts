@@ -51,5 +51,11 @@ export function bpSeries(rows: Reading[]) {
     }
   }
   const clinics = sorted.filter((r) => setting(r) === "clinic");
-  return { home, baseline, clinic: clinics.at(-1) ?? null, latest: sorted.at(-1) ?? null };
+  return {
+    home,
+    baseline,
+    clinic: clinics.at(-1) ?? null,
+    clinicSeries: summarize(clinics),
+    latest: sorted.at(-1) ?? null,
+  };
 }

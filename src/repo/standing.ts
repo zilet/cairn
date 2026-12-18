@@ -1,5 +1,6 @@
 import { getRecoverySummary } from "./coach.js";
 import { parseDexaRegional } from "./dexa-canon.js";
+import { distanceValue } from "./display-words.js";
 import { bpRead, bloodPressureHistory } from "./health.js";
 import { getProfile, listWeight } from "./profile.js";
 import { bodyFatEstimate, bodyFatRangeText } from "./body-fat-estimate.js";
@@ -7,7 +8,7 @@ import { resolvedCurrentBodyweight } from "./bodyweight.js";
 import { healthFocus, prioritizeMarkers } from "./propagation.js";
 import { getWeeklyStats } from "./sessions.js";
 import { presentMarkerRow } from "./lab-display.js";
-import { labUnitSystem } from "./settings.js";
+import { athleteUnits, labUnitSystem } from "./settings.js";
 
 // The reference-curve machinery is shared with the performance/training-standing
 // read (src/repo/performance.ts) so strength capacity and VO2max both render in the
@@ -671,7 +672,8 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
   const rec = recovery?.recovery ?? {};
   const bpRows = bloodPressureHistory();
   const bpInterp = bpRead(bpRows);
-  const bpLevel = bpInterp.home ?? bpInterp.latest;
+  const bpLevel = bpInterp.home ?? bpInterp.clinic_series ?? bpInterp.latest;
+  const distUnit = athleteUnits().distance;
   const nowISO = new Date().toISOString();
   const stats = (() => { try { return getWeeklyStats(); } catch { return null; } })() as any;
   const weights = (() => { try { return listWeight(60); } catch { return []; } })();
@@ -847,7 +849,7 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
       body: "This reads logged lifting, cardio, Garmin activity and weekly rhythm as behavior evidence, not a streak.",
       measures: [
         { label: "Strength sets", value: activity.stats?.week_sets ?? 0, unit: "this week" },
-        { label: "Cardio", value: activity.stats?.week_cardio_km ?? 0, unit: "km this week" },
+        { label: "Cardio", value: distanceValue(Number(activity.stats?.week_cardio_km ?? 0), distUnit), unit: `${distUnit} this week` },
         rec.avg_steps != null ? { label: "Steps", value: Math.round(Number(rec.avg_steps)), unit: "/day" } : null,
         rec.fitness_age != null ? { label: "Garmin fitness age", value: Math.round(Number(rec.fitness_age)), unit: "yr" } : null,
       ].filter(Boolean),
@@ -885,10 +887,15 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
     blood_pressure: {
       latest: bpInterp.latest,
       recent: bpRows.slice(0,12),
+      home: bpInterp.home,
+      baseline: bpInterp.baseline,
+      clinic: bpInterp.clinic,
+      clinic_series: bpInterp.clinic_series,
       category: bpInterp.category,
       label: bpInterp.label,
       tone: bpInterp.tone,
       trajectory: bpInterp.trajectory,
+      white_coat_note: bpInterp.white_coat_note,
       read: bpInterp.read,
       note: "BP is point-in-time; use repeated home readings to confirm a pattern.",
     },
