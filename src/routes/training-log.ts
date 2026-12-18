@@ -51,6 +51,7 @@ import {
   weekWins,
 } from "../domain/training/index.js";
 import { weekTrainingLoad } from "../repo/week-training-load.js";
+import { activityDebrief } from "../domain/training/activity-debrief.js";
 
 export const trainingLogRouter = Router();
 
@@ -227,6 +228,12 @@ trainingLogRouter.get("/last-sets", (req, res) => {
   const out: Record<string, unknown> = {};
   for (const name of names.slice(0, MAX_BATCH_LAST_SETS)) out[name] = getLastSet(name);
   res.json(out);
+});
+
+// Calm 2-3 line debrief synthesizing a completed run and/or finished strength
+// session on ?date=YYYY-MM-DD. Soft read: returns 200 + null when nothing is logged.
+trainingLogRouter.get("/sessions/debrief", (req, res) => {
+  res.json(activityDebrief(req.query.date ? String(req.query.date) : undefined));
 });
 
 trainingLogRouter.get("/sessions/:id", (req, res) => {

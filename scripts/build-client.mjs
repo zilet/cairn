@@ -122,6 +122,8 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/proof-band-client.ts", output: "public/js/proof-band-client.js" },
   { source: "src/client/ahead-strip-client.ts", output: "public/js/ahead-strip-client.js" },
   { source: "src/client/team-seats-client.ts", output: "public/js/team-seats-client.js" },
+  { source: "src/client/today-move-notice-client.ts", output: "public/js/today-move-notice-client.js" },
+  { source: "src/client/today-debrief-client.ts", output: "public/js/today-debrief-client.js" },
   { source: "src/client/today-rail-controller.ts", output: "public/js/today-rail-controller.js" },
   { source: "src/client/today-plan-selection-client.ts", output: "public/js/today-plan-selection-client.js" },
   { source: "src/client/today-training-client.ts", output: "public/js/today-training-client.js" },
@@ -585,6 +587,7 @@ export const BUNDLES = [
       "public/js/today-path-client.js",
       "public/js/today-path-controller.js",
       "public/js/today-ahead-mount.js",
+      "public/js/today-move-notice-client.js",
       "public/js/today-rail-controller.js",
       "public/js/today-plan-selection-client.js",
       "public/js/today-training-client.js",
@@ -662,6 +665,7 @@ export const BUNDLES = [
       // write-invalidation snapshot, whose localStorage copy a write must clear even
       // before the lazy train bundle has loaded.
       "public/js/progress-overview-snapshot-client.js",
+      "public/js/today-debrief-client.js",
       "public/js/03-today.js",
       // v2 wave 5: the You landing, the cairn-stack and the stone detail. EAGER on
       // purpose: You paints as fast as Today and never waits on me-health.

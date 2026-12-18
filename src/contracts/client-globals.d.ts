@@ -2220,7 +2220,11 @@ declare global {
       header?: ClientTodayStripHeader
     ): string;
     daysHtml(cells: ClientTodayStripCell[], selected: string | null): string;
-    nowHtml(week: import("./client-api.js").ClientPlanWeek | null | undefined, cells: ClientTodayStripCell[]): string;
+    nowHtml(
+      week: import("./client-api.js").ClientPlanWeek | null | undefined,
+      cells: ClientTodayStripCell[],
+      options?: { skipDates?: Set<string> | string[] }
+    ): string;
     cellsOf(week: import("./client-api.js").ClientPlanWeek | null | undefined, today: string): ClientTodayStripCell[] | null;
     abbr(name: string): string;
   };
@@ -6246,6 +6250,107 @@ declare global {
   declare const CairnTodayActivity: Window["CairnTodayActivity"];
   declare const CairnTodayAgenda: Window["CairnTodayAgenda"];
   declare const CairnTodayRailController: Window["CairnTodayRailController"];
+  declare const CairnTodayMoveNotice: {
+    matchingChanges(
+      read: import("./brain-changes.js").ClientBrainChanges | null | undefined,
+      today: string
+    ): import("./brain-changes.js").ClientBrainChange[];
+    syncMoveNotices(
+      root: ParentNode,
+      read: import("./brain-changes.js").ClientBrainChanges | null | undefined,
+      deps: {
+        state: { logDate: string; planJump?: string | null };
+        api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
+        activateTab(tab: string): unknown;
+        toast(message: string): void;
+        invalidate(key: string): void;
+        refreshToday(options: { soft: boolean }): unknown;
+      }
+    ): void;
+    mountChangesLine(
+      root: ParentNode,
+      deps: {
+        state: { logDate: string; planJump?: string | null };
+        api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
+        activateTab(tab: string): unknown;
+        toast(message: string): void;
+        invalidate(key: string): void;
+        refreshToday(options: { soft: boolean }): unknown;
+      }
+    ): () => void;
+    adjustSheetHtml(options: {
+      kind?: string;
+      estMinutes?: number | null;
+      activeOverride?: string;
+      equipPresets?: readonly string[];
+    }): string;
+    openAdjustSheet(ctx: {
+      kind: string;
+      estMinutes: number | null;
+      activeOverride: string;
+      planDayName: string;
+      focus: string;
+      headline: string;
+      why: string;
+      applyOverride(intent: string): void;
+      askForSession(opts: { minutes?: unknown; focus?: unknown; equipment?: unknown; constraints?: unknown }): void;
+      resetRead(): void;
+    }): boolean;
+    wireAdjustTrigger(
+      root: Element,
+      getCtx: () => {
+        kind: string;
+        estMinutes: number | null;
+        activeOverride: string;
+        planDayName: string;
+        focus: string;
+        headline: string;
+        why: string;
+        applyOverride(intent: string): void;
+        askForSession(opts: { minutes?: unknown; focus?: unknown; equipment?: unknown; constraints?: unknown }): void;
+        resetRead(): void;
+      } | null
+    ): () => void;
+    wireTodayAdjust(
+      root: Element,
+      opts: {
+        state: {
+          logDate: string;
+          day: number | null;
+          plan: Array<{ day_number?: unknown; name?: unknown }>;
+          brief?: { date?: unknown; override?: unknown; read?: unknown } | null;
+        };
+        getFallbackRead(): unknown;
+        getBriefDeps(): ClientTodayBriefControllerDeps;
+        askForSession(args: { minutes?: unknown; focus?: unknown; equipment?: unknown; constraints?: unknown }): unknown;
+        reshapeToday(): unknown;
+      }
+    ): () => void;
+  };
+  declare const CairnTodayDebrief: {
+    debriefHtml(debrief: import("./client-api.js").ClientActivityDebrief | null | undefined): string;
+    mountTodayDebrief(
+      root: ParentNode,
+      deps: {
+        date: string;
+        peek<T>(key: string): { data: T; fresh: boolean } | null;
+        load<T>(path: string, options: { key: string }): Promise<T>;
+      }
+    ): () => void;
+    groupTodayRunSlot(root: ParentNode): void;
+    trackSessionPlace(opts: {
+      sessionRoot: HTMLElement | null;
+      enteredDate: string;
+      dayNumber: unknown;
+      fresh: boolean;
+      hadSurface: boolean;
+      hasLoggedSets: boolean;
+      isFinished: boolean;
+      storage: Pick<Storage, "getItem" | "setItem"> | null | undefined;
+    }): HTMLElement | null;
+    saveSnapshot(key: string, date: string, html: string): void;
+    loadSnapshot(key: string, date: string): string | null;
+  };
   declare const CairnTodayRailLoaders: Window["CairnTodayRailLoaders"];
   declare const CairnChangesLine: Window["CairnChangesLine"];
   declare const CairnChangesLineController: Window["CairnChangesLineController"];

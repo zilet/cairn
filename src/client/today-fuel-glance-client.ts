@@ -114,10 +114,15 @@
           <span class="tfuel-idea-go" aria-hidden="true">›</span>
         </button>`;
     }
+    const energyWhy = model.energy.of
+      ? model.why
+        ? `<details class="tfuel-why"><summary>Why ${escHtml(grouped(model.energy.of))} kcal today? <span class="tfuel-today-num">· today's number</span></summary>${escHtml(model.why)}</details>`
+        : `<div class="tfuel-today-num">${escHtml(grouped(model.energy.of))} kcal · today's number</div>`
+      : "";
     return `<section class="tfuel" aria-label="Fuel today">
       <div class="tfuel-head"><span class="lbl">Fuel today</span><button class="tfuel-log" type="button" data-tfuel-capture>Log a meal</button></div>
       ${body}
-      ${model.energy.of && model.why ? `<details class="tfuel-why"><summary>Why ${escHtml(grouped(model.energy.of))} kcal today?</summary>${escHtml(model.why)}</details>` : ""}
+      ${energyWhy}
       <button type="button" class="tfuel-review" data-tfuel-open><span>${model.last ? `Last logged · ${escHtml(model.last)}` : ""}</span><strong>View intake ›</strong></button>
       ${idea ? `<details class="tfuel-later"><summary>An idea for later</summary>${idea}</details>` : ""}
     </section>`;
@@ -192,7 +197,7 @@
 
     const onClick = (event: Event): void => {
       const target = event.target as Element | null;
-      if (target?.closest?.("[data-tfuel-capture]")) return deps.capture();
+      if (target?.closest?.("[data-tfuel-capture]")) { deps.capture(); return; }
       if (target && typeof target.closest === "function" && target.closest("[data-tfuel-open]")) deps.open();
     };
     host.addEventListener("click", onClick);

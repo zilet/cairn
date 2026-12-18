@@ -103,26 +103,12 @@ const {
   briefHtml,
 } = todayRuntime;
 
-function postExerciseMode(name: string, mode: string): Promise<unknown> {
-  return todayRuntimePostExerciseMode(name, mode);
-}
-
-function reconnectSessionSuggest(job?: unknown): unknown {
-  return todayRuntimeReconnectSessionSuggest(job);
-}
-
-function reconnectDayReadOverride(job?: unknown): unknown {
-  return todayRuntimeReconnectDayReadOverride(job);
-}
-
-async function reshapeToday(): Promise<void> {
-  await todayRuntimeReshapeToday();
-}
-
+function postExerciseMode(name: string, mode: string): Promise<unknown> { return todayRuntimePostExerciseMode(name, mode); }
+function reconnectSessionSuggest(job?: unknown): unknown { return todayRuntimeReconnectSessionSuggest(job); }
+function reconnectDayReadOverride(job?: unknown): unknown { return todayRuntimeReconnectDayReadOverride(job); }
+async function reshapeToday(): Promise<void> { await todayRuntimeReshapeToday(); }
 // A small signal (a check-in tap) reconciles the Brief in place — never a rebuild.
-async function refreshTodayBrief(): Promise<void> {
-  await todayRuntimeRefreshBriefInPlace();
-}
+async function refreshTodayBrief(): Promise<void> { await todayRuntimeRefreshBriefInPlace(); }
 
 // ---------- sync trust: a quiet freshness line where a runner needs the mileage ----------
 // The Garmin freshness renderer lives in /js/cardio-sync-client.js and preserves
@@ -148,9 +134,7 @@ async function refreshTodayBrief(): Promise<void> {
 // Which existing rail client_card maps to which loader fn (the loader binds to the
 // slot id; we only move where the slot lives). Generic Era-2 candidates (no
 // client_card — since-last / goal-checkin) render a calm card from their own text.
-function todayRailDeps() {
-  return todayDeps().rail();
-}
+const todayRailDeps = () => todayDeps().rail();
 
 // ---- warm instant-paint for the Today plan surface (mirrors Stand/Train) ------
 // The fetch chain behind the plan surface is several network round trips deep
@@ -164,29 +148,12 @@ function todayRailDeps() {
 // settles on the true content, so this is purely an earlier, best-effort paint —
 // never a substitute for it.
 const TODAY_PLAN_SNAP_KEY = "cairn.today.plan.v2";
-// Reached at call time (today-slot-hold.ts loads earlier in the same bundle).
-function todaySlotHold(): TodaySlotHoldApi | undefined {
-  return (globalThis as unknown as { CairnTodaySlotHold?: TodaySlotHoldApi }).CairnTodaySlotHold;
-}
+const todaySlotHold = (): TodaySlotHoldApi | undefined =>
+  (globalThis as unknown as { CairnTodaySlotHold?: TodaySlotHoldApi }).CairnTodaySlotHold;
 let todayPaintedRealFor: string | null = null; // date last given the REAL (non-snapshot) write this session
 
-function todaySaveSurfaceSnapshot(date: string, html: string): void {
-  try {
-    sessionStorage.setItem(TODAY_PLAN_SNAP_KEY, JSON.stringify({ date, html }));
-  } catch {
-    /* quota — skip */
-  }
-}
-function todayLoadSurfaceSnapshot(date: string): string | null {
-  try {
-    const raw = sessionStorage.getItem(TODAY_PLAN_SNAP_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { date?: unknown; html?: unknown } | null;
-    return parsed && parsed.date === date && typeof parsed.html === "string" ? parsed.html : null;
-  } catch {
-    return null;
-  }
-}
+const todaySaveSurfaceSnapshot = (date: string, html: string): void => CairnTodayDebrief.saveSnapshot(TODAY_PLAN_SNAP_KEY, date, html);
+const todayLoadSurfaceSnapshot = (date: string): string | null => CairnTodayDebrief.loadSnapshot(TODAY_PLAN_SNAP_KEY, date);
 
 function wireExerciseDecisionUndo(root: Element, repaint: () => Promise<unknown> | unknown): void {
   // Autonomous changes explain themselves at the affected exercise and can be
@@ -611,9 +578,7 @@ async function renderToday(opts: any = {}) {
   // Group the run with the lift without making it a strength exercise. Keep the
   // original fallback position when there is no Brief (partial shell).
   if (isToday) {
-    const activities = todayView.querySelector("[data-brief-activities]");
-    const run = todayView.querySelector("#todayRunSlot");
-    if (activities && run) activities.append(run);
+    CairnTodayDebrief.groupTodayRunSlot(todayView);
     const arrival = todayView.querySelector("#healthArrivalSlot");
     if (arrival && typeof mountHealthArrival === "function") mountHealthArrival(arrival, true);
   }
@@ -648,6 +613,14 @@ async function renderToday(opts: any = {}) {
   );
   wireExerciseDecisionUndo(todayView, () => renderToday({ soft: true }));
   if (isToday) CairnTodayFuelGlance.mountToday(todayView, { ...todayRailDeps(), date: todayState.logDate }); // under NOW
+  if (isToday) CairnTodayDebrief.mountTodayDebrief(todayView, { date: todayState.logDate, peek: peekCached, load: cachedApi });
+  CairnTodayMoveNotice.wireTodayAdjust(todayView, {
+    state: todayState,
+    getFallbackRead: () => read,
+    getBriefDeps: () => todayRuntime.briefDeps(),
+    askForSession: (opts) => todayRuntime.askForSession(opts),
+    reshapeToday,
+  });
   // The Horizon glance line, then the lower half (digest, week, the connection): today-ahead-mount.ts.
   if (isToday) CairnTodayAheadMount.mount(todayView, { date: renderedDate, read, currentRead: () => (todayState.brief && todayState.brief.date === renderedDate ? todayState.brief.read : read), agenda: agendaPromise, isCurrent: () => todayState.tab === "today" && todayState.logDate === renderedDate && pollToken === railToken, rail: todayRailDeps() });
   wireGuides(view);
@@ -1583,26 +1556,16 @@ async function renderSession(opts: any = {}): Promise<void> {
 
   // Keep a single tab-local bookmark. Validate both the slot and the exercise
   // before returning to it, since changing the plan can reorder the cards.
-  const sessionRoot = todayView.querySelector(".sess-dest") as HTMLElement | null;
-  let resume: HTMLElement | null = null;
-  if (sessionRoot && !isFinished) {
-    const store = CairnSessionSnapshot.storage();
-    const key = "cairn.session.place.v1";
-    const cards = () => Array.from(sessionRoot.querySelectorAll<HTMLElement>(".ex[data-card]"));
-    const identity = (el: HTMLElement, i: number) => JSON.stringify([enteredDate, day?.day_number, i, el.dataset.card, el.dataset.mode]);
-    const remember = (event: Event) => {
-      const card = event.target instanceof Element ? event.target.closest<HTMLElement>(".ex[data-card]") : null;
-      if (card) try { store?.setItem(key, identity(card, cards().indexOf(card))); } catch {}
-    };
-    sessionRoot.addEventListener("focusin", remember);
-    sessionRoot.addEventListener("pointerdown", remember);
-    if (fresh && !hadSurface && hasLoggedSets) {
-      try {
-        const saved = store?.getItem(key);
-        resume = cards().find((el, i) => identity(el, i) === saved) ?? null;
-      } catch {}
-    }
-  }
+  const resume = CairnTodayDebrief.trackSessionPlace({
+    sessionRoot: todayView.querySelector(".sess-dest") as HTMLElement | null,
+    enteredDate,
+    dayNumber: day?.day_number,
+    fresh,
+    hadSurface,
+    hasLoggedSets,
+    isFinished,
+    storage: CairnSessionSnapshot.storage(),
+  });
 
   // A fresh entry places assistive-tech focus on the one session heading. The
   // visual scroll remains at the top and reduced-motion users get no animation.
