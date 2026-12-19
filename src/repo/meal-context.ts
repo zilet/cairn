@@ -26,24 +26,36 @@ export function captureMemories(context: FoodMemory[] = []) {
 }
 
 export function mealComposerContext() {
-  const recent = db.prepare(`SELECT id, date, meal FROM food_notes WHERE created_at >= datetime('now','-3 hours') ORDER BY created_at DESC, id DESC LIMIT 1`).get();
-  const ingredients = new Map<string, { item: string; amounts: Map<string, number>; count: number }>();
-  for (const note of listFoodNotes(150)) {
-    const seen = new Set<string>();
-    for (const row of Array.isArray(note.parsed?.ingredients) ? note.parsed.ingredients : []) {
-      const item = String(row?.item ?? "").trim();
-      const amount = String(row?.amount ?? "").trim();
-      const key = item.toLowerCase();
-      if (!key || !amount || seen.has(key)) continue;
-      seen.add(key);
-      const entry = ingredients.get(key) ?? { item, amounts: new Map<string, number>(), count: 0 };
-      entry.count++;
-      entry.amounts.set(amount, (entry.amounts.get(amount) ?? 0) + 1);
-      ingredients.set(key, entry);
+  const recent = db
+    .prepare(`SELECT id, date, meal FROM food_notes WHERE created_at >= datetime('now','-3 hours') ORDER BY created_at DESC, id DESC LIMIT 1`)
+    .get() as { id: number; date: string; meal: string } | undefined;
+  const notes = listFoodNotes(150);
+  const recentMeal = String(recent?.meal ?? "").trim().toLowerCase();
+  const collectStaples = (rows: typeof notes) => {
+    const ingredients = new Map<string, { item: string; amounts: Map<string, number>; count: number }>();
+    for (const note of rows) {
+      const seen = new Set<string>();
+      for (const row of Array.isArray(note.parsed?.ingredients) ? note.parsed.ingredients : []) {
+        const item = String(row?.item ?? "").trim();
+        const amount = String(row?.amount ?? "").trim();
+        const key = item.toLowerCase();
+        if (!key || !amount || seen.has(key)) continue;
+        seen.add(key);
+        const entry = ingredients.get(key) ?? { item, amounts: new Map<string, number>(), count: 0 };
+        entry.count++;
+        entry.amounts.set(amount, (entry.amounts.get(amount) ?? 0) + 1);
+        ingredients.set(key, entry);
+      }
     }
-  }
-  const staples = [...ingredients.values()].filter(i => i.count >= 2).sort((a,b) => b.count - a.count).slice(0,4)
-    .map(i => ({ item: i.item, amount: [...i.amounts].sort((a,b) => b[1]-a[1])[0]![0] }));
+    return [...ingredients.values()]
+      .filter((i) => i.count >= 2)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 4)
+      .map((i) => ({ item: i.item, amount: [...i.amounts].sort((a, b) => b[1] - a[1])[0]![0] }));
+  };
+  const sameMealNotes = recentMeal ? notes.filter((n) => String(n.meal ?? "").trim().toLowerCase() === recentMeal) : [];
+  const sameMealStaples = sameMealNotes.length ? collectStaples(sameMealNotes) : [];
+  const staples = sameMealStaples.length ? sameMealStaples : collectStaples(notes);
   return { recent: recent ?? null, staples, facts: captureMemories() };
 }
 

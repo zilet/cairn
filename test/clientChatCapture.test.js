@@ -760,3 +760,39 @@ test("settlePending matches pendingTurn so an earlier non-food turn never drops 
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0].dataset.pendingTurn, "102");
 });
+
+test("meal context renders staples in one horizontal rail of calm chips and omits today's redundant date", async () => {
+  const document = createDocument();
+  const host = document.createElement("div");
+  host.id = "chatMealContext";
+  host.hidden = true;
+  document.body.appendChild(host);
+  const input = document.createElement("textarea");
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const win = loadClientModule(["chat-context-client"], {
+    document,
+    globals: {
+      api: async () => ({
+        recent: { id: 9, meal: "dinner", date: today },
+        staples: [
+          { item: "Psyllium husk", amount: "3 g" },
+          { item: "Cherry tomatoes", amount: "5 tomatoes" },
+        ],
+      }),
+    },
+  });
+  win.CairnChatContext.wire(input, { meal: { id: 9, meal: "dinner", date: today } });
+  await new Promise((r) => setImmediate(r));
+
+  const ctxChip = host.querySelector(".chat-ctx-chip");
+  assert.ok(ctxChip);
+  assert.equal(ctxChip.textContent, "Dinner ×");
+  const rail = host.querySelector(".chat-staples.rail");
+  assert.ok(rail, "staples sit inside a single horizontal scroll rail");
+  assert.equal(host.querySelectorAll(".linkbtn").length, 0, "no loud underlined linkbtn staples");
+  const chips = rail.querySelectorAll(".chat-staple-chip");
+  assert.equal(chips.length, 2);
+  chips[0].click();
+  assert.equal(input.value, "Add 3 g Psyllium husk");
+});

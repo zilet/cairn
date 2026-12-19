@@ -37,10 +37,22 @@
       paint();
     }
 
+    function localIsoToday(): string {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    }
+
+    function formatMealLabel(m: NonNullable<MealChatOptions["meal"]>): string {
+      const raw = String(m.meal || "Meal").trim();
+      const name = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "Meal";
+      const date = String(m.date || "").trim();
+      return date && date !== localIsoToday() ? `${name} · ${date}` : name;
+    }
+
     function makeChip(label: string, ariaLabel: string, onRemove: () => void, attrs?: Record<string, string>): HTMLButtonElement {
       const chip = document.createElement("button");
       chip.type = "button";
-      chip.className = "pillbtn";
+      chip.className = "pillbtn chat-ctx-chip";
       chip.textContent = `${label} ×`;
       chip.setAttribute("aria-label", ariaLabel);
       if (attrs) for (const [k, v] of Object.entries(attrs)) chip.setAttribute(k, v);
@@ -51,11 +63,51 @@
       return chip;
     }
 
+    function makeStapleChip(staple: { item: string; amount: string }): HTMLButtonElement {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chat-staple-chip";
+      const plus = document.createElement("span");
+      plus.className = "chat-staple-plus";
+      plus.setAttribute("aria-hidden", "true");
+      plus.textContent = "+";
+      const name = document.createElement("span");
+      name.className = "chat-staple-name";
+      name.textContent = staple.item;
+      chip.appendChild(plus);
+      chip.appendChild(name);
+      if (staple.amount) {
+        const amt = document.createElement("span");
+        amt.className = "chat-staple-amt";
+        amt.textContent = staple.amount;
+        chip.appendChild(amt);
+      }
+      chip.setAttribute("aria-label", `Add ${[staple.amount, staple.item].filter(Boolean).join(" ")}`);
+      chip.addEventListener("click", () => {
+        input.value += `${input.value.trim() ? ", " : "Add "}${[staple.amount, staple.item].filter(Boolean).join(" ")}`;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+      });
+      return chip;
+    }
+
+    function syncStaplesVisibility(): void {
+      if (!host) return;
+      const rail = host.querySelector<HTMLElement>(".chat-staples");
+      const typing = input.value.trim().length > 0;
+      if (rail) rail.hidden = typing;
+      if (!host.hidden && rail && !typing) host.dataset.hasStaples = "1";
+      else delete host.dataset.hasStaples;
+    }
+
     function paint(): void {
       if (!host) return;
       host.replaceChildren();
       host.hidden = !meal && !newMeal && !generalContext;
-      if (host.hidden) return;
+      if (host.hidden) {
+        delete host.dataset.hasStaples;
+        return;
+      }
       if (generalContext) {
         host.appendChild(
           makeChip(generalContext.label, `Remove ${generalContext.label}`, clearGeneralContext, {
@@ -64,21 +116,18 @@
         );
       }
       if (meal || newMeal) {
-        const label = meal ? [meal.meal || "Meal", meal.date].filter(Boolean).join(" · ") : "New meal";
+        const label = meal ? formatMealLabel(meal) : "New meal";
         host.appendChild(makeChip(label, `Remove ${label}`, clearMeal));
       }
-      for (const staple of meal ? staples : []) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "linkbtn";
-        chip.textContent = `+ ${staple.item} · ${staple.amount}`;
-        chip.addEventListener("click", () => {
-          input.value += `${input.value.trim() ? ", " : "Add "}${staple.amount} ${staple.item}`;
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          input.focus();
-        });
-        host.appendChild(chip);
+      const visibleStaples = meal ? staples.slice(0, 4) : [];
+      if (visibleStaples.length) {
+        const rail = document.createElement("div");
+        rail.className = "chat-staples rail";
+        rail.setAttribute("aria-label", "Quick add staples");
+        for (const staple of visibleStaples) rail.appendChild(makeStapleChip(staple));
+        host.appendChild(rail);
       }
+      syncStaplesVisibility();
     }
 
     paint();
@@ -104,6 +153,7 @@
 
     refresh();
     input.addEventListener("focus", refresh);
+    input.addEventListener("input", syncStaplesVisibility);
 
     return {
       clear() {
