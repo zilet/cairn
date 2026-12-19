@@ -5,6 +5,21 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.6.1] — 2026-12-18
+
+A calmer, tighter experience across Ask, Today, Intake, Session, Horizon, and You — including meal-as-context in Ask, one-row quick-add staples, activity debriefs, DEXA comparisons, and cleaner health result arrival.
+
+### Added
+
+- **Meal-as-context & calm quick-add rail in Ask.** Recent meals attach cleanly to the Ask composer (`Dinner ×`) with a single horizontal scroll rail of same-meal staple chips that tucks away while you type and never stacks over the "usual around now" rail.
+- **Today move notices, adjust sheet, and activity debrief.** Plan moves carry inline undo notices on Today, and finished workouts open a concise debrief.
+- **Health result arrival, 3-layer imaging, and DEXA compare.** Newly uploaded lab and imaging results land with clearer context, DEXA scans compare cleanly across dates, and You surfaces key records first.
+- **Session ergonomics, Horizon week shapes, and trend table polish.** Faster set repeat actions during lifting sessions, clearer weekly shapes on Horizon, and cleaner body-metric trend tables.
+
+### Fixed
+
+- **Truth-core accuracy.** Blood pressure two-series handling, optional long-run compliance, unit-drift cleanup, and insight theme deduplication.
+
 ## [2.6.0] — 2026-12-17
 
 Garmin sync moves to official Connect Personal API reads in a hybrid architecture with deep `.FIT` run telemetry, full sleep and recovery physiology, accurate strength-session durations on Garmin Connect, and hardened container secret storage.
