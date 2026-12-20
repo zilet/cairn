@@ -5,6 +5,16 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+## [2.6.2] — 2026-12-20
+
+Updates Cairn's Gemini API model defaults, refreshes all four coaching CLI pins, and keeps live CLI model catalogs fresh on long-running servers.
+
+### Changed
+
+- **Latest Gemini API defaults.** Artwork generation now defaults to **Nano Banana 3** (`gemini-nano-banana-3`, $0.0336/1K image), and artwork concept canonicalization plus food-photo macro analysis now default to **Gemini Helium** (`gemini-helium`). Requests to Gemini Helium and Gemini 4 models omit `temperature`, pass explicit low/minimal `thinkingLevel` settings, ignore `thought` parts when parsing JSON, and include billed thinking tokens in spend telemetry.
+- **Updated coaching CLI pins.** Pinned **Claude Code** to `2.1.353`, **Codex** to `0.179.0`, **Antigravity (`agy`)** to `1.6.1`, and **Grok** to `2.0.25` with verified archive checksums and refreshed disk-space estimates.
+- **Fresh live model catalogs.** Added a 6-hour TTL (60 s for empty probes) to cached CLI model listings so long-running instances pick up newly released server-side models without restarting, added on-demand refresh (`GET /api/agents/:name/models?refresh=1` and MCP `list_agent_models` `refresh: true`), and raised the parsed catalog cap from 50 to 100 entries.
+
 ## [2.6.1] — 2026-12-18
 
 A calmer, tighter experience across Ask, Today, Intake, Session, Horizon, and You — including meal-as-context in Ask, one-row quick-add staples, activity debriefs, DEXA comparisons, and cleaner health result arrival.
