@@ -38,7 +38,7 @@ import { starterAssetKey, starterFigureFor } from "./artStarter.js";
 import { log } from "./log.js";
 
 // Generated artwork service: photoreal/stylized PNGs for foods, exercises, and
-// activities via Google's gemini-nano-banana-2.1 ("Nano Banana 2.1"), cached on
+// activities via Google's gemini-nano-banana-3 ("Nano Banana 3"), cached on
 // disk under data/art/. Entirely optional — without a Gemini key (Settings,
 // GEMINI_API_KEY, or GOOGLE_AI_KEY), or with settings.art_enabled off, every
 // miss is a quiet 204 and nothing runs. Exercises have a no-key floor: the
@@ -61,13 +61,15 @@ const SEED_ART_DIR = path.join(__dirname, "..", "seed-art");
 // any image generation (see resolveConcept below).
 // Exported (read-only) so a regression test can pin these defaults without a
 // live network call — see test/artModelDefaults.test.js.
-// gemini-nano-banana-2.1 ("Nano Banana 2.1"): Google's stable image model, checked
-// 2026-10-07 against https://ai.google.dev/gemini-api/docs/pricing — $0.0336 per 1K
-// standard-tier image, same models.generateContent request shape as the 3.x image
-// models, and it accepts up to 14 reference images (see styleReferenceParts).
-export const GEMINI_IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1";
-// gemini-3.6-flash: the current stable Gemini Flash-tier model.
-export const GEMINI_TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || "gemini-3.6-flash";
+// gemini-nano-banana-3 ("Nano Banana 3"): Google's current image model, checked
+// 2026-12-20 against https://ai.google.dev/gemini-api/docs/models and /pricing —
+// $0.0336 per 1K standard-tier image, same models.generateContent request shape
+// as earlier Nano Banana / 3.x image models.
+export const GEMINI_IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-3";
+// gemini-helium ("Gemini Helium"): Google's current fast/high-volume Gemini 4-tier
+// multimodal model (GA 2026-12-18; Text + Image + Video + Audio + Documents; free
+// and paid tiers).
+export const GEMINI_TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || "gemini-helium";
 // Optional per-kind override for EXERCISE art only. Unset (the default) means
 // exercise art uses GEMINI_IMAGE_MODEL like every other kind. The recommended
 // value is "gemini-3-pro-image" (verified against Google's published model and
@@ -82,10 +84,11 @@ const EXERCISE_STYLE_REFS_ENABLED = process.env.ART_EXERCISE_STYLE_REFS !== "0";
 // Image models Google documents as accepting reference images for style/subject
 // consistency. An explicit allowlist, never a sniff of the id: a capable model
 // named otherwise is added here deliberately, and a future id that merely
-// contains "pro" gets nothing by accident. gemini-nano-banana-2.1 accepts
-// references but copies their POSE despite being told not to (verified live
+// contains "pro" gets nothing by accident. gemini-nano-banana-2.1 accepted
+// references but copied their POSE despite being told not to (verified live
 // 2026-10-07: a front squat drawn beside a back-squat anchor came out back-racked,
-// and the pulldown went behind the neck), so it is deliberately left off.
+// and the pulldown went behind the neck); gemini-nano-banana-3 stays off until
+// live-verified for exercise pose non-copying.
 export const STYLE_REFERENCE_MODELS: ReadonlySet<string> = new Set(["gemini-3-pro-image"]);
 const GEMINI_TEXT_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent`;
 const GENERATE_TIMEOUT_MS = 60_000;
@@ -112,13 +115,15 @@ function imageUrlFor(model: string): string {
 
 // Cost estimates for the spend ledger (art_usage). Defaults follow the selected
 // model from the list-price tables below (Google's published Gemini API pricing,
-// checked 2026-10-07, 1K standard-tier images); an unlisted model id falls back
+// checked 2026-12-20, 1K standard-tier images); an unlisted model id falls back
 // to the flash-image rate — deliberately the mid-tier price, not the default's: the
 // fallback only ever prices an id that is NOT in this table (so never the default),
 // and an unknown model is better over- than under-estimated on the spend card. An env override always wins: ART_IMAGE_COST_USD,
 // ART_EXERCISE_IMAGE_COST_USD, ART_TEXT_IN_USD_PER_M / ART_TEXT_OUT_USD_PER_M.
-// NOTE: Google doubles Gemini 3.x text prices on 2027-01-01; update the table then.
+// NOTE: Google doubles Gemini 3.x Flash text prices on 2027-01-01 ($1.50 / $7.50,
+// matching Gemini Helium / Hydrogen); update those 3.x entries then.
 export const IMAGE_COST_USD_BY_MODEL: Record<string, number> = {
+  "gemini-nano-banana-3": 0.0336,
   "gemini-nano-banana-2.1": 0.0336,
   "gemini-3.1-flash-lite-image": 0.0336,
   "gemini-3.1-flash-image": 0.067,
@@ -126,6 +131,8 @@ export const IMAGE_COST_USD_BY_MODEL: Record<string, number> = {
   "gemini-2.5-flash-image": 0.039,
 };
 export const TEXT_USD_PER_M_BY_MODEL: Record<string, { in: number; out: number }> = {
+  "gemini-helium": { in: 1.5, out: 7.5 },
+  "gemini-4-hydrogen": { in: 1.5, out: 7.5 },
   "gemini-3.8-flash": { in: 0.75, out: 3.75 },
   "gemini-3.7-flash": { in: 0.75, out: 3.75 },
   "gemini-3.6-flash": { in: 0.75, out: 3.75 },
@@ -145,9 +152,32 @@ function tableImageCost(model: string): number {
 export function imageCostForModel(model: string): number {
   return positiveEnv("ART_IMAGE_COST_USD") || tableImageCost(model);
 }
-const TEXT_PRICE = TEXT_USD_PER_M_BY_MODEL[GEMINI_TEXT_MODEL] ?? { in: 0.75, out: 3.75 };
+const TEXT_PRICE = TEXT_USD_PER_M_BY_MODEL[GEMINI_TEXT_MODEL] ?? { in: 1.5, out: 7.5 };
 const TEXT_IN_USD_PER_M = positiveEnv("ART_TEXT_IN_USD_PER_M") || TEXT_PRICE.in;
 const TEXT_OUT_USD_PER_M = positiveEnv("ART_TEXT_OUT_USD_PER_M") || TEXT_PRICE.out;
+
+/**
+ * generationConfig for JSON text/vision calls on `generateContent`:
+ * - Gemini Helium defaults to `high` thinking and documents dropping `temperature`,
+ *   so request the caller's low/minimal thinking level and omit `temperature`.
+ * - Other Gemini 4 models (`gemini-4-*`) also omit `temperature` and take `LOW`
+ *   (they do not accept `MINIMAL`).
+ * - Gemini 3.x / 2.5 override models keep `temperature: 0` and no `thinkingLevel`
+ *   so legacy overrides never hit a 400 on unsupported fields.
+ */
+export function geminiTextGenerationConfig(
+  model: string,
+  level: "MINIMAL" | "LOW" = "MINIMAL"
+): Record<string, unknown> {
+  const id = String(model || "").trim().toLowerCase();
+  if (id === "gemini-helium" || id.startsWith("gemini-helium-")) {
+    return { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: level } };
+  }
+  if (id.startsWith("gemini-4-")) {
+    return { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "LOW" } };
+  }
+  return { responseMimeType: "application/json", temperature: 0 };
+}
 
 // Up to this many already-generated exercise images ride along as style
 // references when a reference-capable image model is in play.
@@ -973,7 +1003,7 @@ async function geminiText(prompt: string): Promise<{ json: any; in_tokens: numbe
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 },
+        generationConfig: geminiTextGenerationConfig(GEMINI_TEXT_MODEL, "MINIMAL"),
       }),
       signal: controller.signal,
     });
@@ -983,13 +1013,14 @@ async function geminiText(prompt: string): Promise<{ json: any; in_tokens: numbe
     clearTimeout(timer);
   }
   const parts = body?.candidates?.[0]?.content?.parts;
-  const raw = Array.isArray(parts) ? parts.map((p: any) => p?.text ?? "").join("") : "";
+  const raw = Array.isArray(parts) ? parts.filter((p: any) => !p?.thought).map((p: any) => p?.text ?? "").join("") : "";
   const m = raw.match(/\{[\s\S]*\}/);
   if (!m) throw new Error("no JSON in text response");
   return {
     json: JSON.parse(m[0]),
     in_tokens: Number(body?.usageMetadata?.promptTokenCount ?? 0),
-    out_tokens: Number(body?.usageMetadata?.candidatesTokenCount ?? 0),
+    out_tokens:
+      Number(body?.usageMetadata?.candidatesTokenCount ?? 0) + Number(body?.usageMetadata?.thoughtsTokenCount ?? 0),
   };
 }
 

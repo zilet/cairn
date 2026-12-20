@@ -48,7 +48,7 @@ function modelList(values: unknown): string[] {
     const v = typeof value === "string" ? value.trim() : "";
     if (v && v.length <= 160 && !out.includes(v)) out.push(v);
   }
-  return out.slice(0, 50);
+  return out.slice(0, 100);
 }
 
 /** The offered models: the live catalog when it has entries, else the curated aliases. */

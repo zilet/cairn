@@ -42,9 +42,9 @@
     "install": {
       "method": "npm",
       "package": "@anthropic-ai/claude-code",
-      "version": "2.1.337",
-      "size_mb": 420,
-      "size_note": "npm 2026-12-04: @anthropic-ai/claude-code-linux-x64@2.1.337 unpacks to 408.5 MB (arm64 392.1 MB); the launcher package is 0.2 MB. npm's cache lives in a deleted temp dir, not on the data volume."
+      "version": "2.1.353",
+      "size_mb": 350,
+      "size_note": "npm 2026-12-20: @anthropic-ai/claude-code-linux-x64@2.1.353 unpacks to 309.3 MB (arm64 332.0 MB); the launcher package is 0.2 MB. npm's cache lives in a deleted temp dir, not on the data volume."
     },
     "stream": {
       "format": "claude",
@@ -90,10 +90,10 @@
     "install": {
       "method": "npm",
       "package": "@openai/codex",
-      "version": "0.174.0",
+      "version": "0.179.0",
       "args": ["--include=optional"],
-      "size_mb": 400,
-      "size_note": "npm 2026-12-04: @openai/codex@0.174.0-linux-x64 unpacks to 390.6 MB (linux-arm64 391.3 MB)."
+      "size_mb": 420,
+      "size_note": "npm 2026-12-20: @openai/codex@0.179.0-linux-x64 unpacks to 412.9 MB (linux-arm64 413.2 MB)."
     }
   },
   "antigravity": {
@@ -118,9 +118,9 @@
     "model_flag": ["--model", "{model}"],
     "capabilities": { "model": true, "reasoning": ["low", "medium", "high"] },
     "reasoning_flag": ["--effort", "{reasoning}"],
-    "reasoning_note": "agy 1.5.19 --help lists --effort (low|medium|high|xhigh|max), and some models accept xhigh, but Cairn intentionally caps capabilities.reasoning at low/medium/high so server effort policy never pushes agy to xhigh.",
+    "reasoning_note": "agy 1.6.1 --help lists --effort (none|low|medium|high|xhigh|max), and some models accept xhigh, but Cairn intentionally caps capabilities.reasoning at low/medium/high so server effort policy never pushes agy to xhigh.",
     "model_effort_suffix": true,
-    "model_effort_suffix_note": "agy accepts both an alias plus --effort (`--model gemini-4-argon --effort high`) and a name with the effort baked in (`gemini-4-argon-low`), but refuses the two together ('--model gemini-4-argon-low conflicts with --effort', verified 2026-10-16). Bind the bare alias so server effort policy applies; a suffixed name runs WITHOUT --effort (resolveAgentExecutionProfile, src/agents.ts).",
+    "model_effort_suffix_note": "agy accepts both an alias plus --effort (`--model gemini-helium --effort high`) and a name with the effort baked in (`gemini-helium-low`), but refuses the two together ('--model <id>-low conflicts with --effort', verified 2026-10-16). Bind the bare alias so server effort policy applies; a suffixed name runs WITHOUT --effort (resolveAgentExecutionProfile, src/agents.ts).",
     "file_access_args": ["--add-dir", "{data_dir}"],
     "settings_note": "Every coaching run passes --settings '{\"permissions\":{\"deny\":[\"command(*)\"]}}' (both arg lists). Verified live 2026-11-11 on agy 1.5.5: without the explicit deny a headless shell attempt blanks the WHOLE reply (response:\"\", 'no output produced — a tool required the \"command\" permission…', which Cairn classifies permission_denied; seen live that day); with it the denial is an ordinary tool error and the model still answers. It composes with {file_access_args} (--add-dir) and with the read_url(*) grant ensureAntigravityHeadlessPermissions keeps in ~/.gemini/antigravity-cli/settings.json.",
     "read_tools": {
@@ -140,18 +140,18 @@
     },
     "install": {
       "method": "binary",
-      "version": "1.5.24",
+      "version": "1.6.1",
       "artifacts": {
-        "linux-x64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/linux-x64/cli_linux_x64.tar.gz", "sha512": "00366289579d1e30e65a8b98ffff59ede938f3c2faf0b216701e2c78f0e9b71406026a93fced86aec98746e52f4c509cf7f5a2a96831d0441de1f34da1e20fe4", "archive": "tar.gz", "entry": "antigravity" },
-        "linux-arm64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/linux-arm/cli_linux_arm64.tar.gz", "sha512": "5349ccec3d7bafc36cbdd06237a190717c24df57288cbcc26636fec4b9d2f366ff7337cc1c64c50e028ad251de2a48e1b83baaa0682fba7921e5e3149936186c", "archive": "tar.gz", "entry": "antigravity" },
-        "darwin-arm64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/darwin-arm/cli_mac_arm64.tar.gz", "sha512": "5cb17fd5932e686d715b87eb4a5b901d8d23a3350aad73210f4e1ec8efdce9058a0d2401084598eecfea6bd074b0efac2c5ae874a56ea3552d4af96091197e28", "archive": "tar.gz", "entry": "antigravity" },
-        "darwin-x64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/darwin-x64/cli_mac_x64.tar.gz", "sha512": "144b130be74edece35dea9d2fc08acfcd23094303b1eacb975e33af3abd95a2faafdc4069db358ff5a5a9d9226e8aaec62dc0d37e8b5887f956872563fddb3b4", "archive": "tar.gz", "entry": "antigravity" }
+        "linux-x64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz", "sha512": "30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0", "archive": "tar.gz", "entry": "antigravity" },
+        "linux-arm64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-arm/cli_linux_arm64.tar.gz", "sha512": "285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474", "archive": "tar.gz", "entry": "antigravity" },
+        "darwin-arm64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/darwin-arm/cli_mac_arm64.tar.gz", "sha512": "d520f3b82986213f36b05220ce6fd4b249b4d41a5ac6b18de3db81631d79bbb6cf996550ebe74e7c46c638e11e9e01a3af05a9d95c375df4be956aac4c961e78", "archive": "tar.gz", "entry": "antigravity" },
+        "darwin-x64": { "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/darwin-x64/cli_mac_x64.tar.gz", "sha512": "9c1679e9c8bee175a1bfea011b31df1621e3078a9f60e5d4b83a065f64af80f08617b9d40d98d50574a8d09345b6c1cb2ccf62a5f292ca009386ca8d7cb7215e", "archive": "tar.gz", "entry": "antigravity" }
       },
       "script": "https://antigravity.google/cli/install.sh",
       "update_args": ["update"],
-      "size_mb": 280,
+      "size_mb": 360,
       "cleanup": [".local/bin/agy"],
-      "note": "Pinned to Google's own release manifest (https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json with <platform> = linux_amd64 | linux_arm64 | darwin_arm64 | darwin_amd64, as install.sh names them; read 2026-12-04 → 1.5.24, linux-x64 and linux-arm64 tarballs downloaded and SHA-512 checked against the manifest; linux-x64 unpacks to 274.8 MB, linux-arm64 257.4 MB). The pins are each platform's versioned GCS tarball and the SHA-512 that manifest publishes for it. install.sh itself is MUTABLE — it is a bootstrapper that reads that same manifest, downloads the tarball, checks its SHA-512 and copies `antigravity` to ~/.local/bin/agy — so pinning the script's own sha256 bricked setup the day Google edited it (ee1ea43c… → 62966c07…). A versioned tarball never changes under its URL, so its pin cannot go stale; when Google prunes it, or no pin fits the host (musl), scripts/install-agent-cli.mjs runs install.sh fetched over HTTPS from antigravity.google instead. Once installed, `agy update` (and agy's own background self-update) keeps it current."
+      "note": "Pinned to Google's own release manifest (https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json with <platform> = linux_amd64 | linux_arm64 | darwin_arm64 | darwin_amd64, as install.sh names them; read 2026-12-20 → 1.6.1, linux-x64 and linux-arm64 tarballs downloaded and SHA-512 checked against the manifest; linux-x64 unpacks to 352.8 MB, linux-arm64 331.6 MB). The pins are each platform's versioned GCS tarball and the SHA-512 that manifest publishes for it. install.sh itself is MUTABLE — it is a bootstrapper that reads that same manifest, downloads the tarball, checks its SHA-512 and copies `antigravity` to ~/.local/bin/agy — so pinning the script's own sha256 bricked setup the day Google edited it (ee1ea43c… → 62966c07…). A versioned tarball never changes under its URL, so its pin cannot go stale; when Google prunes it, or no pin fits the host (musl), scripts/install-agent-cli.mjs runs install.sh fetched over HTTPS from antigravity.google instead. Once installed, `agy update` (and agy's own background self-update) keeps it current."
     }
   },
   "grok": {
@@ -186,18 +186,18 @@
     "structured_output_note": "Disabled on grok 2.0.9 (verified live 2026-12-04): when signed in via `grok login` (Cursor-managed inference), `--json-schema` exits 1 immediately ('outputSchema (--json-schema) does not apply to Cursor-managed inference, which cannot hold a reply to a JSON Schema'). Leaving structured_output null lets grok 2.0.9 run every op cleanly via Cairn's prose OUTPUT CONTRACT + extractJson + schema acceptance check + repair retry.",
     "install": {
       "method": "binary",
-      "version": "2.0.9",
+      "version": "2.0.25",
       "artifacts": {
-        "linux-x64": { "url": "https://x.ai/cli/unified/agent-host-2.0.9-linux-x86_64.gz", "sha256": "84e55f477f295051ead5c54f06b6b36663fca478d6d115287ee5964cf19a8c75", "archive": "gz" },
-        "linux-arm64": { "url": "https://x.ai/cli/unified/agent-host-2.0.9-linux-aarch64.gz", "sha256": "88faa07a73b48c077ac7a0a95132278e9a0bb60457b56269a29e3409814f1c7f", "archive": "gz" },
-        "darwin-arm64": { "url": "https://x.ai/cli/unified/agent-host-2.0.9-macos-aarch64.gz", "sha256": "6268de803ba243bb4bf627197ea5bf6bc146ab6e35a02d9f4b650bf28ed1ddcf", "archive": "gz" },
-        "darwin-x64": { "url": "https://x.ai/cli/unified/agent-host-2.0.9-macos-x86_64.gz", "sha256": "dfb2fa7b70518717779abc87a01563c331980b93a4eeef9b9a75e94c6b09b33a", "archive": "gz" }
+        "linux-x64": { "url": "https://x.ai/cli/unified/agent-host-2.0.25-linux-x86_64.gz", "sha256": "01b77cacfc14050a5ad90ce8583f5409d61b6b5c0c387bfb1649ef19df051ccd", "archive": "gz" },
+        "linux-arm64": { "url": "https://x.ai/cli/unified/agent-host-2.0.25-linux-aarch64.gz", "sha256": "6b0def3d6a398fcad0dbdf773e9bf28203498426e2d148477fa6fcadd6e07477", "archive": "gz" },
+        "darwin-arm64": { "url": "https://x.ai/cli/unified/agent-host-2.0.25-macos-aarch64.gz", "sha256": "598385620820b5224983d4080c6e9c1d76471928145b92474b954dd94457d2a6", "archive": "gz" },
+        "darwin-x64": { "url": "https://x.ai/cli/unified/agent-host-2.0.25-macos-x86_64.gz", "sha256": "0178e53b074e7c308db012225931fbb3240b24830c43ddb7b8133f4f4c27ad6f", "archive": "gz" }
       },
       "script": "https://grok.com/product/build/install.sh",
       "update_args": ["update"],
-      "size_mb": 310,
+      "size_mb": 330,
       "cleanup": [".grok/downloads", ".grok/bin/agent-host", ".grok/bin/grok", ".grok/bin/agent", ".local/bin/agent-host", ".local/bin/grok", ".local/bin/agent"],
-      "note": "Pinned 2026-12-04 to the Grok Build v2 unified feed that https://grok.com/product/build/install.sh resolves (https://x.ai/cli/unified/latest → 2.0.9; agent-host-<version>-<platform>.gz; each .gz sha256 was taken after verifying the gunzipped binary against xAI's published .sha256; linux-x64 unpacks to 304.2 MB, linux-arm64 274.7 MB). install.sh is mutable, so it stays as the HTTPS fallback for a pruned pin or an unpinned host. `grok update` updates in place once a unified channel is configured, and scripts/install-agent-cli.mjs falls through to the pinned binary if an older 1.x updater stays behind the pinned version."
+      "note": "Pinned 2026-12-20 to the Grok Build v2 unified feed that https://grok.com/product/build/install.sh resolves (https://x.ai/cli/unified/latest → 2.0.25; agent-host-<version>-<platform>.gz; each .gz sha256 was taken after verifying the gunzipped binary against xAI's published .sha256; linux-x64 unpacks to 324.1 MB, linux-arm64 291.8 MB). install.sh is mutable, so it stays as the HTTPS fallback for a pruned pin or an unpinned host. `grok update` updates in place once a unified channel is configured, and scripts/install-agent-cli.mjs falls through to the pinned binary if an older 1.x updater stays behind the pinned version."
     },
     "stream": {
       "format": "grok",

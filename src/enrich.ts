@@ -84,7 +84,14 @@ import {
 } from "./agent-contracts.js";
 import { buildEnrichPrompt, buildExerciseEnrichPrompt, buildExerciseProfilePrompt, buildFoodPhotoPrompt, buildHealthIngestPrompt, buildHealthReviewPrompt, buildGarminStrengthPrompt, buildImagingStudyPrompt } from "./prompt.js";
 import { explainExercise, exercisePoseFromExplanation, reconcileMarkers, settleImagingTwins, synthesizeHealth } from "./coachOps.js";
-import { GEMINI_TEXT_MODEL, clearArtFailures, enqueueExerciseArt, imageModelFor, warmExerciseArt } from "./art.js";
+import {
+  GEMINI_TEXT_MODEL,
+  clearArtFailures,
+  enqueueExerciseArt,
+  geminiTextGenerationConfig,
+  imageModelFor,
+  warmExerciseArt,
+} from "./art.js";
 import { classifyMuscleGroup, detectImplement, isPlaceholderExerciseName } from "./repo/exercise-canon.js";
 import { LB_PER_KG, localDateISO, round2_5 } from "./repo/shared.js";
 import { diagnosticErrorName, recordAsyncFailure, recordDegradedOperation } from "./diagnostics.js";
@@ -303,7 +310,7 @@ const HEALTH_INGEST_TIMEOUT_MS = 300_000;
 // (that constant already resolves process.env.GEMINI_TEXT_MODEL || the default,
 // so the back-compat env override still works and the two Gemini text call sites
 // can no longer drift to different ids). The default model's own capability table
-// (ai.google.dev/gemini-api/docs/models/gemini-3.6-flash) explicitly lists Image
+// (ai.google.dev/gemini-api/docs/models/gemini-helium) explicitly lists Image
 // among its supported inputs, so it's confirmed fit for this call, not just
 // assumed. GEMINI_FOOD_PHOTO_MODEL overrides just this call.
 const GEMINI_FOOD_PHOTO_MODEL = process.env.GEMINI_FOOD_PHOTO_MODEL || GEMINI_TEXT_MODEL;
@@ -2026,7 +2033,7 @@ async function runGeminiFoodPhoto(absPath: string, hint?: string): Promise<any |
             { inlineData: { mimeType, data: buf.toString("base64") } },
           ],
         }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 },
+        generationConfig: geminiTextGenerationConfig(GEMINI_FOOD_PHOTO_MODEL, "LOW"),
       }),
       signal: controller.signal,
     });
@@ -2036,7 +2043,7 @@ async function runGeminiFoodPhoto(absPath: string, hint?: string): Promise<any |
     clearTimeout(timer);
   }
   const parts = body?.candidates?.[0]?.content?.parts;
-  const raw = Array.isArray(parts) ? parts.map((p: any) => p?.text ?? "").join("") : "";
+  const raw = Array.isArray(parts) ? parts.filter((p: any) => !p?.thought).map((p: any) => p?.text ?? "").join("") : "";
   return extractJson(raw);
 }
 

@@ -26,12 +26,12 @@ export async function agentInfoOp(name: string) {
 }
 
 // A CLI's model catalog (grok/agy/codex) — the live choices for the Settings model
-// dropdowns. Read without blocking the event loop and cached until the CLI is installed,
-// updated, removed or signed in again. Empty list for a CLI with no `models_list` or on
-// any probe failure; ok:false only for an unknown agent.
-export async function agentModelsOp(name: string) {
+// dropdowns. Read without blocking the event loop and cached up to MODELS_CACHE_TTL_MS
+// (or dropped immediately on install/update/remove/sign-in, or when refresh is requested).
+// Empty list for a CLI with no `models_list` or on any probe failure; ok:false only for an unknown agent.
+export async function agentModelsOp(name: string, opts: { refresh?: boolean } = {}) {
   if (!loadAgents()[name]) return { ok: false as const, error: `unknown agent "${name}"`, models: [] as string[] };
-  return { ok: true as const, models: await listAgentModelsAsync(name) };
+  return { ok: true as const, models: await listAgentModelsAsync(name, opts) };
 }
 
 // Agent-status contract (v35) — a calm, additive provenance hint the PWA reads to

@@ -4881,7 +4881,7 @@ deep lanes a natively-reading agent goes ahead of a prompt-loop one the class or
 duplicates dropped); the Settings screen never sends it, so a UI save keeps it.
 
 **An effort-suffixed agy model never travels with `--effort`.** agy takes an alias plus effort
-(`--model gemini-4-argon --effort high`) or a name with the effort baked in (`gemini-4-argon-low`),
+(`--model gemini-helium --effort high`) or a name with the effort baked in (`gemini-helium-low`),
 and refuses the two together ("--model X conflicts with --effort"). Bind the bare alias so the
 server's effort policy applies; a suffixed name (`-low|-medium|-high`, on a CLI declaring
 `model_effort_suffix` in `agents.json`) runs without the effort flag (`modelNameCarriesEffort`,
@@ -5175,8 +5175,8 @@ authoritative. Adding a new `src/surfaces/mcp/*.ts` module needs no update to th
 
 ## Generated artwork (`src/art.ts`)
 
-Photoreal/stylized images for foods, exercises and activities via Google's `gemini-nano-banana-2.1`
-("Nano Banana 2.1", default since 2026-10-07; override with `GEMINI_IMAGE_MODEL`; needs
+Photoreal/stylized images for foods, exercises and activities via Google's `gemini-nano-banana-3`
+("Nano Banana 3", default since 2026-12-20; override with `GEMINI_IMAGE_MODEL`; needs
 `GEMINI_API_KEY`), cached in `data/art/` as PNGs named by asset key. Exercises also have a no-key
 floor — the starter picture pack, below. A strictly serial in-process queue (mirrors the `enrich.ts` pattern: in-flight dedup by
 cache key, a throwing job never breaks the drain loop, plus an in-memory negative cache so failed
@@ -5215,7 +5215,7 @@ the hot payload. The tile URL is `/api/art?kind=exercise&q=<name>&v=<n>`.
 Gemini text to canonicalize or "semantically match". It reuses an existing asset only when
 `normalizedExerciseKey` matches or an explicit `exercise_aliases` row already links the names, and
 it never rewrites the prompt away from the athlete's exercise name. Food and activity keep the
-cheap Gemini-text canonicalize path (`GEMINI_TEXT_MODEL`, default `gemini-3.6-flash`).
+cheap Gemini-text canonicalize path (`GEMINI_TEXT_MODEL`, default `gemini-helium`).
 
 **A "no match" is never a match, and an old wrong alias heals.** The text matcher's answer goes
 through `parseMatchIndex` (`src/art.ts`): only an in-range integer is a match — `{"match": null}`
@@ -5246,7 +5246,7 @@ regenerate and when enrichment lands so a better prompt gets its attempt. The ci
 
 **Spend telemetry.** Every paid call (and every avoided generation) is recorded via
 `repo.recordArtUsage` into `art_usage` — actions `generate` (per-image cost from a model-keyed price table, `IMAGE_COST_USD_BY_MODEL` in
-`src/art.ts`: Nano Banana 2.1 $0.0336, lite $0.0336, flash $0.067, pro $0.134 — an id not in the table
+`src/art.ts`: Nano Banana 3 / 2.1 $0.0336, lite $0.0336, flash $0.067, pro $0.134 — an id not in the table
 is priced at the flash rate, a deliberate over- rather than under-estimate; `ART_IMAGE_COST_USD` overrides), `canonicalize` (token-priced via `usageMetadata` at
 `ART_TEXT_IN_USD_PER_M`/`ART_TEXT_OUT_USD_PER_M`, defaulting from `TEXT_USD_PER_M_BY_MODEL`), `reuse` (carries `est_saved_usd`), `fail`.
 Surfaced by `GET /api/art/stats` / MCP `get_art_stats` with a since-`art_enabled_at` window plus
@@ -5261,9 +5261,10 @@ sniff of the model id: with either,
 `styleReferenceParts()` attaches up to 3 already-cached exercise PNGs to the same `generateContent`
 request as `inlineData` parts with an instruction to match their sculptural style — so successive
 figurines read as one series instead of restarting the look each time. `ART_EXERCISE_STYLE_REFS=0`
-opts back out. The default, Nano Banana 2.1, accepts references but is deliberately OFF the list: it
-copies the references' POSE despite the instruction not to (verified live 2026-10-07 — a front squat
-drawn beside a back-squat anchor came out back-racked, a pulldown went behind the neck). Series
+opts back out. Nano Banana 2.1 accepted references but was left off the list because it
+copied the references' POSE despite the instruction not to (verified live 2026-10-07 — a front squat
+drawn beside a back-squat anchor came out back-racked, a pulldown went behind the neck), and Nano Banana 3
+stays off until live-verified for exercise pose non-copying. Series
 consistency comes from the prompt instead: the figure and every piece of equipment are "sculpted
 from the same matte terracotta clay", which keeps 2.1 from drawing iron plates. `pregenerate()` (the
 seed-pack builder) always forces the base model with no references, so the shipped pack stays

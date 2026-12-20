@@ -174,7 +174,7 @@ export interface AgentDef {
   // schema, and the run degrades to the prose contract + extractJson.
   structured_output?: AgentStructuredOutput | null;
   reasoning_flag?: string[] | null; // e.g. ["--effort","{reasoning}"] at {reasoning_args}
-  // This CLI also names models WITH their effort ("gemini-4-argon-low") and refuses such a
+  // This CLI also names models WITH their effort ("gemini-helium-low") and refuses such a
   // name alongside its effort flag, so a suffixed model runs without one (agy).
   model_effort_suffix?: boolean;
   // Optional headless token-streaming. When present, the chat path can run the CLI
@@ -619,9 +619,9 @@ function sameArgv(a: string[] | null | undefined, b: string[] | null | undefined
 }
 
 function seedModelsRawFromStatus(name: string, def: AgentDef, verdict: boolean | null, r: StatusProbeRun, epoch: number): void {
-  if (verdict !== true || r.error || epoch !== modelsEpoch || modelsRawCache.has(name)) return;
+  if (verdict !== true || r.error || epoch !== modelsEpoch || freshCachedEntry(modelsRawCache, name) !== undefined) return;
   if (!sameArgv(def.status_check, def.models_list)) return;
-  modelsRawCache.set(name, `${r.stdout || ""}\n${r.stderr || ""}`);
+  setCachedModelsRaw(name, `${r.stdout || ""}\n${r.stderr || ""}`);
 }
 
 function probeConfigured(name: string, def: AgentDef): { verdict: boolean | null; timedOut: boolean } {
@@ -1057,15 +1057,41 @@ export function parseDefaultModel(raw: string): string | null {
   return null;
 }
 
-// Run a CLI's `models_list` command ONCE and cache its raw stdout+stderr, so the
-// catalog (listAgentModels) and the "Default model:" read (agentModelCurrent) share
-// a single spawn. "" when the CLI has no catalog / isn't present / fails.
-const modelsRawCache = new Map<string, string>();
+// Run a CLI's `models_list` command ONCE per TTL window and cache its raw stdout+stderr,
+// so the catalog (listAgentModels) and the "Default model:" read (agentModelCurrent) share
+// a single spawn, while a long-running server still picks up newly released server-side
+// models without a restart. "" when the CLI has no catalog / isn't present / fails.
+export const MODELS_CACHE_TTL_MS = 6 * 3_600_000;
+const MODELS_EMPTY_CACHE_TTL_MS = 60_000;
+const MAX_PARSED_MODELS = 100;
+
+interface CachedEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+function freshCachedEntry<T>(cache: Map<string, CachedEntry<T>>, name: string, now = Date.now()): T | undefined {
+  const hit = cache.get(name);
+  if (!hit) return undefined;
+  if (hit.expiresAt <= now) {
+    cache.delete(name);
+    return undefined;
+  }
+  return hit.value;
+}
+
+const modelsRawCache = new Map<string, CachedEntry<string>>();
+
+function setCachedModelsRaw(name: string, raw: string, now = Date.now()): void {
+  const ttl = raw.trim() ? MODELS_CACHE_TTL_MS : MODELS_EMPTY_CACHE_TTL_MS;
+  modelsRawCache.set(name, { value: raw, expiresAt: now + ttl });
+}
 
 function rawModelsOutput(name: string): string {
   const def = loadAgents()[name];
   if (!def || !Array.isArray(def.models_list) || !def.models_list.length) return "";
-  if (modelsRawCache.has(name)) return modelsRawCache.get(name) ?? "";
+  const cached = freshCachedEntry(modelsRawCache, name);
+  if (cached !== undefined) return cached;
   let raw = "";
   if (commandPresent(def.command)) {
     try {
@@ -1079,23 +1105,30 @@ function rawModelsOutput(name: string): string {
       if (!r.error) raw = `${r.stdout || ""}\n${r.stderr || ""}`;
     } catch { raw = ""; }
   }
-  modelsRawCache.set(name, raw);
+  setCachedModelsRaw(name, raw);
   return raw;
 }
 
 // Read a CLI's model catalog (grok/agy/codex declare `models_list`). Returns a clean
 // string[], or [] for a CLI with no catalog / on any failure. It feeds the Settings ->
-// Agents model dropdowns (ahead of the curated `model_choices`), so a CLI release that
-// adds a model shows up without a Cairn change; invalidateAgentConfigured drops it on
-// every install / update / remove / sign-in.
-const modelsCache = new Map<string, string[]>();
+// Agents model dropdowns (ahead of the curated `model_choices`), so a CLI or provider
+// release that adds a model shows up without a Cairn change; entries expire after
+// MODELS_CACHE_TTL_MS (and invalidateAgentConfigured drops them immediately on every
+// install / update / remove / sign-in).
+const modelsCache = new Map<string, CachedEntry<string[]>>();
+
+function setCachedModels(name: string, models: string[], now = Date.now()): void {
+  const ttl = models.length ? MODELS_CACHE_TTL_MS : MODELS_EMPTY_CACHE_TTL_MS;
+  modelsCache.set(name, { value: models, expiresAt: now + ttl });
+}
 
 export function listAgentModels(name: string): string[] {
   const def = loadAgents()[name];
   if (!def || !Array.isArray(def.models_list) || !def.models_list.length) return [];
-  if (modelsCache.has(name)) return modelsCache.get(name) ?? [];
+  const cached = freshCachedEntry(modelsCache, name);
+  if (cached !== undefined) return cached;
   const models = parseModelsOutput(rawModelsOutput(name), def.models_format);
-  modelsCache.set(name, models);
+  setCachedModels(name, models);
   return models;
 }
 
@@ -1107,12 +1140,18 @@ export function listAgentModels(name: string): string[] {
 const modelsInflight = new Map<string, Promise<string>>();
 let modelsEpoch = 0;
 
-function rawModelsOutputAsync(name: string): Promise<string> {
+function rawModelsOutputAsync(name: string, refresh = false): Promise<string> {
   const def = loadAgents()[name];
   if (!def || !Array.isArray(def.models_list) || !def.models_list.length) return Promise.resolve("");
-  if (modelsRawCache.has(name)) return Promise.resolve(modelsRawCache.get(name) ?? "");
-  const pending = modelsInflight.get(name);
-  if (pending) return pending;
+  if (refresh) {
+    modelsRawCache.delete(name);
+    modelsCache.delete(name);
+  } else {
+    const cached = freshCachedEntry(modelsRawCache, name);
+    if (cached !== undefined) return Promise.resolve(cached);
+    const pending = modelsInflight.get(name);
+    if (pending) return pending;
+  }
   const epoch = modelsEpoch;
   // Presence from the cache or its async probe — a cold commandPresent here was a
   // spawnSync inside the very read this function exists to keep off the event loop.
@@ -1143,8 +1182,8 @@ function rawModelsOutputAsync(name: string): Promise<string> {
       resolve("");
     }
   })).then((raw) => {
-    modelsInflight.delete(name);
-    if (epoch === modelsEpoch) modelsRawCache.set(name, raw);
+    if (modelsInflight.get(name) === run) modelsInflight.delete(name);
+    if (epoch === modelsEpoch) setCachedModelsRaw(name, raw);
     return raw;
   });
   modelsInflight.set(name, run);
@@ -1152,19 +1191,22 @@ function rawModelsOutputAsync(name: string): Promise<string> {
 }
 
 /** listAgentModels without blocking: what the REST/MCP catalog endpoints serve. */
-export async function listAgentModelsAsync(name: string): Promise<string[]> {
+export async function listAgentModelsAsync(name: string, opts: { refresh?: boolean } = {}): Promise<string[]> {
   const def = loadAgents()[name];
   if (!def || !Array.isArray(def.models_list) || !def.models_list.length) return [];
-  if (modelsCache.has(name)) return modelsCache.get(name) ?? [];
+  if (!opts.refresh) {
+    const cached = freshCachedEntry(modelsCache, name);
+    if (cached !== undefined) return cached;
+  }
   const epoch = modelsEpoch;
-  const models = parseModelsOutput(await rawModelsOutputAsync(name), def.models_format);
-  if (epoch === modelsEpoch) modelsCache.set(name, models);
+  const models = parseModelsOutput(await rawModelsOutputAsync(name, !!opts.refresh), def.models_format);
+  if (epoch === modelsEpoch) setCachedModels(name, models);
   return models;
 }
 
-/** The catalog already read this process, WITHOUT spawning anything; null when not read yet. */
+/** The catalog already read this process (and still within TTL), WITHOUT spawning anything; null when absent/expired. */
 export function cachedAgentModels(name: string): string[] | null {
-  return modelsCache.get(name) ?? null;
+  return freshCachedEntry(modelsCache, name) ?? null;
 }
 
 /** The curated aliases agents.json offers for a provider's class bindings (cleaned, capped). */
@@ -1196,7 +1238,7 @@ function parseCodexModelsJson(raw: string): string[] {
     const slug = typeof m?.slug === "string" ? m.slug.trim() : "";
     if (!slug || slug.length > 80 || m?.visibility === "hide" || out.includes(slug)) continue;
     out.push(slug);
-    if (out.length >= 50) break;
+    if (out.length >= MAX_PARSED_MODELS) break;
   }
   return out;
 }
@@ -1245,7 +1287,7 @@ export function parseModelsOutput(raw: string, format: AgentDef["models_format"]
     if (seen.has(token)) continue;
     seen.add(token);
     out.push(token);
-    if (out.length >= 50) break;
+    if (out.length >= MAX_PARSED_MODELS) break;
   }
   return out;
 }
@@ -1706,7 +1748,7 @@ export function resolveAgentExecutionProfile(
     profile.effective.model = model;
   }
   if (reasoning && model && modelNameCarriesEffort(def, model)) {
-    // agy: "--model gemini-4-argon-low conflicts with --effort". The name already says the
+    // agy: "--model gemini-helium-low conflicts with --effort". The name already says the
     // effort, so the run passes the model alone rather than failing at spawn.
     profile.adjustments.push(`reasoning ${reasoning} dropped: model ${model} names its own effort`);
   } else if (reasoning) {

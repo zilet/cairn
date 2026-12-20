@@ -165,24 +165,32 @@ test("parseModelsOutput drops CLI log noise so it never becomes a dropdown entry
   assert.deepEqual(parseModelsOutput(raw), ["grok-4.7", "grok-4.7-build-fast"]);
 });
 
-test("parseModelsOutput cleanly parses agy 1.5.19 models including spinner ANSI lines", () => {
+test("parseModelsOutput cleanly parses agy 1.6.1 models including Gemini Helium and spinner frames", () => {
   const raw = [
-    "⠋ Fetching available models...\r⠙ Fetching available models...\r\u001b[2Kgemini-4-neon-high\tGemini 4 Neon (High)",
-    "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)",
-    "gemini-4-argon-medium\tGemini 4 Argon (Medium)",
-    "gemini-4-carbon-low\tGemini 4 Carbon (Low)",
-    "gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)",
-    "gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)",
-    "Fetching available models...",
+    "\r⠋ Fetching available models...\r⠙ Fetching available models...\rgemini-4-neon-high            Gemini Neon (High)",
+    "gemini-4-carbon-medium        Gemini Carbon (Medium)",
+    "gemini-helium-high            Gemini Helium (High)",
+    "gemini-helium-low             Gemini Helium (Low)",
+    "gemini-4-hydrogen-xhigh       Gemini Hydrogen (XHigh)",
+    "gemini-pro-orchestrator-neon  Orchestrator (Neon)",
+    "claude-opus-5-5-high          Claude Opus 5.5 (High)",
   ].join("\n");
   assert.deepEqual(parseModelsOutput(raw), [
     "gemini-4-neon-high",
-    "gemini-4-neon-xhigh",
-    "gemini-4-argon-medium",
-    "gemini-4-carbon-low",
+    "gemini-4-carbon-medium",
+    "gemini-helium-high",
+    "gemini-helium-low",
     "gemini-4-hydrogen-xhigh",
-    "gemini-3.8-flash-medium",
+    "gemini-pro-orchestrator-neon",
+    "claude-opus-5-5-high",
   ]);
+});
+
+test("parseModelsOutput keeps catalogs larger than 50 entries without truncating", () => {
+  const lines = Array.from({ length: 60 }, (_, i) => `  - model-${i + 1}`);
+  const parsed = parseModelsOutput(["Available models:", ...lines].join("\n"));
+  assert.equal(parsed.length, 60);
+  assert.equal(parsed[59], "model-60");
 });
 
 test("status_check sharing models_list argv seeds the models cache without a second spawn", async () => {
@@ -270,6 +278,8 @@ test("the live catalog is read without blocking, cached, and re-read after the C
       "out.cached = await listAgentModelsAsync('fake');",
       "invalidateAgentConfigured('fake');",
       "out.afterUpdate = await listAgentModelsAsync('fake');",
+      `fs.writeFileSync(${JSON.stringify(listFile)}, "model-d\\n");`,
+      "out.refreshed = await listAgentModelsAsync('fake', { refresh: true });",
       "out.peek = cachedAgentModels('fake');",
       "process.stdout.write('__CATALOG__' + JSON.stringify(out));",
     ].join("\n");
@@ -285,7 +295,8 @@ test("the live catalog is read without blocking, cached, and re-read after the C
     assert.deepEqual(out.shared, ["model-a", "model-b"]);
     assert.deepEqual(out.cached, ["model-a", "model-b"], "cached until the CLI changes");
     assert.deepEqual(out.afterUpdate, ["model-c"], "an install/update/sign-in drops the cache");
-    assert.deepEqual(out.peek, ["model-c"]);
+    assert.deepEqual(out.refreshed, ["model-d"], "refresh:true bypasses the cache to fetch newly added models");
+    assert.deepEqual(out.peek, ["model-d"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

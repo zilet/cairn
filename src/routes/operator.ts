@@ -50,7 +50,10 @@ operatorRouter.get("/agents/:name/info", async (req, res, next) => {
     next(e);
   }
 });
-operatorRouter.get("/agents/:name/models", async (req, res) => res.json(await agentModelsOp(req.params.name)));
+operatorRouter.get("/agents/:name/models", async (req, res) => {
+  const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+  res.json(await agentModelsOp(req.params.name, { refresh }));
+});
 // "Say hello": one tiny round-trip through the real spawn path for THIS agent only, no
 // rotation. Always 200 — {ok:true, agent, ms} or {ok:false, agent, reason, message}
 // with reason busy | not_signed_in | timeout | failed | not_installed (busy = retry,

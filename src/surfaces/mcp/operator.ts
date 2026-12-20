@@ -47,9 +47,12 @@ export function registerOperatorTools(server: McpToolRegistrar) {
 
   server.tool(
     "list_agent_models",
-    "List the models a CLI exposes (grok/antigravity/codex declare a catalog; read once and refreshed after the CLI is installed, updated, removed or signed in again). These are the live choices for set_settings model_class_bindings, ahead of the provider's curated aliases (get_settings agents[].model_choices). Listing never pins anything. Returns an empty list for a CLI with no catalog (claude), ok:false for an unknown agent.",
-    { name: z.string().describe("agent name from list_agents") },
-    async ({ name }) => asText(await agentModelsOp(name))
+    "List the models a CLI exposes (grok/antigravity/codex declare a catalog; cached for up to 6 hours and refreshed immediately after install/update/remove/sign-in or with refresh:true). These are the live choices for set_settings model_class_bindings, ahead of the provider's curated aliases (get_settings agents[].model_choices). Listing never pins anything. Returns an empty list for a CLI with no catalog (claude), ok:false for an unknown agent.",
+    {
+      name: z.string().describe("agent name from list_agents"),
+      refresh: z.boolean().optional().describe("bypass the cached catalog and query the CLI now"),
+    },
+    async ({ name, refresh }) => asText(await agentModelsOp(name, { refresh }))
   );
 
   server.tool(
@@ -119,7 +122,7 @@ export function registerOperatorTools(server: McpToolRegistrar) {
         .object({ fast: z.array(z.string()).optional(), deep: z.array(z.string()).optional() })
         .optional()
         .describe(
-          "optional agents tried FIRST per model class: { fast?: [agent…], deep?: [agent…] } — every op runs at a class (fast = everyday reads, enrichment, the Brief; deep = composition, verify passes, proposals, health review), and chat's capture/coach lanes use fast, its deep lane deep (on chat's coach/deep lanes a natively-reading agent still goes first; name an agent or pin the chat route to override). E.g. { fast: [\"antigravity\"], deep: [\"claude\"] } with model_class_bindings antigravity { fast: gemini-3.8-flash } runs everyday work on Flash and deep work on Claude. Never exclusive: every other enabled agent follows in agent_strategy order, so a dead or held CLI falls through. An agent_routes pin still wins for its task, and accuracy tasks (health, health_review, health_synthesis, brain_review) keep claude then codex first — the deep list reorders only the agents behind them. Unknown agents are dropped; {} clears it; omitting the field leaves it unchanged."
+          "optional agents tried FIRST per model class: { fast?: [agent…], deep?: [agent…] } — every op runs at a class (fast = everyday reads, enrichment, the Brief; deep = composition, verify passes, proposals, health review), and chat's capture/coach lanes use fast, its deep lane deep (on chat's coach/deep lanes a natively-reading agent still goes first; name an agent or pin the chat route to override). E.g. { fast: [\"antigravity\"], deep: [\"claude\"] } with model_class_bindings antigravity { fast: gemini-helium } runs everyday work on Helium and deep work on Claude. Never exclusive: every other enabled agent follows in agent_strategy order, so a dead or held CLI falls through. An agent_routes pin still wins for its task, and accuracy tasks (health, health_review, health_synthesis, brain_review) keep claude then codex first — the deep list reorders only the agents behind them. Unknown agents are dropped; {} clears it; omitting the field leaves it unchanged."
         ),
       coach_enabled: z.boolean().optional().describe("legacy weekly-draft compatibility flag; normal background coaching does not require it"),
       coach_day: z.number().int().optional(),
