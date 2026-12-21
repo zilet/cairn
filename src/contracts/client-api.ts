@@ -4292,7 +4292,8 @@ export interface ClientFirstWeekDay {
  * The `welcome` job's result (src/coachOps/welcome.ts). `week_state` says where the week
  * is: applied (on the plan now), announced (lands at the person's next boundary), draft
  * (held for review), existing (a plan was already there), queued (a busy host handed it to
- * its own compose job, `week_job_id`), failed, or none (they do not lift: no week is
+ * its own compose job, `week_job_id`), failed, on_hold (they cannot lift for now, so no week
+ * starts; `week` holds only the runs they named), or none (they do not lift: no week is
  * composed, and `week` holds only the runs they named).
  */
 export type ClientWelcomeResult =
@@ -4300,7 +4301,7 @@ export type ClientWelcomeResult =
       ok: true;
       reply: string;
       week: ClientWelcomeWeekDay[] | null;
-      week_state: "applied" | "announced" | "draft" | "existing" | "queued" | "failed" | "none";
+      week_state: "applied" | "announced" | "draft" | "existing" | "queued" | "failed" | "none" | "on_hold";
       week_job_id?: number | null;
       fuel: { target_kcal: number | null; protein_g: number | null } | null;
       fuel_state: "set" | "existing" | "none";

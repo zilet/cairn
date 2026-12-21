@@ -38,6 +38,8 @@
 
 import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
+import { proteinForDay } from "./protein-reference.js";
+import { statesNoLifting } from "./training-intent.js";
 import { currentBodyFatEstimate, effectiveGoalMode, getProfile, KCAL_PER_LB, leannessAwareLossRates, protectiveBodyFatPct } from "./profile.js";
 import { getAttentionSchedule } from "./attention.js";
 import { activeBlockContext } from "./program-blocks.js";
@@ -635,7 +637,6 @@ export function cutTargetState(
     proteinFloor = null;
     activeTarget = null;
   }
-  if (proteinFloor == null && weight != null) proteinFloor = Math.round(weight);
 
   let bodyFat: number | null = null;
   try {
@@ -643,6 +644,21 @@ export function cutTargetState(
     bodyFat = finite(protectiveBodyFatPct(currentBodyFatEstimate(profile)));
   } catch {
     bodyFat = null;
+  }
+  // Nothing in force: the goal formula's own number (computeGoalCheck's rule for a cut).
+  if (proteinFloor == null && weight != null) {
+    let measured: number | null = null;
+    try {
+      const estimate = currentBodyFatEstimate(profile);
+      measured = estimate?.measured ? finite(estimate.body_fat_pct) : null;
+    } catch {
+      measured = null;
+    }
+    proteinFloor = proteinForDay(
+      1,
+      { ...profile, weight_lb: weight, losing: true, measured_body_fat_pct: measured },
+      statesNoLifting(profile)
+    );
   }
 
   // Is the plate still being logged at all? Read over the SAME trailing window the

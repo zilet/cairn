@@ -11,7 +11,8 @@ import { BODYFAT_TOLERANCE_PCT, GOAL_DIRECTED_PHASE_KINDS, WEIGHT_TOLERANCE_LB }
 import { canonicalBodyweightSeries, recentIdenticalWeighIn, resolvedCurrentBodyweight } from "./bodyweight.js";
 import { classifyRecompositionStage } from "./recomposition-stage.js";
 import { bodyFatEstimate, type BodyFatSourceKind } from "./body-fat-estimate.js";
-import { mergeTrainingIntent } from "./training-intent.js";
+import { mergeTrainingIntent, statesNoLifting } from "./training-intent.js";
+import { proteinForDay } from "./protein-reference.js";
 import { normalizeLocationText } from "./location-context.js";
 import { parseMovementConsiderations, serializeMovementConsiderations } from "./movement-considerations.js";
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
@@ -1649,6 +1650,11 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   const safeMaxRate = lossRates.safe_max_rate_lb; // upper bound (lb/wk)
   const leanIdealRate = lossRates.lean_ideal_rate_lb; // recommended (lb/wk)
 
+  // Protein counts against body weight, capped for someone with a good deal to lose and
+  // lower for someone who does not lift (protein-reference.ts).
+  const proteinAt = (gPerLb: number) =>
+    proteinForDay(gPerLb, { ...p, losing: mode === "lose", measured_body_fat_pct: bodyFat?.measured ? bodyFat.body_fat_pct : null }, statesNoLifting(p));
+
   let requested: any = null;
   let recommended: {
     weekly_rate_lb: number;
@@ -1667,7 +1673,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
       daily_deficit_kcal: 0,
       target_intake_kcal: Math.max(KCAL_ABSOLUTE_FLOOR, tdee),
       weeks_to_goal: 0,
-      protein_g: Math.round((p.weight_lb || 0) * 0.9),
+      protein_g: proteinAt(0.9),
     };
     message = `Maintaining — anchor to ~${tdee} kcal with ~${recommended.protein_g} g protein. Hold steady; we only nudge if your weight genuinely drifts.`;
   } else if (mode === "gain") {
@@ -1681,7 +1687,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
       daily_deficit_kcal: -dailySurplus, // negative = a surplus (field name kept for back-compat)
       target_intake_kcal: Math.max(KCAL_ABSOLUTE_FLOOR, tdee + dailySurplus),
       weeks_to_goal: 0,
-      protein_g: Math.round((p.weight_lb || 0) * 1.0),
+      protein_g: proteinAt(1),
     };
     message = `Lean gain — eat ~${recommended.target_intake_kcal} kcal (about +${dailySurplus}/day over maintenance) with ~${recommended.protein_g} g protein. Slow and steady builds muscle, not fat.`;
   } else {
@@ -1704,7 +1710,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
       daily_deficit_kcal: recDailyDeficit,
       target_intake_kcal: Math.max(KCAL_ABSOLUTE_FLOOR, tdee - recDailyDeficit),
       weeks_to_goal: lbsToLose > 0 ? Math.ceil(lbsToLose / leanIdealRate) : 0,
-      protein_g: Math.round((p.weight_lb || 0) * 1.0),
+      protein_g: proteinAt(1),
     };
     if (lbsToLose <= 0) {
       message = "At or below goal weight — maintain and keep training for lean mass.";

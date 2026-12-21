@@ -114,6 +114,51 @@ export function namesLiftingPause(text: string | null | undefined): boolean {
   });
 }
 
+// "I can't lift", with the clause ending there or going on to say how long or why. An
+// object or a qualifier ("can't lift heavy", "can't lift overhead", "can't lift my arm",
+// "can't lift on Mondays") is a narrower limit, and a week can still be shaped around it.
+const PAUSE_TAIL = String.raw`(?=\s*(?:$|[.!,;:)\n—–]|\s-\s|\b(?:at\s+all|anything(?!\s+(?:heavy|heavier|over|above|big))|any\s*more|and|but|so|this|next|for|until|till|right\s+now|at\s+the\s+moment|currently|just\s+now|now|while|because|since|due|after|with\s+(?:(?:a|an|this)|(?:my|the)\s+(?:sore|bad|injured|hurt|broken|torn))|these\s+days|yet)\b))`;
+const TRAINING = String.raw`(?:${LIFTING}|train|work\s+out|go\s+to\s+the\s+gym)`;
+const CANNOT_LIFT = [
+  String.raw`\b(?:can['’]?t|cannot|can\s+not|shouldn['’]?t|(?:not|un)\s*(?:able|allowed)\s+to|won['’]?t\s+be\s+able\s+to)\s+${SOFT}${TRAINING}${PAUSE_TAIL}`,
+].map((source) => new RegExp(source, "gi"));
+// These say it only beside a pause word: "no lifting this month", "off weights for now".
+const HOLDING_OFF = [
+  String.raw`\b(?:no|not|off|stopped|pausing|paused|(?:a\s+)?break\s+from)\s+${SOFT}${LIFTING}${PAUSE_TAIL}`,
+  String.raw`\b${LIFTING}\s+is\s+(?:on\s+hold|paused|off)\b`,
+].map((source) => new RegExp(source, "gi"));
+// Sometimes, or once upon a time: not now.
+const NOT_NOW = /\b(?:if|unless|when(?:ever)?|sometimes|often|some\s+(?:days|weeks|months)|used\s+to|last\s+(?:week|month|year))\b[^.!?\n]*$/i;
+// They want something anyway: work around it, or the parts that are fine.
+const WORK_AROUND =
+  /\b(?:(?:work(?:ing)?|train(?:ing)?|lift(?:ing)?|plan|build|something)\s+around\b(?!\s+(?:\d|one|two|three|four|five|six|noon|midday))|(?:legs?|lower[\s-]*body|upper[\s-]*body|core|everything\s+else|the\s+rest)\s+(?:is|are|feels?)\s+(?:still\s+)?(?:fine|ok(?:ay)?|good)|(?:can|could)\s+still\s+(?:do|train|lift|squat|work)|only\s+(?:legs|lower|upper|core))\b/i;
+
+/**
+ * Did they say they cannot lift AT ALL for now? Then no lifting week starts today. Narrower
+ * than namesLiftingPause on purpose (that one only keeps a pause from reading as "I don't
+ * lift"): a limited movement, a wish to work around it, or a lifting week asked for
+ * anyway reads false, and the week is composed around what they said.
+ */
+export function liftingOnHold(text: string | null | undefined): boolean {
+  const words = String(text ?? "");
+  if (WORK_AROUND.test(words)) return false;
+  let hold = false;
+  for (const sentence of sentencesOf(words)) {
+    if (/\?["”')\s]*$/.test(sentence)) continue;
+    const says = (patterns: readonly RegExp[], needsPause: boolean) =>
+      patterns.some((pattern) =>
+        [...sentence.matchAll(pattern)].some(
+          (m) => !NOT_NOW.test(sentence.slice(0, m.index)) && (!needsPause || pausedAt(sentence, m.index + m[0].length))
+        )
+      );
+    if (says(CANNOT_LIFT, false) || says(HOLDING_OFF, true)) hold = true;
+    // "…but build me a lifting week anyway"
+    if (LIFTS.at(-1)!.test(sentence)) hold = false;
+    LIFTS.at(-1)!.lastIndex = 0;
+  }
+  return hold;
+}
+
 const ASKED_IF_THEY_LIFT =
   /\b(?:do\s+you\s+(?:currently\s+|ever\s+|also\s+)?(?:lift|do\s+(?:any\s+)?(?:lifting|weights|strength))|any\s+(?:lifting|strength\s+(?:work|training)|weights))\b[^?]*\?/i;
 const BARE_NO = /^\s*(?:no|nope|nah|never|not\s+(?:really|at\s+all))(?:[\s,]+(?:i\s+don['’]?t|never|not\s+at\s+all|thanks))?\s*[.!]*\s*$/i;

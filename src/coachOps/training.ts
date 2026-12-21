@@ -32,6 +32,7 @@ import { backgroundTimeoutForOp, interactiveTimeoutForOp } from "../repo/setting
 import { listTrainingSymptoms } from "../repo/training-symptoms.js";
 import { planDraftFloorPrecheck, sessionFloorPrecheck } from "../repo/verify-floors.js";
 import { localDateISO } from "../repo/shared.js";
+import { liftingOnHold } from "../repo/lifting-words.js";
 import { clearNoLifting, statesNoLifting } from "../repo/training-intent.js";
 import { pickDayVariant } from "../repo/brain/day-read-rules.js";
 import { trainingBackstopSignature } from "../repo/training-cache.js";
@@ -878,14 +879,16 @@ export async function composeWeek(
   }
   // The welcome composes for everyone who did not say otherwise. Someone who said they do
   // not lift gets no lifting week from it, also when a busy host handed it on or a restart
-  // resumed it. Every other caller is the person asking for a week, and that always runs.
-  if (opts.welcome && statesNoLifting()) {
+  // resumed it, and neither does someone who said they cannot lift for now. Every other
+  // caller is the person asking for a week, and that always runs.
+  const notNow = opts.welcome && !statesNoLifting() && liftingOnHold(asked);
+  if (opts.welcome && (statesNoLifting() || notNow)) {
     return {
       proposal: null,
       autonomy: null,
       days: 0,
       ok: true as const,
-      skipped: "no_lifting" as const,
+      skipped: notNow ? ("lifting_on_hold" as const) : ("no_lifting" as const),
       agent: null,
       tried: [] as { agent: string; error: string }[],
     };

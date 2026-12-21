@@ -1,0 +1,239 @@
+// Two honesty rules of the first conversation:
+//   - "I can't lift this month" starts no lifting week today, says so, and is never stored
+//     as "I don't lift"; a narrower limit still gets a week shaped around it;
+//   - a starting protein number is counted against a sensible weight, whatever the model said.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { repo } from "./_seed.js";
+import { WELCOME_REPLY_ON_HOLD_FALLBACKS, welcomeReplyFrom } from "../dist/coachOps.js";
+import { buildOnboardPrompt } from "../dist/prompt/program.js";
+import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
+import { liftingOnHold } from "../dist/repo/lifting-words.js";
+import { proteinForDay, proteinReferenceWeightLb } from "../dist/repo/protein-reference.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+test("a pause from all lifting is read; a narrower limit, a wish to work around it and a plain lifter are not", () => {
+  for (const text of [
+    "I usually lift three days a week but I can't lift this month, sore shoulder. Want to keep muscle.",
+    "I can’t lift right now.",
+    "Doctor says I can't lift for 6 weeks.",
+    "I'm not lifting right now, bad back.",
+    "I'm taking a break from lifting until March.",
+    "No lifting until I'm home from this trip. I lift Mon and Wed.",
+    "Not able to lift with my sore shoulder.",
+    "I train around 4 days a week but can't lift right now, sore back.",
+  ])
+    assert.equal(liftingOnHold(text), true, text);
+  for (const text of [
+    "I lift Mon Wed Fri. No overhead pressing, sore shoulder.",
+    "I can't lift overhead this month.",
+    "I can't lift heavy right now.",
+    "I can't lift with my left arm.",
+    "I can't lift on Mondays.",
+    "Can't lift this month with my shoulder, but my legs are fine.",
+    "I can't lift this month, sore shoulder. Something around it would be great.",
+    "I can't lift this month. Build me a lifting plan anyway.",
+    "Sometimes I can't lift for a week because of travel.",
+    "I couldn't lift last month, now I'm back.",
+    "What if I can't lift this month?",
+    "I lift Monday, Wednesday and Friday and want to get stronger.",
+    "I don't lift.",
+    "",
+  ])
+    assert.equal(liftingOnHold(text), false, text);
+});
+
+test("the reply for a pause promises nothing for today, and may speak of later", () => {
+  const from = (welcome_reply) => welcomeReplyFrom({ welcome_reply }, "2026-12-21", { onHold: true });
+  assert.ok(
+    WELCOME_REPLY_ON_HOLD_FALLBACKS.includes(from("Good to meet you. I'm putting a first week in place that respects the break from lifting."))
+  );
+  const honest = "Rest that shoulder. No lifting for now; when you're ready, I'll build your first week around your usual days.";
+  assert.equal(from(honest), honest);
+  for (const line of WELCOME_REPLY_ON_HOLD_FALLBACKS) {
+    assert.equal(violatesReadingGrammar(line), null, line);
+    assert.equal(from(line), line);
+  }
+  assert.match(buildOnboardPrompt("hi", { welcome: true }), /cannot for now/);
+});
+
+test("protein counts against body weight, capped only when there is a good deal to lose", () => {
+  const lb = (p) => Math.round(proteinReferenceWeightLb({ losing: true, ...p }));
+  assert.equal(lb({ weight_lb: 175, height_cm: 180 }), 175, "a lean lifter's own weight");
+  assert.equal(lb({ weight_lb: 175, height_cm: 178, goal_weight_lb: 162 }), 175, "an ordinary cut is untouched");
+  assert.equal(lb({ weight_lb: 150, height_cm: 178, goal_weight_lb: 110 }), 150, "a low goal never lowers someone lean");
+  assert.equal(lb({ weight_lb: 210, height_cm: 178 }), 192);
+  assert.equal(lb({ weight_lb: 260, height_cm: 178, goal_weight_lb: 180 }), 198, "the goal is the anchor");
+  assert.equal(lb({ weight_lb: 215, height_cm: 178, measured_body_fat_pct: 12 }), 215, "measured muscle is not fat");
+  assert.equal(lb({ weight_lb: 260 }), 260, "no height: nothing to judge by");
+  assert.equal(lb({ weight_lb: 200, height_cm: 178, goal_weight_lb: 165, losing: false }), 200, "holding steady keeps their weight");
+  assert.equal(lb({ weight_lb: 300, height_cm: 178, losing: false }), 210);
+  assert.equal(proteinForDay(1, { weight_lb: 210, height_cm: 178, losing: true }, true), 139);
+  // Losing weight never raises the number.
+  let last = Infinity;
+  for (let weight = 260; weight >= 150; weight--) {
+    const g = proteinForDay(1, { weight_lb: weight, height_cm: 178, goal_weight_lb: 170, losing: true }, false);
+    assert.ok(g <= last);
+    last = g;
+  }
+});
+
+test("the goal formula and its floor use the same number, and are unchanged for a lean lifter", () => {
+  const protein = (p) => {
+    repo.setProfile({ sex: "male", age: 41, activity_factor: 1.5, goal_date: null, goal_weight_lb: null, training_intent: null, ...p });
+    return repo.computeGoalCheck().recommended.protein_g;
+  };
+  assert.equal(
+    protein({ weight_lb: 210, height_cm: 178, goal_mode: "lose", training_intent: { strength_role: "none" } }),
+    139
+  );
+  assert.equal(repo.setNutritionTarget({ target_kcal: 2100, protein_g: 130 }).protein_g, 139, "the floor no longer lifts it to 210");
+  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "gain" }), 175);
+  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "maintain" }), 158);
+  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "lose", goal_weight_lb: 165 }), 175);
+});
+
+const DAYS = [
+  { day_number: 1, name: "Legs and pulls", focus: "full", items: [{ exercise: "Goblet Squat", sets: 3, rep_low: 8, rep_high: 10, target_weight: null }] },
+];
+const REPLY = {
+  about_me: "Lifts three days a week.",
+  profile: { sex: null, age: 45, height_cm: null, weight_lb: 180, goal_weight_lb: null, goal_date: null, days_per_week: 3 },
+  goal: "maintain",
+  lifting: null,
+  lift_days: [1, 3, 5],
+  supplements: [],
+  memories: [],
+  context_events: [],
+  movement_considerations: [],
+  welcome_reply: "Good to meet you. I'm putting a first week in place that respects the break from lifting.",
+  fuel_start: { target_kcal: 2500, protein_g: 170, why: "About 0.95 g per lb." },
+  summary: "One day.",
+  days: DAYS,
+};
+const PAUSED = "I usually lift Monday, Wednesday and Friday but I can't lift this month, sore shoulder. Want to keep muscle.";
+
+function isolated(reply, body) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-nolift-"));
+  try {
+    const file = path.join(dir, "reply.json");
+    fs.writeFileSync(file, JSON.stringify(reply));
+    const config = path.join(dir, "agents.json");
+    fs.writeFileSync(
+      config,
+      JSON.stringify({ coach: { command: "sh", args: ["-c", `cat '${file}'`], input: "arg", env_required: [] } })
+    );
+    const url = (rel) => JSON.stringify(pathToFileURL(path.join(root, "dist", rel)).href);
+    const script = `
+      import * as repo from ${url("repo.js")};
+      import * as ops from ${url("coachOps.js")};
+      import { db } from ${url("db.js")};
+      import { firstWeekStatus } from ${url("repo/first-week.js")};
+      import { localDateISO } from ${url("repo/shared.js")};
+      import { setAgentRunSink } from ${url("agents.js")};
+      setAgentRunSink((r) => repo.recordAgentRun(r)); // the server wires this at boot (scheduler.ts)
+      const phases = [];
+      const hooks = { onPhase: (p) => phases.push(p) };
+      const runs = () => db.prepare("SELECT op FROM agent_runs ORDER BY id").all().map((r) => r.op);
+      const out = await (async () => { ${body} })();
+      process.stdout.write("===RESULT===" + JSON.stringify(out));
+      process.exit(0);`;
+    const res = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: root,
+      env: { ...process.env, AGENTS_CONFIG: config, DATA_DIR: dir, DB_PATH: path.join(dir, "cairn.db") },
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout.split("===RESULT===").at(-1));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("welcome, a pause: nothing is composed, the reply says so, the usual days are kept", () => {
+  const out = isolated(
+    REPLY,
+    `const r = await ops.welcomeCoach("coach", ${JSON.stringify(PAUSED)}, hooks);
+     return { r, phases, runs: runs(), plan: repo.getPlan().length, proposals: repo.listProposals(10).length,
+       none: repo.statesNoLifting(), days: repo.getStrengthSchedule()?.days.map((d) => d.dow), week: firstWeekStatus() };`
+  );
+  assert.equal(out.r.ok, true, JSON.stringify(out.r));
+  assert.equal(out.r.week_state, "on_hold");
+  assert.ok(WELCOME_REPLY_ON_HOLD_FALLBACKS.includes(out.r.reply), out.r.reply);
+  assert.deepEqual(out.runs, ["onboard"]);
+  assert.equal(out.phases.includes("building your first week"), false);
+  assert.equal(out.plan + out.proposals, 0);
+  assert.equal(out.none, false, "a pause is never 'I don't lift'");
+  assert.deepEqual(out.days, [1, 3, 5]);
+  assert.equal(out.week.state, "none", "no failure notice");
+  assert.equal(out.r.fuel.protein_g, 170);
+});
+
+test("welcome, a pause: a resume and a handed-off week respect it, and asking for a week still works", () => {
+  const out = isolated(
+    REPLY,
+    `const text = ${JSON.stringify(PAUSED)};
+     const resumed = await ops.welcomeCoach("coach", text, hooks, { resume: { step: "week" } });
+     const { enqueueAgentJob } = await import(${JSON.stringify(pathToFileURL(path.join(root, "dist/agentJobs.js")).href)});
+     const job = repo.createAgentJob({ kind: "compose_week", agent: "coach", input: { instruction: text, explicit_request: true } });
+     enqueueAgentJob(job.id);
+     for (let i = 0; i < 400 && !["done", "error"].includes(repo.getAgentJob(job.id).status); i++) await new Promise((r) => setTimeout(r, 10));
+     const settled = repo.getAgentJob(job.id);
+     const automatic = runs().length;
+     const asked = await ops.composeWeek("coach", "I can't lift this month, but give me a week.");
+     return { resumed, status: settled.status, job: settled.result, week: firstWeekStatus(), automatic, asked: asked.days };`
+  );
+  assert.equal(out.resumed.week_state, "on_hold");
+  assert.ok(WELCOME_REPLY_ON_HOLD_FALLBACKS.includes(out.resumed.reply));
+  assert.equal(out.status, "done");
+  assert.equal(out.job.skipped, "lifting_on_hold");
+  assert.equal(out.week.state, "none");
+  assert.equal(out.automatic, 0);
+  assert.equal(out.asked, 1);
+});
+
+test("welcome, a narrower limit: the week is composed around it", () => {
+  const out = isolated(
+    { ...REPLY, welcome_reply: "Good to meet you. I'm putting a first week in place with no overhead pressing." },
+    `repo.setSettings({ lead_mode: "lead" });
+     const r = await ops.welcomeCoach("coach", "I lift Monday, Wednesday and Friday. No overhead pressing, sore shoulder.", hooks);
+     return { r, runs: runs() };`
+  );
+  assert.deepEqual(out.runs, ["onboard", "welcome_week"]);
+  assert.equal(out.r.week_state, "applied");
+  assert.match(out.r.reply, /no overhead pressing/);
+});
+
+test("welcome fuel: an implausible protein number never lands, a lean lifter's own does", () => {
+  const start = (profile, fuel_start, extra, text) =>
+    isolated(
+      { ...REPLY, lift_days: [], ...extra, profile: { ...REPLY.profile, ...profile }, fuel_start },
+      `const r = await ops.welcomeCoach("coach", ${JSON.stringify("TEXT")}, hooks);
+       return { fuel: r.fuel, note: repo.getLatestNutritionTarget().note };`.replace('"TEXT"', JSON.stringify(text))
+    );
+  const walker = start(
+    { age: 52, weight_lb: 210, height_cm: 178 },
+    { target_kcal: 2100, protein_g: 210, why: "210 g is 1 g per lb." },
+    { goal: "lose", lifting: "no" },
+    "I'm 52, about 210 lb and 5'10. I'd like to lose some belly fat. I don't lift weights."
+  );
+  assert.equal(walker.fuel.protein_g, 139);
+  assert.doesNotMatch(walker.note, /210 g/, "the reason never quotes a number that was not kept");
+  const lifter = start(
+    { age: 41, weight_lb: 175 },
+    { target_kcal: 2800, protein_g: 175, why: "About 1 g per lb." },
+    { goal: "gain" },
+    "41, 175 lb, I lift Monday, Wednesday and Friday and want to get stronger."
+  );
+  assert.equal(lifter.fuel.protein_g, 175);
+  assert.match(lifter.note, /About 1 g per lb/);
+  const wild = start({ age: 41, weight_lb: 175 }, { target_kcal: 2800, protein_g: 350, why: null }, { goal: "gain" }, "I lift.");
+  assert.equal(wild.fuel.protein_g, 193);
+});

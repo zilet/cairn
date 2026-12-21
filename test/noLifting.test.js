@@ -416,17 +416,6 @@ test("welcome, a lifter's path is what it was: composed, landed, no new key", ()
   assert.equal(out.intent, null);
 });
 
-test("welcome, a sore shoulder this month is still a lifter: the week is composed", () => {
-  const out = isolated(
-    REPLY,
-    `const r = await ops.welcomeCoach("coach", "Can't lift this month, sore shoulder. Otherwise I train three days.", hooks);
-     return { runs: runs(), none: repo.statesNoLifting(), state: r.week_state };`
-  );
-  assert.equal(out.none, false);
-  assert.deepEqual(out.runs, ["onboard", "welcome_week"]);
-  assert.notEqual(out.state, "none");
-});
-
 // ---------- the automatic paths ----------
 
 test("the legacy weekly review drafts nothing for them, and still drafts for everyone else", () => {

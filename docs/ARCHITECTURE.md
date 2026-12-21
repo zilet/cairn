@@ -4730,6 +4730,16 @@ connected, then letting it talk. Three server pieces:
   initiative stands down through `automaticLiftingStandsDown()` (the legacy weekly review, a
   conference's plan revision, a restarted structure build); every other automatic producer already
   needs a plan. Asking for a lifting week (Plan tab, MCP, chat) always runs, and clears the fact.
+- **"I can't lift this month"** is a pause, not that fact. `liftingOnHold` (`src/repo/lifting-words.ts`)
+  reads it off the first message; `welcomeWeek`, a resume and a handed-off `compose_week` job then
+  start nothing (`week_state: "on_hold"`), the reply is held to that, and the usual days stay stored.
+  A narrower limit ("no overhead pressing") or a wish to work around it still composes a week.
+- **Starting protein** is bounded by the rule every protein number shares, `src/repo/protein-reference.ts`:
+  0.9-1 g per lb of body weight, with the weight capped when they are losing and have a good deal to
+  lose (10% over the goal weight, else a BMI of 27.5; never below 25, never when measured lean), at a
+  BMI of 30 otherwise, and at most 1.6 g per kg for
+  someone who does not lift. `computeGoalCheck` (so the floor in `setNutritionTarget`) and `cut-target.ts`
+  read it; `welcomeFuel` holds the model's number to it, a lifter's up to 1.1 g per lb.
 - **The one follow-up** (`src/coachOps/welcome-follow-up.ts`): read after the first message lands,
   `welcomeRunFollowUp` asks ONE question — only when running or a race was mentioned and the run
   days (or, with a goal to anchor it, the weekly distance) are still unsaid. It rides the phase meta
