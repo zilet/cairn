@@ -105,3 +105,41 @@ test("a sore morning still speaks on the strength stone of someone who does not 
   assert.ok(sore.line);
   assert.doesNotMatch(sore.line, /session|lift|sets?\b/i);
 });
+
+test("a plan beside a stored flag: \"you're lifting Monday\" is true and stands, so does \"you don't lift\"", () => {
+  plan();
+  repo.setProfile(NONE);
+  for (const reply of ["Noted, you're lifting Monday, Wednesday and Friday.", "Noted, you don't lift."])
+    assert.equal(ground(reply, "How is my week?"), reply);
+});
+
+test("chat: asking for a first plan after \"I don't lift\" opens the plan and saves nothing", () => {
+  const message = "I don't lift. Can you build me a beginner plan?";
+  const gates = chatActionGates({ message });
+  assert.equal(gates.planRestructure, true);
+  assert.equal(chatLiftingNote(gates), null, "no save-it line");
+  say(message, [{ type: "set_training_intent", strength_role: "none" }]);
+  assert.equal(statesNoLifting(), false);
+  const items = [{ exercise: "Goblet Squat", sets: 3, rep_low: 8, rep_high: 10 }];
+  const { applied } = say(message, [{ type: "plan_restructure", summary: "First plan", days: [{ day_number: 1, name: "Full body", items }] }]);
+  assert.equal(applied[0].result.announced, true, "the same path an outright ask takes");
+  plan();
+  assert.equal(chatActionGates({ message }).planRestructure, false, "a question never replaces a plan they have");
+  assert.equal(chatActionGates({ message: "I don't lift. I want a walking plan." }).lifting, "none");
+});
+
+test("\"I don't lift\" beside a plan offers to take it off, and only their yes does", () => {
+  plan();
+  const message = "I don't lift anymore.";
+  assert.equal(chatLiftingNote(chatActionGates({ message })), "none_with_plan");
+  const line = renderLiftingFactLine("none_with_plan");
+  assert.match(line, /still there/);
+  assert.doesNotMatch(line, /you'll leave lifting out/);
+  const remove = { type: "plan_update", summary: "Take the lifting off", changes: [{ day_number: 1, exercise: "Barbell Bench Press", remove: true, reason: "they don't lift" }] };
+  const refused = say(message, [{ type: "set_training_intent", strength_role: "none" }, remove]);
+  assert.match(refused.applied.find((a) => a.type === "plan_update").error, /stays as it is/);
+  assert.equal(repo.getPlanDay(1).items.length, 1);
+  assert.equal(statesNoLifting(), true);
+  say(line.match(/"(remove my lifting plan)"/)[1], [remove]);
+  assert.equal(repo.getPlanDay(1).items.length, 0);
+});
