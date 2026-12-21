@@ -267,6 +267,8 @@ function brainDecisionItems(): LearnedItem[] {
   const out: LearnedItem[] = [];
   try {
     for (const decision of listBrainDecisions({ limit: 80 })) {
+      // A question being held is not a decision with an outcome; its insight is its own row.
+      if (decision.kind === "observation") continue;
       const { expectation, evaluation } = latestExpectationOutcome(decision);
       if (!VISIBLE_DECISION_STATUSES.has(decision.status) && !evaluation) continue;
       const summary = clip(decision.summary, 240);

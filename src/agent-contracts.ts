@@ -23,7 +23,7 @@
 //      least one of changes/days", non-blank after trimming, cross-field
 //      agreement — stays in the predicate as a residual check after the schema.
 
-import { AUTONOMY_TIERS, BRAIN_DOMAINS, BRAIN_RISK_CLASSES } from "./brain/decision-contract.js";
+import { AUTONOMY_TIERS, BRAIN_DOMAINS, BRAIN_RISK_CLASSES, THREAD_FINDINGS } from "./brain/decision-contract.js";
 import {
   AGENT_PREDICTION_METRICS,
   EXPECTATION_CONFIDENCE,
@@ -396,6 +396,35 @@ export function dayReadSchemaFor(baselineKind: unknown): JsonSchema {
   };
 }
 
+// The prediction leaf (conference and insight). The agent says WHAT it expects; the server
+// owns how it is judged, so the evaluator, its version, the baseline and the evidence floor
+// are not asked for (settlePrediction, src/domain/brain/measurable-predictions.ts, attaches
+// them and refuses what this athlete's record cannot settle). The target names the only
+// keys an evaluator reads: left open, it came back as `pain_0_10` and `completed_lift_days`,
+// which nothing could compare.
+const PREDICTION_SCHEMA: JsonSchema = {
+  type: "object",
+  additionalProperties: true,
+  required: ["metric_key", "direction", "window_end"],
+  properties: {
+    metric_key: { type: "string", enum: [...AGENT_PREDICTION_METRICS] },
+    subject_key: { type: ["string", "null"] },
+    direction: { type: "string", enum: [...EXPECTATION_DIRECTIONS] },
+    target: {
+      type: ["object", "null"],
+      additionalProperties: true,
+      properties: {
+        value: { type: ["number", "null"] },
+        min: { type: ["number", "null"] },
+        max: { type: ["number", "null"] },
+      },
+    },
+    window_start: { type: ["string", "null"] },
+    window_end: { type: "string", minLength: 10 },
+    confidence: { type: ["string", "null"], description: EXPECTATION_CONFIDENCE.join("|") },
+  },
+};
+
 // Quiet cross-domain insight AND the weekly read (prompt/day.ts INSIGHT_SCHEMA /
 // WEEKLY_READ_SCHEMA). `connection` MUST be named: constrained decoding dropped
 // it when it wasn't, and every insight then fell back to text-only derivation.
@@ -441,6 +470,19 @@ export const INSIGHT_SCHEMA: JsonSchema = {
             direction: { type: "string" },
           },
         },
+      },
+    },
+    // What would show a new connection holds, and what a followed one turned out to be
+    // (src/domain/brain/insight-threads.ts reads both).
+    check: { ...PREDICTION_SCHEMA, type: ["object", "null"] },
+    thread: {
+      type: ["object", "null"],
+      additionalProperties: true,
+      required: ["id", "finding", "reason"],
+      properties: {
+        id: { type: "integer" },
+        finding: { type: "string", enum: [...THREAD_FINDINGS] },
+        reason: { type: "string", minLength: 1 },
       },
     },
     ...COACH_READ_PROTOCOL_PROPERTIES,
@@ -580,8 +622,10 @@ export function isHealthSynthesisResult(value: unknown): boolean {
 // acceptance ladder in generateInsight falls back to deriving the key from the text.
 // Whether a supplied connection is VALID is judged there, not at this parse gate.
 export function isInsightResult(value: unknown): boolean {
-  if (!matchesJsonSchema(INSIGHT_SCHEMA, value, { coerce: true })) return false;
   const p = object(value);
+  // The follow-up fields are read part by part afterwards: a mistyped check must never
+  // cost the connection it came with.
+  if (!p || !matchesJsonSchema(INSIGHT_SCHEMA, { ...p, check: null, thread: null }, { coerce: true })) return false;
   if (!p || typeof p.found !== "boolean") return false;
   return p.found === false || text(p.text);
 }
@@ -1745,35 +1789,6 @@ export const EXERCISE_ENRICH_SCHEMA: JsonSchema = {
 // decoder without being able to reject a payload the normalizer would have taken.
 // The bounds below are mirrored FROM those normalizers on purpose: a slot the decoder
 // fills outside them is a part the reading drops anyway.
-
-// The prediction leaf (conference and insight). The agent says WHAT it expects; the server
-// owns how it is judged, so the evaluator, its version, the baseline and the evidence floor
-// are not asked for (settlePrediction, src/domain/brain/measurable-predictions.ts, attaches
-// them and refuses what this athlete's record cannot settle). The target names the only
-// keys an evaluator reads: left open, it came back as `pain_0_10` and `completed_lift_days`,
-// which nothing could compare.
-const PREDICTION_SCHEMA: JsonSchema = {
-  type: "object",
-  additionalProperties: true,
-  required: ["metric_key", "direction", "window_end"],
-  properties: {
-    metric_key: { type: "string", enum: [...AGENT_PREDICTION_METRICS] },
-    subject_key: { type: ["string", "null"] },
-    direction: { type: "string", enum: [...EXPECTATION_DIRECTIONS] },
-    target: {
-      type: ["object", "null"],
-      additionalProperties: true,
-      properties: {
-        value: { type: ["number", "null"] },
-        min: { type: ["number", "null"] },
-        max: { type: ["number", "null"] },
-      },
-    },
-    window_start: { type: ["string", "null"] },
-    window_end: { type: "string", minLength: 10 },
-    confidence: { type: ["string", "null"], description: EXPECTATION_CONFIDENCE.join("|") },
-  },
-};
 
 // A specialist runs the BOUNDED READ LOOP (runChosenWithCoachReads, mode
 // "conference"), so this schema is forwarded for the protocol turn as well as the

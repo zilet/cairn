@@ -397,6 +397,7 @@ function landedWin(date: string): string | null {
               WHERE evaluation.expectation_id = expectation.id
               ORDER BY evaluation.evaluated_at DESC, evaluation.id DESC LIMIT 1
            )
+         JOIN brain_decisions decision ON decision.id = expectation.decision_id AND decision.kind <> 'observation'
         WHERE expectation.window_end = ?
           AND expectation.status = 'evaluated'
           AND expectation.metric_key <> 'day_read_adherence'

@@ -492,3 +492,19 @@ export function renderMeasurablePredictions(read: MeasurablePredictions): string
     ? lines.join("\n")
     : "(nothing in this record can settle a prediction today: leave predictions out)";
 }
+
+/** A settled prediction in words: what is read, which way, and when it is due. */
+export function describePrediction(expectation: ProposedExpectation): string {
+  const rule = (RULES as Partial<Record<BrainMetricKey, MetricRule>>)[expectation.metric_key];
+  const target = (expectation.target ?? {}) as { value?: number; min?: number; max?: number };
+  const number =
+    target.min != null && target.max != null
+      ? ` ${target.min} to ${target.max}`
+      : target.value != null
+        ? ` ${target.value}`
+        : target.max != null
+          ? ` ${target.max}`
+          : "";
+  const subject = expectation.subject_key ? ` (${expectation.subject_key})` : "";
+  return `${rule?.reads ?? expectation.metric_key}${subject}: ${expectation.direction.replace(/_/g, " ")}${number}, read after ${expectation.window_end}`;
+}

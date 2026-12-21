@@ -1,3 +1,4 @@
+import { INSIGHT_THREAD_KIND } from "./brain/insight-threads.js";
 import { db } from "../db.js";
 import { emitBrainEvent } from "../brainEvents.js";
 import { GARMIN_DAILY_ROW_COLS, getGarminCoachSummary, hydrateJson, jsonOrNull, listActivities } from "./activities.js";
@@ -1327,7 +1328,11 @@ function buildBrainSlice(
         return null;
       }
     }),
-    recent_decisions: listBrainDecisions({ limit: 12 }).map((decision) => {
+    recent_decisions: listBrainDecisions({ limit: 30 })
+      // Held questions ride `team_standing`; this list is what was decided.
+      .filter((decision) => decision.kind !== INSIGHT_THREAD_KIND)
+      .slice(0, 12)
+      .map((decision) => {
       const latestVerdict = listBrainExpectations({ decisionId: decision.id!, limit: 12 })
         .map((expectation) => latestBrainEvaluation(expectation.id!))
         .filter(Boolean)
