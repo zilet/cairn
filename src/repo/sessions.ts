@@ -5,13 +5,7 @@ import { detectStrengthCalibration } from "./calibration.js";
 import { reconcileDailySessionSafe } from "./daily-reconciliation.js";
 import { sessionNoteSuggestsFatigue } from "./training-fatigue.js";
 import { localDateISO, localHourFraction, addDaysISO } from "./shared.js";
-import {
-  isStrengthGarminType,
-  listActivities,
-  listGarminActivities,
-  listGarminDailyMetrics,
-  listGarminSources,
-} from "./activities.js";
+import { isStrengthGarminType } from "./activities.js";
 import { withoutShadowActivities } from "./activity-shadow.js";
 import { activitySportWhere, canonicalEnduranceSport } from "./endurance-sports.js";
 import {
@@ -26,18 +20,13 @@ import { effectiveVolumeByGroup, type VolumeSet } from "./exercise-variations.js
 import {
   findExercise,
   findOrCreateExercise,
-  listExercises,
   maxExerciseId,
   queueExerciseEnrichment,
 } from "./exercises.js";
-import { listContextEvents, listHealthReviews } from "./health.js";
 import { invalidateDayRead, invalidateDayReadIfDecisionChanged } from "./intelligence.js";
-import { listMemory, listSuggestions } from "./memory.js";
-import { listFoodNotes, listMealPlans } from "./nutrition.js";
-import { getPlan } from "./plan.js";
 import { runComplianceRead } from "./run-compliance.js";
-import { effectiveGoalMode, getProfile, leanGainRate, listWeight } from "./profile.js";
-import { athleteUnits, getSettings } from "./settings.js";
+import { effectiveGoalMode, getProfile, leanGainRate } from "./profile.js";
+import { athleteUnits } from "./settings.js";
 import { normalizeSymptomArea } from "./symptom-area.js";
 import { recordSymptomReport } from "./symptom-reports.js";
 import { inferTrainingSymptomExposures } from "./training-symptoms.js";
@@ -57,7 +46,7 @@ import {
   reconcileStrengthObjectiveFromLoggedSets,
   strengthJourneySessionMovement,
 } from "./strength-objective-ledger.js";
-import { getActiveDailySessionForSession, listDailySessionCompositions } from "./adaptive-session.js";
+import { getActiveDailySessionForSession } from "./adaptive-session.js";
 import { getAuthoritativeSessionRow, getOrCreateSessionRow } from "./session-core.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
 import { standingSetReactions } from "./set-reaction.js";
@@ -2130,189 +2119,6 @@ export function getTrainingCalendar(days = 84) {
   });
 
   return { days, cells };
-}
-
-function parseExportJson(value: unknown): unknown {
-  if (typeof value !== "string" || !value) return null;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return null;
-  }
-}
-
-function exportBrainTable(
-  table: "brain_decisions" | "brain_expectations" | "brain_evaluations" | "brain_tool_calls" | "brain_rollbacks"
-): any[] {
-  let rows: any[] = [];
-  try {
-    rows = db
-      .prepare(`SELECT * FROM ${table} ORDER BY ${table === "brain_rollbacks" ? "decision_id" : "id"}`)
-      .all() as any[];
-  } catch {
-    return [];
-  }
-  if (table === "brain_decisions") {
-    return rows.map((row) => {
-      const { context_json, action_json, specialist_json, ...rest } = row;
-      return {
-        ...rest,
-        reversible: !!row.reversible,
-        context: parseExportJson(context_json),
-        action: parseExportJson(action_json),
-        specialist: parseExportJson(specialist_json),
-      };
-    });
-  }
-  if (table === "brain_expectations") {
-    return rows.map((row) => {
-      const { baseline_json, target_json, minimum_data_json, ...rest } = row;
-      return {
-        ...rest,
-        baseline: parseExportJson(baseline_json),
-        target: parseExportJson(target_json),
-        minimum_data: parseExportJson(minimum_data_json),
-      };
-    });
-  }
-  if (table === "brain_evaluations") {
-    return rows.map((row) => {
-      const { actual_json, evidence_json, confounders_json, ...rest } = row;
-      return {
-        ...rest,
-        actual: parseExportJson(actual_json),
-        evidence_keys: parseExportJson(evidence_json) ?? [],
-        confounders: parseExportJson(confounders_json) ?? [],
-      };
-    });
-  }
-  if (table === "brain_rollbacks") {
-    return rows.map((row) => {
-      const { payload_json, ...rest } = row;
-      return { ...rest, payload: parseExportJson(payload_json) };
-    });
-  }
-  return rows;
-}
-
-// Race-scoped plan changes (src/repo/plan-adaptations.ts). Every status is history a
-// backup keeps — active, restored, cancelled, superseded — the same lossless rule as
-// superseded memories. `before` / `after` are the stored item snapshots, hydrated the
-// way the brain tables hydrate their JSON columns.
-function exportPlanAdaptations(): any[] {
-  let rows: any[] = [];
-  try {
-    rows = db.prepare(`SELECT * FROM plan_adaptations ORDER BY id`).all() as any[];
-  } catch {
-    return [];
-  }
-  return rows.map((row) => {
-    const { before_json, after_json, ...rest } = row;
-    return {
-      ...rest,
-      before: parseExportJson(before_json),
-      after: parseExportJson(after_json),
-    };
-  });
-}
-
-export function exportAll() {
-  const dailyMetrics = (db.prepare(`SELECT * FROM daily_metrics ORDER BY date DESC, id DESC`).all() as any[]).map(
-    (row) => {
-      let raw: any = null;
-      try {
-        raw = row.raw_json ? JSON.parse(row.raw_json) : null;
-      } catch {
-        raw = null;
-      }
-      const { raw_json, ...rest } = row;
-      return { ...rest, raw };
-    }
-  );
-  return {
-    version: 2,
-    profile: getProfile(),
-    settings: getSettings(),
-    plan: getPlan(),
-    plan_adaptations: exportPlanAdaptations(),
-    exercises: listExercises(),
-    sessions: getRecentSessions(100000),
-    daily_session_compositions: listDailySessionCompositions(),
-    // The athlete-selected anchor and its immutable target snapshot are durable
-    // coaching state, not a derived card. Keep superseded rows for a lossless
-    // history just like memories and brain decisions.
-    strength_objectives: db.prepare(`SELECT * FROM strength_objectives ORDER BY id DESC`).all(),
-    activities: listActivities(100000),
-    // Include superseded rows in the export — they're history we MARK rather than
-    // destroy, so a backup/restore is lossless.
-    memory: listMemory(100000, { includeSuperseded: true, raw: true }),
-    suggestions: listSuggestions(100000),
-    bodyweight: listWeight(100000),
-    meal_plans: listMealPlans(100000),
-    food_notes: listFoodNotes(100000),
-    health_documents: (
-      db
-        .prepare(
-          `SELECT id, created_at, kind, doc_date, original_name, mime, parsed_json, summary,
-                enrichment_status, source_doc_id
-           FROM health_documents ORDER BY COALESCE(doc_date, substr(created_at,1,10)) DESC, id DESC`
-        )
-        .all() as any[]
-    ).map(({ parsed_json, ...row }) => ({ ...row, parsed: parseExportJson(parsed_json) })),
-    imaging_study_files: db
-      .prepare(
-        `SELECT id, health_document_id, sequence, created_at, original_name, mime, size_bytes, sha256, source_kind,
-              dicom_study_uid, dicom_series_uid, dicom_sop_uid
-         FROM imaging_study_files ORDER BY health_document_id, sequence, id`
-      )
-      .all(),
-    dicom_series: db
-      .prepare(
-        `SELECT id, health_document_id, study_instance_uid, series_instance_uid, modality, series_number,
-                study_date, study_description, description, body_part, laterality, frame_of_reference_uid, instance_count, frame_count,
-                preview_support_reason, created_at
-           FROM dicom_series ORDER BY health_document_id, COALESCE(series_number,2147483647), id`
-      )
-      .all(),
-    dicom_instances: db
-      .prepare(
-        `SELECT id, series_id, imaging_study_file_id, sop_class_uid, sop_instance_uid, transfer_syntax_uid,
-                instance_number, number_of_frames, rows, columns, samples_per_pixel, photometric_interpretation,
-                bits_allocated, bits_stored, high_bit, pixel_representation, planar_configuration,
-                rescale_slope, rescale_intercept, window_center, window_width, pixel_spacing, image_position,
-                image_orientation, slice_location, frame_of_reference_uid, body_part, laterality,
-                burned_in_annotation, source_deidentification_claim, preview_support_reason, sha256, size_bytes,
-                created_at
-           FROM dicom_instances ORDER BY series_id, COALESCE(instance_number,2147483647), id`
-      )
-      .all(),
-    health_reviews: listHealthReviews(100000),
-    context_events: listContextEvents(),
-    // Source-agnostic wearable rows (Apple Health / Oura / manual) are first-class
-    // backup data, not only a derived recovery view. Raw payloads stay preserved.
-    daily_metrics: dailyMetrics,
-    // The accountability spine is first-class backup data. Export every row (no
-    // UI pagination cap), hydrating bounded JSON columns into the same structured
-    // shape consumers receive from the repository.
-    brain_decisions: exportBrainTable("brain_decisions"),
-    brain_expectations: exportBrainTable("brain_expectations"),
-    brain_evaluations: exportBrainTable("brain_evaluations"),
-    brain_tool_calls: exportBrainTable("brain_tool_calls"),
-    brain_rollbacks: exportBrainTable("brain_rollbacks"),
-    garmin: {
-      sources: listGarminSources(),
-      activities: listGarminActivities(100000),
-      // Full-data export/backup is lossless by contract (see the comments on the
-      // other tables above) — explicit {raw:true} keeps raw_json in the backup even
-      // though listGarminDailyMetrics's ordinary callers no longer get it by default.
-      daily_metrics: listGarminDailyMetrics(100000, { raw: true }),
-    },
-  };
-}
-
-export function snapshotDbTo(filePath: string): string {
-  db.exec(`VACUUM INTO '${filePath.replace(/'/g, "''")}'`);
-  return filePath;
 }
 
 // `through` bounds the history to sets logged ON OR BEFORE a calendar date. It

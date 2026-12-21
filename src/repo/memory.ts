@@ -362,7 +362,7 @@ export function recordSuggestion(kind: SuggestionKind, date: string | null, payl
   }
 }
 
-function hydrateSuggestion(r: any) {
+export function hydrateSuggestion(r: any) {
   if (!r) return null;
   let payload: any = null,
     outcome: any = null;
