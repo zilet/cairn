@@ -11,6 +11,7 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo, resetTables, seedHealthDoc, marker, isoDaysAgo, tsDaysAgo } from "./_seed.js";
 import { shouldEnqueueReviewRefresh } from "../dist/enrich.js";
+import { runWithTimeZone } from "../dist/tz.js";
 
 beforeEach(() => {
   resetTables(
@@ -281,6 +282,35 @@ test("an insight said AFTER the panel was ingested stays deduped", () => {
     true,
     "the connection already knew about the worse panel",
   );
+});
+
+// Both sides of "said after" are LOCAL days: the ledger row and the insight are UTC stamps.
+test("the said-after comparison reads both stamps on the athlete's day", () => {
+  const key = "labs.lipids~nutrition.fibre:same";
+  const day = tsDaysAgo(5).slice(0, 10);
+  seedWorseningLipidPanel(120, 10);
+  assert.ok(repo.recordHealthOutcomeEvents().observations >= 1);
+  const insight = repo.addInsight({
+    kind: "connection",
+    text: "Your cholesterol picture tracks with how much dietary fibre you get in.",
+    rationale: "A dated association across the last two panels.",
+    intent_key: key,
+  });
+  const stamp = (learnedAt, saidAt) => {
+    db.prepare(`UPDATE brain_decisions SET created_at = ? WHERE source = 'health_outcome'`).run(`${day} ${learnedAt}`);
+    db.prepare(`UPDATE insights SET created_at = ? WHERE id = ?`).run(`${day} ${saidAt}`, insight.id);
+  };
+  const deduped = (zone) =>
+    runWithTimeZone(zone, () => repo.isDuplicateInsightIntent(key, repo.insightIntentCorpus().keys));
+
+  // Said twenty minutes after the panel was learned, late in the UTC day.
+  stamp("23:10:00", "23:30:00");
+  for (const zone of ["UTC", "America/New_York", "Europe/Belgrade", "Pacific/Auckland"]) {
+    assert.equal(deduped(zone), true, zone);
+  }
+  // Said the New York evening BEFORE the panel was learned: news there.
+  stamp("15:00:00", "02:00:00");
+  assert.equal(deduped("America/New_York"), false);
 });
 
 // A caller outside the DB path can thread the learned-at date it holds.
