@@ -79,11 +79,12 @@ const FALLS = new RegExp(
   "i"
 );
 const VERTEBRAL =
-  /\b(?:vertebra\w*\s+(?:(?:compression|wedge|crush)\s+)?fractures?|(?:compression|wedge|crush|spinal|spine)\s+fractures?|fractured?\s+(?:a |my |one of my )?(?:vertebra\w*|spine|back|[tl]\d{1,2})|(?:broke|broken|crushed)\s+(?:a |my |one of my )?(?:vertebra\w*|spine|back)|fractures?\s+(?:in|of)\s+(?:a |my |the )?(?:spine|vertebra\w*|[tl]\d{1,2}))\b/i;
+  /\b(?:vertebra\w*\s+(?:(?:compression|wedge|crush)\s+)?fractures?|(?:compression|wedge|crush|spinal|spine)\s+fractures?|fractured?\s+(?:a |my |one of my )?(?:vertebra\w*|spine|back|[tl]\d{1,2})|(?:broke|broken|crushed|cracked|collapsed)\s+(?:a |my |one of my )?(?:vertebra\w*|spine|back)|(?:cracked|crushed|collapsed)\s+vertebra\w*|fractures?\s+(?:in|of)\s+(?:a |my |the )?(?:spine|vertebra\w*|[tl]\d{1,2}))\b/i;
 const FRAGILITY =
   /\b(?:fragility|low[- ]trauma|osteoporotic|hip) fractures?\b|\b(?:broke|broken|fractured) (?:a |my )?hip\b/i;
 const ANY_FRACTURE =
   /\b(?:fractur(?:e|es|ed)|(?:broke|broken) (?:a |my )(?:\w+ )?(?:wrist|arm|ankle|leg|rib|bone|shoulder|pelvis|foot))\b/i;
+const JOINT_REPLACEMENT = /\b(?:(?:hip|knee|ankle) replacement|(?:replaced|new|artificial) (?:hip|knee|ankle))\b/i;
 const PREGNANCY =
   /\b(?:pregnant|pregnancy|expecting a (?:baby|child)|trimester|post[- ]?partum|postnatal|gave birth|had (?:a|my) baby|c-section|cesarean|caesarean)\b/i;
 const LONG_AGO =
@@ -249,7 +250,7 @@ export function ageWork(input: AgeWorkInput): AgeWorkBlock | null {
   const fracture = has(ANY_FRACTURE);
   const noImpact = pregnancy || pain.lowerOrSpine || has(VERTEBRAL) || has(FRAGILITY) || (fracture && has(BONE));
   // Anything that raises a question about hopping leaves the heel drops alone.
-  const unsure = bone || falls || fracture || pain.unplaced;
+  const unsure = bone || falls || fracture || has(JOINT_REPLACEMENT) || pain.unplaced;
   const impact: AgeWorkImpact = noImpact ? "none" : unsure ? "heel_drops" : "heel_drops_and_hops";
 
   const items = [...BALANCE];

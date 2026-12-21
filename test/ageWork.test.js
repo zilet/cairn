@@ -79,6 +79,7 @@ test("a stated vertebral or fragility fracture, or osteoporosis with a fracture,
   for (const statements of [
     ["I had a vertebral fracture"],
     ["compression fracture at L1"],
+    ["I have a collapsed vertebra"],
     ["I fractured a vertebra in 2019"],
     ["possible vertebral fracture, not confirmed"],
     ["not sure if I have a compression fracture"],
@@ -96,6 +97,11 @@ test("a stated vertebral or fragility fracture, or osteoporosis with a fracture,
   for (const statement of ["no vertebral fracture", "vertebral fracture: no", "my mother had a vertebral fracture"]) {
     assert.equal(read(70, statement).impact, "heel_drops_and_hops", statement);
   }
+});
+
+test("a joint replacement leaves the heel drops only", () => {
+  assert.equal(read(70, "I had a hip replacement").impact, "heel_drops");
+  assert.equal(read(70, "my husband has a new knee").impact, "heel_drops_and_hops");
 });
 
 test("pregnancy or early post-partum removes impact and the quick-intent lift", () => {
