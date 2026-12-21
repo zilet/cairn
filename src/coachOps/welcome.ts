@@ -14,7 +14,10 @@ import { placeFirstWeekLifts } from "../repo/first-week.js";
 import { getPlan } from "../repo/plan.js";
 import { executionProfileForOp, getSettings, interactiveTimeoutForOp, setSettings } from "../repo/settings.js";
 import { localDateISO } from "../repo/shared.js";
-import { automaticLiftingStandsDown } from "../repo/training-intent.js";
+import { liftingOnHold } from "../repo/lifting-words.js";
+import { effectiveGoalMode, getProfile } from "../repo/profile.js";
+import { proteinForDay, proteinReferenceWeightLb } from "../repo/protein-reference.js";
+import { automaticLiftingStandsDown, statesNoLifting } from "../repo/training-intent.js";
 import { applyDueAnnouncedDecisions } from "../domain/brain/autonomy-service.js";
 import { classifyAgentFailure, resourceFailureHeadline, type AgentFailure } from "../agentAvailability.js";
 import {
@@ -337,6 +340,13 @@ export const WELCOME_REPLY_NO_LIFTING_FALLBACKS: readonly string[] = [
   "That's plenty to start with. I'll coach around what you do rather than a lifting plan: your movement, your food and how you're recovering. You can change your mind about lifting any time.",
 ];
 
+// And for someone who lifts but cannot for now: nothing starts, and nothing is forgotten.
+export const WELCOME_REPLY_ON_HOLD_FALLBACKS: readonly string[] = [
+  "Thanks, that's clear. I won't start a lifting week while you can't lift. I'll remember how you usually train, so tell me when you're ready, or ask for work around it sooner.",
+  "Got it. Lifting waits until you say so, and I'll keep how you usually train in mind. If you'd like something that works around it before then, just ask.",
+  "That makes sense. No lifting week for now; I have how you usually train, and we pick it up when you tell me you're ready. Want something around it sooner? Ask any time.",
+];
+
 // A reply that still promises a week or lifting to someone who does not lift. A clause
 // that turns it down ("I won't build a lifting plan") is exactly right and stays.
 const LIFTING_PROMISE =
@@ -344,11 +354,17 @@ const LIFTING_PROMISE =
 const TURNED_DOWN =
   /\b(?:no|not|never|without|skip(?:ping)?|leav(?:e|ing)|instead\s+of|rather\s+than|won['’]t|don['’]t|ever|if\s+you)\b[^.;]{0,60}$/i;
 
-function promisesLifting(text: string): boolean {
-  return [...text.matchAll(LIFTING_PROMISE)].some((match) => !TURNED_DOWN.test(text.slice(0, match.index)));
+// "When you're ready I'll build your first week" promises nothing for today.
+const LATER = /\b(?:when|once|until|hold(?:ing)?\s+off|paus(?:e|ing)|wait(?:s|ing)?|usual(?:ly)?)\b[^.;]{0,80}$/i;
+
+function promisesLifting(text: string, onHold = false): boolean {
+  return [...text.matchAll(LIFTING_PROMISE)].some((match) => {
+    const before = text.slice(0, match.index);
+    return !TURNED_DOWN.test(before) && !(onHold && LATER.test(before));
+  });
 }
 
-export type WelcomeWeekState = "applied" | "announced" | "draft" | "existing" | "queued" | "failed" | "none";
+export type WelcomeWeekState = "applied" | "announced" | "draft" | "existing" | "queued" | "failed" | "none" | "on_hold";
 
 export type WelcomeResult =
   | {
@@ -423,12 +439,13 @@ export function welcomeWeekPreview(days: any[] | null | undefined): WelcomeWeekD
   return out;
 }
 
-export function welcomeReplyFrom(parsed: any, date = localDateISO(), opts: { noLifting?: boolean } = {}): string {
+export function welcomeReplyFrom(parsed: any, date = localDateISO(), opts: { noLifting?: boolean; onHold?: boolean } = {}): string {
   const raw = typeof parsed?.welcome_reply === "string" ? parsed.welcome_reply : "";
   const text = raw.replace(/\s+/g, " ").replace(/!/g, ".").trim().slice(0, 700);
-  const honest = !opts.noLifting || !promisesLifting(text);
+  const honest = !(opts.noLifting || opts.onHold) || !promisesLifting(text, opts.onHold);
   if (text.length >= 20 && violatesReadingGrammar(text) == null && honest) return text;
   if (opts.noLifting) return pickDayVariant(WELCOME_REPLY_NO_LIFTING_FALLBACKS, date, "welcome_reply_no_lifting");
+  if (opts.onHold) return pickDayVariant(WELCOME_REPLY_ON_HOLD_FALLBACKS, date, "welcome_reply_on_hold");
   return pickDayVariant(WELCOME_REPLY_FALLBACKS, date, "welcome_reply");
 }
 
@@ -446,6 +463,23 @@ function fuelStartFrom(
   if (target_kcal == null && protein_g == null) return null;
   const why = typeof f.why === "string" && f.why.trim() ? f.why.trim().slice(0, 240) : null;
   return { target_kcal, protein_g, why };
+}
+
+// A lifter's number may sit a little over the rule (up to 1.1 g per lb); past that, and for
+// anyone whose weight is capped or who does not lift, the rule's own number is the most a
+// first conversation sets. With no weight on file there is nothing to count from, so only
+// a plainly high figure is held.
+const PROTEIN_HEADROOM_G_PER_LB = 1.1;
+const PROTEIN_WITHOUT_WEIGHT_G = 200;
+
+function mostStartingProtein(): number {
+  const stored: any = getProfile();
+  const weight = Number(stored?.weight_lb);
+  if (!(weight > 0)) return PROTEIN_WITHOUT_WEIGHT_G;
+  const profile = { ...stored, losing: effectiveGoalMode(stored) === "lose" };
+  const noLifting = statesNoLifting(stored);
+  const capped = proteinReferenceWeightLb(profile) < weight;
+  return proteinForDay(noLifting || capped ? 1 : PROTEIN_HEADROOM_G_PER_LB, profile, noLifting);
 }
 
 /**
@@ -468,11 +502,14 @@ function welcomeFuel(parsed: any): {
     }
     const start = fuelStartFrom(parsed);
     if (!start) return { fuel: null, fuel_state: "none" };
+    const most = mostStartingProtein();
+    const held = start.protein_g != null && start.protein_g > most;
     const saved: any = setNutritionTarget({
       target_kcal: start.target_kcal,
-      protein_g: start.protein_g,
+      protein_g: held ? most : start.protein_g,
       source: "onboard",
-      note: start.why ?? "A starting point from your first conversation with the coach.",
+      // The model's reason may quote the number that was not kept.
+      note: (held ? null : start.why) ?? "A starting point from your first conversation with the coach.",
     });
     if (saved)
       return {
@@ -552,7 +589,8 @@ async function signedOutAgent(tried: { agent: string; availability?: { state?: s
  *   b. fuel — with no nutrition target yet, the suggestion through setNutritionTarget
  *      (its floors clamp it); it needs nothing but step a, so it never waits on the week;
  *   c. the exchange lands in Ask history and the install is marked onboarded + welcomed;
- *   d. week — skipped when they said they do not lift (week_state "none"); otherwise,
+ *   d. week — skipped when they said they do not lift (week_state "none") or cannot lift
+ *      for now ("on_hold"); otherwise,
  *      with no plan yet, the blank-slate composer, routed as the person's own
  *      request so it lands today with one-tap Undo rather than next Monday. The slow
  *      part, last: the person may leave to look around while it composes, and the job
@@ -618,7 +656,7 @@ export async function welcomeCoach(
   applyOnboardBase(raw, applied);
   applyOnboardParsed(parsed, applied, { raw });
   // What is on file now, not the extraction: a pause or a wrong "no" never gets here.
-  const reply = welcomeReplyFrom(parsed, today, { noLifting: noFirstWeek() });
+  const reply = welcomeReplyFrom(parsed, today, { noLifting: noFirstWeek(), onHold: firstWeekOnHold(raw) });
   // The one follow-up, read after the first message landed so nothing it said is asked
   // again. It rides with the reply, so the person can answer while the week composes.
   const followUp = welcomeRunFollowUp(raw, today);
@@ -662,6 +700,11 @@ export async function welcomeCoach(
   };
 }
 
+/** They said they cannot lift for now, and no plan is there to show: nothing starts today. */
+function firstWeekOnHold(raw: string): boolean {
+  return liftingOnHold(raw) && !trainingWeekExists();
+}
+
 /** No first week is owed: they said they do not lift, and no plan is there to show. */
 function noFirstWeek(): boolean {
   return automaticLiftingStandsDown();
@@ -684,6 +727,8 @@ async function welcomeWeek(
   // They said they do not lift: no lifting week is composed, here or on a resume, and
   // nothing announces one. The runs they named still show, as the calendar places them.
   if (noFirstWeek()) return { week: welcomeCalendarWeek(today), week_state: "none", agent: null };
+  // They cannot lift for now: nothing starts until they say so. The same words decide it on a resume.
+  if (firstWeekOnHold(raw)) return { week: welcomeCalendarWeek(today), week_state: "on_hold", agent: null };
   hooks?.onPhase?.(WELCOME_PHASES.week, weekMeta);
   if (trainingWeekExists()) {
     return { week: landedWeek(today), week_state: resumed ? "applied" : "existing", agent: null };
@@ -725,6 +770,7 @@ async function welcomeWeek(
     const agent = typeof composed?.agent === "string" ? composed.agent : null;
     // the job runner hands a busy host's week to its own durable compose job
     if (composed?.agent_busy) return { week: null, week_state: "queued", agent };
+    if (composed?.skipped === "lifting_on_hold") return { week: welcomeCalendarWeek(today), week_state: "on_hold", agent };
     if (composed?.skipped === "no_lifting") {
       // They said so in Ask while this week waited its turn.
       return { week: welcomeCalendarWeek(today), week_state: "none", agent };
@@ -762,7 +808,7 @@ async function resumeWelcomeWeek(
   today: string,
   hooks?: OpHooks
 ): Promise<WelcomeResult> {
-  const reply = typeof resume.reply === "string" && resume.reply.trim() ? resume.reply : welcomeReplyFrom(null, today, { noLifting: noFirstWeek() });
+  const reply = typeof resume.reply === "string" && resume.reply.trim() ? resume.reply : welcomeReplyFrom(null, today, { noLifting: noFirstWeek(), onHold: firstWeekOnHold(raw) });
   const { fuel, fuel_state } = welcomeFuel(null);
   const weekMeta: WelcomePhaseMeta = { step: "week", frac: { done: 2, total: 3 }, reply, fuel, fuel_state };
   log.info("[welcome] resuming the first week after a restart");

@@ -179,7 +179,7 @@
         showFuel(CairnWelcomeModel.fuelLines(result.fuel, result.fuel_state));
         const week = CairnWelcomeModel.weekRows(result.week);
         revealNote = CairnWelcomeModel.weekNote(result.week_state, week.length > 0);
-        noLifting = result.week_state === "none";
+        noLifting = result.week_state === "none" || result.week_state === "on_hold";
         revealNode = keep(deps.append(revealMarkup(result.week)));
       },
       rereveal(weekRaw) {

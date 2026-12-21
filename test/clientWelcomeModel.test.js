@@ -83,6 +83,8 @@ test("what became of the week is said plainly, and 'in place' is only said when 
   assert.equal(m.weekNote("applied", true), null);
   assert.match(m.weekNote("draft", true), /waits for your yes/);
   assert.match(m.weekNote("failed", false), /couldn't put your first week together/);
+  assert.match(m.weekNote("on_hold", false), /No lifting week for now, as you said/);
+  assert.equal(m.landed("on_hold", "none"), false);
   assert.equal(m.landed("applied", "none"), true);
   assert.equal(m.landed("failed", "set"), true);
   assert.equal(m.landed("failed", "none"), false);
