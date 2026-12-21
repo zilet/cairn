@@ -323,6 +323,7 @@ const COACH_READ_ARGS_PROPERTIES: Record<string, JsonSchema> = {
   scope: { type: ["string", "null"] },
   day_number: { type: ["integer", "null"] },
   day: { type: ["string", "null"] },
+  before_id: { type: ["integer", "null"] },
 };
 
 const COACH_READ_PROTOCOL_PROPERTIES: Record<string, JsonSchema> = {

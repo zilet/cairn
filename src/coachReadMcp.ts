@@ -48,6 +48,7 @@ const SCHEMAS: Record<CoachReadToolName, any> = {
     kind: z.string().nullable().optional(),
     subject_key: z.string().nullable().optional(),
     limit: z.number().int().min(1).max(50).optional(),
+    before_id: z.number().int().min(1).nullable().optional(),
   },
   read_current_plan_detail: {
     scope: z.enum(["training", "meal"]),
@@ -60,6 +61,7 @@ const SCHEMAS: Record<CoachReadToolName, any> = {
   read_health_summary: {},
   read_strength_progress: {},
   read_goal_progress: {},
+  read_team_standing: {},
   read_today_session: { date: nullableDate },
 };
 
@@ -212,7 +214,9 @@ export function registerCoachReadTools(
   for (const name of Object.keys(COACH_READ_TOOL_CATALOG) as CoachReadToolName[]) {
     const tool = COACH_READ_TOOL_CATALOG[name];
     server.tool(name, tool.description, SCHEMAS[name], READ_ONLY_ANNOTATIONS, async (args: any) =>
-      gate ? gatedCoachRead(gate, name, args, context) : asText(executeCoachReadTool({ tool: name, args } as any, context))
+      gate
+        ? gatedCoachRead(gate, name, args, context)
+        : asText(executeCoachReadTool({ tool: name, args } as any, context))
     );
   }
 }
@@ -298,7 +302,10 @@ export async function startCoachReadMcpListener(opts: {
   // Stateless server: no standalone SSE stream and no session to end. The spec's answer
   // is 405, which a client reads as "POST only" rather than as a dead server.
   app.all(path, (_req: Request, res: Response) => {
-    res.status(405).set("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
+    res
+      .status(405)
+      .set("Allow", "POST")
+      .json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
   });
   app.use((_req, res) => res.status(404).end());
 

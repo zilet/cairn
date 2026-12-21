@@ -113,13 +113,14 @@ const COACH_READ_ARGS_CONTRACT: Readonly<Record<CoachReadToolName, string>> = Ob
   read_body_composition_history: '{"limit":"1..120"}',
   read_life_context_window: '{"start_date":"YYYY-MM-DD","end_date":"YYYY-MM-DD"} (max 366 days)',
   read_decision_history:
-    '{"kind":"day_read|session_suggestion|training_target|training_structure|exercise_rotation|nutrition_target|meal_plan|recovery_adjustment|health_directive|lifestyle_adjustment|goal_change|case_conference|observation|null","subject_key":"specific subject|null","limit":"1..50"} (both null = the most recent decisions of every kind)',
+    '{"kind":"day_read|session_suggestion|training_target|training_structure|exercise_rotation|nutrition_target|meal_plan|recovery_adjustment|health_directive|lifestyle_adjustment|goal_change|case_conference|observation|null","subject_key":"specific subject|null","limit":"1..50","before_id":"next_before_id from the last page|null"} (kind and subject_key both null = the most recent decisions of every kind)',
   read_current_plan_detail: '{"scope":"training","day_number":"1..14"} OR {"scope":"meal","day":"day name"}',
   read_activity_detail: '{"activity_id":"integer activity_id from the RECENT RUNS lines or read_training_window"}',
   read_run_week: "{} (no arguments)",
   read_health_summary: "{} (no arguments)",
   read_strength_progress: "{} (no arguments)",
   read_goal_progress: "{} (no arguments)",
+  read_team_standing: "{} (no arguments)",
   read_today_session: '{"date":"YYYY-MM-DD|null"} (null = today)',
 });
 
