@@ -19,6 +19,8 @@ type CoachLinkProvider = {
 };
 
 type CoachLinkModel = {
+  /** Present (true) only when lifting does not belong on their screens. */
+  noLifting?: boolean;
   onboarded: boolean;
   /** The coach's own welcome (stage 3) has happened. Absent on an older server → true. */
   welcomed: boolean;

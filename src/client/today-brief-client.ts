@@ -511,12 +511,14 @@ type TodayBriefHtmlOptions = {
     // The NOW card carries the session's own minutes, so the kicker stops saying a second number.
     const fold = kind === "train" && !options.nothingToStart ? options.session : null;
     const foldMinutes = fold && Number(fold.minutes) > 0 ? Math.round(Number(fold.minutes)) : null;
+    // They do not lift (`no_lifting`): no session is ever held out as waiting.
+    const noLifting = !!(read as { no_lifting?: unknown } | null | undefined)?.no_lifting;
     const actions: string[] = [];
     let sessionFold = "";
     let caveats: string[] = [];
     // The live card is TODAY's alone: a past date's train read never shows a session as under way.
     const live = kind === "train" && options.isToday === true && options.session?.started && voice ? voice.liveHtml(options.session.live) : "";
-    if (kind === "train" && !options.nothingToStart) {
+    if (kind === "train" && !options.nothingToStart && !noLifting) {
       // ONE ACTION, ONE BUTTON, in the server's words (`open.label`); with no open session the
       // lift line / folded launch facts say whether work is logged.
       const inProgress = line?.state === "in_progress" || options.session?.started === true;
@@ -533,7 +535,7 @@ type TodayBriefHtmlOptions = {
       // stranding the athlete with no way to log training. Offer one quiet
       // way in only when nothing else already does.
       // A run-only "done" day with the plan's lift still open names that lift.
-      if (!options.showPlan && !options.showDone) {
+      if (!options.showPlan && !options.showDone && !noLifting) {
         actions.push(
           todayBriefRedirect(
             "start-session",
@@ -543,7 +545,7 @@ type TodayBriefHtmlOptions = {
           )
         );
       }
-    } else if (!options.showPlan) {
+    } else if (!options.showPlan && !noLifting) {
       actions.push(
         planDay
           ? todayBriefRedirect("reveal-plan", `Start ${planDay}`, true)
@@ -554,7 +556,7 @@ type TodayBriefHtmlOptions = {
     // quiet morning will be trained through anyway — a suggestion, never a condition.
     // `tradeRefused` (the server's "no", carried by the controller) hides it for good,
     // so a repaint never renders it straight back (see the actions client).
-    if (leaning && !options.tradeRefused) {
+    if (leaning && !options.tradeRefused && !noLifting) {
       actions.push(`<button class="brief-redirect brief-trade" data-tradetomorrow>Train today, rest tomorrow</button>`);
     }
     if (kind !== "done" && !today) actions.push(todayBriefRedirect("ask-session", "Ask for a session", false));
@@ -653,7 +655,7 @@ type TodayBriefHtmlOptions = {
     };
     if (mins(a.est_minutes) !== mins(b.est_minutes)) return true;
     if (todayBriefPeriodizationHtml(a) !== todayBriefPeriodizationHtml(b)) return true;
-    if (todayBriefRecoveryHtml(a, todayBriefKind(a)) !== todayBriefRecoveryHtml(b, todayBriefKind(b)) || JSON.stringify(a.run_leg_choice ?? null) !== JSON.stringify(b.run_leg_choice ?? null) || str(a.strength_line?.text) !== str(b.strength_line?.text)) return true;
+    if (todayBriefRecoveryHtml(a, todayBriefKind(a)) !== todayBriefRecoveryHtml(b, todayBriefKind(b)) || JSON.stringify(a.run_leg_choice ?? null) !== JSON.stringify(b.run_leg_choice ?? null) || !(a as { no_lifting?: unknown }).no_lifting !== !(b as { no_lifting?: unknown }).no_lifting || str(a.strength_line?.text) !== str(b.strength_line?.text)) return true;
     if (todayBriefWeekHtml(a, todayBriefKind(a)) !== todayBriefWeekHtml(b, todayBriefKind(b))) return true;
     // The freshness line's REASON is content and repaints; its clock is not. A
     // bare timestamp tick was rewriting the whole Brief (replaceWith + settle

@@ -78,10 +78,14 @@
   function bodyHtml(view: ClientProgramWeekView | null): string {
     if (!view) return `<p class="pahead-empty" role="status">The week ahead couldn't be read just now.</p>`;
     if (view.mode === "order") return orderHtml(view);
+    if (view.mode !== "calendar" && view.no_lifting) {
+      return `<p class="pahead-empty">${escHtml(view.no_lifting.lead)} Nothing is scheduled. ${startLiftingHtml()}</p>`;
+    }
     if (view.mode !== "calendar") {
       return `<p class="pahead-empty">Nothing planned yet. <button class="linkbtn" type="button" data-pahead-edit>Build your plan</button> or <button class="linkbtn" type="button" data-pahead-ask>ask the coach to draft a week</button>.</p>`;
     }
-    return view.groups.map(groupHtml).join("");
+    const back = view.no_lifting ? `<p class="pahead-empty">${startLiftingHtml()}</p>` : "";
+    return view.groups.map(groupHtml).join("") + back;
   }
 
   const CAIRN_PROGRAM_WEEK = { sectionHtml, skeletonHtml, bodyHtml };

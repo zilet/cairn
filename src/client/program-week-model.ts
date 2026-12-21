@@ -84,6 +84,8 @@
   function programWeekModel(value: unknown): ClientProgramWeekView | null {
     const read = record(value) as LookAhead | null;
     if (!read || typeof read.mode !== "string") return null;
+    const off = (read as { no_lifting?: ClientProgramWeekView["no_lifting"] }).no_lifting;
+    const tag = (view: ClientProgramWeekView): ClientProgramWeekView => (off ? { ...view, no_lifting: off } : view);
     const units = read.run_units === "mi" ? "mi" : "km";
     const todayLine = (record(read.strength_line) as StrengthLine | null) ?? null;
     if (read.mode === "order") {
@@ -94,7 +96,7 @@
           lifts: liftsText(lift),
           exercises: list<NonNullable<LookAheadLift["exercises"]>[number]>(lift.exercises).filter((ex) => text(ex?.name)),
         }));
-      return order.length ? { mode: "order", groups: [], order } : { mode: "empty", groups: [], order: [] };
+      return tag(order.length ? { mode: "order", groups: [], order } : { mode: "empty", groups: [], order: [] });
     }
     const groups: ClientProgramWeekGroup[] = list<LookAhead["weeks"][number]>(read.weeks)
       .map((week) => ({
@@ -107,8 +109,8 @@
           .filter((row): row is ClientProgramWeekRow => !!row),
       }))
       .filter((group) => group.rows.length);
-    if (read.mode !== "calendar" || !groups.length) return { mode: "empty", groups: [], order: [] };
-    return { mode: "calendar", groups, order: [] };
+    if (read.mode !== "calendar" || !groups.length) return tag({ mode: "empty", groups: [], order: [] });
+    return tag({ mode: "calendar", groups, order: [] });
   }
 
   const CAIRN_PROGRAM_WEEK_MODEL = { programWeekModel, liftsText };

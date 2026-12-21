@@ -43,6 +43,7 @@ import {
 import { goalPace } from "../../repo/goal-pace.js";
 import { GOAL_PACE_WINDOW_DAYS, weightTrendRead } from "../../repo/weight-trend.js";
 import { getMarkerHistory, isHomeReadingFinding } from "../../repo/health.js";
+import { noLiftingScreens } from "../../repo/lifting-screens.js";
 import { completedIntakeRange } from "../../repo/intake-window.js";
 import { readingAgeDays, readingPastValidity } from "../../repo/marker-validity.js";
 import { raceBuild, type RaceWeekKind } from "../../repo/race-build.js";
@@ -101,6 +102,7 @@ export const TODAY_STONE_WORDS = {
     strong: "strong",
     steady: "steady",
     planned: "planned",
+    set_aside: "set aside",
   },
   endurance: {
     run_easy: "run easy",
@@ -146,6 +148,7 @@ export const TODAY_STONE_SHORT: Readonly<Record<string, string>> = {
   strong: "strong",
   steady: "steady",
   planned: "planned",
+  "set aside": "aside",
   "run easy": "easy",
   holding: "holding",
   building: "building",
@@ -173,6 +176,8 @@ export const TODAY_STONE_SHORT: Readonly<Record<string, string>> = {
 // Authored lines for the stones whose evidence is a domain read rather than a signal
 // voice. Rotated by calendar day (pickDayVariant), so one morning has one wording.
 export const TODAY_STONE_LINES = {
+  // Someone who does not lift: a settled fact of theirs, never a gap or a nudge.
+  set_aside: ["Lifting isn't part of your week, so nothing is waiting here.", "You don't lift, so this stays quiet."],
   race: {
     build: ["The build keeps climbing toward race day.", "This week steps the build along toward the race."],
     down: ["An easier week inside the build, on purpose.", "This week eases off so the build can land."],
@@ -301,8 +306,23 @@ function stone(key: TodayStoneKey, word: string, tone: TodayStoneTone, line: str
 
 const quietStone = (key: TodayStoneKey) => stone(key, TODAY_STONE_WORDS.quiet, "quiet");
 
-function strengthStone(state: UnifiedSignalState | null, ctx: Voiced): TodayStone {
+// The one training-load voice that talks about a lifting session ahead: with no plan
+// there is none for it to speak about.
+const SESSION_AHEAD_FIELDS = new Set(["hybrid_interference"]);
+
+function strengthStone(state: UnifiedSignalState | null, ctx: Voiced, lifting: boolean): TodayStone {
   const W = TODAY_STONE_WORDS.strength;
+  if (!lifting) {
+    // Only what protects the body speaks here; the rest is not about them.
+    const hurt = strongest(
+      freshEvidence(state, "health_constraints", (item) => STRENGTH_HEALTH_FIELDS.has(item.field))
+    );
+    if (hurt && isBrake(hurt)) {
+      const key = hurt.field === "active_injury" ? SIGNAL_VOICE_KEYS.injury : SIGNAL_VOICE_KEYS.protect;
+      return stone("strength", W.gently, "watch", voiceLine(hurt, ctx, key));
+    }
+    return stone("strength", W.set_aside, "quiet", pick(TODAY_STONE_LINES.set_aside, ctx.date, "strength"));
+  }
   const line = todayStrengthLine(ctx.date);
   // "Nothing planned today" is the line's own empty state, not something to read under
   // a word: with nothing planned the stone speaks its evidence or stays quiet.
@@ -315,9 +335,9 @@ function strengthStone(state: UnifiedSignalState | null, ctx: Voiced): TodaySton
     ...freshEvidence(state, "health_constraints", (item) => STRENGTH_HEALTH_FIELDS.has(item.field)),
   ];
   const lead = strongest(items);
-  // With no lifting plan there is no session for a training-load brake to speak about;
-  // an injury or symptom still shows.
-  const speaks = line.state !== "none" || (lead != null && STRENGTH_HEALTH_FIELDS.has(lead.field));
+  // With no lifting plan there is no session ahead to speak about; soreness, fatigue and
+  // anything else about the body still shows.
+  const speaks = line.state !== "none" || (lead != null && !SESSION_AHEAD_FIELDS.has(lead.field));
   if (lead && isBrake(lead) && speaks) {
     const key = lead.field === "active_injury" ? SIGNAL_VOICE_KEYS.injury : SIGNAL_VOICE_KEYS.protect;
     return stone("strength", W.gently, "watch", voiceLine(lead, ctx, key) ?? text);
@@ -495,14 +515,21 @@ export function todayStones(dateQuery?: unknown): TodayStonesRead {
     state = null;
   }
   const ctx: Voiced = { date, posture: state?.action?.posture ?? null };
+  let noLifting: ReturnType<typeof noLiftingScreens> = null;
+  try {
+    noLifting = noLiftingScreens(date);
+  } catch {
+    noLifting = null;
+  }
   // A signal state that failed to build degrades each stone to its domain read alone.
   const byKey: Record<TodayStoneKey, () => TodayStone> = {
-    strength: () => guarded("strength", () => strengthStone(state, ctx)),
+    strength: () => guarded("strength", () => strengthStone(state, ctx, !noLifting)),
     endurance: () => guarded("endurance", () => enduranceStone(state, ctx)),
     fuel: () => guarded("fuel", () => fuelStone(state, ctx)),
     recovery: () => guarded("recovery", () => recoveryStone(state, ctx)),
     body: () => guarded("body", () => bodyStone(ctx)),
     heart: () => guarded("heart", () => heartStone(ctx)),
   };
-  return { date, stones: TODAY_STONE_ORDER.map((key) => byKey[key]()) };
+  const stones = TODAY_STONE_ORDER.map((key) => byKey[key]());
+  return noLifting ? { date, stones, no_lifting: noLifting } : { date, stones };
 }

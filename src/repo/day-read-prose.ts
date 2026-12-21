@@ -875,6 +875,13 @@ export const UNPROGRAMMED_WHY: readonly string[] = [
   "The plan's open today — anything easy counts.",
   "No session waiting on you today; easy movement is the whole ask.",
 ];
+// The unprogrammed floor for someone who does not lift: nothing about a plan or a session.
+export const UNPROGRAMMED_NO_LIFTING_WHY: readonly string[] = [
+  "Nothing's scheduled, so some easy movement is plenty today.",
+  "Nothing's waiting on you — move however you feel like moving.",
+  "Today is open, and anything easy counts.",
+  "Nothing is due today; easy movement is the whole ask.",
+];
 // Day one (STARTING_OUT_DAY): the install has no week and no history. Every phrasing
 // carries the one idea the read exists for — the person is at the START, so the open day
 // is a beginning, never a rest prescribed by thin evidence.
@@ -1783,6 +1790,7 @@ export const DAY_READ_WHY_VARIANTS: Readonly<Record<string, readonly string[]>> 
   // and the lift is still open (day-read.ts, `liftOpenEasy`).
   lift_open_after_activity: LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY.map((render) => render("run")),
   unprogrammed_easy_day: UNPROGRAMMED_WHY,
+  "unprogrammed_easy_day:no_lifting": UNPROGRAMMED_NO_LIFTING_WHY,
   starting_out_day: STARTING_OUT_WHY,
   "starting_out_day:no_lifting": STARTING_OUT_NO_LIFTING_WHY,
   planned_training: TRAIN_CLEAR_WHY,
@@ -1929,6 +1937,7 @@ export const DAY_READ_REQUIRED_CONCEPT: Readonly<Record<string, RegExp>> = {
   // A push read that forgets to offer the reach is just a clear day with extra words.
   planned_training_push: /\b(?:more|reach(?:ing)?|push(?:ing)?)\b/i,
   unprogrammed_easy_day: /\b(?:nothing|no session|open)\b/i,
+  "unprogrammed_easy_day:no_lifting": /\b(?:nothing|open)\b/i,
   // Day one's whole point is that the person is at the START — a phrasing that drops it
   // is the unprogrammed floor again, which reads as a rest day to someone brand new.
   starting_out_day: /\b(?:start|starting|started|beginning|first)\b/i,

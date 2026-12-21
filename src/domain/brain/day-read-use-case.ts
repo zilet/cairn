@@ -1,4 +1,5 @@
 import { withRunDaySteer } from "../../repo/run-day-steer.js";
+import { noLiftingScreens } from "../../repo/lifting-screens.js";
 import { agentStatusFor } from "../../coachOps.js";
 import { db } from "../../db.js";
 import {
@@ -296,6 +297,13 @@ export function attachDayReadContext(readDate: string, read: Record<string, unkn
     push = null;
   }
 
+  let noLifting: ReturnType<typeof noLiftingScreens> = null;
+  try {
+    noLifting = noLiftingScreens(readDate);
+  } catch {
+    noLifting = null;
+  }
+
   return {
     ...read,
     forward,
@@ -307,6 +315,7 @@ export function attachDayReadContext(readDate: string, read: Record<string, unkn
     ...(week ? { week } : {}),
     ...(lookBack ? { look_back: lookBack } : {}),
     ...(strengthLine ? { strength_line: strengthLine } : {}),
+    ...(noLifting ? { no_lifting: noLifting } : {}),
     ...(runLegChoice ? { run_leg_choice: runLegChoice } : {}),
     ...(push ? { push } : {}),
   } as DayReadResult;

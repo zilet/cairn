@@ -244,6 +244,9 @@
         .filter((r): r is ClientGoalRow => !!r),
       journey,
       this_week: read.this_week !== false,
+      ...((read as { no_lifting?: ClientWeekLanding["no_lifting"] }).no_lifting
+        ? { no_lifting: (read as { no_lifting?: ClientWeekLanding["no_lifting"] }).no_lifting }
+        : {}),
       proof: list<WeekProof>(read.proof)
         .map(proofRow)
         .filter((r): r is ClientProofRow => !!r)

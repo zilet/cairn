@@ -80,6 +80,21 @@
     heart: ["body", "endurance", "fuel"],
   };
 
+  /** The homes, said truly for someone who does not lift. Unchanged for everyone else. */
+  function homesFor(key: ClientStoneKey, read: Partial<ClientStonesRead> | null | undefined): readonly ClientStoneHome[] {
+    const off = read?.no_lifting;
+    if (!off) return STONE_HOMES[key];
+    if (key === "strength") {
+      return [home("overview", "Train", "What you've been doing lately", { tab: "progress", section: "overview" })];
+    }
+    if (key !== "endurance" || off.runs) return STONE_HOMES[key];
+    const [race, runs] = STONE_HOMES.endurance;
+    return [
+      { ...runs, sub: "Your time out moving, and what it adds up to" },
+      { ...race, sub: "A race build, if you ever want one" },
+    ];
+  }
+
   /** The six in the server's order, for the switcher. */
   const ORDER: readonly ClientStoneKey[] = ["strength", "endurance", "fuel", "recovery", "body", "heart"];
 
@@ -96,7 +111,7 @@
     if (!isStone(key)) return null;
     const stack = CairnStackModel.model(read);
     const stone = stack?.stones.find((s) => s.key === key) || null;
-    const links = STONE_HOMES[key].map((h) => {
+    const links = homesFor(key, read).map((h) => {
       let href: string | null = null;
       if (opts.hrefFor) {
         try {

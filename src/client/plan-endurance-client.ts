@@ -101,7 +101,10 @@ async function renderPlanEndurance(): Promise<void> {
       lastKnown<EnduranceGoalRow>("/endurance-goal", "horizon:endurance-goal"),
       api("/run-compliance").catch(() => null),
       lastKnown<EnduranceAgenda>(`/training-agenda?date=${encodeURIComponent(today)}`, `horizon:agenda:${today}`),
-      api("/settings").then((response) => (enduranceModel().record(response).settings as Record<string, unknown> | null) || null).catch(() => null),
+      api("/settings").then((response) => {
+        if (typeof trainNavSetLifting === "function") trainNavSetLifting(response);
+        return (enduranceModel().record(response).settings as Record<string, unknown> | null) || null;
+      }).catch(() => null),
       lastKnown<EnduranceRaceBuild>("/race-build", "horizon:race-build"),
       lastKnown<EnduranceRunPlan>("/run-plan", "horizon:run-plan"),
       nextMonday ? api(`/training-agenda?date=${encodeURIComponent(nextMonday)}`).catch(() => null) : Promise.resolve(null),
@@ -206,10 +209,11 @@ function paintPlanEndurance(
     ? `<div class="end-ramp-note reveal" style="${stagger(1)}"><span class="lbl">Steady readiness</span> — no race to peak for, so the plan holds a sustainable rhythm rather than ramping.${goal.weekly_km ? ` Target around <b>${escHtml(typeof fmtDist === "function" ? fmtDist(goal.weekly_km, units) : `${goal.weekly_km} km`)}/wk</b>.` : ""}</div>`
     : "";
 
+  const lifting = !(typeof trainNavLiftingOff === "function" && trainNavLiftingOff());
   const emptyHtml = !showRace && !plainWeek
     ? `<div class="end-runs-empty card-stack-item reveal" style="${stagger(2)}">
          <div class="lbl">Upcoming runs</div>
-         <p>${extra?.unreachable ? "Can't reach Cairn right now — your upcoming runs fill in as soon as it's back." : "No runs waiting. Ask at the bottom if you want the coach to shape the next week around your lifting."}</p>
+         <p>${extra?.unreachable ? "Can't reach Cairn right now — your upcoming runs fill in as soon as it's back." : `No runs waiting. Ask at the bottom if you want the coach to shape the next week${lifting ? " around your lifting" : ""}.`}</p>
        </div>`
     : "";
   const syncHtml = typeof cardioSyncLine === "function" ? cardioSyncLine(settings, {}) : "";
@@ -219,7 +223,7 @@ function paintPlanEndurance(
   const composer = `<details class="end-shape-fold card-stack-item reveal" style="${stagger(4)}">
       <summary><span class="lbl">Shape this week's runs</span></summary>
       <div class="end-shape">
-        <p class="end-shape-sub">Tell the coach what you want — it picks it up in chat, where it can move your run days and read how you're doing. Your lifting plan is never touched.</p>
+        <p class="end-shape-sub">Tell the coach what you want — it picks it up in chat, where it can move your run days and read how you're doing.${lifting ? " Your lifting plan is never touched." : ""}</p>
         <div class="end-chips">${chips}</div>
         <textarea id="endInstr" class="form-textarea" rows="2" aria-label="What you want from this week's runs" placeholder="e.g. ease my long run, my knee's cranky — or find a tempo opening later this week"></textarea>
         <button id="endDraftBtn" class="logbtn" style="width:100%;height:44px;letter-spacing:.05em">ASK THE COACH</button>

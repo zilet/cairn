@@ -154,7 +154,16 @@ function twkRunHtml(run: NonNullable<TwkDetail["run"]> | null, fallback: string,
  * The next session, opened up. Before its day detail lands it says what the week knows
  * (the lift's name and key lifts, the run's words); the detail adds the movements.
  */
-function twkNextHtml(next: TwkNext | null, detail: TwkDetail | null, today: string, line: TwkLine | null): string {
+function twkNextHtml(
+  next: TwkNext | null,
+  detail: TwkDetail | null,
+  today: string,
+  line: TwkLine | null,
+  off?: { lead: string } | null
+): string {
+  if (!next && off) {
+    return `<p class="twk-none">${escHtml(off.lead)} Nothing is scheduled this week. ${startLiftingHtml()}</p>`;
+  }
   if (!next) {
     return `<p class="twk-none">Nothing else is planned this week. <button class="linkbtn" type="button" data-pahead-edit>Look at the plan</button></p>`;
   }
@@ -234,7 +243,8 @@ function twkDaysHtml(week: TwkWeek | null, ahead: TwkAhead | null): string {
     // No calendar on the week read: the look-ahead's own this-week rows, else its order or empty state.
     const view = CairnProgramWeekModel.programWeekModel(ahead);
     const group = view?.mode === "calendar" ? view.groups.find((g) => g.label === "This week") : null;
-    if (!group) return `<div class="twk-week">${CairnProgramWeek.bodyHtml(view)}</div>`;
+    // With no lifting here the next slot above has already said the week is open.
+    if (!group) return view?.no_lifting ? "" : `<div class="twk-week">${CairnProgramWeek.bodyHtml(view)}</div>`;
     rows = group.rows
       .map((row) => CairnDayGlanceView.rowHtml(row.glance, { line: row.line, lifts: row.lift?.lifts || "", hard: row.hard }))
       .join("");
@@ -286,7 +296,9 @@ function twkPaint(reads: { week: TwkWeek | null; ahead: TwkAhead | null; detail:
   }
   const today = twkToday(week, ahead);
   const next = twkNextOf(week, ahead);
-  set("[data-twk-next]", twkNextHtml(next, reads.detail, today, week?.strength_line || ahead?.strength_line || null));
+  const off = week as unknown as { no_lifting?: { lead: string } | null } | null;
+  if (week && typeof trainNavSetLifting === "function") trainNavSetLifting(week);
+  set("[data-twk-next]", twkNextHtml(next, reads.detail, today, week?.strength_line || ahead?.strength_line || null, off?.no_lifting));
   set("[data-twk-days]", twkDaysHtml(week, ahead));
   const fold = root.querySelector<HTMLElement>("[data-twk-ahead]");
   if (fold) {

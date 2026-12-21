@@ -53,4 +53,6 @@ export interface TodayStonesRead {
   date: string;
   /** Always all six, always in TodayStoneKey order. */
   stones: TodayStone[];
+  /** Present only when lifting does not belong on their screens. */
+  no_lifting?: import("./lifting-screens.js").NoLiftingScreens;
 }
