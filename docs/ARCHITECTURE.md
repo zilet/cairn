@@ -4729,7 +4729,10 @@ connected, then letting it talk. Three server pieces:
   the coach asks and nothing is stored. Stored beside either, the fact changes nothing they are coached
   by: `doesNotLift()` (said it AND nothing they do says otherwise) is the read behind
   `getTrainingIntent`, the prompts and the screens; `statesNoLifting` is only what is on file. Stated
-  lifting weekdays are emptied only when they ask for that. Chat's
+  lifting weekdays are emptied only when they ask for that. Asking to begin after it ("I don't lift.
+  Teach me.") reads as "lifts"; starting something else ("a walking plan") does not. Said beside a live
+  plan, the coach says the plan is still there and offers to take it off; only their own words do that,
+  through `plan_update`. Chat's
   `set_training_intent` writes it only in the direction the message says, `groundReply` holds "noted,
   you don't lift" to the stored fact (only on a turn about it), and onboarding's `lifting: "no"` passes the same check. With it
   set and no plan, `welcomeWeek` composes nothing, on a resume and in a handed-off `compose_week` job
@@ -4737,6 +4740,10 @@ connected, then letting it talk. Three server pieces:
   initiative stands down through `automaticLiftingStandsDown()` (the legacy weekly review, a
   conference's plan revision, a restarted structure build); every other automatic producer already
   needs a plan. Asking for a lifting week (Plan tab, MCP, chat) always runs, and clears the fact.
+- **The reply says only what was saved.** The starting fuel runs first, then `welcomeReplyFrom` holds
+  `welcome_reply` to it: a food target promised when none was set (or calories when only protein was)
+  is replaced by a floor for that week and food combination, which says a food target can follow once
+  they share their weight. A reply that is already true is never touched; the prompt asks for it first.
 - **"I can't lift this month"** is a pause, not that fact. `liftingOnHold` (`src/repo/lifting-words.ts`)
   reads it off the first message; `welcomeWeek`, a resume and a handed-off `compose_week` job then
   start nothing (`week_state: "on_hold"`), the reply is held to that, and the usual days stay stored.

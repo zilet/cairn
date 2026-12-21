@@ -49,7 +49,11 @@ export function buildOnboardPrompt(text: string, opts: { welcome?: boolean; toda
     ? `
 This is also your FIRST CONVERSATION with them. Write "welcome_reply": 2-4 warm, plain sentences that show
 you understood what they are training for and what their week looks like, and say you are putting a first
-week and a starting food target in place that they can change by just telling you. Second person, calm,
+week in place that they can change by just telling you. Settle "fuel_start" before you write the reply.
+Only when it carries a number does the reply also say you are putting a starting food target in place
+(never a calorie target when target_kcal is null). When both are null, promise no food target: when they
+gave no weight, say in one light half-sentence that one can follow if they feel like sharing it, never as
+a task or something missing. Second person, calm,
 no exclamation marks, no numbers about their body, no scores or grades, never "you must" or "you need to".
 Never name a weekday for a run they did not name themselves: Cairn places the runs on their calendar
 after this conversation, so a weekday you guess here may not be the one it shows.
@@ -87,7 +91,7 @@ profile.days_per_week, never invented weekdays. Fill "lift_split" only with a sp
 run is (a long run on Sunday is "long"), else "any" — never invent run days, and leave it null when
 they gave none. Fill "lifting" with "no" ONLY when they said they do not lift ("I don't lift", "no weights,
 I just run"); then do not repeat it in memories. Saying nothing about lifting is null, wanting to start is
-null, and a pause ("can't lift this month", a sore shoulder, a trip) is null. Fill "endurance_goal" only for a running goal they
+null ("I don't lift, teach me" is wanting to start), and a pause ("can't lift this month", a sore shoulder, a trip) is null. Fill "endurance_goal" only for a running goal they
 stated: a race with a date is mode "race" (resolve the date against today, ${today}, to the next
 such day; a race with no date at all is not a race goal), an ongoing aim with no date ("stay 10k-ready")
 is mode "standing"; a half marathon is 21.1 km, a marathon 42.2 km. Otherwise null.

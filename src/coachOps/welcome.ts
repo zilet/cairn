@@ -332,6 +332,26 @@ export const WELCOME_REPLY_FALLBACKS: readonly string[] = [
   "That's plenty to start with. A first week and a food starting point are going in now, and everything stays easy to change.",
 ];
 
+// The week alone, when no food target was set. WELCOME_FOOD_LATER always follows it.
+export const WELCOME_REPLY_NO_FUEL_FALLBACKS: readonly string[] = [
+  "Thanks — that's a good picture to start from. I'm putting a first week in place, and we'll shape it as you go.",
+  "Got it. I'll start you with a first week and adjust from what you actually do.",
+  "That's plenty to start with. A first week is going in now, and everything stays easy to change.",
+];
+
+// No food target yet, said without setting a task: what it waits on is only their weight,
+// unless that is already on file.
+export const WELCOME_FOOD_LATER: Readonly<Record<"needs_weight" | "has_weight", readonly string[]>> = {
+  needs_weight: [
+    "A food target can follow whenever you feel like sharing your weight.",
+    "There's no food target yet, and no rush: one can follow once you share your weight.",
+  ],
+  has_weight: [
+    "There's no food target yet; one can follow as I get to know how you eat.",
+    "A food target can wait until I know a little more about how you eat.",
+  ],
+};
+
 // The same floor for someone who said they do not lift: no week is promised, and it says
 // what Cairn does instead.
 export const WELCOME_REPLY_NO_LIFTING_FALLBACKS: readonly string[] = [
@@ -362,6 +382,39 @@ function promisesLifting(text: string, onHold = false): boolean {
     const before = text.slice(0, match.index);
     return !TURNED_DOWN.test(before) && !(onHold && LATER.test(before));
   });
+}
+
+type StartingFuel = { target_kcal: number | null; protein_g: number | null } | null;
+
+const FOOD = String.raw`(?:food|fuel|nutrition|eating|calories?|kcal|protein|macros?|intake|diet)`;
+const AIM = String.raw`(?:targets?|goals?|numbers?|baseline|starting\s+(?:point|place))`;
+const FOOD_TARGET = new RegExp(
+  String.raw`\b${FOOD}(?:\s+and\s+${FOOD})?\s+(?:${AIM}|plan)\b|\b(?:${AIM}|plan)\s+(?:for|on|with|around)\s+(?:your\s+|what\s+you\s+)?(?:daily\s+)?(?:${FOOD}|eat)\b`,
+  "gi"
+);
+// "I won't set a food target yet", "once I know your weight, a food target can follow".
+const FOOD_WAITS_BEFORE =
+  /(?:\b(?:no|not|without)\b|n['’]t\b)[^.;,]{0,30}$|\b(?:once|when(?:ever)?|if|until|as\s+soon\s+as|after|later)\b[^.;]{0,90}$/i;
+const FOOD_WAITS_AFTER =
+  /^[^.;,]{0,20}?\b(?:(?:can|could|may|might|will)\s+(?:\w+\s+)?(?:follow|come|wait|be\s+(?:set|added))|once|when(?:ever)?|if|until|as\s+soon\s+as|after|later)\b/i;
+const FOOD_NOW = /\b(?:i['’]m|i\s+am|i['’]ve)\s+(?:(?:also|just|already)\s+)*(?:put(?:ting)?|set(?:ting)?|giv(?:ing|en)|start(?:ing|ed)|add(?:ing|ed))\b/i;
+
+/**
+ * Does the reply say something about a starting food target that is not so? It promises one
+ * nobody set, names calories when only protein was set, or says one is still to come when it
+ * is already there.
+ */
+function misstatesFuel(text: string, fuel: StartingFuel): boolean {
+  const isSet = fuel != null && (fuel.target_kcal != null || fuel.protein_g != null);
+  return text.split(/(?<=[.?])\s+/).some((sentence) =>
+    [...sentence.matchAll(FOOD_TARGET)].some((match) => {
+      const before = sentence.slice(0, match.index);
+      const after = sentence.slice(match.index + match[0].length);
+      const waits = FOOD_WAITS_AFTER.test(after) || (FOOD_WAITS_BEFORE.test(before) && !FOOD_NOW.test(before));
+      if (waits) return isSet && /\bweigh/i.test(sentence);
+      return !isSet || (fuel.target_kcal == null && /calori|kcal/i.test(match[0]));
+    })
+  );
 }
 
 export type WelcomeWeekState = "applied" | "announced" | "draft" | "existing" | "queued" | "failed" | "none" | "on_hold";
@@ -439,14 +492,41 @@ export function welcomeWeekPreview(days: any[] | null | undefined): WelcomeWeekD
   return out;
 }
 
-export function welcomeReplyFrom(parsed: any, date = localDateISO(), opts: { noLifting?: boolean; onHold?: boolean } = {}): string {
+/**
+ * The coach's first words, held to what the server did: `noLifting` / `onHold` for the week,
+ * `fuel` for the food target (null = none was set; omit it to leave food unchecked). The
+ * agent's own reply stands untouched whenever all of it is true.
+ */
+export function welcomeReplyFrom(
+  parsed: any,
+  date = localDateISO(),
+  opts: { noLifting?: boolean; onHold?: boolean; fuel?: StartingFuel; hasWeight?: boolean } = {}
+): string {
   const raw = typeof parsed?.welcome_reply === "string" ? parsed.welcome_reply : "";
   const text = raw.replace(/\s+/g, " ").replace(/!/g, ".").trim().slice(0, 700);
-  const honest = !(opts.noLifting || opts.onHold) || !promisesLifting(text, opts.onHold);
+  const honest =
+    (!(opts.noLifting || opts.onHold) || !promisesLifting(text, opts.onHold)) &&
+    (opts.fuel === undefined || !misstatesFuel(text, opts.fuel));
   if (text.length >= 20 && violatesReadingGrammar(text) == null && honest) return text;
-  if (opts.noLifting) return pickDayVariant(WELCOME_REPLY_NO_LIFTING_FALLBACKS, date, "welcome_reply_no_lifting");
-  if (opts.onHold) return pickDayVariant(WELCOME_REPLY_ON_HOLD_FALLBACKS, date, "welcome_reply_on_hold");
-  return pickDayVariant(WELCOME_REPLY_FALLBACKS, date, "welcome_reply");
+  const noFuel = opts.fuel === null;
+  const floor = opts.noLifting
+    ? pickDayVariant(WELCOME_REPLY_NO_LIFTING_FALLBACKS, date, "welcome_reply_no_lifting")
+    : opts.onHold
+      ? pickDayVariant(WELCOME_REPLY_ON_HOLD_FALLBACKS, date, "welcome_reply_on_hold")
+      : pickDayVariant(noFuel ? WELCOME_REPLY_NO_FUEL_FALLBACKS : WELCOME_REPLY_FALLBACKS, date, "welcome_reply");
+  if (!noFuel) return floor;
+  const later = WELCOME_FOOD_LATER[opts.hasWeight ? "has_weight" : "needs_weight"];
+  return `${floor} ${pickDayVariant(later, date, "welcome_food_later")}`;
+}
+
+/** What the reply is held to, read off what is on file once the starting fuel has run. */
+function replyFacts(raw: string, fuel: StartingFuel) {
+  return {
+    noLifting: noFirstWeek(),
+    onHold: firstWeekOnHold(raw),
+    fuel,
+    hasWeight: Number((getProfile() as any)?.weight_lb) > 0,
+  };
 }
 
 function fuelStartFrom(
@@ -659,8 +739,11 @@ export async function welcomeCoach(
   const applied = emptyOnboardApplied();
   applyOnboardBase(raw, applied);
   applyOnboardParsed(parsed, applied, { raw });
+  // b. starting fuel — depends only on step a and takes no time, so it lands before the
+  // reply is settled (which then says only what is true) and before the slow week.
+  const { fuel, fuel_state } = welcomeFuel(parsed);
   // What is on file now, not the extraction: a pause or a wrong "no" never gets here.
-  const reply = welcomeReplyFrom(parsed, today, { noLifting: noFirstWeek(), onHold: firstWeekOnHold(raw) });
+  const reply = welcomeReplyFrom(parsed, today, replyFacts(raw, fuel));
   // The one follow-up, read after the first message landed so nothing it said is asked
   // again. It rides with the reply, so the person can answer while the week composes.
   const followUp = welcomeRunFollowUp(raw, today);
@@ -673,9 +756,6 @@ export async function welcomeCoach(
     reply,
     ...asked,
   } satisfies WelcomePhaseMeta);
-
-  // b. starting fuel — depends only on step a, so it lands before the (slow) week.
-  const { fuel, fuel_state } = welcomeFuel(parsed);
 
   // c. the exchange joins Ask history and the install is past its first run. The
   // conversation has happened; the week is its follow-on, so a person who leaves to look
@@ -812,8 +892,9 @@ async function resumeWelcomeWeek(
   today: string,
   hooks?: OpHooks
 ): Promise<WelcomeResult> {
-  const reply = typeof resume.reply === "string" && resume.reply.trim() ? resume.reply : welcomeReplyFrom(null, today, { noLifting: noFirstWeek(), onHold: firstWeekOnHold(raw) });
   const { fuel, fuel_state } = welcomeFuel(null);
+  const reply =
+    typeof resume.reply === "string" && resume.reply.trim() ? resume.reply : welcomeReplyFrom(null, today, replyFacts(raw, fuel));
   const weekMeta: WelcomePhaseMeta = { step: "week", frac: { done: 2, total: 3 }, reply, fuel, fuel_state };
   log.info("[welcome] resuming the first week after a restart");
   const { week, week_state, agent: ran } = await welcomeWeek(agent, raw, weekMeta, today, hooks, true);

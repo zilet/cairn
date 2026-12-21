@@ -5,7 +5,7 @@ import "./_seed.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { liftingOnHold, liftingStatement, liftingStatementInContext } = await import("../dist/repo/lifting-words.js");
+const { asksForFirstLiftingPlan, asksToClearLiftingDays, liftingOnHold, liftingStatement, liftingStatementInContext } = await import("../dist/repo/lifting-words.js");
 
 function table(name, read, rows) {
   test(name, () => {
@@ -180,4 +180,45 @@ table("third pass: a limit is not a pause", liftingOnHold, [
   ["I can't lift this month as often as I'd like.", false],
   ["I can't lift for a while after eating.", false],
   ["I'm not lifting, I'm sore from yesterday.", false],
+]);
+
+table("asking to start, after \"I don't lift\", cancels it", liftingStatement, [
+  ["I don't lift. I want a 3 day beginner program.", "lifts"],
+  ["I don't lift. Teach me.", "lifts"],
+  ["I don't lift. I want to start.", "lifts"],
+  ["I'm 45 and I don't lift. Help me start, 3 days a week works.", "lifts"],
+  ["I don't lift. Can you build me a beginner plan?", "lifts"],
+  ["I don't lift, teach me.", "lifts"],
+  ["I've never lifted. Where do I start?", "lifts"],
+  // …but starting something else, or not wanting to, does not
+  ["I don't lift. I want a walking plan.", "none"],
+  ["I don't lift. I want to start running.", "none"],
+  ["I don't lift. I want a beginner running plan.", "none"],
+  ["I don't lift. I want a meal plan for 3 days.", "none"],
+  ["I don't lift. Help me start eating better.", "none"],
+  ["I don't lift. I don't want to start.", "none"],
+  ["I don't lift. Maybe one day I'd like to start.", "none"],
+  ["I don't lift. Help me start, how does this app work?", "none"],
+]);
+
+table("a first plan is asked for outright", asksForFirstLiftingPlan, [
+  ["I don't lift. Can you build me a beginner plan?", true],
+  ["I don't lift. Teach me.", false],
+  ["I don't lift. I want a walking plan.", false],
+  ["Can you build me a beginner plan?", false],
+]);
+
+table("clearing the standing lifting days", asksToClearLiftingDays, [
+  ["cancel my lifting days", true],
+  ["get rid of my lifting days", true],
+  ["I don't have set lifting days anymore", true],
+  ["no more fixed days", true],
+  ["my lifting days aren't fixed anymore", true],
+  ["I can lift any day, you choose", true],
+  ["you pick the dinner", false],
+  ["be flexible with my run", false],
+  ["any day works for the long run", false],
+  ["Cancel my lifting day tomorrow", false],
+  ["Cancel my lifting days this week", false],
+  ["forget my run days", false],
 ]);

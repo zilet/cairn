@@ -50,7 +50,7 @@ import { getDayIntake } from "./repo/nutrition.js";
 import { liftingStatement } from "./repo/lifting-words.js";
 import { finishedSessionOn, openSessionOn } from "./repo/open-session.js";
 import { localDateISO } from "./repo/shared.js";
-import { statesNoLifting } from "./repo/training-intent.js";
+import { doesNotLift, statesNoLifting } from "./repo/training-intent.js";
 
 export type ClaimClass = "plan" | "session" | "session_state" | "timeline" | "goal" | "food" | "log" | "memory";
 
@@ -1688,6 +1688,8 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   const todayState = (): TodaySessionState => (sessionState ??= (ctx.readTodaySession ?? readTodaySessionState)(today));
   let noLifting: boolean | undefined;
   const onFileAsNotLifting = () => (noLifting ??= (ctx.readNoLifting ?? statesNoLifting)());
+  // "You're lifting Monday" is true of someone with a plan, whatever an old note says.
+  const knownNotToLift = () => onFileAsNotLifting() && (ctx.readNoLifting != null || doesNotLift());
   const liftingLanded = liftingFactLanded(applied);
   const liftingSubject = liftingIsTheSubject(applied, ctx, onFileAsNotLifting);
   const factSaid = (text: string) => (liftingSubject ? liftingFactSaid(text, ctx.message) : null);
@@ -1713,7 +1715,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
         continue;
       }
       const lifting = factSaid(unit);
-      if (lifting && (lifting === "none") !== onFileAsNotLifting()) {
+      if (lifting && (lifting === "none" ? !onFileAsNotLifting() : knownNotToLift())) {
         notes.push({ kind: "claim", class: "memory", sentence: unit.trim() });
         touched = true;
         if (!liftingCorrected) {

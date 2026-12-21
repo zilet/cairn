@@ -10,7 +10,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { db, repo } from "./_seed.js";
-import { WELCOME_REPLY_ON_HOLD_FALLBACKS, welcomeReplyFrom } from "../dist/coachOps.js";
+import {
+  WELCOME_FOOD_LATER,
+  WELCOME_REPLY_FALLBACKS,
+  WELCOME_REPLY_NO_FUEL_FALLBACKS,
+  WELCOME_REPLY_NO_LIFTING_FALLBACKS,
+  WELCOME_REPLY_ON_HOLD_FALLBACKS,
+  welcomeReplyFrom,
+} from "../dist/coachOps.js";
 import { buildOnboardPrompt } from "../dist/prompt/program.js";
 import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
 import { liftingOnHold } from "../dist/repo/lifting-words.js";
@@ -61,6 +68,81 @@ test("the reply for a pause promises nothing for today, and may speak of later",
     assert.equal(from(line), line);
   }
   assert.match(buildOnboardPrompt("hi", { welcome: true }), /cannot for now/);
+});
+
+const FUEL = { both: { target_kcal: 2200, protein_g: 150 }, protein: { target_kcal: null, protein_g: 150 }, none: null };
+const replyFor = (welcome_reply, opts) => welcomeReplyFrom({ welcome_reply }, "2026-12-21", opts);
+
+test("a reply about food that is true is never touched", () => {
+  const cases = [
+    ["Good to meet you. I'm putting a first week and a starting food target in place.", FUEL.both],
+    ["Good to meet you. I'm putting a first week and a starting food target in place.", FUEL.protein],
+    ["Good to meet you. I'll leave lifting out, and I'm setting a protein target to start.", FUEL.protein],
+    ["When you're new to this, simple is best, so I'm putting a starting food target in place.", FUEL.both],
+    ["I'm putting a food target in place, and we can change it once you've lived with it.", FUEL.both],
+    ["Good to meet you. I'm putting a first week in place. A food target can follow once you share your weight.", FUEL.none],
+    ["Good to meet you. A first week is going in, and whenever you feel like sharing your weight, a food target can follow.", FUEL.none],
+    ["Good to meet you. I won't set a food target yet. We can start gently with food.", FUEL.none],
+    ["Your goal is to eat better, and I'll work from your days, your food and your sleep.", FUEL.none],
+  ];
+  for (const [text, fuel] of cases) assert.equal(replyFor(text, { fuel }), text);
+});
+
+test("a promised food target that was not set never reaches them, in any phrasing", () => {
+  for (const text of [
+    "I'm putting a first week and a starting food target in place for you. Both are only a starting point.",
+    "I'm putting a simple first week in place, along with a starting food target that will get more specific as I learn more about you.",
+    "I'll start you with a gentle calorie target and a first week.",
+    "A first week is going in, with a starting point for food beside it.",
+    "I'm setting some protein and calorie goals and a first week.",
+    "I won't build lifting in yet and I'm putting a food target in place.",
+  ])
+    assert.notEqual(replyFor(text, { fuel: null }), text, text);
+  const calories = "I'm putting a first week and a calorie target in place.";
+  assert.notEqual(replyFor(calories, { fuel: FUEL.protein }), calories, "only protein was set");
+  const waiting = "A first week is going in. A food target can follow once you share your weight.";
+  assert.notEqual(replyFor(waiting, { fuel: FUEL.both }), waiting, "it is already set");
+});
+
+test("the floor says what was set for every week and food combination", () => {
+  const weeks = { week: {}, none: { noLifting: true }, on_hold: { onHold: true } };
+  const floors = { none: WELCOME_REPLY_NO_LIFTING_FALLBACKS, on_hold: WELCOME_REPLY_ON_HOLD_FALLBACKS };
+  for (const [week, facts] of Object.entries(weeks))
+    for (const [set, fuel] of Object.entries(FUEL))
+      for (const hasWeight of [true, false])
+        for (let day = 10; day < 20; day++) {
+          const line = welcomeReplyFrom({}, `2026-12-${day}`, { ...facts, fuel, hasWeight });
+          const where = `${week}/${set}/${hasWeight}: ${line}`;
+          assert.equal(violatesReadingGrammar(line), null, where);
+          assert.equal(replyFor(line, { ...facts, fuel, hasWeight }), line, `passes its own check: ${where}`);
+          const floor = floors[week] ?? (set === "none" ? WELCOME_REPLY_NO_FUEL_FALLBACKS : WELCOME_REPLY_FALLBACKS);
+          assert.ok(floor.some((f) => line.startsWith(f)), where);
+          const later = WELCOME_FOOD_LATER[hasWeight ? "has_weight" : "needs_weight"].some((l) => line.endsWith(l));
+          assert.equal(later, set === "none", where);
+          assert.doesNotMatch(line, /you (?:must|need to|should)/i);
+        }
+});
+
+test("welcome with no weight given: the week lands, no food target is claimed, in the reply, the phase and Ask", () => {
+  const promise = "Good to meet you. I'm putting a first week and a starting food target in place for you.";
+  const run = (fuel_start, profile) =>
+    isolated(
+      { ...REPLY, profile: { ...REPLY.profile, ...profile }, welcome_reply: promise, fuel_start },
+      `repo.setSettings({ lead_mode: "lead" });
+       const metas = [];
+       const r = await ops.welcomeCoach("coach", "I lift Monday, Wednesday and Friday.", { onPhase: (p, meta) => metas.push(meta) });
+       return { r, replies: metas.map((m) => m?.reply).filter(Boolean), chat: repo.listChatMessages(5).at(-1).content };`
+    );
+  const none = run({ target_kcal: null, protein_g: null, why: "" }, { weight_lb: null });
+  assert.equal(none.r.fuel_state, "none");
+  assert.equal(none.r.week_state, "applied");
+  assert.match(none.r.reply, /first week/);
+  assert.match(none.r.reply, /food target.*weight/i);
+  assert.ok(none.replies.length && none.replies.every((reply) => reply === none.r.reply));
+  assert.equal(none.chat, none.r.reply);
+  const protein = run({ target_kcal: null, protein_g: 150, why: "Near your weight." }, { weight_lb: 180 });
+  assert.equal(protein.r.fuel.target_kcal, null);
+  assert.equal(protein.r.reply, promise, "a protein target is a real target");
 });
 
 test("protein counts against body weight, capped only when there is a good deal to lose", () => {
@@ -219,7 +301,8 @@ test("welcome, a pause: a resume and a handed-off week respect it, and asking fo
      return { resumed, status: settled.status, job: settled.result, week: firstWeekStatus(), automatic, asked: asked.days };`
   );
   assert.equal(out.resumed.week_state, "on_hold");
-  assert.ok(WELCOME_REPLY_ON_HOLD_FALLBACKS.includes(out.resumed.reply));
+  assert.ok(WELCOME_REPLY_ON_HOLD_FALLBACKS.some((line) => out.resumed.reply.startsWith(line)), out.resumed.reply);
+  assert.match(out.resumed.reply, /food target.*weight/i, "nothing was set, and it says so");
   assert.equal(out.status, "done");
   assert.equal(out.job.skipped, "lifting_on_hold");
   assert.equal(out.week.state, "none");
