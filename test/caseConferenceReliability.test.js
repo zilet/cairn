@@ -8,6 +8,7 @@
 // These pin the fix: a bounded pool, a seat clock that starts when the seat starts,
 // agent_busy as a bounded deferral (never a failed seat), a reason code for every
 // missing seat, and a deadline that kills what it abandons.
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -407,20 +408,22 @@ test("the bounded-read deadline aborts the turn it abandons instead of orphaning
 
 // ---------- against real subprocesses ----------
 
-// `sleeps` maps a seat (or "hold") to seconds of work before it answers, or to "wedge":
-// a CLI that never answers. The wedge EXECs its sleep so the CLI process IS the sleep:
+// `behaviour` maps a seat to "wedge" (a CLI that never answers) or "hold" to "gate" (one
+// that answers only once the test opens the gate). Nothing here is timed against the
+// host: a healthy fake CLI used to race an 800 ms leash through a real process spawn, so
+// a loaded machine killed it and the test failed with nothing wrong. The wedge EXECs its sleep so the CLI process IS the sleep:
 // a `sleep` forked from `sh -c` outlives the SIGKILL the leash sends to `sh`, keeps the
 // stdout pipe open, and held this file's process alive for the full 30 s after its last
 // test passed (the suite's longest file). The kill-what-you-abandon guarantee under test
 // is the leash's: the CLI it spawned is dead and its permit back.
-function fixtureAgents(logPath, sleeps) {
-  const cases = Object.entries(sleeps)
-    .map(([key, sec]) => (sec === "wedge" ? `${key}) exec sleep 30;;` : `${key}) sleep ${sec};;`))
+function fixtureAgents(logPath, gatePath, behaviour) {
+  const cases = Object.entries(behaviour)
+    .map(([key, how]) => (how === "wedge" ? `${key}) exec sleep 30;;` : `${key}) read -r _ < '${gatePath}';;`))
     .join(" ");
   const script =
     `p=$(cat); d=none; case "$p" in *HOLD_THE_PERMIT*) d=hold;; esac; ` +
     `for x in training nutrition recovery health lifestyle endurance; do case "$p" in *"exactly \\"$x\\""*) d=$x;; esac; done; ` +
-    `printf 'start %s\\n' "$d" >> '${logPath}'; case "$d" in ${cases} *) sleep 0.2;; esac; ` +
+    `printf 'start %s\\n' "$d" >> '${logPath}'; case "$d" in ${cases} *) :;; esac; ` +
     `printf 'end %s\\n' "$d" >> '${logPath}'; ` +
     `printf '{"domain":"%s","recommendation":"Keep it bounded.","rationale":"The snapshot supports a cautious step.",` +
     `"evidence_keys":["%s:evidence"],"risks":[],"contraindications":[],"uncertainties":[],"expected_outcomes":[],` +
@@ -456,18 +459,21 @@ function readLog(logPath) {
   return { lines, peak };
 }
 
-async function withFakeCli(sleeps, limit, fn) {
+async function withFakeCli(behaviour, limit, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-conference-"));
   const logPath = path.join(dir, "spawns.log");
   fs.writeFileSync(logPath, "");
+  // Opening a FIFO blocks both ends until the other arrives, so the gate needs no polling.
+  const gatePath = path.join(dir, "gate");
+  execFileSync("mkfifo", [gatePath]);
   const configPath = path.join(dir, "agents.json");
-  fs.writeFileSync(configPath, JSON.stringify(fixtureAgents(logPath, sleeps), null, 2));
+  fs.writeFileSync(configPath, JSON.stringify(fixtureAgents(logPath, gatePath, behaviour), null, 2));
   const priorConfig = process.env.AGENTS_CONFIG;
   const priorLimit = process.env.CAIRN_MAX_AGENT_PROCS;
   process.env.AGENTS_CONFIG = configPath;
   process.env.CAIRN_MAX_AGENT_PROCS = String(limit);
   try {
-    return await fn({ read: () => readLog(logPath) });
+    return await fn({ read: () => readLog(logPath), openGate: () => fs.promises.writeFile(gatePath, "go\n") });
   } finally {
     if (priorConfig === undefined) delete process.env.AGENTS_CONFIG;
     else process.env.AGENTS_CONFIG = priorConfig;
@@ -476,6 +482,12 @@ async function withFakeCli(sleeps, limit, fn) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// The real bounded-read runner, with each seat's leash chosen by the test: short only for
+// the seat that is meant to run out of time, generous for every other.
+const GENEROUS = { timeoutMs: 60_000, turnTimeoutMs: 60_000 };
+const withLeash = (leashFor) => (chosen, prompt, opts) =>
+  runChosenWithCoachReads(chosen, prompt, { ...opts, ...leashFor(opts.op) });
 
 async function settledSlots() {
   for (let i = 0; i < 40 && agentSlotStats().active > 0; i++) await new Promise((r) => setTimeout(r, 25));
@@ -488,7 +500,13 @@ test("fake CLI: a wedged seat is killed at its leash and recorded; the pool hold
     const result = await runCaseConference(
       "fixture",
       { question: "Review the plan.", domains: ["training", "nutrition", "recovery"] },
-      base({ specialistBudgetMs: 1_600 })
+      base({
+        // The phase budget is its own test above; a fixed clock keeps the host's out of this one.
+        clock: () => 0,
+        chosenWithReads: withLeash((op) =>
+          op === "conference_recovery" ? { timeoutMs: 1_600, turnTimeoutMs: 800 } : GENEROUS
+        ),
+      })
     );
     const elapsed = Date.now() - started;
     assert.equal(result.ok, true);
@@ -498,7 +516,7 @@ test("fake CLI: a wedged seat is killed at its leash and recorded; the pool hold
     );
     assert.equal(outcomeFor(result, "recovery").reason, "providers_exhausted");
     assert.equal(outcomeFor(result, "recovery").detail, "timeout", "killed at its 800 ms turn leash, not left running");
-    assert.ok(elapsed < 10_000, `bounded by the seat budget, not the wedged CLI (${elapsed} ms)`);
+    assert.ok(elapsed < 25_000, `bounded by the seat budget, not the wedged CLI (${elapsed} ms)`);
     const { lines, peak } = read();
     assert.ok(peak <= 2, `never more than the cap of specialist CLIs alive together (saw ${peak})`);
     assert.ok(!lines.includes("end recovery"), "the wedged CLI never ran to completion");
@@ -507,15 +525,30 @@ test("fake CLI: a wedged seat is killed at its leash and recorded; the pool hold
 });
 
 test("fake CLI: a seat queued behind another lane's permit defers on agent_busy and still delivers", async () => {
-  await withFakeCli({ hold: 1.2 }, 1, async () => {
-    // Another lane (say, the day-read precompute) holds the host's only permit.
-    const holder = runAgent("fixture", "HOLD_THE_PERMIT", { timeoutMs: 10_000 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  await withFakeCli({ hold: "gate" }, 1, async ({ openGate }) => {
+    // Another lane (say, the day-read precompute) holds the host's only permit, until the
+    // first seat has been told the host is busy.
+    const holder = runAgent("fixture", "HOLD_THE_PERMIT", { timeoutMs: 60_000 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(agentSlotStats().active, 1, "the other lane has the permit before any seat asks");
+    let opened = null;
     const result = await runCaseConference(
       "fixture",
       { question: "Review the plan.", domains: ["training", "nutrition"] },
-      base({ specialistBudgetMs: 800, busyRestMs: 50 })
+      base({
+        clock: () => 0,
+        busyRestMs: 0,
+        chosenWithReads: async (...args) => {
+          try {
+            return await withLeash(() => (opened ? GENEROUS : { timeoutMs: 60_000, turnTimeoutMs: 100 }))(...args);
+          } catch (error) {
+            if (isAgentBusyError(error)) opened ??= openGate();
+            throw error;
+          }
+        },
+      })
     );
+    await opened;
     await holder;
     assert.equal(result.ok, true);
     assert.deepEqual(result.unavailable, [], "congestion cost time, never a seat");
