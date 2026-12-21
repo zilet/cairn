@@ -49,7 +49,11 @@ export function buildOnboardPrompt(text: string, opts: { welcome?: boolean; toda
     ? `
 This is also your FIRST CONVERSATION with them. Write "welcome_reply": 2-4 warm, plain sentences that show
 you understood what they are training for and what their week looks like, and say you are putting a first
-week and a starting food target in place that they can change by just telling you. Second person, calm,
+week in place that they can change by just telling you. Settle "fuel_start" before you write the reply.
+Only when it carries a number does the reply also say you are putting a starting food target in place
+(never a calorie target when target_kcal is null). When both are null, promise no food target: when they
+gave no weight, say in one light half-sentence that one can follow if they feel like sharing it, never as
+a task or something missing. Second person, calm,
 no exclamation marks, no numbers about their body, no scores or grades, never "you must" or "you need to".
 Never name a weekday for a run they did not name themselves: Cairn places the runs on their calendar
 after this conversation, so a weekday you guess here may not be the one it shows.
