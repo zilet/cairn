@@ -14,6 +14,8 @@
 // A candidate that resolves to nothing passes as written. The table's own filters and
 // ranking run first and are unchanged; the list is asked for wide and cut to `limit`
 // after the identity pass, so a dropped alias never shortens it.
+import { equipmentBar } from "./equipment-fit.js";
+import { equipmentOn } from "./equipment.js";
 import {
   normalizedExerciseKey,
   resolveExerciseName,
@@ -82,13 +84,18 @@ function identityPass(
 /** suggestAlternatives, with the input's own lift, excluded lifts and duplicate spellings removed. */
 export function liftAlternatives(exerciseName: string, opts: AlternativesOpts = {}): ExerciseVariation[] {
   const limit = opts.limit ?? 5;
-  const pool = suggestAlternatives(exerciseName, { ...opts, limit: Math.max(limit, CANDIDATE_POOL) });
+  // What they do not have today is never offered; a caller may hand in its own answer.
+  const capability = opts.capability === undefined ? equipmentOn() : opts.capability;
+  const pool = suggestAlternatives(exerciseName, { ...opts, capability, limit: Math.max(limit, CANDIDATE_POOL) });
   return identityPass(exerciseName, pool, opts.excludeNames ?? [], limit);
 }
 
 /** suggestVariations, with the input's own lift and duplicate spellings removed. */
 export function liftVariations(exerciseName: string, opts: { limit?: number } = {}): ExerciseVariation[] {
   const limit = opts.limit ?? 5;
-  const pool = suggestVariations(exerciseName, { limit: Math.max(limit, CANDIDATE_POOL) });
+  const capability = equipmentOn();
+  const pool = suggestVariations(exerciseName, { limit: Math.max(limit, CANDIDATE_POOL) }).filter(
+    (v) => !equipmentBar(v.name, capability, { equipment: v.equipment })
+  );
   return identityPass(exerciseName, pool, [], limit);
 }

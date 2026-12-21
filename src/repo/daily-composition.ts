@@ -4,13 +4,9 @@ import { normalizeSessionSuggestionResult, safeAgentWeight } from "./adaptive-se
 // forgets this import still typechecks and then throws at runtime.
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { cardioPlanIdentity } from "./cardio-plan-identity.js";
-import { canonicalGroup, isMobility, isPrepMovement, normalizedExerciseKey } from "./exercise-canon.js";
+import { canonicalGroup, classifyMuscleGroup, isMobility, isPrepMovement, normalizedExerciseKey } from "./exercise-canon.js";
 import { cardioPainRelevance, REACH_NO_ROOM_WHY, type DailyDecisionEnvelope } from "./daily-decision.js";
-import {
-  equipmentCompatibility,
-  inferExerciseEquipment,
-  parseEquipmentCapability,
-} from "./equipment-capability.js";
+import { dayEquipment, equipmentBar, fitOrSubstitute, NO_STAND_IN_NOTES, STAND_IN_REASONS, type StandIn } from "./equipment-fit.js";
 import {
   findExercise,
   hasUnloadedWorkingHistory,
@@ -19,6 +15,7 @@ import {
   recentWorkingWeight,
 } from "./exercises.js";
 import { type LongRunRamp, isQualityRunPrescription, longRunPrescription, longRunRampNote } from "./long-run-ramp.js";
+import { painAreaLoadsExercise } from "./pain-relevance.js";
 import { getPlanDay } from "./plan.js";
 import { focusWithoutAbsentMovements } from "./plan-day-focus.js";
 import { planDayDisplayName } from "./plan-day-name.js";
@@ -1327,7 +1324,20 @@ export function normalizeComposedSession(
     ? envelope.protective_exclusions
     : null;
   const candidates = new Map(envelope.candidates.map((candidate) => [candidate.exercise.toLowerCase(), candidate]));
-  const equipmentCapability = parseEquipmentCapability(envelope.request.equipment);
+  const day = dayEquipment(envelope);
+  // Slots a stand-in serves, by the planned lift and by the stand-in itself: the decision's
+  // own first, and one found here for a lift the decision never saw (another plan day).
+  const standIns = new Map(
+    envelope.candidates
+      .filter((candidate) => candidate.stand_in && candidate.substitution_for)
+      .map((candidate) => [String(candidate.substitution_for).toLowerCase(), candidate])
+  );
+  const standInFor = new Map<string, string>(
+    [...standIns].map(([planned, candidate]) => [candidate.exercise.toLowerCase(), String(candidate.substitution_for)])
+  );
+  const unserved = envelope.candidates
+    .filter((candidate) => candidate.action === "exclude" && candidate.reason_code === "equipment_limited")
+    .map((candidate) => candidate.exercise);
   // The athlete's stated run days anchor every run — weeklyRunPlan and
   // flexibleTrainingAgenda never spill a run onto a weekday nobody named, and plan days
   // carry no runs at all (migration 110). So a run a composed card carries on a weekday
@@ -1336,7 +1346,7 @@ export function normalizeComposedSession(
   const kept: any[] = [];
   for (const item of base.items) {
     const isCardio = item.kind === "cardio";
-    const exercise = isCardio
+    let exercise = isCardio
       ? cardioPlanIdentity(item).movement_label
       : String(item.exercise ?? "");
     if (isCardio) item.exercise = exercise;
@@ -1389,21 +1399,50 @@ export function normalizeComposedSession(
         continue;
       }
     }
-    const stored = isCardio ? null : findExercise(exercise);
-    if (!isCardio && equipmentCapability.recognized && equipmentCapability.restricted) {
-      const compatibility = equipmentCompatibility(
-        equipmentCapability,
-        inferExerciseEquipment(item.exercise, stored?.equipment)
-      );
-      if (compatibility !== "compatible") {
-        rejected.push({
-          exercise,
-          reason: compatibility === "incompatible" ? "equipment_incompatible" : "equipment_unverified",
-        });
-        continue;
+    let stored = isCardio ? null : findExercise(exercise);
+    if (!isCardio && !standInFor.has(exercise.toLowerCase())) {
+      const bar = equipmentBar(exercise, day.capability, {
+        equipment: stored?.equipment ?? null,
+        target_weight: finite(item.target_weight),
+        strict: day.strict,
+      });
+      if (bar) {
+        const served = standIns.get(exercise.toLowerCase());
+        const ownPlan = opts.planSnapshot === true || opts.planSourced === true;
+        const answer = served?.stand_in
+          ? { kind: "stand_in" as const, stand_in: { exercise: served.exercise, ...served.stand_in } }
+          : ownPlan
+            ? fitOrSubstitute(exercise, day.capability, {
+                equipment: stored?.equipment ?? null,
+                muscle_group: stored?.muscle_group ?? null,
+                target_weight: finite(item.target_weight),
+                strict: day.strict,
+                taken: [...base.items.map((entry) => String(entry.exercise ?? "")), ...standInFor.keys()],
+                allowed: (name, group) =>
+                  !(group != null && excluded.has(group)) &&
+                  !(protectiveExclusions ?? []).some(
+                    (exclusion) =>
+                      exclusion.exercises.some((entry) => entry.trim().toLowerCase() === name.toLowerCase()) ||
+                      exclusion.areas.some((area) => painAreaLoadsExercise(area, { name, muscle_group: group }))
+                  ),
+              })
+            : null;
+        if (answer?.kind === "stand_in") {
+          standInFor.set(answer.stand_in.exercise.toLowerCase(), exercise);
+          exercise = answer.stand_in.exercise;
+          applyStandIn(item, answer.stand_in);
+          stored = findExercise(exercise);
+        } else {
+          // The athlete's own lift is named on the card; an agent's own idea is just not taken.
+          if (answer?.kind === "none") unserved.push(exercise);
+          rejected.push({ exercise, reason: bar === "missing" ? "equipment_incompatible" : "equipment_unverified" });
+          continue;
+        }
       }
     }
-    const group = stored?.muscle_group ? String(stored.muscle_group).toLowerCase() : null;
+    const standsInFor = isCardio ? undefined : standInFor.get(exercise.toLowerCase());
+    const storedGroup = stored?.muscle_group ?? (standsInFor ? classifyMuscleGroup(exercise) : null);
+    const group = storedGroup ? String(storedGroup).toLowerCase() : null;
     if (group && excluded.has(group)) {
       rejected.push({ exercise, reason: "excluded_group" });
       continue;
@@ -1420,7 +1459,9 @@ export function normalizeComposedSession(
     }
     if (group && !stressHeldAnchor && loadHeldGroups.has(canonicalGroup(group) ?? group))
       loadHeldExercises.add(exercise.toLowerCase());
-    const novel = !isCardio && !stored;
+    // A stand-in is the server's own answer to missing equipment, its area already checked:
+    // never the one new movement an agent may introduce.
+    const novel = !isCardio && !stored && !standsInFor;
     if (novel) {
       // A novel movement is not in the canon, so it carries no muscle_group and the
       // excluded-group filter above cannot verify what area it loads. When the envelope
@@ -1574,6 +1615,16 @@ export function normalizeComposedSession(
     if (substitution) {
       next.substitution_for = substitution.replaced;
       next.brain_change_reason = substitution.reason;
+      changed = true;
+    }
+    const stoodInFor = substitution ? undefined : standInFor.get(String(next.exercise ?? "").toLowerCase());
+    if (stoodInFor) {
+      next.substitution_for = stoodInFor;
+      next.brain_change_reason = pickDayVariant(
+        STAND_IN_REASONS,
+        envelope.date,
+        `equipment_stand_in:${stoodInFor}`
+      )(stoodInFor);
       changed = true;
     }
     const isReduced = reducedExercises.has(String(next.exercise ?? "").toLowerCase());
@@ -2007,6 +2058,13 @@ export function normalizeComposedSession(
       ? `${String(composedWhy).replace(/\s+$/, "")} ${substituted.unresolved_note}`
       : substituted.unresolved_note;
   }
+  // …and so is what they have nothing here to do it with.
+  if (unserved.length) {
+    const names = [...new Set(unserved)];
+    const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+    const line = pickDayVariant(NO_STAND_IN_NOTES, envelope.date, "daily-composition:no_stand_in")(listed);
+    composedWhy = composedWhy ? `${String(composedWhy).replace(/\s+$/, "")} ${line}` : line;
+  }
   // What the day's budget deferred is said on the card, never dropped in silence.
   if (deferredLine) {
     composedWhy = composedWhy ? `${String(composedWhy).replace(/\s+$/, "")} ${deferredLine}` : deferredLine;
@@ -2031,6 +2089,25 @@ export function normalizeComposedSession(
       ...(unpaired.length ? { unpaired } : {}),
     },
   };
+}
+
+// Turn a slot into its equipment stand-in: the stand-in's own range (never the replaced
+// lift's), its own logged load when it has one, no pairing. A bodyweight rung has no load.
+function applyStandIn(item: any, standIn: StandIn): void {
+  const timed = standIn.mode === "timed";
+  item.exercise = standIn.exercise;
+  item.mode = standIn.mode;
+  item.superset_group = null;
+  item.note = null;
+  item.target_weight = standIn.rep_low == null && !timed ? recentWorkingWeight(standIn.exercise) : null;
+  item.target_seconds = timed ? (recentWorkingSeconds(standIn.exercise) ?? standIn.target_seconds) : null;
+  if (timed) {
+    item.rep_low = null;
+    item.rep_high = null;
+  } else if (standIn.rep_low != null && standIn.rep_high != null) {
+    item.rep_low = standIn.rep_low;
+    item.rep_high = standIn.rep_high;
+  }
 }
 
 function planItemToRaw(it: any): Record<string, unknown> {
@@ -2082,7 +2159,6 @@ function planItemToRaw(it: any): Record<string, unknown> {
 // through `normalizeComposedSession` and shares the agent path's exact shape.
 export function deterministicSessionRawFromEnvelope(envelope: DailyDecisionEnvelope): Record<string, unknown> {
   const excluded = new Set(envelope.muscles.excluded.map((g) => g.toLowerCase()));
-  const equipmentCapability = parseEquipmentCapability(envelope.request.equipment);
   const items: Array<Record<string, unknown>> = [];
   // The plan day's own name titles its card — never the free-text focus, which no swap,
   // rotation or removal re-syncs and so can name lifts the day no longer carries.
@@ -2107,28 +2183,9 @@ export function deterministicSessionRawFromEnvelope(envelope: DailyDecisionEnvel
         it?.kind === "cardio" ? cardioPlanIdentity(it).movement_label : String(it?.exercise ?? "");
       const direct = candidates.get(itemExercise.toLowerCase());
       if (direct?.action === "exclude") continue;
-      if (equipmentCapability.recognized && equipmentCapability.restricted) {
-        const stored = findExercise(String(it?.exercise ?? ""));
-        if (
-          equipmentCompatibility(
-            equipmentCapability,
-            inferExerciseEquipment(it?.exercise, stored?.equipment)
-          ) !== "compatible"
-        )
-          continue;
-      }
       const substitution = substitutions.get(String(it?.exercise ?? "").toLowerCase());
       if (substitution) {
         const stored = findExercise(substitution.exercise);
-        if (
-          equipmentCapability.recognized &&
-          equipmentCapability.restricted &&
-          equipmentCompatibility(
-            equipmentCapability,
-            inferExerciseEquipment(substitution.exercise, stored?.equipment)
-          ) !== "compatible"
-        )
-          continue;
         const raw = planItemToRaw({
           ...it,
           exercise: substitution.exercise,
@@ -2136,17 +2193,20 @@ export function deterministicSessionRawFromEnvelope(envelope: DailyDecisionEnvel
         });
         // A stand-in is not the movement its slot was paired for.
         raw.superset_group = null;
+        if (substitution.stand_in) applyStandIn(raw, { exercise: substitution.exercise, ...substitution.stand_in });
         // A substitution never inherits the replaced movement's target. Reuse a
         // real working anchor only when this exact exercise has one; otherwise
         // establish the baseline without fabricated load/seconds.
-        if (stored?.mode === "timed") {
+        if (substitution.stand_in) {
+          // applyStandIn wrote its range and, for a lift trained before, its own load.
+        } else if (stored?.mode === "timed") {
           raw.target_weight = recentWorkingWeight(substitution.exercise);
           raw.target_seconds = recentWorkingSeconds(substitution.exercise);
         } else {
           raw.target_weight = recentWorkingWeight(substitution.exercise);
           raw.target_seconds = null;
         }
-        if (raw.target_weight == null && raw.target_seconds == null) {
+        if (!substitution.stand_in && raw.target_weight == null && raw.target_seconds == null) {
           raw.note = baselineNote(substitution.note);
         }
         items.push(raw);

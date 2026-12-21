@@ -302,10 +302,15 @@ export function exerciseFit(
   opts: { loaded?: boolean } = {}
 ): ExerciseFit {
   if (!capability.recognized || !capability.restricted) return "fits";
-  const needs = exerciseNeeds(exercise, storedEquipment);
+  let needs = exerciseNeeds(exercise, storedEquipment);
   if (!needs) return "unknown";
-  if (opts.loaded && needs.some((set) => !set.length) && !/\bbackpack\b/i.test(String(exercise ?? ""))) {
-    return EXTERNAL_LOADS.some((e) => hasImplement(capability, e) === "yes") ? "fits" : "missing";
+  // A weight on the card needs something to load it with: the lift's own implement, or, for
+  // one that could go unloaded, any. A band's or a pack's number is its own, and weight added
+  // on a bar or a dip station is the person's business.
+  if (opts.loaded && !/\b(?:band(?:s|ed)?|backpack)\b/i.test(String(exercise ?? ""))) {
+    if (needs.some((set) => !set.length))
+      return EXTERNAL_LOADS.some((e) => hasImplement(capability, e) === "yes") ? "fits" : "missing";
+    needs = needs.filter((set) => !set.includes("bands") || set.includes("pull_up_bar") || set.includes("dip_station"));
   }
   let unmentioned = false;
   for (const set of needs) {

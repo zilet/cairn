@@ -6,6 +6,7 @@ import {
   hasImplement,
   parseEquipmentCapability,
 } from "./equipment-capability.js";
+import { ladderPatternOf, rungsNearest } from "./bodyweight-ladder.js";
 import type { MuscleGroup } from "./exercise-canon.js";
 import { appliedProfileFor } from "./exercise-profile-lookup.js";
 import { isCountedShare, muscleCreditsShared } from "./muscle-credit.js";
@@ -382,6 +383,35 @@ export function equipmentLoadRank(equipment: Equipment): number {
   return EQUIPMENT_LOAD_RANK[equipment] ?? EQUIPMENT_LOAD_RANK.dumbbell;
 }
 
+// What a pattern offers only to someone whose equipment restricts it: the bodyweight rungs
+// (bodyweight-ladder.ts) and band versions. Never consulted for a gym or an unstated
+// profile, whose lists stay exactly the curated ones.
+const BAND_AND_FLOOR: Partial<Record<MovementPattern, ExerciseEntry[]>> = {
+  curl: [{ name: "Band Curl", equipment: "bodyweight" }],
+  triceps: [
+    { name: "Diamond Push-Up", equipment: "bodyweight" },
+    { name: "Band Triceps Pushdown", equipment: "bodyweight" },
+  ],
+  "lateral-raise": [{ name: "Band Lateral Raise", equipment: "bodyweight" }],
+  "rear-delt": [{ name: "Prone Y-T Raise", equipment: "bodyweight" }],
+  shrug: [{ name: "Band Shrug", equipment: "bodyweight" }],
+};
+
+function entriesFor(pattern: MovementPattern, capability?: EquipmentCapability | null): ExerciseEntry[] {
+  if (!capability?.restricted) return EXERCISE_MAP[pattern];
+  const ladder = ladderPatternOf(pattern);
+  const rungs = ladder
+    ? rungsNearest(ladder, capability).map((r): ExerciseEntry => ({ name: r.name, equipment: "bodyweight" }))
+    : [];
+  const seen = new Set<string>();
+  return [...EXERCISE_MAP[pattern], ...(BAND_AND_FLOOR[pattern] ?? []), ...rungs].filter((entry) => {
+    const key = entry.name.toLowerCase();
+    if (seen.has(key) || !offerable(capability, entry)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function offerable(capability: EquipmentCapability, entry: ExerciseEntry): boolean {
   return !capability.restricted || exerciseFit(capability, entry.name, entry.equipment) === "fits";
 }
@@ -410,6 +440,7 @@ function buildVariationWhy(entry: ExerciseEntry, pattern: MovementPattern): stri
 function buildAlternativeWhy(original: string, entry: ExerciseEntry, pattern: MovementPattern): string {
   const equip = entry.equipment;
   const patternLabel = pattern.replace(/-/g, " ");
+  if (/\bband\b/i.test(entry.name)) return `band version of ${original} — same ${patternLabel} pattern`;
   if (equip === "bodyweight") {
     return `bodyweight substitute for ${original} — same ${patternLabel} pattern, no equipment needed`;
   }
@@ -551,7 +582,8 @@ export function suggestAlternatives(
   if (!pattern) return [];
 
   const normalised = exerciseName.trim().toLowerCase();
-  const entries = EXERCISE_MAP[pattern];
+  // What they do not have is never offered, however far down the list.
+  const entries = entriesFor(pattern, opts?.capability);
   const avoid = new Set<Equipment>(opts?.avoidEquipment ?? []);
   const injuryAreas = opts?.injuryAreas ?? [];
   const exclude = new Set<string>((opts?.excludeNames ?? []).map((n) => String(n).trim().toLowerCase()));
@@ -565,9 +597,6 @@ export function suggestAlternatives(
 
     // Exclude movements already programmed (variety = something NEW), when provided.
     if (exclude.has(entry.name.toLowerCase())) continue;
-
-    // What they do not have is never offered, however far down the list.
-    if (opts?.capability && !offerable(opts.capability, entry)) continue;
 
     // bodyweightOnly filter
     if (opts?.bodyweightOnly && entry.equipment !== "bodyweight") continue;
@@ -652,10 +681,7 @@ export function examplesForGroup(group: string, n = 3, capability?: EquipmentCap
   const out: string[] = [];
   for (let i = 0; out.length < n && i < 8; i++) {
     for (const p of pats) {
-      const entries = capability?.restricted
-        ? EXERCISE_MAP[p].filter((entry) => offerable(capability, entry))
-        : EXERCISE_MAP[p];
-      const e = entries[i];
+      const e = entriesFor(p, capability)[i];
       if (e && !out.includes(e.name)) {
         out.push(e.name);
         if (out.length >= n) break;

@@ -835,6 +835,14 @@ export const BODYWEIGHT_RANGE_OWNED_HOLD: VoiceSet = [
   "Every set reached the top at bodyweight — keep the range as it is, and take a harder variation or a little added weight when you're ready.",
 ];
 
+// The same capped range for someone with nothing to load at all: the way up is the next
+// rung of the ladder (bodyweight-ladder.ts), and the card names it.
+export const BODYWEIGHT_NEXT_RUNG: VoiceSet1 = [
+  (next) => `You own this range. Another session like it and ${next} comes next.`,
+  (next) => `Every set reached the top. Do it once more and the next step is ${next}.`,
+  (next) => `The range is yours at bodyweight; ${next} is the way up from here.`,
+];
+
 // ---- after a recovery week --------------------------------------------------
 // The latest session was the recovery week's lighter dose. It is not a test of this
 // load, so nothing is stepped or cut off it; the card stays where the work was.
