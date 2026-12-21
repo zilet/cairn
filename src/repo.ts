@@ -89,6 +89,7 @@ export * from "./repo/program-state.js";
 export * from "./repo/training-playbook.js"; // plateau/adherence playbook suggestions for plan evolution
 export * from "./repo/progression.js";
 export * from "./repo/equipment.js"; // the persisted equipment profile (split out of progression.ts)
+export * from "./repo/person-facts.js"; // equipment, age band and ambition in one read-only fact sheet
 export * from "./repo/exercise-preferences.js"; // learned like/dislike memories + the bounded variation re-rank
 export * from "./repo/plan-swap.js"; // "rotate one in": plan-slot resolution + the swap propose→apply path
 export * from "./repo/volume-guard.js"; // prescribed VOLUME has no ladder back up: bound a cut, record what it owes, climb back

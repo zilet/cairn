@@ -24,8 +24,6 @@ export type StationImplement =
   | "medicine_ball"
   | "mat"
   | "landmine"
-  | "pullup_bar"
-  | "dip_station"
   | "rack"
   | "sled"
   | "suspension"
@@ -49,7 +47,7 @@ export const IMPLEMENT_FOOTPRINT: Readonly<Record<StationImplement, StationFootp
   machine: "fixed",
   cable: "fixed",
   landmine: "fixed",
-  pullup_bar: "fixed",
+  pull_up_bar: "fixed",
   dip_station: "fixed",
   rack: "fixed",
   sled: "fixed",
@@ -61,10 +59,10 @@ export const IMPLEMENT_FOOTPRINT: Readonly<Record<StationImplement, StationFootp
 // pull-up still occupies the bar, a dip the dip station. Checked before every data
 // field, in order (an assisted pull-up is the machine, a band-assisted one the bar).
 const NAME_STATIONS: ReadonlyArray<{ re: RegExp; implement: StationImplement }> = [
-  { re: /\bband(?:ed)?[ -]assisted\b.*\b(?:pull|chin)[ -]?ups?\b/, implement: "pullup_bar" },
+  { re: /\bband(?:ed)?[ -]assisted\b.*\b(?:pull|chin)[ -]?ups?\b/, implement: "pull_up_bar" },
   { re: /\bassisted\b.*\b(?:pull[ -]?ups?|chin[ -]?ups?|dips?)\b/, implement: "machine" },
   { re: /\bplate[ -]loaded\b|\bsmith\b/, implement: "machine" },
-  { re: /\b(?:pull|chin)[ -]?ups?\b|\bhanging\b|\bdead hang\b|\btoes[ -]to[ -]bar\b/, implement: "pullup_bar" },
+  { re: /\b(?:pull|chin)[ -]?ups?\b|\bhanging\b|\bdead hang\b|\btoes[ -]to[ -]bar\b/, implement: "pull_up_bar" },
   // A dip on rings hangs from the rings, and a bench (or chair) dip needs no station at
   // all — only a parallel-bar dip occupies the dip station.
   { re: /\brings?\b.*\bdips?\b|\bdips?\b.*\brings?\b/, implement: "suspension" },
@@ -247,7 +245,7 @@ export function stationFootprint(
       ? CABLE_ROW_STATION.test(lower)
         ? "cable:row"
         : "cable:stack"
-      : implement === "pullup_bar" || implement === "dip_station"
+      : implement === "pull_up_bar" || implement === "dip_station"
         ? implement
         : `${implement}:${normalizedExerciseKey(name) || lower}`;
   return { footprint, implement, station };

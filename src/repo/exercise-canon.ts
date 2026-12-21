@@ -512,11 +512,11 @@ const CLASSIFY_RULES: Array<[MuscleGroup, RegExp[]]> = [
   // --- glutes (incl. hip abduction) ---
   ["glutes", [/hip thrust/, /glute bridge/, /\bbridge\b/, /\bglute/, /\bkickback/, /abduction/, /abductor/, /lateral (band )?walk/, /monster walk/, /clamshell/, /\bbird dog\b/]],
   // --- quads / knee-dominant ---
-  ["quads", [/squat/, /leg press/, /leg extension/, /\blunge/, /split squat/, /\bstep up/, /\bhack\b/, /\bsissy/, /\bwall sit/, /\bquad/, /goblet/, /pistol/]],
+  ["quads", [/squat/, /leg press/, /leg extension/, /\blunge/, /split squat/, /\bstep up/, /\bhack\b/, /\bsissy/, /\bwall sit/, /\bquad/, /goblet/, /pistol/, /\bsit to stands?\b/]],
   // --- rear delts (before shoulders + back) ---
   ["rear delts", [/face pull/, /rear delt/, /reverse (fly|pec|flye|delt)/, /rear (fly|flye|raise)/, /\bband pull apart/, /\bypt\b/, /\bprone y\b/, /\bprone t\b/]],
   // --- shoulders / vertical & lateral pressing ---
-  ["shoulders", [/overhead press/, /\bohp\b/, /shoulder press/, /military press/, /\barnold/, /lateral raise/, /side raise/, /front raise/, /\bdelt/, /\bshoulder\b/, /\bpike push/, /upright row/, /\bshrug/, /\blandmine press/]],
+  ["shoulders", [/overhead press/, /\bohp\b/, /shoulder press/, /military press/, /\barnold/, /lateral raise/, /side raise/, /front raise/, /\bdelt/, /\bshoulder\b/, /\bpike push/, /\bhandstand/, /upright row/, /\bshrug/, /\blandmine press/]],
   // --- a SUPPORTED row is a row: the pad ("chest-supported", "incline bench row") must
   //     not read as chest work ---
   ["back", [/\bchest supported\b/, /\bsupported rows?\b/, /\bseal rows?\b/, /\bbench rows?\b/, /\bincline (?:db |dumbbell |bench )?rows?\b/]],
