@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { withLiftingScreens } from "../repo/lifting-screens.js";
 import { type Response, Router } from "express";
 import {
   explainExercise,
@@ -58,7 +59,7 @@ export const planExercisesRouter = Router();
 planExercisesRouter.get("/plan", (_req, res) => res.json(getPlanWithPurpose()));
 // Connected week for the Plan tab (did / today / upcoming). Separate from GET /plan
 // so the editor still receives the raw template ring for save.
-planExercisesRouter.get("/plan/week", (_req, res) => res.json(planWeek()));
+planExercisesRouter.get("/plan/week", (_req, res) => res.json(withLiftingScreens(planWeek())));
 // One calendar week as Horizon's Week page reads it (src/contracts/week-read.ts): the
 // frame (one stage word, block week, countdown), the week's summary sentence, totals in
 // the athlete's units, a chip per day with its planned dose as a word and a relative
@@ -68,13 +69,13 @@ planExercisesRouter.get("/plan/week", (_req, res) => res.json(planWeek()));
 planExercisesRouter.get("/week", (req, res) => {
   const start = weekReadStart(req.query.start);
   if (!start) return res.status(400).json({ error: "start must be YYYY-MM-DD" });
-  res.json(weekRead(start));
+  res.json(withLiftingScreens(weekRead(start)));
 });
 // The Program landing's look-ahead: today through the end of next week, a row a day
 // (the lift day's name and key movements, the calendar's runs and rest), with the
 // week's context (race-build rung, recovery or deload week). Read-only; registered
 // ahead of /plan/:day, which would otherwise take "look-ahead" for a day number.
-planExercisesRouter.get("/plan/look-ahead", (_req, res) => res.json(planLookAhead()));
+planExercisesRouter.get("/plan/look-ahead", (_req, res) => res.json(withLiftingScreens(planLookAhead())));
 // One calendar day opened (Horizon's tap-a-day view, Today's "what's ahead" strip): the
 // day's focus, the lift's exercises with the progression's loads, the run's distance,
 // zone, pace band and quality structure, why the day sits where it does, where to pay

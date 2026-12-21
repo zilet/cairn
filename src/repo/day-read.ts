@@ -5,6 +5,8 @@
 //
 // Split out of the former intelligence.ts monolith (K4). Plan-day selection lives
 // in plan-selection.ts; adaptive nutrition in expenditure.ts.
+import { liftingOnScreens } from "./lifting-screens.js";
+import { activityLoadFamily } from "./endurance-sports.js";
 import { createHash } from "node:crypto";
 import { db } from "../db.js";
 import { brainSignal } from "../brain/snapshot.js";
@@ -243,6 +245,7 @@ import {
   TRAIN_PUSH_WHY,
   UNPROGRAMMED_WHY,
   STARTING_OUT_NO_LIFTING_WHY,
+  UNPROGRAMMED_NO_LIFTING_WHY,
   STARTING_OUT_WHY,
   VOLUME_SPIKE_CAVEAT,
   VOLUME_SPIKE_WHY,
@@ -1692,7 +1695,12 @@ function computeDayRead(
   // their former discipline behavior through getTrainingIntent()'s derived
   // fallback, while a strength-labelled athlete with supporting endurance no
   // longer has their real rides/runs disappear from the recovery rhythm.
-  const countsCardio = getTrainingIntent().endurance_role !== "none";
+  const roleCountsCardio = getTrainingIntent().endurance_role !== "none";
+  // Someone who does not lift has no other rhythm: what they do is their training, so
+  // their activity counts too. A walk still reads as it did (easy, unless long and hard
+  // enough for the hard-cardio bar), so this never adds a rest trigger of its own.
+  const activityIsTraining = !roleCountsCardio && !liftingOnScreens(d);
+  const countsCardio = roleCountsCardio || activityIsTraining;
 
   // Lifting-session days (a logged set) — still used for "did they train today".
   const sessionDates = new Set(
@@ -1730,10 +1738,17 @@ function computeDayRead(
   // alone would drop it from a streak it should extend. The recent cardio-load median
   // is computed once and threaded, avoiding a per-day re-query.
   const cardioLoadMedian = recentCardioLoadMedian(d);
+  const onlyWalked = (iso: string): boolean => {
+    const rows = db.prepare(`SELECT type, raw_text FROM activities WHERE date = ?`).all(iso) as any[];
+    return rows.length > 0 && rows.every((row) => activityLoadFamily(row.type, row.raw_text).family === "walk");
+  };
   const gradeDay = (iso: string, recoveryWeekActive: boolean): TrainingLoad | "none" => {
     const base = dayLoad(iso, { countsCardio, recoveryWeekActive });
     if (base === "hard") return base;
     if (!countsCardio && hardCardioDay(iso, cardioLoadMedian)) return "moderate";
+    if (activityIsTraining && base === "moderate" && onlyWalked(iso)) {
+      return hardCardioDay(iso, cardioLoadMedian) ? "moderate" : "easy";
+    }
     return base;
   };
   const loadAt = (iso: string): TrainingLoad | "none" => gradeDay(iso, !!recoveryForDate(iso));
@@ -4124,7 +4139,11 @@ function computeDayRead(
   // flavours the headline and keeps the thin-coverage and quiet-streak sentences off it.
   const startingOut = !resolved && signalInput(() => isStartingOut(), false);
   if (startingOut) (signals as any).starting_out = true;
-  const ruleOutcome = resolved?.outcome ?? (startingOut ? STARTING_OUT_DAY : UNPROGRAMMED_EASY_DAY);
+  // With no lifting on their screens the floor never speaks of a plan or a session.
+  const noLifting = !resolved && signalInput(() => !liftingOnScreens(d), false);
+  const floorOutcome = startingOut ? STARTING_OUT_DAY : UNPROGRAMMED_EASY_DAY;
+  const floorReasons = startingOut ? STARTING_OUT_NO_LIFTING_WHY : UNPROGRAMMED_NO_LIFTING_WHY;
+  const ruleOutcome = resolved?.outcome ?? (noLifting ? { ...floorOutcome, reasons: [...floorReasons] as [string, ...string[]] } : floorOutcome);
   // The one caveat an uncorroborated stack rides as — advisory, never a change of day
   // kind; on the athlete's own week it names the week.
   const unprogrammedCaveat =
@@ -4133,7 +4152,9 @@ function computeDayRead(
         ? pickDayVariant(STACKED_ON_RHYTHM_CAVEAT, d, "planned_training:stacked_on_rhythm")
         : pickDayVariant(STACKED_DAYS_CAVEAT, d, "planned_training:stacked_days")
       : null;
-  const unprogrammedWhy = pickDayVariant(UNPROGRAMMED_WHY, d, "unprogrammed_easy_day");
+  const unprogrammedWhy = noLifting
+    ? pickDayVariant(UNPROGRAMMED_NO_LIFTING_WHY, d, "unprogrammed_easy_day:no_lifting")
+    : pickDayVariant(UNPROGRAMMED_WHY, d, "unprogrammed_easy_day");
   const ruleRead = resolved?.read ?? {
     kind: "easy" as const,
     focus: null,
@@ -4680,7 +4701,8 @@ export function forwardLook(date?: string): ForwardLook {
   }
   let due: string[] = [];
   try {
-    const bal: any = programBalance(2, d);
+    // A muscle group "due this week" is a lifting suggestion: none without lifting here.
+    const bal: any = liftingOnScreens(d) ? programBalance(2, d) : null;
     // A saturated group is NOT something to put in front of the athlete as "due"
     // — the Brief must never say "quads & calves due" the morning after the long
     // run that flattened them. This surface never asked the acute question at

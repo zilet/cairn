@@ -7629,6 +7629,8 @@ declare global {
     journey: import("./week-read.js").WeekReadJourney | null;
     /** The read is the week holding today (the journey and its starter belong to it alone). */
     this_week: boolean;
+    /** Present only when lifting does not belong on their screens. */
+    no_lifting?: import("./lifting-screens.js").NoLiftingScreens;
     /** Since you started (GET /api/week `proof`); empty on an older read. */
     proof: ClientProofRow[];
     /** The whole-person read (GET /api/week `standing`, raw contract rows); empty on an older read. */
@@ -8051,7 +8053,7 @@ declare global {
         opts?: { selected?: number; stone?: number | null; enter?: boolean; below?: string; width?: number | null }
       ): string;
       detailHtml(mark: import("./week-read.js").WeekReadJourneyMark | null | undefined): string;
-      starterHtml(opts?: { hasGoals?: boolean }): string;
+      starterHtml(opts?: { hasGoals?: boolean; lifting?: boolean }): string;
       trailY(x: number): number;
     };
     CairnHorizonWeek: {
@@ -8288,6 +8290,7 @@ declare global {
   };
   type ClientProgramWeekView = {
     mode: "calendar" | "order" | "empty";
+    no_lifting?: import("./lifting-screens.js").NoLiftingScreens;
     groups: ClientProgramWeekGroup[];
     order: Array<{ title: string; lifts: string; exercises: import("./day-detail.js").DayDetailExercise[] }>;
   };

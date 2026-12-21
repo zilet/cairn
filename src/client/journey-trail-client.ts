@@ -340,8 +340,9 @@
    * Nothing dated ahead yet: a short trail into open ground and a few openers. With goals
    * already set, the ask is to give one a date; with none, to name one, or just start.
    */
-  function starterHtml(opts: { hasGoals?: boolean } = {}): string {
+  function starterHtml(opts: { hasGoals?: boolean; lifting?: boolean } = {}): string {
     const asks = (opts.hasGoals ? DATED_ASKS : STARTER_ASKS)
+      .filter(([label]) => opts.lifting !== false || label !== "A stronger lift")
       .map(
         ([label, prompt]) =>
           `<button type="button" class="hjour-ask" data-hjour-ask="${escAttr(prompt)}">${escHtml(label)}</button>`

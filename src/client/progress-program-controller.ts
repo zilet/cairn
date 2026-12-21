@@ -486,6 +486,16 @@ function paintProgressProgramBody(data: ProgressProgramState, deps: ClientProgre
   // shell header already names the page "Program", and a second title would repeat it.
   const weekAhead = programWeekSectionHtml();
 
+  if (typeof trainNavSetLifting === "function") trainNavSetLifting(data);
+  // Lifting does not belong here: the week (and any running) is the whole landing.
+  if ((data as { no_lifting?: unknown }).no_lifting) {
+    deps.view.innerHTML =
+      head + weekAhead + (endurance ? enduranceBlockHtml(endurance, 2) : "") + `<div data-train-deeper-slot></div>`;
+    deps.wireSegments();
+    mountProgramWeekAhead(deps);
+    return;
+  }
+
   if (!lifts.length && !volume.length && !meso && !endurance && !hybrid) {
     deps.view.innerHTML =
       head +

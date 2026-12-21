@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { withLiftingScreens } from "../repo/lifting-screens.js";
 import { composeWeek, draftCoachProposal, evolveProgram } from "../coachOps.js";
 import { localToday } from "../dayread.js";
 import { capabilityWithLadder } from "../repo.js";
@@ -279,7 +280,7 @@ programRouter.post("/proposals/:id/discard", (req, res) =>
 // mesocycle position, endurance trends — the deterministic read the evolve-program
 // proposal builds on. Informational (no score, no gate).
 programRouter.get("/program-state", (req, res) =>
-  res.json(getProgramState(req.query.date ? String(req.query.date) : undefined))
+  res.json(withLiftingScreens(getProgramState(req.query.date ? String(req.query.date) : undefined)))
 );
 // The TRAINING-INTELLIGENCE / performance read — the athletic counterpart to
 // /api/health/standing. Benchmarks where the user actually STANDS (each lift's

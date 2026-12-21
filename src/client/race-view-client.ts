@@ -160,7 +160,7 @@
       ${thisWeekHtml(model.this_week, { sessionsHtml: opts.sessionsHtml })}
       ${opts.nextWeekHtml ? `<div data-race-nextweek>${opts.nextWeekHtml}</div>` : ""}
       ${ladder ? `<section class="race-section" aria-label="The build, week by week">${ladder}</section>` : ""}
-      ${liftingHtml(model.lifting)}
+      ${typeof trainNavLiftingOff === "function" && trainNavLiftingOff() ? "" : liftingHtml(model.lifting)}
       ${estimate ? `<section class="race-section">${estimate}</section>` : ""}
       ${moreHtml(model)}
     </section>`;

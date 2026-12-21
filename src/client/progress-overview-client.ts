@@ -32,6 +32,7 @@ type TovData = {
   journey: import("../contracts/client-api.js").ClientJourneyRead | null;
   journeyMilestones: import("../contracts/client-api.js").ClientJourneyMilestone[] | null;
   timeline: import("../contracts/client-api.js").ClientForwardTimelineEntry[] | null;
+  no_lifting?: import("../contracts/lifting-screens.js").NoLiftingScreens;
 };
 
 // SVG paint attrs don't reliably resolve CSS var() — hardcoded Atelier hexes,
@@ -103,6 +104,7 @@ function tovCompose(values: unknown[]): TovData {
     journey: journey && typeof journey === "object" && !Array.isArray(journey) ? journey as import("../contracts/client-api.js").ClientJourneyRead : null,
     journeyMilestones: Array.isArray(journeyMilestones) ? journeyMilestones as import("../contracts/client-api.js").ClientJourneyMilestone[] : null,
     timeline: Array.isArray(timeline) ? timeline as import("../contracts/client-api.js").ClientForwardTimelineEntry[] : null,
+    ...((stats as TovData["stats"])?.no_lifting ? { no_lifting: (stats as { no_lifting: TovData["no_lifting"] }).no_lifting } : {}),
   };
 }
 
@@ -630,6 +632,18 @@ function paintTrainOverview(data: TovData): void {
   const head = segBar("overview", PROGRESS_SEG);
   const rows = tovFoldRows(data);
   const hasAny = rows.some((r) => r.sets > 0) || CairnProgressData.rows(data.sessions).length > 0;
+  if (typeof trainNavSetLifting === "function") trainNavSetLifting({ no_lifting: data.no_lifting });
+  if (!hasAny && data.no_lifting) {
+    view.innerHTML = head + `<div class="tov-empty">` +
+      tovJourneyPointerHtml(data) +
+      `<p class="pahead-empty">${escHtml(data.no_lifting.lead)} Nothing here is waiting on you. ${startLiftingHtml()}</p></div>`;
+    wireSeg(PROGRESS_HANDLERS);
+    wireTovJourneyPointer();
+    view.querySelector<HTMLElement>("[data-pahead-ask]")?.addEventListener("click", (event) => {
+      gotoChatWith((event.currentTarget as HTMLElement).dataset.paheadAsk || "");
+    });
+    return;
+  }
   if (!hasAny) {
     // Nothing trained yet — lead with the journey line so a fresh install still
     // opens to something, not an empty screen.

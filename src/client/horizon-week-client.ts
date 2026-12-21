@@ -75,7 +75,9 @@
   function shapeHtml(model: ClientWeekLanding, selected: string | null): string {
     const shape = CairnWeekStrip.shapeHtml(model.days, { selected, controls: PEEK_ID, glances: model.glances });
     if (!shape)
-      return `<p class="hwk-empty">Nothing planned this week yet. A lifting plan in Train or run days in chat fill it in.</p>`;
+      return model.no_lifting
+        ? `<p class="hwk-empty">${escHtml(model.no_lifting.lead)} Nothing is scheduled this week.</p>`
+        : `<p class="hwk-empty">Nothing planned this week yet. A lifting plan in Train or run days in chat fill it in.</p>`;
     const open = !!selected;
     // The server folds the week's count sentence into the hero's `sub` only when the PURPOSE
     // leads; when the countdown leads, `sub` is the purpose and the summary is still said here.
@@ -123,7 +125,7 @@
     if (list)
       return `${list}<a class="linkbtn linkbtn-plain hwk-season" href="${escAttr(seasonHref || "#")}" data-hwk-season>All of the season ›</a>`;
     if (!model.this_week || typeof CairnJourneyTrail === "undefined") return "";
-    return CairnJourneyTrail.starterHtml({ hasGoals: model.goals.length > 0 });
+    return CairnJourneyTrail.starterHtml({ hasGoals: model.goals.length > 0, ...(model.no_lifting ? { lifting: false } : {}) });
   }
 
   /** The proof band, with "Behind you ›" on its masthead (shown only while that segment exists). */

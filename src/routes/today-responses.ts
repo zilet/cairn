@@ -19,6 +19,7 @@
 //     actually on this open — the agenda names the card — exactly as the client
 //     loaders decide, so a backlog drain or a week-ahead job never fires for a card
 //     nobody drew.
+import { withLiftingScreens } from "../repo/lifting-screens.js";
 import { brainChangesRead, listVisibleInsights, teamWeekRead } from "../domain/brain/index.js";
 import { getProfile, listContextTags } from "../domain/person/index.js";
 import {
@@ -167,7 +168,7 @@ export function todaySurfaceResponses(
   put(out, `/today-path?date=${q(date)}`, () => todayPath(date));
   put(out, `/today-digest?date=${q(date)}`, () => overnightDigest(date));
   if (isToday) {
-    put(out, "/plan/week", () => planWeek());
+    put(out, "/plan/week", () => withLiftingScreens(planWeek()));
     put(out, "/recovery/baseline", () => getRecoveryBaselineRead());
     // The Fuel glance under the Brief draws on every Today open for today
     // (today-fuel-glance-client.ts): the day's intake and the ideas for the device's

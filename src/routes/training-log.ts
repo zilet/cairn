@@ -1,4 +1,5 @@
 import { weightTrendRead } from "../repo/weight-trend.js";
+import { withLiftingScreens } from "../repo/lifting-screens.js";
 import { Router } from "express";
 import { localToday } from "../dayread.js";
 import { streamEnrichRow } from "./enrich-stream.js";
@@ -503,7 +504,7 @@ trainingLogRouter.get("/stats", (_req, res) => res.json(weeklyStatsResponse()));
  * in the athlete's weight unit instead of re-judging `trend_lb_wk` itself.
  */
 export function weeklyStatsResponse() {
-  return { ...getWeeklyStats(), weight_trend: weightTrendRead() };
+  return withLiftingScreens({ ...getWeeklyStats(), weight_trend: weightTrendRead() });
 }
 
 // This week's training load vs the athlete's own trailing typical (weekly set

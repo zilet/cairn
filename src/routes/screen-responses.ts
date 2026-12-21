@@ -11,6 +11,7 @@
 //     read falls back to its own request.
 // Neither fan-in is memoized: each read is computed on every open, exactly as the
 // individual routes it replaces are, so it can never be staler than they would be.
+import { withLiftingScreens } from "../repo/lifting-screens.js";
 import {
   evidenceWantedRead,
   getHealthSynthesisView,
@@ -125,8 +126,8 @@ export function trainHomeResponses(viewQuery: unknown, dateQuery: unknown, hourQ
     // rides along instead of waiting for them (train-week-next.ts).
     let week: ReturnType<typeof planWeek> | null = null;
     let ahead: ReturnType<typeof planLookAhead> | null = null;
-    put(out, "/plan/week", () => (week = planWeek()));
-    put(out, "/plan/look-ahead", () => (ahead = planLookAhead()));
+    put(out, "/plan/week", () => (week = withLiftingScreens(planWeek())));
+    put(out, "/plan/look-ahead", () => (ahead = withLiftingScreens(planLookAhead())));
     const next = trainWeekNextDate(week, ahead, date);
     if (next) put(out, `/plan/day-detail?date=${q(next)}`, () => dayDetail(next));
     return out;
@@ -155,7 +156,7 @@ export function trainHomeResponses(viewQuery: unknown, dateQuery: unknown, hourQ
     put(out, "/journey/timeline", () => forwardTimeline(undefined));
     // No today's-lift line: Train's home no longer repeats the Brief's (one home per fact).
   } else if (view === "program") {
-    put(out, "/program-state", () => getProgramState(undefined));
+    put(out, "/program-state", () => withLiftingScreens(getProgramState(undefined)));
     // The full capability read the landing fills its movements from. Program state has
     // already taken the same memoized read for its summary, so this adds no second pass.
     put(out, "/strength-capability", () => capabilityWithLadder());
@@ -167,7 +168,7 @@ export function trainHomeResponses(viewQuery: unknown, dateQuery: unknown, hourQ
     put(out, "/test-week", () => testWeekDue(undefined));
     put(out, "/muscle-trajectory", () => muscleGroupTrajectory(undefined));
     put(out, "/dexa-targeting", () => dexaTargeting());
-    put(out, "/plan/look-ahead", () => planLookAhead());
+    put(out, "/plan/look-ahead", () => withLiftingScreens(planLookAhead()));
   } else {
     put(out, "/stats", () => weeklyStatsResponse());
     put(out, "/endurance-prs", () => getEndurancePRs(undefined));
@@ -177,7 +178,7 @@ export function trainHomeResponses(viewQuery: unknown, dateQuery: unknown, hourQ
     put(out, "/run-plan", () => weeklyRunPlan(undefined));
     put(out, "/race-build", () => raceBuild(undefined, { describeRunning: true }));
     put(out, `/training-agenda?date=${q(date)}`, () => flexibleTrainingAgenda(date));
-    put(out, "/program-state", () => getProgramState(undefined));
+    put(out, "/program-state", () => withLiftingScreens(getProgramState(undefined)));
     put(out, `/calibration/status?date=${q(date)}`, () => {
       const status = calibrationStatus(date);
       return { status, due: dueCalibrations(date, { status }) };

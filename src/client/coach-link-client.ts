@@ -75,6 +75,7 @@
       usable: providers.filter((p) => p.usable),
       ready: providers.filter((p) => p.usable && p.signedIn),
       smallDisk: smallDisk(body.server_disk),
+      ...(body.no_lifting ? { noLifting: true } : {}),
     };
   }
 

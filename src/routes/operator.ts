@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { withLiftingScreens } from "../repo/lifting-screens.js";
 import type { Request, Response } from "express";
 import {
   getAgentCliUpdateStatus,
@@ -125,7 +126,7 @@ export function settingsResponse() {
   // Never waits on a cold CLI login probe: the welcome's boot and the /today
   // aggregates wait on this body, and one probe may take its full 20 s leash.
   const agents = getAgentConfig({ loginProbe: "peek" });
-  return {
+  return withLiftingScreens({
     settings: { ...getSettings(), ...garminInputState(), ...unitsState() },
     // The units registry with the athlete's choices (display-words.ts): the Settings
     // Units group renders from this, so a new unit kind needs no client list of its own.
@@ -139,7 +140,7 @@ export function settingsResponse() {
     // Quiet state for the strength write-back toggle. Derived, not a settings column,
     // so it rides alongside `settings` rather than inside it.
     garmin_last_export_at: lastGarminStrengthExportAt(),
-  };
+  });
 }
 
 // How long GET /settings lets a cold login probe answer before replying "checking"

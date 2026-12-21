@@ -19,6 +19,17 @@ function drawChatStarterChips(log: Element): void {
     `<button class="chat-chip chat-chip-whatif" type="button" data-chat-whatif style="--i:${count}">What if…</button>`,
   );
   log.appendChild(wrap);
+  // Someone who does not lift is offered no workout to swap. The coach-link read (the
+  // same GET /settings Ask already makes) carries it.
+  const link = (globalThis as { CairnCoachLink?: CoachLinkApi }).CairnCoachLink;
+  const settle = (model: CoachLinkModel | null): void => {
+    if (!model?.noLifting) return;
+    wrap.querySelectorAll(".chat-chip").forEach((chip) => {
+      if (chip.textContent?.trim() === "Swap today's workout") chip.textContent = "What suits today?";
+    });
+  };
+  settle(link?.peek() ?? null);
+  void link?.read().then(settle);
   wrap.querySelector("[data-chat-whatif]")?.addEventListener("click", () => openChatWhatIf());
   wrap.querySelectorAll(".chat-chip:not([data-chat-whatif])").forEach((b) => b.addEventListener("click", () => {
     const input = $<HTMLTextAreaElement>("#chatInput");

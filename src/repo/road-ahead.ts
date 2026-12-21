@@ -6,6 +6,7 @@
 // Constitution: a milestone is a direction, never a countdown. Each strength objective
 // carries a FIT word — it fits this block, it is a stretch for it, or it lies beyond
 // it — and never a percent or a score. A lift with no recent read claims no fit at all.
+import { liftingOnScreens } from "./lifting-screens.js";
 import { getEnduranceGoal, effectiveGoalMode, getProfile } from "./profile.js";
 import { getActiveBlock } from "./program-blocks.js";
 import type { ProgramState } from "./program-state.js";
@@ -55,7 +56,10 @@ export function blockPriority(today = localDateISO(), profile: any = getProfile(
   const priorities = intent.priorities as readonly string[];
   const race = getEnduranceGoal(today);
   const present: PriorityTrack[] = [];
-  if (priorities.includes("muscle") || priorities.includes("strength") || intent.endurance_role !== "primary")
+  if (
+    liftingOnScreens(today, profile) &&
+    (priorities.includes("muscle") || priorities.includes("strength") || intent.endurance_role !== "primary")
+  )
     present.push("muscle");
   if (race?.is_race === true && race.phase !== "past") present.push("race");
   if (effectiveGoalMode(profile) === "lose") present.push("cut");

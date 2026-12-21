@@ -458,7 +458,17 @@ async function paintPlanEditor(reuseHeads?: PlanHeadReads): Promise<void> {
   // day_number → its first cell in the week, so a calendar-anchored week lays the
   // gallery out in weekday order (Saturday before Sunday), not template order.
   let weekOrder = new Map<number, number>();
+  // `no_lifting` rides the week read: no plan is asked for until they ask for one.
+  let noLifting: { lead: string } | null = null;
+  let wantsLifting = false;
+  const showAddDay = (): void => {
+    const add = view.querySelector<HTMLElement>("#addDay");
+    if (add) add.hidden = !!noLifting && !wantsLifting && !model.length;
+  };
   loadPlanWeekStrip(token, "#planWeekSlot", (week) => {
+    noLifting = (week as { no_lifting?: { lead: string } }).no_lifting || null;
+    if (typeof trainNavSetLifting === "function") trainNavSetLifting(week);
+    showAddDay();
     if (typeof CairnPlanWeek === "undefined") return;
     weekAnn = CairnPlanWeek.annotationsByDayNumber(week);
     weekOrder = new Map();
@@ -526,14 +536,26 @@ async function paintPlanEditor(reuseHeads?: PlanHeadReads): Promise<void> {
     // Empty plan: still offer the always-available "just start" entry alongside
     // "+ Add day" — mirrors the Train tab's start entry (dayPicked=false →
     // openSession on today) so an empty plan is never a dead end.
+    if (!model.length && noLifting && !wantsLifting) {
+      root.innerHTML = `<div class="plan-empty reveal">
+        <p class="plan-empty-line">${escHtml(noLifting.lead)} There is no lifting plan here, and nothing is waiting.</p>
+        <button class="linkbtn linkbtn-plain" type="button" id="planStartLifting">Want to start lifting? Shape a first week</button>
+      </div>`;
+      root.querySelector("#planStartLifting")?.addEventListener("click", () => {
+        wantsLifting = true;
+        showAddDay();
+        draw();
+      });
+      return;
+    }
     if (!model.length) {
       // The welcome's first week is being composed right now: show it coming together
       // rather than offering to compose a second one beside it (first-week-client.ts).
       const firstWeek = (globalThis as { CairnFirstWeek?: FirstWeekApi }).CairnFirstWeek;
       root.innerHTML = `<div class="plan-empty reveal">
         ${firstWeek?.building() ? firstWeek.slotHtml() : composeWeekEntryHtml(false)}
-        <p class="plan-empty-line plan-empty-alt">Or build the days yourself below — or just start training and log as you go.</p>
-        <button class="draftbtn plan-empty-start" type="button" id="planEmptyStart">Start training anyway →</button>
+        ${noLifting ? "" : `<p class="plan-empty-line plan-empty-alt">Or build the days yourself below — or just start training and log as you go.</p>
+        <button class="draftbtn plan-empty-start" type="button" id="planEmptyStart">Start training anyway →</button>`}
       </div>`;
       wireComposeWeek(root);
       root.querySelector("#planEmptyStart")?.addEventListener("click", () => {

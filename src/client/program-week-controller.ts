@@ -19,7 +19,11 @@
       const target = slot();
       if (!target) return;
       painted = true;
-      target.innerHTML = CairnProgramWeek.bodyHtml(CairnProgramWeekModel.programWeekModel(data));
+      const view = CairnProgramWeekModel.programWeekModel(data);
+      target.innerHTML = CairnProgramWeek.bodyHtml(view);
+      // The editor is a lifting editor: with no lifting here, the section does not offer it.
+      if (view?.no_lifting) host.querySelector<HTMLElement>(".pahead-edit")?.remove();
+      if (view && typeof trainNavSetLifting === "function") trainNavSetLifting(data);
       // An undated day opened in place lists its movements; each name opens its exercise detail.
       if (typeof wireGuides === "function") {
         try {
