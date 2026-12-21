@@ -8207,7 +8207,8 @@ meal cards, one idea, the log composer, the weeks' intake read — and the food 
 it; the dispatcher routes the `intake` leaf here, never through Train's bundle), Train (`bundle-08-train`: every Train view and
 the plan editor; depends on the day view, the journey reads and body metrics), Horizon
 (`bundle-09-horizon`, with the shared time objects; depends on the glance and the journey reads, not
-on Train), Ask (`bundle-10-ask`: the thread, the ripple card, Changes), Settings (`bundle-11-settings`,
+on Train), Ask (`bundle-10-ask`: the thread, the ripple card; depends on Fuel), Changes (`bundle-26-changes`), the change receipt both print
+(`bundle-27-change-receipt`), Settings (`bundle-11-settings`,
 depends on the AI sign-in panel `bundle-17-agent-login`), the first-run welcome (`bundle-15-welcome`),
 a day's glance (`bundle-18-glance`: the chip and row Today's strip draws), its view (`bundle-19-day-view`)
 and its page and peek (`bundle-12-calendar`), the journey reads (`bundle-20-journey`) and body metrics

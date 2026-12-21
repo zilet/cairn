@@ -155,7 +155,10 @@
       delegate("click", {
         "adjust-today": () => {
           const ctx = getCtx();
-          if (ctx) void withBundle("session-ideate", () => CairnTodayAdjustSheet.openAdjustSheet(ctx));
+          if (!ctx) return;
+          void Promise.resolve(withBundle("session-ideate", () => CairnTodayAdjustSheet.openAdjustSheet(ctx))).catch(() =>
+            toast("Couldn't open that — check your connection")
+          );
         },
       });
       return () => {};

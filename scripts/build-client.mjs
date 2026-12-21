@@ -349,6 +349,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/plan-editor-client.ts", output: "public/js/plan-editor-client.js" },
   { source: "src/client/plan-editor-form-client.ts", output: "public/js/plan-editor-form-client.js" },
   { source: "src/client/plan-head-client.ts", output: "public/js/plan-head-client.js" },
+  { source: "src/client/plan-exercise-names-client.ts", output: "public/js/plan-exercise-names-client.js" },
   { source: "src/client/plan-editor-controller.ts", output: "public/js/plan-editor-controller.js" },
   { source: "src/client/chat-screen.ts", output: "public/js/09-plan-chat.js" },
   { source: "src/client/meal-fuel-context-client.ts", output: "public/js/meal-fuel-context-client.js" },
@@ -911,6 +912,7 @@ export const BUNDLES = [
       "public/js/05-progress.js",
       "public/js/plan-editor-client.js",
       "public/js/plan-editor-form-client.js",
+      "public/js/plan-exercise-names-client.js",
       "public/js/plan-editor-controller.js",
     ],
   },
@@ -1004,23 +1006,16 @@ export const BUNDLES = [
     output: "public/js/bundle-10-ask.js",
     label: "Ask (chat thread + what-if ripple card)",
     // LAZY: the Ask thread. The food composer and the chat primitives it shares
-    // with Fuel ride the fuel bundle, which Ask depends on.
+    // with Fuel ride the fuel bundle, which Ask depends on; the
+    // receipt a reply prints is its own small bundle, shared with Changes.
     lazy: "ask",
-    views: ["chat", "plan:coach"],
+    views: ["chat"],
     inputs: [
       // The reply renderer: only the thread reads markdown.
       "public/js/markdown-client.js",
       "public/js/capture-macros-client.js",
       "public/js/chat-client.js",
       "public/js/chat-capture-chips-client.js",
-      // Ask → Changes (the calm asks + the history-first feed with Undo, and the
-      // screen itself: renderCoach, dispatched through lazy("ask")/withLatestRender).
-      "public/js/change-receipt-client.js",
-      "public/js/changes-feed-client.js",
-      "public/js/changes-feed-controller.js",
-      "public/js/ask-card-client.js",
-      "public/js/ask-card-controller.js",
-      "public/js/coach-changes-screen.js",
       "public/js/chat-composer-controller.js",
       "public/js/chat-speaker-client.js",
       "public/js/chat-receipt-actions-client.js",
@@ -1255,6 +1250,31 @@ export const BUNDLES = [
       "public/js/health-arrival-client.js",
       "public/js/you-followup-client.js",
     ],
+  },
+  {
+    output: "public/js/bundle-26-changes.js",
+    label: "Ask → Changes (the calm asks, the history-first feed with Undo, the screen)",
+    // LAZY: its own bundle so a cold open of Changes does not carry the chat thread and
+    // the food composer. renderCoach is dispatched through lazy("changes")/withLatestRender.
+    // Ask's what-if card asks for it when a handed-over change prints its feed row.
+    lazy: "changes",
+    views: ["plan:coach"],
+    inputs: [
+      "public/js/changes-feed-client.js",
+      "public/js/changes-feed-controller.js",
+      "public/js/ask-card-client.js",
+      "public/js/ask-card-controller.js",
+      "public/js/coach-changes-screen.js",
+    ],
+  },
+  {
+    output: "public/js/bundle-27-change-receipt.js",
+    label: "The change receipt (Ask's replies and the Changes feed)",
+    // LAZY: only a dependency of Ask and Changes, so neither carries the other to draw it.
+    lazy: "change-receipt",
+    views: [],
+    routeless: true,
+    inputs: ["public/js/change-receipt-client.js"],
   },
 ];
 

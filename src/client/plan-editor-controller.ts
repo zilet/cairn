@@ -262,33 +262,6 @@ function loadPlanRedraw(token: number, pending?: Promise<unknown>): void {
     .catch(() => {});
 }
 
-// Autocomplete for the plan editor's free-text exercise field — a <datalist> fed
-// from the exercise catalog. Free text still works (a genuinely new exercise is
-// legitimate); this just makes an existing one easy to find without retyping.
-function loadExerciseNameOptions(token: number): void {
-  void cachedApi("/exercises", {
-    key: "exercises:names",
-    onUpgrade: (data, { changed }) => {
-      if (!changed || token !== pollToken || state.tab !== "plan") return;
-      paintExerciseNameOptions(data);
-    },
-  })
-    .then((data) => {
-      if (token !== pollToken || state.tab !== "plan") return;
-      paintExerciseNameOptions(data);
-    })
-    .catch(() => {});
-}
-
-function paintExerciseNameOptions(rows: unknown): void {
-  const list = $("#exerciseNames");
-  if (!list) return;
-  const names = (Array.isArray(rows) ? rows : [])
-    .map((row) => (row && typeof row === "object" ? String((row as { name?: unknown }).name || "") : ""))
-    .filter(Boolean);
-  list.innerHTML = names.map((name) => `<option value="${escAttr(name)}">`).join("");
-}
-
 function planEditorRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
@@ -397,6 +370,7 @@ async function paintPlanEditor(reuseHeads?: PlanHeadReads): Promise<void> {
   const peek = peekCached<PlanEditorControllerApiDay[]>("plan");
   if (!peek) view.innerHTML = segSkeleton("plan", PROGRESS_SEG, 3);
   const heads: PlanHeadReads = reuseHeads ?? CairnPlanHead.headReads();
+  const paintExerciseNames = CairnPlanExerciseNames.load(token);
   const revalidate = cachedApi("/plan", {
     key: "plan",
     onUpgrade: (_data, { changed }) => {
@@ -439,7 +413,7 @@ async function paintPlanEditor(reuseHeads?: PlanHeadReads): Promise<void> {
   wireSeg(PROGRESS_LINK_HANDLERS);
   CairnPlanHead.loadRecoveryBanner(token, heads.recovery);
   loadPlanUpcomingNote(token, "#planUpcomingSlot", heads.upcoming);
-  loadExerciseNameOptions(token);
+  paintExerciseNames();
 
   view.querySelector<HTMLAnchorElement>("[data-plan-cal-subscribe]")?.addEventListener("click", (event) => {
     event.preventDefault();

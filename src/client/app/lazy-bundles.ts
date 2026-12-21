@@ -58,6 +58,10 @@ type CairnLazyBundleName = ClientLazyBundleName;
     "exercise-detail": "/js/bundle-24-exercise-detail.js",
     // The new-result card (Today, Records) and the You landing's follow-up cards.
     "health-arrival": "/js/bundle-25-health-arrival.js",
+    // Ask → Changes: the asks and the feed with Undo.
+    "changes": "/js/bundle-26-changes.js",
+    // The receipt a change prints, in a reply and in the feed.
+    "change-receipt": "/js/bundle-27-change-receipt.js",
   };
 
   // A lazy bundle's OWN stylesheet (scripts/build-styles.mjs LAZY_STYLE_SHEETS): the last
@@ -87,8 +91,8 @@ type CairnLazyBundleName = ClientLazyBundleName;
     "me-health": ["body"],
     "train": ["day-view", "journey", "body"],
     "horizon": ["glance", "journey"],
-    // Ask's chat composer mounts the food composer.
-    "ask": ["fuel"],
+    // Ask's chat composer mounts the food composer; its replies print change receipts.
+    "ask": ["fuel", "change-receipt"],
     "fuel": [],
     // Settings → Agents "Connect" mounts the agent-login bundle's sign-in panel.
     "settings": ["agent-login"],
@@ -106,11 +110,13 @@ type CairnLazyBundleName = ClientLazyBundleName;
     "session-ideate": [],
     "exercise-detail": [],
     "health-arrival": [],
+    "changes": ["change-receipt"],
+    "change-receipt": [],
   };
 
   // Warm order after first paint: the homes a tap away first, Settings last.
   // Today's own lower half leads: it is the home every open lands on.
-  const PREFETCH_ORDER: readonly CairnLazyBundleName[] = ["today-ahead", "fuel", "session-ideate", "exercise-detail", "train", "ask", "horizon", "calendar", "health-arrival", "me-health", "meals", "settings", "agent-login", "welcome"];
+  const PREFETCH_ORDER: readonly CairnLazyBundleName[] = ["today-ahead", "fuel", "session-ideate", "exercise-detail", "train", "ask", "changes", "horizon", "calendar", "health-arrival", "me-health", "meals", "settings", "agent-login", "welcome"];
 
   const inflight = new Map<CairnLazyBundleName, Promise<void>>();
   const executed = new Set<CairnLazyBundleName>();

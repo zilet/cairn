@@ -240,12 +240,14 @@ test("the UI shell wires guide buttons once, and only a tap loads and opens the 
   assert.match(wiring, /function wireGuides\(/);
   const bundles = [];
   const opened = [];
+  const toasts = [];
   const view = new FakeElement("section");
   const context = {
     decodeURIComponent,
     String,
     view,
     exerciseDetailDeps: (exerciseDetail) => ({ exerciseDetail }),
+    toast: (message) => toasts.push(message),
     withBundle: async (name, fn) => {
       bundles.push(name);
       // The sheet's globals exist only once its bundle has loaded.
@@ -275,6 +277,15 @@ test("the UI shell wires guide buttons once, and only a tap loads and opens the 
     assert.equal(from, tile);
     assert.deepEqual(deps.exerciseDetail, { loaded: true });
   }
+  assert.deepEqual(toasts, []);
+
+  // Offline before the bundle was ever fetched: the tap says so instead of doing nothing.
+  context.withBundle = async () => {
+    throw new Error("failed to load");
+  };
+  guide.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(toasts, ["Couldn't open that exercise — check your connection"]);
 });
 
 test("exercise detail controller hydrates and replaces matching explanations", async () => {

@@ -66,9 +66,11 @@ function exerciseDetailDeps(exerciseDetail: ExerciseDetailControllerDeps["exerci
 // The exercise sheet is the lazy exercise-detail bundle: every guide button and its art
 // tile are wired here, and only a tap loads (and opens) the sheet itself.
 function openExerciseDetail(name: string, tile: Element | null): void {
-  void withBundle("exercise-detail", () =>
-    CairnExerciseDetailController.openExerciseModal(name, tile, exerciseDetailDeps(CairnExerciseDetail))
-  );
+  void Promise.resolve(
+    withBundle("exercise-detail", () =>
+      CairnExerciseDetailController.openExerciseModal(name, tile, exerciseDetailDeps(CairnExerciseDetail))
+    )
+  ).catch(() => toast("Couldn't open that exercise — check your connection"));
 }
 
 function wireGuides(scope?: ParentNode | null): void {
@@ -203,7 +205,7 @@ function uiSegmentsDeps(): UiSegmentsDeps {
     renderPlanEditor: () => withLatestRender("train", () => renderPlanEditor()),
     renderPlanEndurance: () => withLatestRender("horizon", () => renderPlanEndurance()),
     renderMeals: () => renderMeals(),
-    renderCoach: () => withLatestRender("ask", () => renderCoach()),
+    renderCoach: () => withLatestRender("changes", () => renderCoach()),
   };
 }
 

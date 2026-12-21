@@ -129,12 +129,12 @@
     "public/js/bundle-10-ask.js": {
       "lazy": "ask",
       "measured": {
-        "raw": 153529,
-        "brotli": 36190
+        "raw": 129302,
+        "brotli": 30457
       },
       "budget": {
-        "raw": 161792,
-        "brotli": 38912
+        "raw": 136192,
+        "brotli": 32768
       }
     },
     "public/js/bundle-17-agent-login.js": {
@@ -267,6 +267,28 @@
       "budget": {
         "raw": 15360,
         "brotli": 6144
+      }
+    },
+    "public/js/bundle-26-changes.js": {
+      "lazy": "changes",
+      "measured": {
+        "raw": 24410,
+        "brotli": 6962
+      },
+      "budget": {
+        "raw": 26624,
+        "brotli": 9216
+      }
+    },
+    "public/js/bundle-27-change-receipt.js": {
+      "lazy": "change-receipt",
+      "measured": {
+        "raw": 3111,
+        "brotli": 1237
+      },
+      "budget": {
+        "raw": 5120,
+        "brotli": 3072
       }
     },
     "public/styles.css": {

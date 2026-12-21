@@ -220,9 +220,9 @@ test("Train, Horizon, Ask, Settings and the week menu preload their closure and 
     "/app/horizon": HORIZON,
     "/app/horizon/race": HORIZON,
     // Fuel is the lazy fuel bundle's; Ask's chat composer mounts the food composer, so it
-    // depends on fuel.
-    "/app/ask": ["/js/bundle-22-fuel.js", "/js/bundle-10-ask.js", "/css/ask.css"],
-    "/app/ask/changes": ["/js/bundle-22-fuel.js", "/js/bundle-10-ask.js", "/css/ask.css"],
+    // depends on fuel, and on the receipt its replies print; Changes carries only the receipt.
+    "/app/ask": ["/js/bundle-22-fuel.js", "/js/bundle-27-change-receipt.js", "/js/bundle-10-ask.js", "/css/ask.css"],
+    "/app/ask/changes": ["/js/bundle-27-change-receipt.js", "/js/bundle-26-changes.js"],
     // Settings → Agents "Connect" mounts the agent-login bundle's sign-in panel.
     "/app/you/settings/agents": ["/js/bundle-17-agent-login.js", "/js/bundle-11-settings.js", "/css/settings.css"],
     "/app/you/profile": ["/js/bundle-21-body.js", "/js/bundle-05-me-health.js"],

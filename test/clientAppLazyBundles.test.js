@@ -131,6 +131,8 @@ test("every lazy bundle maps to its own precached url", () => {
     "session-ideate": "/js/bundle-23-session-ideate.js",
     "exercise-detail": "/js/bundle-24-exercise-detail.js",
     "health-arrival": "/js/bundle-25-health-arrival.js",
+    changes: "/js/bundle-26-changes.js",
+    "change-receipt": "/js/bundle-27-change-receipt.js",
   });
 });
 
@@ -188,11 +190,12 @@ test("Health loads the body bundle, not all of Train; Horizon the journey reads,
   await pendingHorizon;
   assert.equal(horizon.context.bundleLoaded("train"), false, "Horizon never needed Train");
 
-  // Ask's chat composer mounts the food composer, so Ask brings Fuel's bundle; Fuel alone
+  // Ask's chat composer mounts the food composer and its replies print the change
+  // receipt, so Ask brings both bundles (never the Changes feed); Fuel alone
   // (and Today) never load Ask.
   const ask = loadLoader();
   const pendingAsk = ask.context.ensureBundle("ask");
-  assert.deepEqual(ask.scripts.map((s) => s.src).sort(), ["/js/bundle-10-ask.js", "/js/bundle-22-fuel.js"]);
+  assert.deepEqual(ask.scripts.map((s) => s.src).sort(), ["/js/bundle-10-ask.js", "/js/bundle-22-fuel.js", "/js/bundle-27-change-receipt.js"]);
   for (const s of [...ask.scripts]) s.fire("load");
   await pendingAsk;
   const fuel = loadLoader();
@@ -461,7 +464,9 @@ test("the idle warm-up executes every lazy bundle one at a time, once", async ()
     "journey",
     "body",
     "train",
+    "change-receipt",
     "ask",
+    "changes",
     "horizon",
     "calendar",
     "health-arrival",
@@ -471,7 +476,7 @@ test("the idle warm-up executes every lazy bundle one at a time, once", async ()
     "settings",
     "welcome",
   ]);
-  assert.equal(env.scripts.length, 18, "one tag per bundle");
+  assert.equal(env.scripts.length, 20, "one tag per bundle");
 });
 
 test("the idle warm-up stands down on Save-Data", () => {

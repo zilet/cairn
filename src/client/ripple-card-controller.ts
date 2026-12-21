@@ -175,7 +175,9 @@
     let row = null;
     if (handed.decisionId != null) {
       try {
-        row = CairnRippleCardModel.findChange(await card.deps.api("/brain/changes"), handed.decisionId);
+        // The feed's row is the lazy changes bundle's; without it the framing line stands.
+        const changes = await card.deps.api("/brain/changes");
+        row = await withBundle("changes", () => CairnRippleCardModel.findChange(changes, handed.decisionId));
       } catch {
         row = null;
       }

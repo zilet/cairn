@@ -9,8 +9,8 @@ var MEALS_KEY = "meals:plans";
 var MEALS_SETTINGS_KEY = "meals:settings";
 
 // ---------- Changes (Ask → Changes) ----------
-// renderCoach and its screen live in the lazy ask bundle (coach-changes-screen.ts),
-// entered through the dispatcher's lazy("ask") and the segment deps' withLatestRender.
+// renderCoach and its screen live in the lazy changes bundle (coach-changes-screen.ts),
+// entered through the dispatcher's lazy("changes") and the segment deps' withLatestRender.
 // Its two manual-review controls stay here, beside the meal keys they invalidate.
 function instructionValue(): string {
   const preset = $<HTMLSelectElement>("#presetsel")?.value || "";
