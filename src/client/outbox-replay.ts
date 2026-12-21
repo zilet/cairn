@@ -131,7 +131,9 @@ declare const CairnOutboxReplay: OutboxReplayApi;
       return null;
     const expectedActiveId = Number(request.expected_active_id);
     if (Number.isInteger(expectedActiveId) && expectedActiveId > 0) {
-      if (Number(dailySession.id) !== expectedActiveId) return null;
+      // The composition's id IS the assertion. Its items may have moved since (an added or
+      // removed lift, a reworded note); that never parks the sets logged against it.
+      return Number(dailySession.id) === expectedActiveId ? { date, session, dailySession } : null;
     } else if (response.reused === true) {
       // An open answers with the date's existing session (any source, any items): the
       // athlete asked for "a session today" and has one. It is the truth, not a mismatch.
@@ -174,15 +176,16 @@ declare const CairnOutboxReplay: OutboxReplayApi;
   const OWNER_CONFLICTS = new Set(["daily_session_active_changed", "daily_session_changed", "daily_session_locked"]);
 
   /**
-   * A queued START (never a replace or an assertion) that lost the day to a session begun
+   * A queued START or assertion ("this session is still mine"; never a replace) that lost the day to a session begun
    * elsewhere while this device was offline: the refusal names the owner. Nothing is wrong
    * with the athlete's data and nothing needs their attention — the owner is the day's
-   * session, so the staged copy is dropped and the owner opens (`openSupersededDays`).
+   * session, so the staged copy is dropped and the owner opens (`openSupersededDays`); sets
+   * logged offline are keyed by date and land in it, exactly as they would have online.
    */
   function supersededByOwner(item: OutboxItem, error: unknown): boolean {
     if (item.kind !== "daily_session_prepare" || !(error instanceof CairnApiError) || error.status !== 409) return false;
     const body = item.body && typeof item.body === "object" ? (item.body as Record<string, unknown>) : {};
-    if (body.replace === true || body.expected_active_id != null) return false;
+    if (body.replace === true) return false;
     const refusal = error.body && typeof error.body === "object" ? (error.body as Record<string, unknown>) : {};
     const owner = refusal.owner && typeof refusal.owner === "object" ? (refusal.owner as Record<string, unknown>) : null;
     return OWNER_CONFLICTS.has(String(refusal.code || "")) && Number(owner?.session_id) > 0;

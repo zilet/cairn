@@ -606,7 +606,7 @@ test("a queued start that lost the day to a session begun elsewhere is supersede
   const start = { kind: "daily_session_prepare", body: { date: "2026-06-30", source: "adaptive_plan", replace: false } };
   assert.equal(replay.supersededByOwner(start, refused()), true);
   assert.equal(replay.supersededByOwner({ ...start, body: { ...start.body, replace: true } }, refused()), false, "an explicit replace is the athlete's to review");
-  assert.equal(replay.supersededByOwner({ ...start, body: { date: "2026-06-30", expected_active_id: 1 } }, refused()), false, "an assertion is not a start");
+  assert.equal(replay.supersededByOwner({ ...start, body: { date: "2026-06-30", expected_active_id: 1 } }, refused()), true, "an assertion the day has moved past opens the owner too, as it does online: its sets are never parked");
   assert.equal(replay.supersededByOwner(start, refused("daily_session_preview_stale")), false, "a stale preview still needs the athlete");
   assert.equal(replay.supersededByOwner(start, refused("daily_session_active_changed", 500)), false);
   assert.equal(replay.supersededByOwner({ kind: "set", body: {} }, refused()), false);

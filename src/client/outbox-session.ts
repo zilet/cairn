@@ -66,8 +66,8 @@ declare const CairnOutboxSession: OutboxSessionApi;
   function clearMatchingStagedCachePair(date: string, prepareId: string): boolean {
     const pair = stagedCachePair(date);
     if (!pair || pair.prepareId !== prepareId || typeof swrInvalidate !== "function") return false;
-    swrInvalidate(`today:session:${date}`);
-    swrInvalidate(`today:daily-session:${date}`);
+    swrInvalidate(`today:session:${date}`, true);
+    swrInvalidate(`today:daily-session:${date}`, true);
     outboxBlockedStagedDates.add(date);
     return true;
   }
@@ -107,6 +107,27 @@ declare const CairnOutboxSession: OutboxSessionApi;
       return { status: "blocked", id: prerequisite.id, reason: "attention" };
     }
     return { status: "ready", id: prerequisite.id };
+  }
+
+  /**
+   * Where a SET goes when the ordinary prerequisite is not clear. The queue is this
+   * device's own, whichever tab or earlier page load wrote the prepare, and a set is keyed
+   * by its date, so it is never refused: it waits its turn behind the date's prepare (its
+   * order and its idempotency key kept, nothing sent directly). A prepare that needs the
+   * athlete's attention holds it, visible in the review sheet. No prepare left at all means
+   * the date's session on the server is the only one there is, so the set just goes to it.
+   */
+  function setPrerequisite(date: string): ReturnType<typeof outboxSessionPrerequisite> {
+    const prerequisite = outboxSessionPrerequisite(date);
+    if (prerequisite.status !== "blocked") return prerequisite;
+    const prepares = outbox()
+      .list()
+      .filter((item) => item.kind === "daily_session_prepare" && item.session_date === date)
+      .reverse();
+    const behind = prepares.find((item) => item.state !== "needs_attention") || prepares[0];
+    if (behind) return { status: "ready", id: behind.id };
+    outboxResolveSessionPrerequisite(date);
+    return { status: "none", id: null };
   }
 
   function outboxResolveSessionPrerequisite(date: string): void {
@@ -196,7 +217,7 @@ declare const CairnOutboxSession: OutboxSessionApi;
         prerequisiteId: prerequisite.id,
         groupId,
       });
-      const prerequisite = outboxSessionPrerequisite(date);
+      const prerequisite = input.kind === "set" ? setPrerequisite(date) : outboxSessionPrerequisite(date);
       if (prerequisite.status === "blocked") return blocked(prerequisite);
       const groupAlreadyQueued = box.list().some((item) => item.group_id === groupId);
       const deliver = prerequisite.status !== "ready" && !groupAlreadyQueued;

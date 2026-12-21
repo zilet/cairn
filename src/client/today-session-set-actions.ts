@@ -37,9 +37,10 @@ type TodaySessionSetActionsApi = {
   // replayed the entrance stagger, and refetched the world).
   async function deleteSet(button: HTMLElement, deps: ClientTodaySessionControllerDeps): Promise<void> {
     const id = button.dataset.del;
-    if (!id || button.dataset.deleting) return;
+    if (button.dataset.deleting) return;
     const chip = button.closest<HTMLElement>(".chip");
     const card = button.closest<HTMLElement>(".ex");
+    if (!id) return void (chip?.dataset.queued && withdrawSet(chip.dataset.mutationId || "", deps));
     if (!chip || !card) {
       // Unexpected structure — fall back to the safe, correct full refresh.
       try {
@@ -76,6 +77,22 @@ type TodaySessionSetActionsApi = {
       refreshFinishStat(deps);
       deps.toast("Couldn't remove that — try again.");
     }
+  }
+
+  // Undo / × on a set still waiting in this device's outbox: it never reached the server,
+  // so taking it back is taking it out of the queue.
+  async function withdrawSet(id: string, deps: ClientTodaySessionControllerDeps): Promise<void> {
+    const box = (globalThis as { CairnOutbox?: { withdraw?(id: string): Promise<boolean> } }).CairnOutbox;
+    if (!id || !(await box?.withdraw?.(id))) {
+      deps.toast("That set is syncing right now — you can remove it once it lands.");
+      return;
+    }
+    const chip = deps.root.querySelector<HTMLElement>(`.chip[data-mutation-id="${id}"]`);
+    const card = chip?.closest<HTMLElement>(".ex");
+    chip?.remove();
+    if (card) bumpProgress(card);
+    refreshFinishStat(deps);
+    if (typeof CairnTodaySessionRepeat !== "undefined") CairnTodaySessionRepeat.clearSetUndo(deps.root);
   }
 
   function bumpProgress(card: HTMLElement): void {
@@ -194,8 +211,8 @@ type TodaySessionSetActionsApi = {
     if (mutationId) stampChipMutationId(chip, mutationId);
     chip.classList.add("chip-in");
     loggedWrap.appendChild(chip);
-    // × is hidden while pending (CSS on .chip[data-pending="1"]); deleteSet also
-    // bails on the empty id so a stray tap cannot DELETE a row that doesn't exist.
+    // × is hidden while the write is on the wire; one waiting in the outbox
+    // (data-queued) keeps it, and withdrawSet takes the set back out of the queue.
     wireDeletes(deps);
     bumpProgress(card);
     const skipNode = card.querySelector<HTMLElement>(".ex-skip");
@@ -257,7 +274,8 @@ type TodaySessionSetActionsApi = {
       const pendingCount = card.querySelectorAll("[data-pending]").length;
       if (pendingCount >= items.filter((candidate) => cardOf(candidate) === card).length) continue;
       const mutationId = item.id == null ? "" : String(item.id);
-      appendPendingChip(card, ledger.bodyOf(item.body), deps, mutationId || undefined);
+      const drawn = appendPendingChip(card, ledger.bodyOf(item.body), deps, mutationId || undefined);
+      if (drawn && item.state !== "sending") drawn.chip.dataset.queued = "1";
     }
     refreshFinishStat(deps, { repaint: false });
   }
@@ -429,7 +447,10 @@ type TodaySessionSetActionsApi = {
           body: JSON.stringify(payload.body),
         });
       });
-      if (mutation.status === "queued") stampPendingMutationId(pending, mutation.item?.id, deps);
+      if (mutation.status === "queued") {
+        stampPendingMutationId(pending, mutation.item?.id, deps);
+        if (pending) livePendingChip(pending, deps).dataset.queued = "1";
+      }
       if (typeof clearTimeout === "function") clearTimeout(rearmTimer);
       rearmLog();
       if (mutation.status !== "sent") {
@@ -448,15 +469,13 @@ type TodaySessionSetActionsApi = {
           // reads server truth, which does not know about a set that is still in
           // the outbox — it would wipe the pending chip. The Finish block appears
           // on the next natural render, once the queue has drained.
-          deps.toast(mutation.item?.depends_on
+          if (typeof CairnTodaySessionRepeat !== "undefined") {
+            CairnTodaySessionRepeat.showSetUndo(card, { id: mutation.item?.id }, deps, (id) => void withdrawSet(id, deps));
+          }
+          const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+          deps.toast(mutation.item?.depends_on && !offline
             ? "Set saved — reconciling this session"
             : "Set saved — will sync when you're back online");
-        } else if (mutation.status === "blocked") {
-          deps.toast(
-            mutation.reason === "other_tab"
-              ? "This session is being prepared in another tab or view — refresh before logging more sets."
-              : "This saved session needs attention before more sets can be logged.",
-          );
         } else if (mutation.status === "storage_error") {
           deps.toast("Couldn’t save that set on this device — free storage and try again.");
         } else {

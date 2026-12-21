@@ -1431,14 +1431,15 @@ test("the shared mutation lock observes a concurrently staged prepare and never 
   const [prepare, mutation] = await Promise.all([preparePromise, mutationPromise]);
 
   assert.ok(prepare);
-  assert.equal(mutation.status, "blocked");
-  assert.equal(mutation.reason, "other_tab");
+  // Never refused, never sent past the other tab's prepare: queued behind it.
+  assert.equal(mutation.status, "queued");
   assert.equal(directCalls, 0);
   const stored = JSON.parse(sharedStorage.get("cairn.outbox.v1"));
   assert.deepEqual(
     stored.map((item) => item.kind),
-    ["daily_session_prepare"]
+    ["daily_session_prepare", "set"]
   );
+  assert.equal(stored[1].depends_on, prepare.id);
   assert.equal(stored[0].session_date, date);
   assert.equal(
     stored.some((item) => item.kind === "set" && !item.depends_on),

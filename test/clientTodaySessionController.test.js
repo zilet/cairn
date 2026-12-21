@@ -902,26 +902,9 @@ test("a reloaded staged session queues its new set behind reconciliation before 
   assert.equal(harness.stops.length, 0, "a queued write keeps the rest — the set is durably held");
 });
 
-test("cross-tab prepare barriers prevent direct set and finish POSTs in every shared queue state", async () => {
+test("cross-tab prepare barriers prevent a direct finish POST in every shared queue state", async () => {
   for (const state of ["pending", "prepared", "needs_attention"]) {
     const prerequisite = () => ({ status: "blocked", id: `prepare-${state}`, reason: "other_tab" });
-    const setHarness = loadController({
-      apiImpl: async () => { throw new Error("direct set POST must stay blocked"); },
-      contextOverrides: { outboxSessionPrerequisite: prerequisite },
-    });
-    const { row, button } = addLoggingCard(setHarness.rootEl);
-    setHarness.controller.wireLogRow(row, setHarness.deps);
-    button.click();
-    await flushAsync();
-
-    assert.deepEqual(setHarness.requests, [], `${state} set barrier made no direct request`);
-    assert.deepEqual(setHarness.outbox, []);
-    assert.deepEqual(setHarness.toasts.map((toast) => toast.message), [
-      "This session is being prepared in another tab or view — refresh before logging more sets.",
-    ]);
-    assert.equal(setHarness.starts.length, 1);
-    assert.equal(setHarness.stops.length, 1, "a blocked write stops the optimistic rest");
-
     const finishHarness = loadController({
       apiImpl: async () => { throw new Error("direct finish POST must stay blocked"); },
       contextOverrides: { outboxSessionPrerequisite: prerequisite },

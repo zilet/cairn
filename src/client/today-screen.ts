@@ -1098,8 +1098,8 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
     // only this date's staged pair and latch the mounted surface until a fresh
     // server reconciliation succeeds.
     outboxBlockSessionPrerequisite(targetDate);
-    swrInvalidate(`today:session:${targetDate}`);
-    swrInvalidate(`today:daily-session:${targetDate}`);
+    swrInvalidate(`today:session:${targetDate}`, true);
+    swrInvalidate(`today:daily-session:${targetDate}`, true);
   }
   if (todaySessionSuggestController.meaningfulLegacySession(cachedSession, explicitReplacement)) {
     // An open log with sets and no composition is adopted by the plain prepare; offline it opens as saved.

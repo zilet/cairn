@@ -91,6 +91,19 @@
     return true;
   }
 
+  // Undo of a log still waiting here. One already on the wire may have landed, so it is
+  // never pulled from under its own request: false, and the caller says so.
+  async function withdrawOutboxItem(id: string): Promise<boolean> {
+    const removed = await withOutboxRuntimeLock(() => {
+      const box = outbox();
+      const item = box.list().find((candidate) => candidate.id === id);
+      const onTheWire = item?.state === "sending" && Number(item.in_flight_until) > Date.now();
+      return !!item && !onTheWire && box.remove(id);
+    });
+    renderOutboxBar();
+    return removed;
+  }
+
   async function flushOutbox(): Promise<void> {
     const box = outbox();
     if (outboxFlushing) {
@@ -227,6 +240,7 @@
     closeReview: () => CairnOutboxUi.closeReview(),
     retry: retryOutboxItem,
     discard: discardOutboxItem,
+    withdraw: withdrawOutboxItem,
     itemSummary: (item: OutboxItem) => CairnOutboxUi.itemSummary(item),
     sessionGroupId: outboxSessionGroupId,
     runSessionMutation,

@@ -1067,7 +1067,7 @@ declare global {
     cachedApi(path: string, options?: CachedApiOptions<unknown>): Promise<unknown>;
     peekCached<T = unknown>(key: string, freshFor?: number): SwrPeek<T> | null;
     markRefreshing(on: unknown): void;
-    swrInvalidate(keyOrPrefix: string): void;
+    swrInvalidate(keyOrPrefix: string, force?: boolean): void;
     runOp(kind: string, body: Record<string, unknown>, options?: ClientAgentOpHandlers): Promise<unknown>;
     toast(message: string): void;
     pollToken(): number;
@@ -1103,7 +1103,7 @@ declare global {
     api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
     cachedApi(path: string, options?: CachedApiOptions<unknown>): Promise<unknown>;
     peekCached<T = unknown>(key: string, freshFor?: number): SwrPeek<T> | null;
-    swrInvalidate(keyOrPrefix: string): void;
+    swrInvalidate(keyOrPrefix: string, force?: boolean): void;
     toast(message: string): void;
     btnBusy(btn: Element | null | undefined, label?: unknown, options?: { ghost?: boolean }): () => void;
     downloadFile(href: string): void;
@@ -1120,7 +1120,7 @@ declare global {
     document: Document;
     state: Pick<ClientAppState, "healthStandingRef" | "standSeg" | "pendingHealthScroll" | "meSeg">;
     api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
-    swrInvalidate(keyOrPrefix: string): void;
+    swrInvalidate(keyOrPrefix: string, force?: boolean): void;
     toast(message: string): void;
     activateTab(tab: string): unknown;
     pollToken(): number;
@@ -1509,6 +1509,8 @@ declare global {
     itemSummary(item: ClientOutboxItem): string;
     retry(id: string): Promise<boolean>;
     discard(id: string): Promise<boolean>;
+    /** Take back a log still waiting in the queue; false when it is already on the wire (or gone). */
+    withdraw(id: string): Promise<boolean>;
     sessionDependency(date: string): string | null;
     sessionGroupId(
       date: string,
@@ -1701,7 +1703,7 @@ declare global {
     options: OptimisticMutationOptions<T, R>
   ): Promise<R | undefined>;
   declare function markRefreshing(on: unknown): void;
-  declare function swrInvalidate(keyOrPrefix: string): void;
+  declare function swrInvalidate(keyOrPrefix: string, force?: boolean): void;
   declare function swrClearAll(): void;
   declare function swrSweep(): void;
   declare function settledWithin(reads: Promise<unknown>[], ms: number): Promise<void>;
