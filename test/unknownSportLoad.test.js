@@ -47,7 +47,7 @@ test("the load family guesses from the type key, Garmin _v2 suffixes stripped", 
   assert.equal(activityLoadFamily("ride").family, "ride");
   assert.equal(activityLoadFamily("hike").family, "walk");
   assert.equal(activityLoadFamily("run").family, "run");
-  for (const unknown of ["fishing_v2", "bouldering", "indoor_climbing", "yoga", "some_future_sport_v3"]) {
+  for (const unknown of ["fishing_v2", "yoga", "some_future_sport_v3"]) {
     const read = activityLoadFamily(unknown);
     assert.equal(read.family, "whole_body", unknown);
     assert.equal(read.known, false, unknown);
@@ -101,7 +101,7 @@ test("only empty input and a strength activity match no modality", () => {
   assert.equal(matchEnduranceModality("strength_training", "Garmin strength"), null);
   assert.equal(matchEnduranceModality("other", "weights at the gym"), null, "a generic row that names lifting");
   assert.equal(matchEnduranceModality("fishing_v2", "").label, "activity");
-  assert.equal(matchEnduranceModality("bouldering", "").label, "activity");
+  assert.equal(matchEnduranceModality("yoga", "").label, "activity");
   assert.equal(matchEnduranceModality("kayaking", "").label, "paddle");
   assert.equal(matchEnduranceModality("row", "").label, "row");
   assert.equal(matchEnduranceModality("other", "rowing machine").label, "row", "the row regex reads rowing");
@@ -124,10 +124,10 @@ for (const type of ["kayaking_v2", "stand_up_paddleboarding_v2"]) {
   });
 }
 
-test("fishing (180 min) and bouldering (60 min) are a light whole-body read, never nothing", () => {
+test("fishing (180 min) and yoga (60 min) are a light whole-body read, never nothing", () => {
   addRow({ type: "fishing_v2", minutes: 180 });
-  addRow({ type: "bouldering", minutes: 60 });
-  for (const type of ["fishing_v2", "bouldering"]) {
+  addRow({ type: "yoga", minutes: 60 });
+  for (const type of ["fishing_v2", "yoga"]) {
     const [impact] = impactsOf(type);
     assert.ok(impact, `${type} is an impact`);
     assert.equal(impact.family, "whole_body");

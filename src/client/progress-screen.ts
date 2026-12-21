@@ -361,11 +361,15 @@ function paintCalendarBody(data: ProgressRecord) {
   // constitution rules out — §2/§6C of VISION.md. The deterministic streak value
   // still exists in getWeeklyStats for agent context; it just isn't surfaced here.)
   const windowSessions = cells.filter((c) => c.lifted).length;
+  // Nothing lifted but days with activity: speak of the active days, never "no sessions".
+  const activityOnly = !windowSessions && activeDays > 0;
   const hero = progressHero("Calendar", [], {
     line: monthSessions
       ? `${progressCountWord(monthSessions, true)} session${monthSessions === 1 ? "" : "s"} this month.`
-      : `${progressCountWord(windowSessions, true)} session${windowSessions === 1 ? "" : "s"} in twelve weeks.`,
-    fact: `${activeDays} active day${activeDays === 1 ? "" : "s"} · 12 weeks`,
+      : activityOnly
+        ? `${progressCountWord(activeDays, true)} active day${activeDays === 1 ? "" : "s"} in twelve weeks.`
+        : `${progressCountWord(windowSessions, true)} session${windowSessions === 1 ? "" : "s"} in twelve weeks.`,
+    fact: activityOnly ? "" : `${activeDays} active day${activeDays === 1 ? "" : "s"} · 12 weeks`,
   });
   const months = [...new Set(cells.map((c) => CairnProgressData.string(c.date).slice(0, 7)))].filter(Boolean).reverse();
   const grids = months.map((mo, i) => calMonthHtml(mo, byDate, todayIso, i + 1)).join("");

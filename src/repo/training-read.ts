@@ -27,7 +27,13 @@ import {
   normalizedExerciseKey,
   resolveExerciseName,
 } from "./exercise-canon.js";
-import { CARDIO_GRADE, HARD_EFFORT, lengthNeedsEffortFamily, sawSessionEffort } from "./heavy-load.js";
+import {
+  CARDIO_GRADE,
+  HARD_EFFORT,
+  lengthNeedsEffortFamily,
+  neverHardOnLengthFamily,
+  sawSessionEffort,
+} from "./heavy-load.js";
 import { registeredHybridForwardProjection } from "./hybrid-forward-projection.js";
 import { activeRecoveryWeekLedger } from "./recovery-week-ledger.js";
 import { recoveryCycleAt } from "./recovery-cycles.js";
@@ -702,6 +708,9 @@ export function cardioEffort(
     if (trainingEffect >= 3 || /\btempo\b/.test(label)) return "moderate";
   }
   if (lengthOnly) return walkBarsOnly;
+  // Climbing: an ordinary session is moderate, and its length alone never makes it hard.
+  if (neverHardOnLengthFamily(family))
+    return dur != null && dur >= CARDIO_GRADE.moderateMin ? "moderate" : "easy";
   // A run is hard on its length only when it is clearly past HIS ordinary run
   // (runLengthBars: never easier than the fixed bar, his long-run day kept long).
   if (
@@ -940,7 +949,7 @@ function hardCardioDayCore(
       continue;
     }
     const family = activityLoadFamily(r.type, r.raw_text).family;
-    if (family === "whole_body") continue;
+    if (neverHardOnLengthFamily(family)) continue;
     const sessionEffort = sawSessionEffort({
       aerobicTe: r.aerobic_te,
       zones45Sec: z4,

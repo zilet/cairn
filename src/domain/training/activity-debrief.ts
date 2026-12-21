@@ -15,7 +15,7 @@ import {
   loadWords,
   weightWords,
 } from "../../repo/display-words.js";
-import { canonicalEnduranceSport } from "../../repo/endurance-sports.js";
+import { canonicalEnduranceSport, walkOrHikeWord } from "../../repo/endurance-sports.js";
 import { flexibleTrainingAgenda } from "../../repo/flexible-training-agenda.js";
 import { recentCardioRead, type RecentCardioRow } from "../../repo/recent-cardio.js";
 import { getSessionByDate, sessionHighlights } from "../../repo/sessions.js";
@@ -137,7 +137,9 @@ function buildRunDebrief(
   if (!row) return null;
 
   const sport = canonicalEnduranceSport(row.type).key;
-  const title = row.title || (sport === "run" ? "Run" : row.type);
+  const named = sport === "run" ? "Run" : (walkOrHikeWord(row.type, row.title) ?? row.type);
+  const said = row.title || named;
+  const title = said.charAt(0).toUpperCase() + said.slice(1);
   const distance = row.distance_km != null && row.distance_km > 0 ? distanceWords(row.distance_km, units.distance) : row.distance;
   const duration_min = row.duration_min != null && row.duration_min > 0 ? Math.round(row.duration_min) : null;
   const avg_hr = row.avg_hr != null && row.avg_hr > 0 ? Math.round(row.avg_hr) : null;

@@ -34,10 +34,15 @@ import { withoutShadowActivities } from "../../repo/activity-shadow.js";
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
 import { dayPlanningSignalState } from "../../repo/day-read.js";
 import { listActiveDirectives } from "../../repo/directives-read.js";
-import { activitySportWhere, RUN_SPORT_PATTERNS } from "../../repo/endurance-sports.js";
+import {
+  activityLoadFamily,
+  activitySportWhere,
+  type LoadFamily,
+  RUN_SPORT_PATTERNS,
+} from "../../repo/endurance-sports.js";
 import { goalPace } from "../../repo/goal-pace.js";
 import { GOAL_PACE_WINDOW_DAYS, weightTrendRead } from "../../repo/weight-trend.js";
-import { getMarkerHistory } from "../../repo/health.js";
+import { getMarkerHistory, isHomeReadingFinding } from "../../repo/health.js";
 import { completedIntakeRange } from "../../repo/intake-window.js";
 import { readingAgeDays, readingPastValidity } from "../../repo/marker-validity.js";
 import { raceBuild, type RaceWeekKind } from "../../repo/race-build.js";
@@ -106,6 +111,7 @@ export const TODAY_STONE_WORDS = {
     taper: "tapering",
     race: "race week",
     running: "running",
+    moving: "moving",
   },
   fuel: { refuel: "refuel", fueled: "fueled", in_progress: "in progress", steady: "steady" },
   recovery: {
@@ -148,6 +154,7 @@ export const TODAY_STONE_SHORT: Readonly<Record<string, string>> = {
   tapering: "taper",
   "race week": "race",
   running: "running",
+  moving: "moving",
   refuel: "refuel",
   fueled: "fueled",
   "in progress": "ongoing",
@@ -174,6 +181,7 @@ export const TODAY_STONE_LINES = {
     race: ["Race week. Keep it light and trust the build.", "It's race week; the work is already done."],
   } satisfies Record<RaceWeekKind, readonly string[]>,
   running: ["Recent runs are on record.", "You've been running lately."],
+  moving: ["Recent time out moving is on record.", "You've been out and moving lately."],
   fuel_complete: ["Today reads as a full day of eating.", "Today's meals cover the whole day."],
   fuel_settled: [
     "Your intake and weight trend agree on your energy balance.",
@@ -194,6 +202,11 @@ export const TODAY_STONE_LINES = {
     "Something in your labs is worth a look when it suits you.",
   ],
   heart_steady: ["Nothing new stands out in your labs.", "Your labs raise nothing new right now."],
+  heart_look_readings: [
+    "A finding from your readings is waiting on Stand when you want it.",
+    "Something in your readings is worth a look when it suits you.",
+  ],
+  heart_steady_readings: ["Nothing new stands out in your readings.", "Your readings raise nothing new right now."],
 } as const;
 
 // Which evidence speaks for which stone. Recovery takes its whole dimension; the
@@ -220,8 +233,11 @@ const RECOVERY_HEALTH_FIELDS = new Set(["illness", "active_health_constraint"]);
 export const BODY_STONE_MAX_AGE_DAYS = 14;
 // Under this weekly drift (lb) the weight is holding.
 const BODY_HOLDING_LB_WK = 0.25;
-// How far back a logged run keeps Endurance from reading quiet when no race is set.
+// How far back logged endurance work keeps Endurance from reading quiet when no race is set.
 const RECENT_RUN_DAYS = 14;
+// The load families that are time spent moving for Endurance. Climbing and unplaced
+// activity are not, and a lift is a Cairn session.
+const MOVING_FAMILIES = new Set<LoadFamily>(["ride", "swim", "row", "walk", "ski", "paddle", "snow", "court", "combat"]);
 
 type Evidence = ResolvedSignalEvidence;
 
@@ -299,7 +315,10 @@ function strengthStone(state: UnifiedSignalState | null, ctx: Voiced): TodaySton
     ...freshEvidence(state, "health_constraints", (item) => STRENGTH_HEALTH_FIELDS.has(item.field)),
   ];
   const lead = strongest(items);
-  if (lead && isBrake(lead)) {
+  // With no lifting plan there is no session for a training-load brake to speak about;
+  // an injury or symptom still shows.
+  const speaks = line.state !== "none" || (lead != null && STRENGTH_HEALTH_FIELDS.has(lead.field));
+  if (lead && isBrake(lead) && speaks) {
     const key = lead.field === "active_injury" ? SIGNAL_VOICE_KEYS.injury : SIGNAL_VOICE_KEYS.protect;
     return stone("strength", W.gently, "watch", voiceLine(lead, ctx, key) ?? text);
   }
@@ -332,6 +351,14 @@ function recentRunCount(date: string): number {
   return withoutShadowActivities(rows).length;
 }
 
+function hasRecentMoving(date: string): boolean {
+  const since = addDaysISO(date, -RECENT_RUN_DAYS) ?? date;
+  const rows = db
+    .prepare(`SELECT type, raw_text FROM activities WHERE date <= ? AND date > ?`)
+    .all(date, since) as any[];
+  return rows.some((row) => MOVING_FAMILIES.has(activityLoadFamily(row.type, row.raw_text).family));
+}
+
 function enduranceStone(state: UnifiedSignalState | null, ctx: Voiced): TodayStone {
   const W = TODAY_STONE_WORDS.endurance;
   const lead = strongest(freshEvidence(state, "training_load_tolerance", (item) => ENDURANCE_FIELDS.has(item.field)));
@@ -353,6 +380,8 @@ function enduranceStone(state: UnifiedSignalState | null, ctx: Voiced): TodaySto
       "ok",
       voiceLine(lead, ctx) ?? pick(TODAY_STONE_LINES.running, ctx.date, "running")
     );
+  if (hasRecentMoving(ctx.date))
+    return stone("endurance", W.moving, "ok", pick(TODAY_STONE_LINES.moving, ctx.date, "moving"));
   return quietStone("endurance");
 }
 
@@ -428,13 +457,24 @@ function heartStone(ctx: Voiced): TodayStone {
   // A finding the athlete has not yet acknowledged is the one thing worth a look;
   // an acknowledged one stays in effect for coaching and off the to-do surfaces.
   const open = listActiveDirectives().filter((row: any) => !row?.acknowledged);
-  if (open.length) return stone("heart", W.look, "watch", pick(TODAY_STONE_LINES.heart_look, ctx.date, "heart"));
+  if (open.length) {
+    const lines = open.every((row: any) => isHomeReadingFinding(row?.marker))
+      ? TODAY_STONE_LINES.heart_look_readings
+      : TODAY_STONE_LINES.heart_look;
+    return stone("heart", W.look, "watch", pick(lines, ctx.date, "heart"));
+  }
   const markers = getMarkerHistory().markers ?? [];
-  const inDate = markers.some((m: any) => {
+  const inDate = markers.filter((m: any) => {
     const date = m?.latest?.date;
     return !!date && !readingPastValidity(m?.name, readingAgeDays(date, ctx.date));
   });
-  if (inDate) return stone("heart", W.steady, "ok", pick(TODAY_STONE_LINES.heart_steady, ctx.date, "heart"));
+  if (inDate.length) {
+    // "Labs" only when a record stands behind a reading (home readings carry no document).
+    const lines = inDate.some((m: any) => m.latest.doc_id != null)
+      ? TODAY_STONE_LINES.heart_steady
+      : TODAY_STONE_LINES.heart_steady_readings;
+    return stone("heart", W.steady, "ok", pick(lines, ctx.date, "heart"));
+  }
   return quietStone("heart");
 }
 

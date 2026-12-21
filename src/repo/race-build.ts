@@ -1256,7 +1256,7 @@ const OPTIONAL_CROSS_BEFORE_LONG_VARIANTS = [
 ] as const;
 
 function fillRide(template: string, ride: { label: string; weekday: string; sport_family: string }): string {
-  const noun = crossTrainingNoun(ride.sport_family);
+  const noun = crossTrainingNoun(ride.sport_family, ride.label);
   return template.replaceAll("{label}", ride.label).replaceAll("{weekday}", ride.weekday).replaceAll("{noun}", noun);
 }
 
@@ -1277,7 +1277,7 @@ function ridePlacement(
   easyDays: Set<number>,
   date: string
 ): string {
-  const noun = crossTrainingNoun(ride.sport_family);
+  const noun = crossTrainingNoun(ride.sport_family, ride.label);
   const d = ride.day_number;
   if (longDay != null && d === longDay) {
     return `Your ${ride.label} usually lands on the long-run day (${ride.weekday}). One or the other — if it has to be both, the ${noun} goes easy and short.`;

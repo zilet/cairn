@@ -355,7 +355,7 @@ function anticipatedCrossTraining(date: string, today: string): { driver: string
     if (!day) return null;
     const long = (day.typical_min ?? 0) >= LONG_NON_RUN_CARDIO_MIN || day.typical_load === "heavy";
     if (!long) return null;
-    const noun = crossTrainingNoun(day.sport_family);
+    const noun = crossTrainingNoun(day.sport_family, day.label);
     return {
       driver: day.source === "stated" ? `the optional ${noun} you named` : `your usual ${day.weekday} ${noun}`,
     };
