@@ -10,6 +10,7 @@
 // Reads only; cheap EXISTS probes, each failing closed to "has it" so a broken table never
 // makes a lived-in install read as brand new.
 import { db } from "../db.js";
+import { addDaysISO } from "../lib/dates.js";
 
 function exists(sql: string): boolean {
   try {
@@ -21,6 +22,23 @@ function exists(sql: string): boolean {
 
 export function hasPlannedTraining(): boolean {
   return exists(`SELECT 1 FROM plan_items pi JOIN plan_days pd ON pd.id = pi.plan_day_id LIMIT 1`);
+}
+
+/** Lifting logged this recently means they lift, whatever they said. */
+export const RECENT_LIFTING_DAYS = 90;
+
+export function hasRecentLifting(today: string): boolean {
+  try {
+    return !!db
+      .prepare(
+        `SELECT 1 FROM sessions s
+          WHERE s.date >= ? AND (s.garmin_json IS NOT NULL OR EXISTS (SELECT 1 FROM logged_sets l WHERE l.session_id = s.id))
+          LIMIT 1`
+      )
+      .get(addDaysISO(today, -RECENT_LIFTING_DAYS) ?? today);
+  } catch {
+    return true;
+  }
 }
 
 export function hasLoggedHistory(): boolean {

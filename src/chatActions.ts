@@ -1039,7 +1039,8 @@ const OMITTED_GATED_ACTION_LINES: Readonly<Partial<Record<ChatActionType, string
 // Rendered only on a turn whose own words say it (chatActionGates `lifting`), so every
 // other prompt is untouched. "lifts" is rendered only while "none" is on file.
 const LIFTING_FACT_LINES = {
-  none: `THEY SAID THEY DON'T LIFT. Save it with { "type": "set_training_intent", "strength_role": "none" } and nothing else in that action: add no priorities they did not state. If DATA.strength_schedule still names lifting days, also send set_strength_schedule with "days": []. Say plainly that you'll leave lifting out and coach what they do, and that they can tell you if they ever want to start.`,
+  none: `THEY SAID THEY DON'T LIFT. Save it with { "type": "set_training_intent", "strength_role": "none" } and nothing else in that action: add no priorities they did not state. Leave any plan or lifting weekdays on file as they are: those change only when they ask. Say plainly that you'll leave lifting out and coach what they do, and that they can tell you if they ever want to start.`,
+  confirm: `THEY MAY BE SAYING THEY DON'T LIFT, but they have a lifting plan or logged lifting lately, so save nothing about it and change nothing in the plan. Answer the rest, and ask once: if lifting is behind them for good, they can say "I don't lift" and you'll keep to it.`,
   lifts: `THEY LIFT NOW, and they are on file as not lifting. Clear it with { "type": "set_training_intent", "strength_role": null }; when they name lifting weekdays, send set_strength_schedule as well. Offer a first lifting week if they have no plan; build it only when they ask.`,
 } as const;
 

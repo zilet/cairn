@@ -314,9 +314,14 @@ function strengthStone(state: UnifiedSignalState | null, ctx: Voiced, lifting: b
   const W = TODAY_STONE_WORDS.strength;
   if (!lifting) {
     // Only what protects the body speaks here; the rest is not about them.
-    const hurt = strongest(
-      freshEvidence(state, "health_constraints", (item) => STRENGTH_HEALTH_FIELDS.has(item.field))
-    );
+    const hurt = strongest([
+      ...freshEvidence(
+        state,
+        "training_load_tolerance",
+        (item) => !NOT_STRENGTH_FIELDS.has(item.field) && !SESSION_AHEAD_FIELDS.has(item.field)
+      ),
+      ...freshEvidence(state, "health_constraints", (item) => STRENGTH_HEALTH_FIELDS.has(item.field)),
+    ]);
     if (hurt && isBrake(hurt)) {
       const key = hurt.field === "active_injury" ? SIGNAL_VOICE_KEYS.injury : SIGNAL_VOICE_KEYS.protect;
       return stone("strength", W.gently, "watch", voiceLine(hurt, ctx, key));

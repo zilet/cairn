@@ -426,7 +426,7 @@ export function renderDiscipline(ctx: any, focus: "training" | "nutrition" | "da
   // Said by them, never inferred; absent for everyone else, whose prompt is unchanged.
   const noLiftingLine =
     intent?.strength_role === "none"
-      ? `\nLIFTING: THEY SAID THEY DO NOT LIFT. Do not propose lifting, a lifting plan or a gym session, and never read its absence as missed work; coach what they do. Strength work is worth raising only when they ask, or when a health read on file calls for it, as a suggestion.`
+      ? `\nLIFTING: THEY SAID THEY DO NOT LIFT. Do not propose lifting, a lifting plan or a gym session, and never read its absence as missed work; coach what they do. Lifting weekdays still on file are from before. Strength work is worth raising only when they ask, or when a health read on file calls for it, as a suggestion.`
       : "";
   const head = `\n${durable}\n${roleLine}${noLiftingLine}${capabilityLine ? `\n${capabilityLine}` : ""}${driveLine}\n${ageLine}${sportContext}${placeContext}`;
   if (focus === "nutrition") {

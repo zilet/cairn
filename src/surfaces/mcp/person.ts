@@ -14,8 +14,8 @@ import {
   getCheckinByDate,
   getEnduranceCapacity,
   getProfile,
-  getTrainingIntent,
   isTrainingIntentPatch,
+  trainingIntentOnFile,
   listCheckins,
   listWeight,
   logWeight,
@@ -248,7 +248,7 @@ export function registerPersonTools(server: McpToolRegistrar) {
     "Read the athlete's ordered durable training priorities, endurance role, and optional sport-specific duration capability. Also returns a deterministic capability read from logged activity. This is identity; a dated race is a temporary overlay.",
     {},
     async () => {
-      const intent = getTrainingIntent();
+      const intent = trainingIntentOnFile();
       return asText({ intent, endurance_capacity: getEnduranceCapacity(intent) });
     }
   );
@@ -316,7 +316,7 @@ export function registerPersonTools(server: McpToolRegistrar) {
     async ({ clear, priorities, endurance_role, endurance_capacity, strength_role }) => {
       if (clear) {
         const profile = setProfile({ training_intent: null });
-        const intent = getTrainingIntent(profile);
+        const intent = trainingIntentOnFile(profile);
         return asText({ intent, endurance_capacity: getEnduranceCapacity(intent) });
       }
       const order = priorities?.length && endurance_role ? { priorities, endurance_role, endurance_capacity } : null;
@@ -330,7 +330,7 @@ export function registerPersonTools(server: McpToolRegistrar) {
       const profile = setProfile({
         training_intent: { ...order, ...(strength_role !== undefined ? { strength_role } : {}) },
       });
-      const intent = getTrainingIntent(profile);
+      const intent = trainingIntentOnFile(profile);
       return asText({ intent, endurance_capacity: getEnduranceCapacity(intent) });
     }
   );

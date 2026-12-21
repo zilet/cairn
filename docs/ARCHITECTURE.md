@@ -4722,9 +4722,16 @@ connected, then letting it talk. Three server pieces:
   never said it, so their reads and prompts are byte-identical. `mergeTrainingIntent` (applied by
   `setProfile`) keeps the fact through writes that do not mention it; `strength_role: null` or a stated
   lifting weekday clears it. Their words decide it: `src/repo/lifting-words.ts` reads "none" / "lifts" /
-  nothing, and a pause ("can't lift this month, sore shoulder") is nothing. Chat's
+  nothing, and acts only on an unmistakable statement: what may surround "I don't lift" in its sentence
+  is a short allowed list, so "on days I don't lift, I walk" or a pause reads as nothing. A miss costs
+  one more sentence, a false hit costs a lifter's plan, so never add an exception to a loose pattern.
+  With a lifting plan or lifting in the last 90 days, a bare "no" or a softer statement is `"confirm"`:
+  the coach asks and nothing is stored. Stored beside either, the fact changes nothing they are coached
+  by: `doesNotLift()` (said it AND nothing they do says otherwise) is the read behind
+  `getTrainingIntent`, the prompts and the screens; `statesNoLifting` is only what is on file. Stated
+  lifting weekdays are emptied only when they ask for that. Chat's
   `set_training_intent` writes it only in the direction the message says, `groundReply` holds "noted,
-  you don't lift" to the stored fact, and onboarding's `lifting: "no"` passes the same check. With it
+  you don't lift" to the stored fact (only on a turn about it), and onboarding's `lifting: "no"` passes the same check. With it
   set and no plan, `welcomeWeek` composes nothing, on a resume and in a handed-off `compose_week` job
   too: `week_state: "none"`, no failure notice, the stated runs still shown. The server's own
   initiative stands down through `automaticLiftingStandsDown()` (the legacy weekly review, a
@@ -4733,7 +4740,8 @@ connected, then letting it talk. Three server pieces:
 - **"I can't lift this month"** is a pause, not that fact. `liftingOnHold` (`src/repo/lifting-words.ts`)
   reads it off the first message; `welcomeWeek`, a resume and a handed-off `compose_week` job then
   start nothing (`week_state: "on_hold"`), the reply is held to that, and the usual days stay stored.
-  A narrower limit ("no overhead pressing") or a wish to work around it still composes a week.
+  It takes their own "I can't lift" and a real pause (weeks, or a body that hurts). A narrower limit
+  ("no overhead pressing"), someone else's injury, or a lifting week asked for anyway composes a week.
 - **Starting protein** is bounded by the rule every protein number shares, `src/repo/protein-reference.ts`:
   0.9-1 g per lb of body weight, with the weight capped when they are losing and have a good deal to
   lose (10% over the goal weight, else a BMI of 27.5; never below 25, never when measured lean), at a

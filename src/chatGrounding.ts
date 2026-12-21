@@ -784,10 +784,12 @@ function landed(entry: AppliedEntry): boolean {
 // "Noted, you don't lift" / "Got it, you've started lifting": a sentence that acknowledges
 // the lasting fact. Judged against the PROFILE, not the turn's actions — repeating a fact
 // already on file is true. A sentence about a pause or one day says nothing lasting.
+/** The refusal chatTurns.ts records when their words do not carry the lifting fact. */
+export const LIFTING_FACT_REFUSED = "whether you lift is saved only when you say so";
 const LIFTING_ACK =
   /\b(?:noted|got\s+it|understood|saved|recorded|updated|marked|changed|(?:i['’]ll|i\s+will)\s+(?:remember|keep\s+in\s+mind)|from\s+(?:here|now)\s+on|on\s+file|down\s+as)\b/i;
 const LIFTING_SAID_NONE =
-  /\byou\s+(?:do\s+not|don['’]t|never)\s+lift\b(?!\s+(?:heavy|that|this|too|more|much|enough|on|before|after|when))|\byou(?:['’]re|\s+are)\s+not\s+(?:a\s+lifter|someone\s+who\s+lifts)\b|\b(?:as\s+)?(?:not\s+lifting|a\s+non-?lifter)\b/i;
+  /(?:^\W*|[,;:.!—–-]\s*|\b(?:noted|understood|remember|got\s+it)\s+|\b(?:noted|saved|recorded|remember|updated|note|fact|file|down|mind)\s+that\s+)(?:you\s+(?:do\s+not|don['’]t|never)\s+lift(?:\s+(?:weights|at\s+all|any\s*more))*|you(?:['’]re|\s+are)\s+not\s+(?:a\s+lifter|someone\s+who\s+lifts))(?=\s*(?:$|[.!,;:)"”—–]|\s-\s|\band\s+i['’]))|\bas\s+(?:not\s+lifting|(?:a\s+)?non-?lifter|someone\s+who\s+doesn['’]t\s+lift)(?=\s*(?:$|[.!,;:)"”—–]))/i;
 const LIFTING_SAID_YES =
   /\byou(?:['’]re|\s+are)\s+(?:now\s+)?lifting\b|\byou\s+(?:now\s+)?lift\b|\byou(?:['’]ve|\s+have)\s+(?:just\s+)?started\s+lifting\b/i;
 // "I'll leave lifting out", said back to someone who just told us they don't lift.
@@ -796,6 +798,22 @@ const LIFTING_LEFT_OUT =
 
 const LIFTING_UNSAID =
   /\b(?:no\s+longer|stop(?:ped)?|clear(?:ed)?|remov(?:e|ed)|dropp?(?:ed)?|took|instead\s+of|haven['’]t|hasn['’]t|had|was|previous(?:ly)?|old)\b/i;
+
+/**
+ * Is this turn about whether they lift: their words say so, the write was tried, or the fact
+ * is on file? On any other turn "you don't lift …" is ordinary coaching about their week.
+ */
+function liftingIsTheSubject(applied: readonly AppliedEntry[], ctx: GroundReplyContext, onFile: () => boolean): boolean {
+  return (
+    liftingStatement(ctx.message) != null ||
+    applied.some(
+      (entry) =>
+        entry.type === "set_training_intent" &&
+        (entry.error === LIFTING_FACT_REFUSED || (entry.result as Record<string, unknown> | undefined)?.lifting != null)
+    ) ||
+    onFile()
+  );
+}
 
 function liftingFactSaid(text: string, message: string | null | undefined): "none" | "lifts" | null {
   if (/\?\s*["'”)]*\s*$/.test(text) || /\b(?:today|tonight|tomorrow|this\s+week|this\s+month|for\s+now|until|while|if)\b/i.test(text))
@@ -1671,9 +1689,11 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   let noLifting: boolean | undefined;
   const onFileAsNotLifting = () => (noLifting ??= (ctx.readNoLifting ?? statesNoLifting)());
   const liftingLanded = liftingFactLanded(applied);
+  const liftingSubject = liftingIsTheSubject(applied, ctx, onFileAsNotLifting);
+  const factSaid = (text: string) => (liftingSubject ? liftingFactSaid(text, ctx.message) : null);
   // A clause that states the lifting fact as it now stands on file, saved or repeated.
   const liftingTrue = (text: string) => {
-    const said = liftingFactSaid(text, ctx.message);
+    const said = factSaid(text);
     return said === "none" ? onFileAsNotLifting() : said === "lifts" && liftingLanded === "lifts";
   };
   let liftingCorrected = false;
@@ -1692,7 +1712,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
         kept.push(unit);
         continue;
       }
-      const lifting = liftingFactSaid(unit, ctx.message);
+      const lifting = factSaid(unit);
       if (lifting && (lifting === "none") !== onFileAsNotLifting()) {
         notes.push({ kind: "claim", class: "memory", sentence: unit.trim() });
         touched = true;
