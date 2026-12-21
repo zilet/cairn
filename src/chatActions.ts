@@ -124,9 +124,12 @@ export interface SetProfileAction extends ChatActionBase {
 
 export interface SetTrainingIntentAction extends ChatActionBase {
   type: "set_training_intent";
-  priorities: unknown[];
-  endurance_role: "none" | "supporting" | "co_primary" | "primary";
+  // The ordered identity: both, or neither (a turn that only says whether they lift).
+  priorities?: unknown[];
+  endurance_role?: "none" | "supporting" | "co_primary" | "primary";
   endurance_capacity?: unknown;
+  /** "none" = they said they do not lift; null = they do now. Absent: nothing said. */
+  strength_role?: "none" | null;
 }
 
 export interface SetEnduranceGoalAction extends ChatActionBase {
@@ -1033,6 +1036,17 @@ const OMITTED_GATED_ACTION_LINES: Readonly<Partial<Record<ChatActionType, string
   start_session: `start_session: only their ask opens today's session. If it fits, ask "Want me to open today's session?"`,
 };
 
+// Rendered only on a turn whose own words say it (chatActionGates `lifting`), so every
+// other prompt is untouched. "lifts" is rendered only while "none" is on file.
+const LIFTING_FACT_LINES = {
+  none: `THEY SAID THEY DON'T LIFT. Save it with { "type": "set_training_intent", "strength_role": "none" } and nothing else in that action: add no priorities they did not state. If DATA.strength_schedule still names lifting days, also send set_strength_schedule with "days": []. Say plainly that you'll leave lifting out and coach what they do, and that they can tell you if they ever want to start.`,
+  lifts: `THEY LIFT NOW, and they are on file as not lifting. Clear it with { "type": "set_training_intent", "strength_role": null }; when they name lifting weekdays, send set_strength_schedule as well. Offer a first lifting week if they have no plan; build it only when they ask.`,
+} as const;
+
+export function renderLiftingFactLine(says: keyof typeof LIFTING_FACT_LINES | null | undefined): string {
+  return says ? `\n- ${LIFTING_FACT_LINES[says]}` : "";
+}
+
 /** The NOT ON OFFER block for the gated actions this turn's prompt leaves out ("" when none). */
 export function renderOmittedGatedActions(omitted: readonly ChatActionType[]): string {
   const lines = omitted.map((type) => OMITTED_GATED_ACTION_LINES[type]).filter((line): line is string => !!line);
@@ -1212,16 +1226,26 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
       return nonBlank(value.exercise) ? { ...value, type: "log_set", exercise: value.exercise } : null;
     case "set_profile":
       return { ...value, type: "set_profile" };
-    case "set_training_intent":
-      return Array.isArray(value.priorities) &&
+    case "set_training_intent": {
+      const { strength_role: said, ...rest } = value;
+      const lifting = Object.hasOwn(value, "strength_role")
+        ? { strength_role: String(said).trim().toLowerCase() === "none" ? ("none" as const) : null }
+        : {};
+      if (
+        Array.isArray(value.priorities) &&
         ["none", "supporting", "co_primary", "primary"].includes(String(value.endurance_role))
-        ? {
-            ...value,
-            type: "set_training_intent",
-            priorities: value.priorities,
-            endurance_role: value.endurance_role as SetTrainingIntentAction["endurance_role"],
-          }
-        : null;
+      ) {
+        return {
+          ...rest,
+          ...lifting,
+          type: "set_training_intent",
+          priorities: value.priorities,
+          endurance_role: value.endurance_role as SetTrainingIntentAction["endurance_role"],
+        };
+      }
+      // Whether they lift is a fact of its own: it needs no order beside it.
+      return Object.hasOwn(lifting, "strength_role") ? { ...lifting, type: "set_training_intent" } : null;
+    }
     case "set_endurance_goal":
       return { ...value, type: "set_endurance_goal" };
     case "set_endurance_schedule": {

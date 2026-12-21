@@ -553,6 +553,8 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   surfaces) until a newer reading no longer calls for it; only a Dismiss suppresses. Details in
   `docs/ARCHITECTURE.md` "The connected brain".
 
+- **"I don't lift" is `training_intent.strength_role:"none"`, absent when unsaid**; with no plan, anything that drafts
+  lifting on its own asks `automaticLiftingStandsDown()`, an explicit request never does (`docs/ARCHITECTURE.md`).
 - **A painless structural condition is a movement consideration, never an injury.**
   `profile.movement_considerations_json` shapes plan prompts only; filing "mild scoliosis" as an
   `injury` event hard-gates the main lifts forever. Nothing protective may read it. Details in

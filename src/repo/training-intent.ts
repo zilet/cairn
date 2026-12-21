@@ -1,4 +1,5 @@
-import { effectiveGoalMode, getProfile, normalizeDiscipline, type GoalMode } from "./profile.js";
+import { hasPlannedTraining } from "./first-run.js";
+import { effectiveGoalMode, getProfile, normalizeDiscipline, setProfile, type GoalMode } from "./profile.js";
 
 export const TRAINING_PRIORITIES = ["longevity", "muscle", "leanness", "strength", "endurance"] as const;
 export type TrainingPriority = (typeof TRAINING_PRIORITIES)[number];
@@ -14,7 +15,19 @@ export interface TrainingIntent {
   priorities: TrainingPriority[];
   endurance_role: EnduranceRole;
   endurance_capacity?: EnduranceCapacityTarget | null;
+  /**
+   * "none" = the athlete SAID they do not lift. Present only then: an unset key means
+   * nothing was said, never "they lift". A pause ("can't lift this month") is not this.
+   */
+  strength_role?: "none";
 }
+
+/**
+ * What is actually stored: only what was said. Someone who has stated nothing but "I
+ * don't lift" has no priorities and no endurance role on file — `getTrainingIntent`
+ * fills those from the derived view, and nothing here invents them.
+ */
+export type StatedTrainingIntent = Omit<TrainingIntent, "endurance_role"> & { endurance_role?: EnduranceRole };
 
 export interface ResolvedTrainingIntent extends TrainingIntent {
   source: "explicit" | "derived";
@@ -42,11 +55,7 @@ function normalizeCapacity(value: unknown): EnduranceCapacityTarget | null {
   };
 }
 
-/**
- * Normalize the profile-facing intent contract. Invalid values return null so a
- * persisted malformed/unknown shape safely falls back to the legacy-derived read.
- */
-export function normalizeTrainingIntent(value: unknown): TrainingIntent | null {
+function intentRecord(value: unknown): Record<string, unknown> | null {
   let raw = value;
   if (typeof raw === "string") {
     try {
@@ -55,29 +64,108 @@ export function normalizeTrainingIntent(value: unknown): TrainingIntent | null {
       return null;
     }
   }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  if (!Array.isArray(obj.priorities)) return null;
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+}
+
+function normalizePriorities(value: unknown): TrainingPriority[] {
   const priorities: TrainingPriority[] = [];
-  for (const item of obj.priorities) {
+  for (const item of Array.isArray(value) ? value : []) {
     const priority = String(item ?? "")
       .trim()
       .toLowerCase() as TrainingPriority;
     if (PRIORITY_SET.has(priority) && !priorities.includes(priority)) priorities.push(priority);
     if (priorities.length === 5) break;
   }
+  return priorities;
+}
+
+function saysNoLifting(obj: Record<string, unknown>): boolean {
+  return (
+    String(obj.strength_role ?? "")
+      .trim()
+      .toLowerCase() === "none"
+  );
+}
+
+/**
+ * Normalize the profile-facing intent contract. Invalid values return null so a
+ * persisted malformed/unknown shape safely falls back to the legacy-derived read.
+ * Priorities and an endurance role are required — except beside `strength_role: "none"`,
+ * which stands on its own: only the parts that were stated are kept.
+ */
+export function normalizeTrainingIntent(value: unknown): StatedTrainingIntent | null {
+  const obj = intentRecord(value);
+  if (!obj) return null;
+  const noLifting = saysNoLifting(obj);
+  if (!noLifting && !Array.isArray(obj.priorities)) return null;
+  const priorities = normalizePriorities(obj.priorities);
   const role = String(obj.endurance_role ?? "")
     .trim()
     .toLowerCase() as EnduranceRole;
-  if (!priorities.length || !ENDURANCE_ROLES.has(role)) return null;
+  const roleStated = ENDURANCE_ROLES.has(role);
+  if (!noLifting && (!priorities.length || !roleStated)) return null;
   const hasCapacity = Object.hasOwn(obj, "endurance_capacity");
   const capacity = hasCapacity ? normalizeCapacity(obj.endurance_capacity) : null;
   if (hasCapacity && obj.endurance_capacity != null && capacity == null) return null;
+  if (!noLifting) return { priorities, endurance_role: role, endurance_capacity: capacity };
   return {
     priorities,
-    endurance_role: role,
-    endurance_capacity: capacity,
+    ...(roleStated ? { endurance_role: role } : {}),
+    ...(capacity ? { endurance_capacity: capacity } : {}),
+    strength_role: "none",
   };
+}
+
+/**
+ * Is this a write the intent contract can apply? The full shape, or a change to the
+ * lifting fact alone (`{strength_role: "none"}` sets it, `{strength_role: null}` clears it).
+ */
+export function isTrainingIntentPatch(value: unknown): boolean {
+  if (normalizeTrainingIntent(value)) return true;
+  const obj = intentRecord(value);
+  return !!obj && Object.hasOwn(obj, "strength_role") && obj.strength_role == null && !statesOrder(obj);
+}
+
+function statesOrder(obj: Record<string, unknown>): boolean {
+  return ["priorities", "endurance_role", "endurance_capacity"].some((key) => obj[key] != null);
+}
+
+/**
+ * The one write rule for `profile.training_intent_json`, applied by `setProfile`:
+ *   - null clears everything back to the derived view;
+ *   - a write that says nothing about lifting keeps a stored "none" (a profile form that
+ *     saves the goal order must not quietly make them a lifter);
+ *   - a write that speaks about lifting keeps every stored part it does not restate;
+ *   - an unreadable write changes nothing.
+ */
+export function mergeTrainingIntent(patch: unknown, stored: string | null | undefined): string | null {
+  if (patch == null) return null;
+  const kept = stored ?? null;
+  const next = intentRecord(patch);
+  if (!next) return kept;
+  const current = normalizeTrainingIntent(kept);
+  if (!Object.hasOwn(next, "strength_role")) {
+    const normalized = normalizeTrainingIntent(next);
+    if (!normalized) return kept;
+    return JSON.stringify(current?.strength_role ? { ...normalized, strength_role: "none" } : normalized);
+  }
+  const strength_role = saysNoLifting(next) ? "none" : null;
+  // The lifting fact alone moves; every stated part of the order stays as it was.
+  const factOnly = () =>
+    strength_role || current?.strength_role ? serializeTrainingIntent({ ...current, strength_role }) : kept;
+  if (!statesOrder(next)) return factOnly();
+  const statedPriorities = normalizePriorities(next.priorities);
+  const { endurance_capacity: storedCapacity, ...rest } = current ?? {};
+  return (
+    serializeTrainingIntent({
+      ...rest,
+      // An empty list is not a stated order, and the stored capability belongs to the stored order.
+      priorities: statedPriorities.length ? statedPriorities : (current?.priorities ?? []),
+      ...(next.endurance_role != null ? { endurance_role: next.endurance_role } : {}),
+      endurance_capacity: next.endurance_capacity ?? (statedPriorities.length ? null : (storedCapacity ?? null)),
+      strength_role,
+    }) ?? factOnly()
+  );
 }
 
 export function serializeTrainingIntent(value: unknown): string | null {
@@ -111,16 +199,53 @@ function derivedPriorities(discipline: "strength" | "endurance" | "hybrid", mode
 export function getTrainingIntent(profile?: any): ResolvedTrainingIntent {
   const athlete = profile ?? getProfile() ?? {};
   const explicit = normalizeTrainingIntent(athlete.training_intent_json);
-  if (explicit) return { ...explicit, source: "explicit" };
+  if (explicit?.priorities.length && explicit.endurance_role) {
+    return { ...explicit, endurance_role: explicit.endurance_role, source: "explicit" };
+  }
   const discipline = normalizeDiscipline(athlete.primary_discipline, athlete.primary_discipline);
   const endurance_role: EnduranceRole =
     discipline === "endurance" ? "primary" : discipline === "hybrid" ? "co_primary" : "none";
+  if (explicit) {
+    // They said they do not lift and left the rest unsaid: the unsaid parts stay the
+    // derived view, minus the two priorities that only lifting serves.
+    const derived = derivedPriorities(discipline, effectiveGoalMode(athlete));
+    const stated = explicit.priorities.length > 0;
+    return {
+      priorities: stated
+        ? explicit.priorities
+        : derived.filter((priority) => priority !== "strength" && priority !== "muscle"),
+      endurance_role: explicit.endurance_role ?? endurance_role,
+      endurance_capacity: explicit.endurance_capacity ?? null,
+      strength_role: "none",
+      source: stated ? "explicit" : "derived",
+    };
+  }
   return {
     priorities: derivedPriorities(discipline, effectiveGoalMode(athlete)),
     endurance_role,
     endurance_capacity: null,
     source: "derived",
   };
+}
+
+/** Did the athlete say they do not lift? False whenever nothing was said. */
+export function statesNoLifting(profile?: any): boolean {
+  const athlete = profile ?? getProfile() ?? {};
+  return normalizeTrainingIntent(athlete.training_intent_json)?.strength_role === "none";
+}
+
+/** They asked for a lifting week themselves: a stated "I don't lift" no longer holds. */
+export function clearNoLifting(): void {
+  if (statesNoLifting()) setProfile({ training_intent: { strength_role: null } });
+}
+
+/**
+ * May the server draft lifting on its OWN initiative? Not for someone who said they do
+ * not lift and has no plan: an automatic path stands down there. Their own request for a
+ * lifting week never asks this, and an existing plan keeps being coached.
+ */
+export function automaticLiftingStandsDown(profile?: any): boolean {
+  return statesNoLifting(profile) && !hasPlannedTraining();
 }
 
 function priorityIndex(priorities: readonly string[] | undefined, key: string): number {
@@ -151,10 +276,11 @@ export function enduranceRanksBelowMuscleAndStrength(
  * none/supporting — or, when the role is missing, endurance ranked below both
  * muscle and strength. Derived intent keeps the endurance-led tree, including
  * the default `endurance_role: "none"` every never-set strength athlete gets.
- * co_primary / primary also keep that tree.
+ * co_primary / primary also keep that tree, and so does an athlete who does not lift.
  */
 export function isStrengthLedIntent(intent: TrainingIntent | ResolvedTrainingIntent | null | undefined): boolean {
   if (!intent || (intent as { source?: string }).source !== "explicit") return false;
+  if (intent.strength_role === "none") return false;
   const role = intent.endurance_role;
   if (role === "none" || role === "supporting") return true;
   if (role === "co_primary" || role === "primary") return false;

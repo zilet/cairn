@@ -116,7 +116,7 @@
 
   function meetHtml(p: CoachLinkProvider | null, opts: { switchable?: boolean } = {}): string {
     const via = !!(opts.switchable && p);
-    const opener = "Tell me what you're training for and what a normal week looks like. A sentence is plenty.";
+    const opener = "Tell me a little about you, what you'd like from this, and what a normal week looks like. A sentence is plenty.";
     return `<div class="wel-pane wel-meet">
       <div class="wel-meet-hd">
         <div class="wel-mini" aria-hidden="true">${cairnHtml(3, "welAvatar")}</div>
@@ -229,7 +229,7 @@
       : "";
     return `<div class="wel-reveal" data-wel-run>
       <section class="wel-rv-sec reveal" style="--i:1" aria-labelledby="welWeekH">
-        <h2 class="lbl" id="welWeekH">Your first week</h2>
+        <h2 class="lbl" id="welWeekH">${r.noLifting ? (r.week.length ? "Your week" : "From here") : "Your first week"}</h2>
         ${week}${weekNote}
       </section>
       ${fuel}

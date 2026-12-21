@@ -398,7 +398,7 @@ function recordHandedOffWeek(id: number, result: any): void {
     const landed = (repo.getPlan() as any[]).some((d) => Array.isArray(d?.items) && d.items.length > 0);
     const composed = !!result?.ok && Number(result?.days) > 0;
     const announced = !!result?.autonomy?.announced;
-    const weekState = !composed ? "failed" : landed ? "applied" : announced ? "announced" : "draft";
+    const weekState = result?.skipped === "no_lifting" ? "none" : !composed ? "failed" : landed ? "applied" : announced ? "announced" : "draft";
     const week = landed ? welcomeWeekFrom(repo.getPlan() as any[]) : welcomeWeekFrom(result?.proposal?.parsed?.days);
     recordFirstWeekOutcome(id, weekState, week);
   } catch (err) {

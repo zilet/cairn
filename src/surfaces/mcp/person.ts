@@ -15,6 +15,7 @@ import {
   getEnduranceCapacity,
   getProfile,
   getTrainingIntent,
+  isTrainingIntentPatch,
   listCheckins,
   listWeight,
   logWeight,
@@ -202,8 +203,9 @@ export function registerPersonTools(server: McpToolRegistrar) {
           priorities: z
             .array(z.enum(["longevity", "muscle", "leanness", "strength", "endurance"]))
             .min(1)
-            .max(5),
-          endurance_role: z.enum(["none", "supporting", "co_primary", "primary"]),
+            .max(5)
+            .optional(),
+          endurance_role: z.enum(["none", "supporting", "co_primary", "primary"]).optional(),
           endurance_capacity: z
             .object({
               sport: z.string().min(1).max(60),
@@ -212,11 +214,12 @@ export function registerPersonTools(server: McpToolRegistrar) {
             })
             .nullable()
             .optional(),
+          strength_role: z.enum(["none"]).nullable().optional(),
         })
         .nullable()
         .optional()
         .describe(
-          "ordered durable goals and endurance role; separate from a temporary dated endurance event"
+          "ordered durable goals and endurance role (sent together); separate from a temporary dated endurance event. strength_role 'none' = the athlete said they do not lift, null = they lift now; either may be sent alone. A pause or an injury is not 'none'"
         ),
       goal_mode: z
         .enum(["lose", "maintain", "gain"])
@@ -225,7 +228,12 @@ export function registerPersonTools(server: McpToolRegistrar) {
           "the journey's shape: 'lose' (lean-safe deficit), 'maintain' (anchor to real expenditure — no deficit), 'gain' (conservative lean surplus). Omit to leave a stored mode unchanged; only with none stored does it derive from the goal weight. This schema cannot send the null/'' that resets an explicit mode back to derived."
         ),
     },
-    async (p) => asText(setProfile(p))
+    async (p) => {
+      if (p.training_intent && !isTrainingIntentPatch(p.training_intent)) {
+        return asText({ ok: false, error: "training_intent needs priorities and endurance_role together, or strength_role alone" });
+      }
+      return asText(setProfile(p));
+    }
   );
 
   server.tool(
@@ -286,7 +294,7 @@ export function registerPersonTools(server: McpToolRegistrar) {
 
   server.tool(
     "set_training_intent",
-    "Set or clear the athlete's durable training direction. Priorities are ordered. endurance_role is none, supporting, co_primary, or primary. Use endurance_capacity for a real-world ability such as a 120-minute MTB ride; keep temporary races in set_endurance_goal. Age informs dose and recovery but must not silently reorder athlete-owned priorities.",
+    "Set or clear the athlete's durable training direction. Priorities are ordered. endurance_role is none, supporting, co_primary, or primary. Use endurance_capacity for a real-world ability such as a 120-minute MTB ride; keep temporary races in set_endurance_goal. strength_role 'none' records that the athlete said they do not lift, so no lifting week is drafted on its own; null clears it once they lift. It may be sent alone; a pause or an injury is not 'none'. Age informs dose and recovery but must not silently reorder athlete-owned priorities.",
     {
       priorities: z
         .array(z.enum(["longevity", "muscle", "leanness", "strength", "endurance"]))
@@ -302,19 +310,25 @@ export function registerPersonTools(server: McpToolRegistrar) {
         })
         .nullable()
         .optional(),
+      strength_role: z.enum(["none"]).nullable().optional().describe("'none' = they do not lift; null = they lift now"),
       clear: z.boolean().optional().describe("true clears explicit intent and restores legacy-derived behavior"),
     },
-    async ({ clear, priorities, endurance_role, endurance_capacity }) => {
+    async ({ clear, priorities, endurance_role, endurance_capacity, strength_role }) => {
       if (clear) {
         const profile = setProfile({ training_intent: null });
         const intent = getTrainingIntent(profile);
         return asText({ intent, endurance_capacity: getEnduranceCapacity(intent) });
       }
-      if (!priorities?.length || !endurance_role) {
-        return asText({ ok: false, error: "priorities and endurance_role are required unless clear is true" });
+      const order = priorities?.length && endurance_role ? { priorities, endurance_role, endurance_capacity } : null;
+      const partial = !order && (priorities !== undefined || endurance_role !== undefined || endurance_capacity != null);
+      if (partial || (!order && strength_role === undefined)) {
+        return asText({
+          ok: false,
+          error: "priorities and endurance_role are required unless clear is true or strength_role is sent alone",
+        });
       }
       const profile = setProfile({
-        training_intent: { priorities, endurance_role, endurance_capacity },
+        training_intent: { ...order, ...(strength_role !== undefined ? { strength_role } : {}) },
       });
       const intent = getTrainingIntent(profile);
       return asText({ intent, endurance_capacity: getEnduranceCapacity(intent) });

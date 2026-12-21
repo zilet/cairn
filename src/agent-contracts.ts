@@ -1236,6 +1236,9 @@ export const ONBOARD_SCHEMA: JsonSchema = {
       },
     },
     goal: { type: ["string", "null"] },
+    // "no" only when they SAID they do not lift (never from silence, never from a pause):
+    // applied as training_intent.strength_role "none", so no lifting week is composed.
+    lifting: { type: ["string", "null"], enum: ["no", null] },
     // Weekdays (0 = Sunday) the person NAMED for lifting — applied as the stated
     // strength_schedule, never invented from a bare count of days.
     lift_days: { type: ["array", "null"], items: { type: "integer" } },

@@ -11,7 +11,7 @@ import { BODYFAT_TOLERANCE_PCT, GOAL_DIRECTED_PHASE_KINDS, WEIGHT_TOLERANCE_LB }
 import { canonicalBodyweightSeries, recentIdenticalWeighIn, resolvedCurrentBodyweight } from "./bodyweight.js";
 import { classifyRecompositionStage } from "./recomposition-stage.js";
 import { bodyFatEstimate, type BodyFatSourceKind } from "./body-fat-estimate.js";
-import { serializeTrainingIntent } from "./training-intent.js";
+import { mergeTrainingIntent } from "./training-intent.js";
 import { normalizeLocationText } from "./location-context.js";
 import { parseMovementConsiderations, serializeMovementConsiderations } from "./movement-considerations.js";
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
@@ -205,11 +205,17 @@ export function setProfile(p: any) {
     // backward-compatible derived view; malformed non-null input is
     // non-destructive so a bad client cannot erase an explicit hierarchy.
     training_intent_json:
-      p.training_intent !== undefined
-        ? p.training_intent == null
-          ? null
-          : (serializeTrainingIntent(p.training_intent) ?? cur.training_intent_json ?? null)
-        : (cur.training_intent_json ?? null),
+      statedLiftingDays(p.strength_schedule)
+        ? // Naming lifting weekdays is saying "I lift": the stated "I don't" is over.
+          mergeTrainingIntent(
+            { strength_role: null },
+            p.training_intent !== undefined
+              ? mergeTrainingIntent(p.training_intent, cur.training_intent_json)
+              : cur.training_intent_json
+          )
+        : p.training_intent !== undefined
+          ? mergeTrainingIntent(p.training_intent, cur.training_intent_json)
+          : (cur.training_intent_json ?? null),
     // AHA PREVENT capture flags (v57). Same nullable contract as the other
     // optional fields: undefined leaves intact, null/'' clears back to "not
     // captured", a boolean/0/1 sets it. Removes risk.ts's provisional assumption
@@ -1268,6 +1274,11 @@ export type StrengthSchedule = {
   source: StrengthScheduleSource;
   updated_at: string;
 };
+
+/** Does this value name at least one lifting weekday? */
+function statedLiftingDays(input: unknown): boolean {
+  return input != null && !!normalizeStrengthSchedule(input)?.days.length;
+}
 
 export function normalizeStrengthSchedule(
   input: any,

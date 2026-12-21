@@ -89,6 +89,19 @@ test("what became of the week is said plainly, and 'in place' is only said when 
   assert.equal(m.landed("none", "none"), false);
 });
 
+test("someone who does not lift is told so plainly: no first week is claimed, promised or failed", () => {
+  const { CairnWelcomeClient: c, CairnWelcomeModel: m } = load();
+  const reveal = (week) => c.revealHtml({ reply: "", week: m.weekRows(week), weekNote: m.weekNote("none", week.length > 0), noLifting: true, fuel: null });
+  for (const week of [[], [{ dow: 2, day_number: null, name: "Easy run", run: "Easy run" }]]) {
+    const html = reveal(week);
+    assert.match(html, /No lifting week, as you said/);
+    assert.doesNotMatch(html, /first week|couldn't|training for/i);
+  }
+  assert.match(reveal([{ dow: 2, day_number: null, name: "Easy run", run: "Easy run" }]), /Easy run/);
+  assert.match(c.revealHtml({ reply: "", week: [], weekNote: null, fuel: null }), /Your first week/, "everyone else's heading stands");
+  assert.doesNotMatch(c.meetHtml(null), /training for/, "the opener assumes nothing");
+});
+
 test("the starting fuel is an estimate in words, rounded, never a score", () => {
   const { CairnWelcomeModel: m } = load();
   assert.deepEqual(plain(m.fuelLines({ target_kcal: 2384, protein_g: 148 }, "set")), {

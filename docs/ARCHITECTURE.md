@@ -4715,6 +4715,21 @@ connected, then letting it talk. Three server pieces:
   clamp). Only "no agent answered" fails the op (the designed `{ok:false, error, tried}`), and then
   nothing is marked done. `coach_welcomed` (migration 122) is backfilled true for installs that had
   already onboarded, so an upgrade never says "say hello" to a long-standing athlete.
+- **"I don't lift"** is one stored fact, `training_intent.strength_role: "none"`
+  (`src/repo/training-intent.ts`, same JSON column). It may stand alone: only what was said is stored
+  (`priorities: []`, no endurance role), and `getTrainingIntent` fills the rest from the derived view
+  minus `strength` and `muscle`, with `source` still `"derived"`. The key is absent for everyone who
+  never said it, so their reads and prompts are byte-identical. `mergeTrainingIntent` (applied by
+  `setProfile`) keeps the fact through writes that do not mention it; `strength_role: null` or a stated
+  lifting weekday clears it. Their words decide it: `src/repo/lifting-words.ts` reads "none" / "lifts" /
+  nothing, and a pause ("can't lift this month, sore shoulder") is nothing. Chat's
+  `set_training_intent` writes it only in the direction the message says, `groundReply` holds "noted,
+  you don't lift" to the stored fact, and onboarding's `lifting: "no"` passes the same check. With it
+  set and no plan, `welcomeWeek` composes nothing, on a resume and in a handed-off `compose_week` job
+  too: `week_state: "none"`, no failure notice, the stated runs still shown. The server's own
+  initiative stands down through `automaticLiftingStandsDown()` (the legacy weekly review, a
+  conference's plan revision, a restarted structure build); every other automatic producer already
+  needs a plan. Asking for a lifting week (Plan tab, MCP, chat) always runs, and clears the fact.
 - **The one follow-up** (`src/coachOps/welcome-follow-up.ts`): read after the first message lands,
   `welcomeRunFollowUp` asks ONE question — only when running or a race was mentioned and the run
   days (or, with a goal to anchor it, the weekly distance) are still unsaid. It rides the phase meta

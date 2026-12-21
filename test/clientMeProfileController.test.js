@@ -465,6 +465,21 @@ test("an unrelated legacy Profile save does not freeze the old derived hierarchy
   assert.equal(Object.hasOwn(harness.saved, "training_intent"), false);
 });
 
+test("a Profile save by someone who only said they don't lift neither drops that nor invents an order", async () => {
+  const profile = {
+    primary_discipline: "strength",
+    goal_mode: "gain",
+    training_intent_json: JSON.stringify({ priorities: [], strength_role: "none" }),
+    endurance_goal_json: null,
+  };
+  const untouched = profileHarness({ profile });
+  await untouched.context.CairnMeProfileController.renderProfile(untouched.deps);
+  assert.equal(await untouched.deps.saveOptions.onSave(), true);
+  assert.equal(Object.hasOwn(untouched.saved, "training_intent"), false);
+  const draft = untouched.context.CairnMeProfileForm.trainingIntent(profile, "gain");
+  assert.deepEqual([...draft.priorities], ["longevity"], "lifting's two goals are not suggested");
+});
+
 test("Me Profile activity-level pills map a human label to the stored activity_factor number", async () => {
   // The default profile is activity_factor 1.55 → the selector opens on
   // "Moderately active" and seeds the hidden number input with the same value.

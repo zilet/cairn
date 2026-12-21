@@ -100,6 +100,8 @@
         return "Your first week is still being put together. It will be on Today shortly.";
       case "failed":
         return "I couldn't put your first week together just now. Ask me for it any time.";
+      case "none":
+        return "No lifting week, as you said. I'll work from what you do and log: your days, your food, how you sleep.";
       default:
         return hasRows ? null : "Your first week comes together as we talk a little more.";
     }

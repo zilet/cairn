@@ -26,6 +26,9 @@ import {
   type EnduranceGoal,
 } from "../repo/profile.js";
 import { namedWeekdays, statesRunningGoal } from "../repo/run-words.js";
+import { hasPlannedTraining } from "../repo/first-run.js";
+import { liftingStatement, namesLiftingPause } from "../repo/lifting-words.js";
+import { clearNoLifting } from "../repo/training-intent.js";
 import { movementConsiderationsRead } from "../repo/movement-considerations.js";
 import { reactionModelForCoach, setReactionNarrative } from "../repo/reaction-model.js";
 import { backgroundTimeoutForOp, boundedReadLeashForOp, interactiveTimeoutForOp, setSettings } from "../repo/settings.js";
@@ -454,6 +457,8 @@ export interface OnboardApplied {
   about_me: boolean;
   profile: boolean;
   goal: string | null;
+  /** Present only when they said they do not lift, and it landed. */
+  lifting?: "no";
   lift_days: number[];
   /** The split they named for the lifting week ("upper/lower"), when one landed. */
   lift_split: string | null;
@@ -521,6 +526,28 @@ function mergeStatedEnduranceGoal(stored: EnduranceGoal, said: EnduranceGoal): E
     : (["weekly_km", "weekly_sessions"] as const);
   for (const key of keep) if (merged[key] == null && stored[key] != null) merged[key] = stored[key];
   return normalizeEnduranceGoal(merged);
+}
+
+// "I don't lift" → training_intent.strength_role "none", so no lifting week is composed
+// for them (welcome.ts). Their own words are the check on the extraction, both ways:
+//   - a PAUSE ("can't lift this month, sore shoulder") or a plain "I lift" / "I want to
+//     start lifting" beats a wrong "no", and so do lifting weekdays they named;
+//   - on an install already training (a plan, or stated lifting weekdays), the text must
+//     say it outright — an extraction alone never turns a lifter into a non-lifter.
+// Saying they lift clears an earlier "no".
+function applyStatedLifting(p: any, applied: OnboardApplied, raw: string): void {
+  const said = liftingStatement(raw);
+  try {
+    if (said === "lifts" || applied.lift_days.length) {
+      clearNoLifting();
+      return;
+    }
+    const extracted = typeof p.lifting === "string" && p.lifting.trim().toLowerCase() === "no";
+    if (!extracted || (said !== "none" && namesLiftingPause(raw))) return;
+    if (said !== "none" && (hasPlannedTraining() || getStrengthSchedule()?.days.length)) return;
+    setProfile({ training_intent: { strength_role: "none" } });
+    applied.lifting = "no";
+  } catch (err) { log.warn("[onboard] could not store whether they lift", { error: err }); }
 }
 
 // Apply one parsed onboarding extraction (ONBOARD_SCHEMA) through the existing repo
@@ -598,6 +625,7 @@ export function applyOnboardParsed(p: any, applied: OnboardApplied, opts: { raw?
       applied.lift_split = split;
     } catch (err) { log.warn("[onboard] could not store the stated split", { error: err }); }
   }
+  applyStatedLifting(p, applied, opts.raw ?? "");
   // Weekdays they NAMED for running are the stated endurance schedule — the same fact
   // chat's set_endurance_schedule records — so the run engine places the runs where they
   // said. Without it the engine fits the runs around the lifting week, and a first week

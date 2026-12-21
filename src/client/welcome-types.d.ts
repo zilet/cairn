@@ -128,6 +128,8 @@ type WelcomeReveal = {
   reply: string;
   week: WelcomeWeekRow[];
   weekNote: string | null;
+  /** They do not lift: the heading claims no first week. */
+  noLifting?: boolean;
   fuel: { main: string; sub: string } | null;
 };
 
