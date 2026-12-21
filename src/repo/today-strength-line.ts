@@ -125,6 +125,7 @@ const OUTING_NOUN: Readonly<Record<string, string>> = {
   paddle: "paddle",
   snow: "ski",
   hike: "hike",
+  climb: "climb",
 };
 function otherSportLoggedOn(date: string): string | null {
   try {

@@ -41,6 +41,7 @@ import { db } from "../db.js";
 import { specialistVoiceLine } from "../brain/specialist-voice.js";
 import { updateInsight } from "./insights.js";
 import { listActiveDirectives } from "./directives-read.js";
+import { isHomeReadingFinding } from "./health.js";
 import { getBrainDecision, getBrainExpectation, listBrainDecisions, listBrainExpectations } from "./brain-decisions.js";
 import type { BrainDecision } from "../brain/decision-contract.js";
 import type { BrainExpectation } from "../brain/expectation-contract.js";
@@ -640,7 +641,15 @@ interface RawFlag extends TeamWeekFlag {
   decision: BrainDecision | null;
 }
 
-function spokenFlags(flags: RawFlag[], asOf: string): { items: TeamWeekFlag[]; doctor: boolean; reviews: number } {
+interface SpokenFlags {
+  items: TeamWeekFlag[];
+  doctor: boolean;
+  reviews: number;
+  /** Every directive in the list rests on home readings, so the lead says "readings", not "labs". */
+  readings: boolean;
+}
+
+function spokenFlags(flags: RawFlag[], asOf: string): SpokenFlags {
   // Directives written for a clinician fold into ONE line for the athlete and their
   // doctor, placed where the newest of them sat — so the person reads one plain
   // sentence about the results, never a stack of notes addressed to someone else.
@@ -669,16 +678,19 @@ function spokenFlags(flags: RawFlag[], asOf: string): { items: TeamWeekFlag[]; d
       items.push({ ...publicFlag(f), text: spokenFlagText(f.text, `${article} ${noun} is waiting on your yes.`) });
       continue;
     }
-    items.push({ ...publicFlag(f), text: spokenFlagText(f.text, "A suggestion from your latest labs.") });
+    const source = isHomeReadingFinding(f.marker) ? "your recent readings" : "your latest labs";
+    items.push({ ...publicFlag(f), text: spokenFlagText(f.text, `A suggestion from ${source}.`) });
   }
-  return { items, doctor: doctorPlaced, reviews };
+  const directives = flags.filter((f) => f.kind === "directive");
+  const readings = directives.length > 0 && directives.every((f) => isHomeReadingFinding(f.marker));
+  return { items, doctor: doctorPlaced, reviews, readings };
 }
 
 function publicFlag(f: RawFlag): TeamWeekFlag {
   return { kind: f.kind, text: f.text, domain: f.domain, when: f.when, marker: f.marker };
 }
 
-function flaggedItems(windowStart: string, asOf: string): { items: TeamWeekFlag[]; doctor: boolean; reviews: number } {
+function flaggedItems(windowStart: string, asOf: string): SpokenFlags {
   const out: RawFlag[] = [];
   try {
     for (const d of listActiveDirectives() as any[]) {
@@ -1172,6 +1184,7 @@ export function teamWeekRead(
     reviewAsks: flagged.reviews,
     doctorNote: flagged.doctor,
     suggestions: flagged.items.length - flagged.reviews - (flagged.doctor ? 1 : 0),
+    fromReadings: flagged.readings,
     watching: watching.length,
     landed: landed.length,
   });

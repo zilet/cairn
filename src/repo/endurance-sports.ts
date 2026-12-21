@@ -318,6 +318,7 @@ export type LoadFamily =
   | "court"
   | "snow"
   | "combat"
+  | "climb"
   | "whole_body";
 
 export interface ActivityLoadFamily {
@@ -338,7 +339,29 @@ const SNOW_TYPE = /\b(?:snowboard\w*|skat\w*|inline\w*|snowshoe\w*|sledg\w*|sled
 // (box jumps and box squats are leg work) or "punchy".
 const COMBAT_TYPE =
   /\b(?:boxing|boxed|boxer|kickbox\w*|shadow ?box\w*|punch(?:ing|ed|es)?(?: the)? ?bag|bag punching|heavy ?bag|bag work|mma|muay thai|thai boxing|martial arts?|karate|judo|jiu ?jitsu|bjj|taekwondo|wrestl\w*|grappl\w*|spar(?:ring|red)?|krav maga|capoeira|kung fu|savate)\b/;
+// Rock climbing and bouldering load the pulling muscles, grip and shoulders. Never a
+// stair machine or a hill on the way ("stair climbing", "floor climbing", "hill climb").
+export const CLIMB_TYPE =
+  /\b(?:(?<!\b(?:stair|stairs|floor|hill) )(?:climb|climbs|climbing)(?! (?:stairs?|hills?|machine))|rock ?climbing|boulder|bouldering)\b/;
 const STRENGTH_TYPE = /strength|weight|lifting/;
+
+const WALK_WORD = /\b(?:walk|walks|walked|walking)\b/;
+const HIKE_WORD = /\b(?:hike|hikes|hiked|hiking|trek\w*|ruck\w*)\b/;
+
+/**
+ * Which of the two this outing was, from its own type and words. The stored type "hike"
+ * is the coarse bucket a walk lands in too (activity-shadow.normalizeGarminType,
+ * activity-capture), so under it the outing's own text decides. Null when neither is named.
+ */
+export function walkOrHikeWord(type: unknown, ...texts: unknown[]): "walk" | "hike" | null {
+  const typed = normalizeSportText(type);
+  if (WALK_WORD.test(typed) && !HIKE_WORD.test(typed)) return "walk";
+  const said = normalizeSportText(texts.filter(Boolean).join(" "));
+  const walked = WALK_WORD.test(said);
+  const hiked = HIKE_WORD.test(said);
+  if (walked && !hiked) return "walk";
+  return hiked || HIKE_WORD.test(typed) ? "hike" : null;
+}
 
 /**
  * A type that names no sport ("other", "workout", "cardio", empty): the text decides.
@@ -381,6 +404,7 @@ function familyFromText(text: string): ActivityLoadFamily | null {
   if (COURT_TYPE.test(text)) return { family: "court", label: prettySportName(text), known: true };
   if (SNOW_TYPE.test(text)) return { family: "snow", label: prettySportName(text), known: true };
   if (COMBAT_TYPE.test(text)) return { family: "combat", label: prettySportName(text), known: true };
+  if (CLIMB_TYPE.test(text)) return { family: "climb", label: prettySportName(text), known: true };
   return null;
 }
 

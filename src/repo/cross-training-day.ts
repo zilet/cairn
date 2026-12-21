@@ -63,10 +63,15 @@ const FAMILY_NOUN: Record<string, string> = {
   ski: "ski",
   snow: "snow day",
   court: "game",
+  climb: "climb",
 };
 
-/** The plain noun for a family: "ride", "swim", "paddle"; "session" for anything else. */
-export function crossTrainingNoun(family: string): string {
+/**
+ * The plain noun for a family: "ride", "swim", "paddle"; "session" for anything else.
+ * The walk family speaks as its own log does (`label`: "walk", "hike", "golf").
+ */
+export function crossTrainingNoun(family: string, label?: string | null): string {
+  if (family === "walk" && label) return label;
   return FAMILY_NOUN[family] ?? "session";
 }
 

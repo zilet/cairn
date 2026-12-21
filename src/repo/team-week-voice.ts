@@ -735,6 +735,7 @@ export interface LeadInput {
   reviewAsks: number; // held changes waiting on the athlete's yes
   doctorNote: boolean; // a lab result grouped for the athlete and their doctor
   suggestions: number; // other lab suggestions in the list
+  fromReadings?: boolean; // every such finding rests on home readings, not a lab record
   watching: number;
   landed: number;
 }
@@ -772,13 +773,17 @@ export function composeTeamLead(input: LeadInput): string {
   } else if (input.doctorNote) {
     parts.push(
       pickDayVariant(
-        ["One lab result is worth raising with your doctor.", "Your labs left one thing for you and your doctor."],
+        input.fromReadings
+          ? ["One reading is worth raising with your doctor.", "Your readings left one thing for you and your doctor."]
+          : ["One lab result is worth raising with your doctor.", "Your labs left one thing for you and your doctor."],
         input.asOf,
         "team_week_lead_doctor"
       )
     );
   } else if (!input.topSeat && input.suggestions > 0) {
-    parts.push("A quiet week for changes; your labs left a few suggestions below.");
+    parts.push(
+      `A quiet week for changes; your ${input.fromReadings ? "readings" : "labs"} left a few suggestions below.`
+    );
   } else if (input.topSeat && input.suggestions === 0) {
     parts.push(
       pickDayVariant(["Nothing needs you.", "Nothing is waiting on you."], input.asOf, "team_week_lead_quiet")

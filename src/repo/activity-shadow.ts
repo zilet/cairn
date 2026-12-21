@@ -51,18 +51,18 @@ export function normalizeGarminType(t: unknown): string {
 }
 
 // The modality a shadow is compared within: normalizeGarminType's coarse bucket, with
-// paddle (and combat) sports folded to one stable bucket each so a hand-typed "kayak" and the
+// paddle (and combat, and climbing) sports folded to one stable bucket each so a hand-typed "kayak" and the
 // watch's "kayaking_v2" read as the same outing. Shadow detection only: the STORED
 // type (normalizeGarminType) keeps the provider's own key.
 export function shadowModality(t: unknown): string {
   const bucket = normalizeGarminType(t);
   if (["run", "ride", "swim", "hike"].includes(bucket)) return bucket;
   const family = activityLoadFamily(t).family;
-  return family === "paddle" || family === "combat" ? family : bucket;
+  return family === "paddle" || family === "combat" || family === "climb" ? family : bucket;
 }
 
 // A hand-typed "boxing" beside the watch's "boxing" is one outing too (combat, 2026-11-07).
-const SHADOW_MODALITIES = ["run", "ride", "swim", "hike", "paddle", "combat"];
+const SHADOW_MODALITIES = ["run", "ride", "swim", "hike", "paddle", "combat", "climb"];
 
 export interface ShadowCheckActivity {
   id?: unknown;

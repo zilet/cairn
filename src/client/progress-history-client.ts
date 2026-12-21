@@ -37,7 +37,7 @@ function paintHistoryBody(sessions: HistorySession[]) {
   const shown = CairnProgressHistoryModel.listed(sessions);
   if (!shown.length) {
     view.innerHTML = head + progressHero("Training history", []) +
-      emptyStateHtml(art("exercise", "barbell squat"), "No sessions logged yet — your story starts on Today.");
+      emptyStateHtml(art("exercise", "barbell squat"), "No lifting sessions logged yet. Anything else you do shows on the Calendar.");
     wireSeg(PROGRESS_HANDLERS);
     return;
   }

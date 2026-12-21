@@ -18,6 +18,7 @@ import { bodyRegion, resolveGroup } from "./exercise-canon.js";
 import { labUnitsCompatible, normalizeMarkerReading, parseLabNumber, seriesUnitsCompatible } from "./lab-units.js";
 import { canonicalMarker, canonicalMarkerForReading, isNonAnalyteMarkerName, normalizeMarkerName } from "./marker-canon.js";
 import { bumpMarkerDataVersion, currentMarkerDataVersion, resetMarkerDataVersion } from "./marker-cache.js";
+import { directiveMarkerKeys } from "./directives-read.js";
 import { syncMeasuredRmrFromHealthDocs } from "./metabolism.js";
 import { bumpTrainingDataVersion } from "./training-cache.js";
 import { capStr } from "./nutrition.js";
@@ -1721,6 +1722,21 @@ function markerHistorySignature(): string {
   } catch {
     return `nocache:${currentMarkerDataVersion()}:${Math.random()}`;
   }
+}
+
+/**
+ * Does a finding rest only on home readings (blood pressure, pulse) rather than on a
+ * record? Surfaces use it to say "readings" instead of "labs". A marker-less finding, or
+ * one whose latest point came from a document, is not.
+ */
+export function isHomeReadingFinding(marker: unknown): boolean {
+  const keys = directiveMarkerKeys(String(marker ?? ""));
+  if (!keys.length) return false;
+  const markers = getMarkerHistory().markers ?? [];
+  return keys.every((key) => {
+    const latest = markers.find((m: any) => canonicalMarker(m?.name).key === key)?.latest;
+    return !!latest && latest.doc_id == null && latest.kind === "vitals";
+  });
 }
 
 // ---------- health insights: marker history across all documents ----------

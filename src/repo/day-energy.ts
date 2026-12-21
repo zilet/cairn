@@ -138,11 +138,16 @@ const CROSS_WORDS: Partial<Record<LoadFamily, string>> = {
   walk: "the hike",
   ski: "the skiing",
   paddle: "the paddle",
+  climb: "the climb",
 };
 // A snow-family session is "the skiing" only when its own type key says so (a skate or a
 // sled is not); anything else is "the session".
-const crossWords = (i: ImpactLike) =>
-  i.family === "snow" ? (/ski/i.test(String(i.type ?? "")) ? "the skiing" : "the session") : (CROSS_WORDS[i.family] ?? "the session");
+// The walk family speaks as its own log does: "the hike", "the walk".
+const crossWords = (i: ImpactLike) => {
+  if (i.family === "snow") return /ski/i.test(String(i.type ?? "")) ? "the skiing" : "the session";
+  if (i.family === "walk" && i.label) return `the ${i.label}`;
+  return CROSS_WORDS[i.family] ?? "the session";
+};
 const crossRate = (family: LoadFamily) => (family === "walk" ? WALK_NET_KCAL_PER_KG : CROSS_NET_KCAL_PER_KG);
 const kcalWords = (n: number) => (Math.round(n / 10) * 10).toLocaleString("en-US");
 const fifties = inSteps;
@@ -163,7 +168,10 @@ function safe<T>(read: () => T, fallback: T): T {
   }
 }
 
-type ImpactLike = Pick<EnduranceImpact, "date" | "family" | "load" | "duration_min" | "distance_km"> & { type?: string };
+type ImpactLike = Pick<EnduranceImpact, "date" | "family" | "load" | "duration_min" | "distance_km"> & {
+  type?: string;
+  label?: string;
+};
 
 /**
  * The cost of a day's logged sessions other than running and lifting, by logged time:
@@ -445,7 +453,7 @@ function shapeWeek(week: string, today: string, average: number): WeekShape {
       (known.typical_load === "moderate" || known.typical_load === "heavy" || (known.source === "stated" && known.typical_load == null));
     if (counts && !baselineRunDates.has(date)) baselineCosts[dates.indexOf(date)] += kg * CROSS_NET_KCAL_PER_KG;
     if (known && counts && !day.run) {
-      const noun = crossTrainingNoun(known.sport_family);
+      const noun = crossTrainingNoun(known.sport_family, known.label);
       day.kcal += kg * CROSS_NET_KCAL_PER_KG;
       day.work.push(known.source === "stated" ? `the ${noun} you named` : `your usual ${known.weekday} ${noun}`);
       day.cross = true;

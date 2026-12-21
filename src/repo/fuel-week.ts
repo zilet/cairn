@@ -14,7 +14,9 @@
 // themselves: the average, then the day the week gives most to and the day it gives least,
 // rotating its phrasing by date (pickDayVariant).
 import { pickDayVariant } from "./brain/day-read-rules.js";
+import { crossTrainingNoun } from "./cross-training-day.js";
 import { type DayEnergy, dayEnergyWeek } from "./day-energy.js";
+import { recentEnduranceImpacts } from "./hybrid-load.js";
 import { completedIntakeRange } from "./intake-window.js";
 import { localDateISO } from "./shared.js";
 
@@ -76,11 +78,30 @@ const TAGS: Array<[RegExp, string]> = [
   [/\bride\b/, "Ride"],
   [/\bswim\b/, "Swim"],
   [/\bhike\b/, "Hike"],
+  [/\bwalk\b/, "Walk"],
+  [/\bclimb\b/, "Climb"],
   [/\brow\b/, "Row"],
   [/\bskiing\b/, "Ski"],
   [/\bpaddle\b/, "Paddle"],
   [/lifting/, "Lift"],
 ];
+
+// A lived day whose logged outing moved no energy (a short walk, an easy climb) still
+// happened: the strip says what was done, never "Rest".
+function loggedWorkByDate(monday: string, sunday: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  try {
+    for (const impact of recentEnduranceImpacts(7, sunday)) {
+      const date = String(impact.date).slice(0, 10);
+      if (date < monday) continue;
+      const word = impact.family === "walk" ? impact.label : crossTrainingNoun(impact.family);
+      out.set(date, [...(out.get(date) ?? []), word]);
+    }
+  } catch {
+    // No load read: the strip keeps the day's own work.
+  }
+  return out;
+}
 
 /** One short word for a day's work ("Long", "Lift", … "Rest"); exported for its tests. */
 export function fuelWeekTag(work: readonly string[]): string {
@@ -196,6 +217,7 @@ export function fuelWeekRead(
       for (const day of completedIntakeRange(monday, sunday, today).days)
         if (day.credible) complete.set(day.date, day.kcal);
     }
+    const logged = loggedWorkByDate(monday, sunday);
     const days: FuelWeekDay[] = energy.map((day) => {
       const when: FuelWeekWhen = day.date < today ? "past" : day.date === today ? "today" : "ahead";
       return {
@@ -206,7 +228,11 @@ export function fuelWeekRead(
         outcome_shift_kcal: day.outcome_shift_kcal,
         work: [...day.work],
         outcome_work: [...day.outcome_work],
-        tag: fuelWeekTag([...day.work, ...day.outcome_work]),
+        tag: fuelWeekTag(
+          day.work.length || day.outcome_work.length || when === "ahead"
+            ? [...day.work, ...day.outcome_work]
+            : (logged.get(day.date) ?? [])
+        ),
         words: day.words,
         when,
         logged_kcal: when !== "ahead" && complete.has(day.date) ? Math.round(complete.get(day.date)!) : null,

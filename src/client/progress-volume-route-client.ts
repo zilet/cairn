@@ -75,7 +75,7 @@ function paintVolumeBody(data: ProgressRecord, balance: unknown) {
       progressHero("Volume", []) +
       emptyStateHtml(
         art("exercise", "barbell row"),
-        `Nothing logged in the last ${CairnProgressData.number(data.days, 30)} days.`
+        `No lifting sets logged in the last ${CairnProgressData.number(data.days, 30)} days.`
       );
     wireSeg(PROGRESS_HANDLERS);
     return;

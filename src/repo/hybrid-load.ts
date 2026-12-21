@@ -36,7 +36,7 @@ import {
   sawSessionEffort,
 } from "./heavy-load.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
-import type { LoadFamily } from "./endurance-sports.js";
+import { isGenericActivityType, type LoadFamily, walkOrHikeWord } from "./endurance-sports.js";
 
 export interface RecentLoad {
   group: MuscleGroup;
@@ -86,7 +86,7 @@ export interface EnduranceImpact {
 
 export function isLoadRelevantEnduranceImpact(impact: EnduranceImpact): boolean {
   if (impact.load === "moderate" || impact.load === "heavy") return true;
-  if (impact.label === "hike") return false;
+  if (impact.family === "walk") return false;
   // A light activity of no known sport (fishing, a stroll Garmin filed oddly) is a
   // small dose on the residual (enduranceDose), never a reason to move a lift.
   if (impact.family === "whole_body") return false;
@@ -192,6 +192,7 @@ function classifyImpactLoad(
       zones45 >= HARD_EFFORT.z4Seconds;
     moderate = hard || substantial || (ate != null && ate >= 2);
   }
+  if (region.moderateAtOrdinaryLength && ordinaryLength) moderate = true;
   // A generic activity's length counts only once the watch saw real effort in it.
   if (generic && !(hard || (ate != null && ate >= 2))) moderate = false;
   const intensity: EnduranceImpact["intensity"] = hard ? "hard" : moderate ? "moderate" : "easy";
@@ -264,6 +265,8 @@ function classifyImpactLoad(
     whyParts.push("turns, balance and braking add eccentric leg and core demand");
   } else if (region.family === "combat") {
     whyParts.push("punching and footwork load the shoulders, arms and trunk");
+  } else if (region.family === "climb") {
+    whyParts.push("climbing loads the back, shoulders, forearms and grip");
   } else if (generic) {
     whyParts.push("a general activity read across the whole body");
   }
@@ -385,6 +388,13 @@ function recentEnduranceImpactsRead(days: number, date: string): EnduranceImpact
   }
 }
 
+// The walk modality also carries golf and the stair machines: each is named as itself.
+function walkModalityName(a: { type?: unknown; raw_text?: unknown; garmin_name?: unknown }): string {
+  const word = walkOrHikeWord(a.type, a.raw_text, a.garmin_name);
+  if (word) return word;
+  return isGenericActivityType(a.type) ? "walk" : String(a.type).toLowerCase().replace(/[_-]+/g, " ").trim();
+}
+
 function copyImpacts(impacts: EnduranceImpact[]): EnduranceImpact[] {
   return impacts.map((impact) => ({ ...impact, regions: [...impact.regions] }));
 }
@@ -457,7 +467,7 @@ function gradeEnduranceDay(acts: any[]): EnduranceImpact[] {
         date: String(a.date),
         days_ago: 0,
         type: String(a.type || region.label),
-        label: region.label,
+        label: region.mode === "walk" ? walkModalityName(a) : region.label,
         family: region.family,
         known_sport: region.family !== "whole_body",
         duration_min: Number.isFinite(dur) ? dur : null,
@@ -532,7 +542,8 @@ const MAX_ENDURANCE_MAGNITUDE = 2.5;
 // activity, a short snow session, a few rounds on the bag) still lays down its small light dose once it ran
 // an ordinary length: decision 2026-10-04, no logged activity is ever nothing.
 function lightGenericCounts(impact: EnduranceImpact): boolean {
-  if (impact.family !== "whole_body" && impact.family !== "snow" && impact.family !== "combat") return false;
+  const generic = impact.family === "whole_body" || impact.family === "climb";
+  if (!generic && impact.family !== "snow" && impact.family !== "combat") return false;
   return (
     (impact.duration_min != null && impact.duration_min >= CARDIO_GRADE.moderateMin) ||
     (impact.distance_km != null && impact.distance_km >= CARDIO_GRADE.moderateKm)

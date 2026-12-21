@@ -8,6 +8,7 @@ import type { MuscleGroup } from "./exercise-canon.js";
 import {
   activityLoadFamily,
   classifyEnduranceActivity,
+  CLIMB_TYPE,
   isStrengthActivityType,
   type EnduranceSportMode,
   type LoadFamily,
@@ -23,7 +24,7 @@ export const HEAVY_SETS = 4;
 export interface EnduranceModality {
   re: RegExp;
   /** The classifier's mode, or a load family that has no legacy mode of its own. */
-  mode: EnduranceSportMode | "paddle" | "court" | "snow" | "combat" | "whole_body";
+  mode: EnduranceSportMode | "paddle" | "court" | "snow" | "combat" | "climb" | "whole_body";
   /** The load family (endurance-sports.activityLoadFamily) this modality reads as. */
   family: LoadFamily;
   label: string;
@@ -37,6 +38,8 @@ export interface EnduranceModality {
   // back and forearms far below a rowing session. Crediting them evenly read a
   // two-hour ride as a full back day.
   regionWeights?: Partial<Record<MuscleGroup, number>>;
+  /** An ordinary session (CARDIO_GRADE.moderateMin) is already a moderate dose. */
+  moderateAtOrdinaryLength?: boolean;
 }
 
 // Families with no legacy mode, matched from the type key (activityLoadFamily)
@@ -80,8 +83,25 @@ export const COMBAT_MODALITY: EnduranceModality = {
   regionWeights: { triceps: 0.5, back: 0.5, core: 0.6, calves: 0.4 },
 };
 
+// Climbing and bouldering: pulling muscles, grip and shoulders, with the trunk holding
+// the body in. The legs stand on holds and walk in, so they are not listed (a listed
+// region reads as a prime mover to the load readers). An ordinary session is moderate;
+// only one that showed effort reads heavy on its length.
+export const CLIMB_MODALITY: EnduranceModality = {
+  re: CLIMB_TYPE,
+  mode: "climb",
+  family: "climb",
+  label: "climb",
+  regions: ["back", "forearms", "shoulders", "biceps", "core"],
+  heavyMin: 80,
+  heavyKm: 999,
+  loadCharacter: "mixed-terrain",
+  regionWeights: { shoulders: 0.7, biceps: 0.6, core: 0.5 },
+  moderateAtOrdinaryLength: true,
+};
+
 // The GENERIC fallback: an activity whose type names no sport Cairn can place
-// (fishing, bouldering, yoga, whatever Garmin adds next). It is never nothing — a
+// (fishing, yoga, whatever Garmin adds next). It is never nothing — a
 // light whole-body exposure, every region at a low weight — and it is graded only
 // by the watch's generic bars: length alone never makes it more than light
 // (hybrid-load.classifyImpactLoad), because three hours of fishing is not three
@@ -261,6 +281,7 @@ export const ENDURANCE_MODALITIES: EnduranceModality[] = [
   COURT_MODALITY,
   SNOW_MODALITY,
   COMBAT_MODALITY,
+  CLIMB_MODALITY,
   WHOLE_BODY_MODALITY,
 ];
 
@@ -270,6 +291,7 @@ const FAMILY_MODALITY: Partial<Record<LoadFamily, EnduranceModality>> = {
   court: COURT_MODALITY,
   snow: SNOW_MODALITY,
   combat: COMBAT_MODALITY,
+  climb: CLIMB_MODALITY,
   whole_body: WHOLE_BODY_MODALITY,
 };
 
@@ -288,7 +310,12 @@ export function modalityForLoadFamily(family: LoadFamily): EnduranceModality | n
  * session that showed effort reaches the heavy bar on time.
  */
 export function lengthNeedsEffortFamily(family: string): boolean {
-  return family === "paddle" || family === "court" || family === "snow" || family === "combat";
+  return family === "paddle" || family === "court" || family === "snow" || family === "combat" || family === "climb";
+}
+
+/** Families whose length alone never grades a day hard, and never a hard-cardio day. */
+export function neverHardOnLengthFamily(family: string): boolean {
+  return family === "whole_body" || family === "climb";
 }
 
 export function regionWeight(modality: Pick<EnduranceModality, "regionWeights">, group: MuscleGroup): number {

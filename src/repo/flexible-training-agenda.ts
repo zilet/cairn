@@ -910,7 +910,7 @@ function crossTrainingLongCaveat(suggested: string, asOf: string, cardio: { nonR
     legs ? "agenda:cross-training-long" : "agenda:cross-training-long-neutral"
   )
     .replaceAll("{weekday}", known.weekday)
-    .replaceAll("{noun}", crossTrainingNoun(known.sport_family));
+    .replaceAll("{noun}", crossTrainingNoun(known.sport_family, known.label));
 }
 
 function safeTravelOn(date: string) {

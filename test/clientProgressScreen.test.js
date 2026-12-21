@@ -545,3 +545,36 @@ test("the open composer's own Close link steps aside inside Intake's slot", () =
   const css = readFileSync(join(root, "src/styles/train/progress.css"), "utf8");
   assert.match(css, /\[data-intake-log-slot\] \.fuel-log\.is-open \.fuel-log-toggle\{display:none\}/);
 });
+
+test("calendar with activity and no lifting speaks of active days, never 'no sessions'", async () => {
+  const win = loadProgressScreen();
+  Object.assign(win, {
+    segBar: () => "",
+    PROGRESS_SEG: [],
+    PROGRESS_HANDLERS: {},
+    wireSeg: () => {},
+    localISO: () => "2026-12-21",
+    calMonthHtml: () => "",
+    progressCountWord: (n) => String(n),
+    progressHero: (_t, _s, voice) => `${voice?.line ?? ""}|${voice?.fact ?? ""}`,
+  });
+  win.view = { querySelector: () => null, innerHTML: "" };
+  let payload;
+  Object.assign(win, {
+    headerTitle: {},
+    peekCached: () => null,
+    segSkeleton: () => "",
+    paintSWR: async ({ render }) => render(payload),
+  });
+  const paint = async (data) => {
+    payload = data;
+    await win.renderCalendar();
+  };
+  const cells = [{ date: "2026-12-20", activity: true }, { date: "2026-12-19", activity: true }];
+  await paint({ cells });
+  assert.match(win.view.innerHTML, /2 active days in twelve weeks\./);
+  assert.doesNotMatch(win.view.innerHTML, /sessions/);
+  // A lifter's line is unchanged.
+  await paint({ cells: [{ date: "2026-12-20", lifted: true }] });
+  assert.match(win.view.innerHTML, /1 session this month\.\|1 active day · 12 weeks/);
+});
