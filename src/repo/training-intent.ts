@@ -1,5 +1,6 @@
-import { hasPlannedTraining } from "./first-run.js";
+import { hasPlannedTraining, hasRecentLifting } from "./first-run.js";
 import { effectiveGoalMode, getProfile, normalizeDiscipline, setProfile, type GoalMode } from "./profile.js";
+import { localDateISO } from "./shared.js";
 
 export const TRAINING_PRIORITIES = ["longevity", "muscle", "leanness", "strength", "endurance"] as const;
 export type TrainingPriority = (typeof TRAINING_PRIORITIES)[number];
@@ -198,7 +199,13 @@ function derivedPriorities(discipline: "strength" | "endurance" | "hybrid", mode
  */
 export function getTrainingIntent(profile?: any): ResolvedTrainingIntent {
   const athlete = profile ?? getProfile() ?? {};
-  const explicit = normalizeTrainingIntent(athlete.training_intent_json);
+  const onFile = normalizeTrainingIntent(athlete.training_intent_json);
+  // A stored "none" beside a lifting plan or recent lifting is outranked by what they do:
+  // the intent reads as if it had never been said.
+  const explicit =
+    onFile?.strength_role === "none" && !doesNotLift(athlete)
+      ? normalizeTrainingIntent({ ...onFile, strength_role: null })
+      : onFile;
   if (explicit?.priorities.length && explicit.endurance_role) {
     return { ...explicit, endurance_role: explicit.endurance_role, source: "explicit" };
   }
@@ -232,6 +239,26 @@ export function getTrainingIntent(profile?: any): ResolvedTrainingIntent {
 export function statesNoLifting(profile?: any): boolean {
   const athlete = profile ?? getProfile() ?? {};
   return normalizeTrainingIntent(athlete.training_intent_json)?.strength_role === "none";
+}
+
+/**
+ * Do they really not lift? They said so AND nothing they do says otherwise: no lifting plan
+ * and no lifting logged lately. The one read behind the intent, the prompts, protein and the
+ * screens; `statesNoLifting` is only what is on file.
+ */
+export function doesNotLift(profile?: any, today: string = localDateISO()): boolean {
+  return statesNoLifting(profile) && !isLifting(today);
+}
+
+/** A lifting plan, or lifting logged lately. */
+export function isLifting(today: string = localDateISO()): boolean {
+  return hasPlannedTraining() || hasRecentLifting(today);
+}
+
+/** The intent as a settings surface shows it: the resolved read, with the fact on file named. */
+export function trainingIntentOnFile(profile?: any): ResolvedTrainingIntent {
+  const intent = getTrainingIntent(profile);
+  return statesNoLifting(profile) ? { ...intent, strength_role: "none" } : intent;
 }
 
 /** They asked for a lifting week themselves: a stated "I don't lift" no longer holds. */

@@ -26,9 +26,8 @@ import {
   type EnduranceGoal,
 } from "../repo/profile.js";
 import { namedWeekdays, statesRunningGoal } from "../repo/run-words.js";
-import { hasPlannedTraining } from "../repo/first-run.js";
-import { liftingStatement, namesLiftingPause } from "../repo/lifting-words.js";
-import { clearNoLifting } from "../repo/training-intent.js";
+import { liftingStatementFrom, namesLiftingPause } from "../repo/lifting-words.js";
+import { clearNoLifting, isLifting } from "../repo/training-intent.js";
 import { movementConsiderationsRead } from "../repo/movement-considerations.js";
 import { reactionModelForCoach, setReactionNarrative } from "../repo/reaction-model.js";
 import { backgroundTimeoutForOp, boundedReadLeashForOp, interactiveTimeoutForOp, setSettings } from "../repo/settings.js";
@@ -532,19 +531,19 @@ function mergeStatedEnduranceGoal(stored: EnduranceGoal, said: EnduranceGoal): E
 // for them (welcome.ts). Their own words are the check on the extraction, both ways:
 //   - a PAUSE ("can't lift this month, sore shoulder") or a plain "I lift" / "I want to
 //     start lifting" beats a wrong "no", and so do lifting weekdays they named;
-//   - on an install already training (a plan, or stated lifting weekdays), the text must
+//   - on an install already training (a plan, recent lifting, or stated lifting weekdays), the text must
 //     say it outright — an extraction alone never turns a lifter into a non-lifter.
 // Saying they lift clears an earlier "no".
 function applyStatedLifting(p: any, applied: OnboardApplied, raw: string): void {
-  const said = liftingStatement(raw);
   try {
+    const said = liftingStatementFrom(raw, isLifting);
     if (said === "lifts" || applied.lift_days.length) {
       clearNoLifting();
       return;
     }
     const extracted = typeof p.lifting === "string" && p.lifting.trim().toLowerCase() === "no";
     if (!extracted || (said !== "none" && namesLiftingPause(raw))) return;
-    if (said !== "none" && (hasPlannedTraining() || getStrengthSchedule()?.days.length)) return;
+    if (said !== "none" && (isLifting() || getStrengthSchedule()?.days.length)) return;
     setProfile({ training_intent: { strength_role: "none" } });
     applied.lifting = "no";
   } catch (err) { log.warn("[onboard] could not store whether they lift", { error: err }); }

@@ -11,8 +11,8 @@ import { BODYFAT_TOLERANCE_PCT, GOAL_DIRECTED_PHASE_KINDS, WEIGHT_TOLERANCE_LB }
 import { canonicalBodyweightSeries, recentIdenticalWeighIn, resolvedCurrentBodyweight } from "./bodyweight.js";
 import { classifyRecompositionStage } from "./recomposition-stage.js";
 import { bodyFatEstimate, type BodyFatSourceKind } from "./body-fat-estimate.js";
-import { mergeTrainingIntent, statesNoLifting } from "./training-intent.js";
-import { proteinForDay } from "./protein-reference.js";
+import { doesNotLift, mergeTrainingIntent } from "./training-intent.js";
+import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
 import { normalizeLocationText } from "./location-context.js";
 import { parseMovementConsiderations, serializeMovementConsiderations } from "./movement-considerations.js";
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
@@ -1653,7 +1653,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   // Protein counts against body weight, capped for someone with a good deal to lose and
   // lower for someone who does not lift (protein-reference.ts).
   const proteinAt = (gPerLb: number) =>
-    proteinForDay(gPerLb, { ...p, losing: mode === "lose", measured_body_fat_pct: bodyFat?.measured ? bodyFat.body_fat_pct : null }, statesNoLifting(p));
+    proteinForDay(gPerLb, { ...p, losing: mode === "lose", lean_end_body_fat_pct: measuredLeanEnd(bodyFat) }, doesNotLift(p));
 
   let requested: any = null;
   let recommended: {

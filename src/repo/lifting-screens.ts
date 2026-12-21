@@ -7,13 +7,10 @@ import type { NoLiftingScreens } from "../contracts/lifting-screens.js";
 import { db } from "../db.js";
 import { addDaysISO } from "../lib/dates.js";
 import { activityLoadFamily, activitySportWhere, type LoadFamily, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
-import { hasPlannedTraining } from "./first-run.js";
 import { getEnduranceGoal, getEnduranceSchedule } from "./profile.js";
 import { localDateISO } from "./shared.js";
-import { statesNoLifting } from "./training-intent.js";
+import { doesNotLift } from "./training-intent.js";
 
-/** Lifting logged this recently keeps it on the screens whatever they said. */
-export const RECENT_LIFTING_DAYS = 90;
 /** How far back "what you do" is read. */
 const ACTIVITY_DAYS = 90;
 
@@ -37,20 +34,10 @@ function since(today: string, days: number): string {
   return addDaysISO(today, -days) ?? today;
 }
 
-function liftedSince(date: string): boolean {
-  return exists(
-    `SELECT 1 FROM sessions s
-      WHERE s.date >= ? AND (s.garmin_json IS NOT NULL OR EXISTS (SELECT 1 FROM logged_sets l WHERE l.session_id = s.id))
-      LIMIT 1`,
-    date
-  );
-}
-
 /** True unless they said they do not lift and nothing they do says otherwise. */
 export function liftingOnScreens(today: string = localDateISO(), profile?: unknown): boolean {
   try {
-    if (!statesNoLifting(profile)) return true;
-    return hasPlannedTraining() || liftedSince(since(today, RECENT_LIFTING_DAYS));
+    return !doesNotLift(profile, today);
   } catch {
     // Unsure keeps every screen as it was.
     return true;

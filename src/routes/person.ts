@@ -12,12 +12,12 @@ import {
   getStandingEnduranceSchedule,
   getStrengthSchedule,
   getProfile,
-  getTrainingIntent,
   listCheckins,
   listWeight,
   logWeight,
   movementConsiderationsRead,
   isTrainingIntentPatch,
+  trainingIntentOnFile,
   reactivateGoalCheckin,
   setProfile,
 } from "../domain/person/index.js";
@@ -84,7 +84,7 @@ personRouter.get("/goal", (_req, res) => res.json(computeGoalCheck()));
 // Read the athlete-owned ordered priorities, endurance role, and optional
 // sport-specific duration capability plus its evidence-based current status.
 personRouter.get("/training-intent", (_req, res) => {
-  const intent = getTrainingIntent();
+  const intent = trainingIntentOnFile();
   res.json({ intent, endurance_capacity: getEnduranceCapacity(intent) });
 });
 // Set or clear ordered training intent. A dated race remains a separate
@@ -108,7 +108,7 @@ personRouter.put("/training-intent", (req, res) => {
     /* best-effort */
   }
   const profile = setProfile({ training_intent: value });
-  const intent = getTrainingIntent(profile);
+  const intent = trainingIntentOnFile(profile);
   res.json({ intent, endurance_capacity: getEnduranceCapacity(intent) });
 });
 

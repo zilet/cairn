@@ -299,7 +299,7 @@ export interface BuildChatPromptOptions {
   /** The action types this turn may emit (chatTurns.ts chatPromptActionTypes); omitted, every non-retired type. */
   actionTypes?: readonly ChatActionType[];
   /** This message says whether they lift (chatTurns.ts chatLiftingNote); omitted, nothing is rendered. */
-  lifting?: "none" | "lifts" | null;
+  lifting?: "none" | "lifts" | "confirm" | null;
   /** How this attempt stands toward the web (ChatWebPromptMode); omitted, an ordinary turn with no web wording. */
   web?: ChatWebPromptMode;
 }

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { repo } from "./_seed.js";
+import { db, repo } from "./_seed.js";
 import { WELCOME_REPLY_ON_HOLD_FALLBACKS, welcomeReplyFrom } from "../dist/coachOps.js";
 import { buildOnboardPrompt } from "../dist/prompt/program.js";
 import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
@@ -70,11 +70,13 @@ test("protein counts against body weight, capped only when there is a good deal 
   assert.equal(lb({ weight_lb: 150, height_cm: 178, goal_weight_lb: 110 }), 150, "a low goal never lowers someone lean");
   assert.equal(lb({ weight_lb: 210, height_cm: 178 }), 192);
   assert.equal(lb({ weight_lb: 260, height_cm: 178, goal_weight_lb: 180 }), 198, "the goal is the anchor");
-  assert.equal(lb({ weight_lb: 215, height_cm: 178, measured_body_fat_pct: 12 }), 215, "measured muscle is not fat");
+  assert.equal(lb({ weight_lb: 215, height_cm: 178, lean_end_body_fat_pct: 12 }), 215, "measured muscle is not fat");
   assert.equal(lb({ weight_lb: 260 }), 260, "no height: nothing to judge by");
   assert.equal(lb({ weight_lb: 200, height_cm: 178, goal_weight_lb: 165, losing: false }), 200, "holding steady keeps their weight");
   assert.equal(lb({ weight_lb: 300, height_cm: 178, losing: false }), 210);
   assert.equal(proteinForDay(1, { weight_lb: 210, height_cm: 178, losing: true }, true), 139);
+  for (const height_cm of [70, 1.78, 5.1, 700])
+    assert.equal(lb({ weight_lb: 210, height_cm }), 210, `a height of ${height_cm} cm is unknown, never a tiny number`);
   // Losing weight never raises the number.
   let last = Infinity;
   for (let weight = 260; weight >= 150; weight--) {
@@ -82,6 +84,32 @@ test("protein counts against body weight, capped only when there is a good deal 
     assert.ok(g <= last);
     last = g;
   }
+});
+
+test("a measured lean read eases the cap off gradually, for either sex however it is written", () => {
+  const g = (fat, more = {}) =>
+    proteinForDay(1, { weight_lb: 230, height_cm: 178, goal_weight_lb: 180, losing: true, lean_end_body_fat_pct: fat, ...more }, false);
+  assert.equal(g(null), 198);
+  assert.equal(g(20), 230);
+  assert.equal(g(28), 198);
+  assert.equal(g(40), 198);
+  for (let fat = 5; fat < 45; fat += 0.5) {
+    assert.ok(g(fat) <= 230 && g(fat) >= 198, "only ever a cap");
+    assert.ok(g(fat) - g(fat + 0.5) >= 0 && g(fat) - g(fat + 0.5) <= 3, `no jump at ${fat}`);
+  }
+  for (const sex of ["female", "Female", "F", " f "]) assert.equal(g(28, { sex }), 230, sex);
+  for (const sex of ["male", "M", null]) assert.equal(g(28, { sex }), 198, String(sex));
+});
+
+test("a stored no-lifting fact beside a live plan leaves the protein number alone", () => {
+  repo.setProfile({ sex: "male", age: 41, height_cm: 180, weight_lb: 180, goal_mode: "maintain" });
+  repo.savePlanDay(1, "Push", "Push", [{ exercise: "Barbell Bench Press", sets: 3, rep_low: 6, rep_high: 8 }]);
+  const protein = () => repo.computeGoalCheck().recommended.protein_g;
+  const before = protein();
+  repo.setProfile({ training_intent: { strength_role: "none" } });
+  assert.equal(protein(), before);
+  db.exec("DELETE FROM plan_items");
+  assert.ok(protein() < before);
 });
 
 test("the goal formula and its floor use the same number, and are unchanged for a lean lifter", () => {

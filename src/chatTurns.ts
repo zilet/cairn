@@ -77,7 +77,7 @@ import {
   type AgentResult,
 } from "./agents.js";
 import { createChatStreamFilter, type LiveReplyEvent } from "./chatStreamFilter.js";
-import { groundReply, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
+import { groundReply, LIFTING_FACT_REFUSED, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
 import { completedRaceRows } from "./repo/race-results.js";
 import { datedWeek, datedWeekDay, type DatedWeek } from "./domain/training/dated-week.js";
 import { strengthPlanDayOn, thisWeekPlanDayMap } from "./repo/plan-selection.js";
@@ -117,7 +117,8 @@ import { applyChatStartSession, applyChatTodaySession } from "./domain/training/
 import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { enqueueAgentJob } from "./agentJobs.js";
 import { diagnosticErrorName, recordAsyncFailure } from "./diagnostics.js";
-import { liftingStatementInContext, type LiftingStatement } from "./repo/lifting-words.js";
+import { asksToClearLiftingDays, liftingStatementInContext, type LiftingStatement } from "./repo/lifting-words.js";
+import { isLifting } from "./repo/training-intent.js";
 import {
   CHAT_LANE_MODEL_CLASS,
   chatLaneBindingClass,
@@ -3384,8 +3385,11 @@ export interface ChatActionGates {
   startSession: boolean;
   /** An ask to build/change today's session: admits today_session (and start_session). */
   todaySession: boolean;
-  /** What their own words say about lifting (a lasting statement, never a pause). */
-  lifting: LiftingStatement | null;
+  /**
+   * What their own words say about lifting (a lasting statement, never a pause). "confirm":
+   * someone who trains may have said they don't lift; the coach asks, nothing is stored.
+   */
+  lifting: LiftingStatement | "confirm" | null;
 }
 
 export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
@@ -3432,8 +3436,9 @@ export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
     startSession: !foodOnly && (hasExplicitStartSessionIntent(message) || goAhead === "open"),
     todaySession: !foodOnly && (hasExplicitTodaySessionIntent(message) || goAhead === "build"),
     // Whether they lift is theirs to say: "I don't lift", or a bare "no" to the coach's own
-    // "do you lift?". A sore shoulder this month says nothing about it.
-    lifting: liftingStatementInContext(message, priorMessage),
+    // "do you lift?". A sore shoulder this month says nothing about it, and someone with a
+    // lifting plan or recent lifting has to say it outright.
+    lifting: liftingStatementInContext(message, priorMessage, isLifting),
   };
 }
 
@@ -3464,7 +3469,7 @@ export function chatActionGateOpen(type: ChatActionType, gates: ChatActionGates)
  * The lifting fact this turn's prompt explains: a stated "I don't lift", or "I lift" from
  * someone on file as not lifting. Null on every other turn, so their prompt never moves.
  */
-export function chatLiftingNote(gates: ChatActionGates): LiftingStatement | null {
+export function chatLiftingNote(gates: ChatActionGates): ChatActionGates["lifting"] {
   if (gates.lifting === "lifts" && !repo.statesNoLifting()) return null;
   return gates.lifting;
 }
@@ -3620,7 +3625,7 @@ export function applyChatActions(
           if (statesOrder && !explicitGoalIntent && !lifting) droppedGoalFields.push("training_intent");
           if (!normalizedIntent && !lifting) {
             if (speaksOfLifting && !statesOrder)
-              applied.push({ type: a.type, error: "whether you lift is saved only when you say so" });
+              applied.push({ type: a.type, error: LIFTING_FACT_REFUSED });
             break;
           }
           const profile = repo.setProfile({
@@ -3756,6 +3761,11 @@ export function applyChatActions(
           const days = Array.isArray(a.days) ? a.days : stored?.days;
           if (!days?.length && !Array.isArray(a.days)) {
             applied.push({ type: a.type, error: "a split needs the lifting weekdays first" });
+            break;
+          }
+          // Their stated weekdays go only when they ask for that, never beside something else.
+          if (Array.isArray(a.days) && !a.days.length && repo.getStrengthSchedule()?.days.length && !asksToClearLiftingDays(message)) {
+            applied.push({ type: a.type, error: "your lifting days stay unless you ask to clear them" });
             break;
           }
           const note = a.note ?? stored?.note;
