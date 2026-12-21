@@ -1,3 +1,4 @@
+import { clipText } from "../repo/shared.js";
 import {
   asRecord,
   cleanIdentifier,
@@ -168,8 +169,7 @@ function strictPlanChange(value: unknown): JsonObject | null {
       return null;
   }
   if (!(typeof input.exercise === "string" && input.exercise.trim()) && !swap) return null;
-  if (input.mode === "timed" && (input.rep_low != null || input.rep_high != null))
-    return null;
+  if (input.mode === "timed" && (input.rep_low != null || input.rep_high != null)) return null;
   if (input.mode === "reps" && input.target_seconds != null) return null;
   return normalizeJsonObject(input);
 }
@@ -206,8 +206,7 @@ function strictPlanItem(value: unknown): boolean {
   if (!nullableInteger(input.superset_group, 1, 100)) return false;
   if (input.mode != null && input.mode !== "reps" && input.mode !== "timed") return false;
   if (typeof input.exercise !== "string" || !input.exercise.trim()) return false;
-  if (input.mode === "timed" && (input.rep_low != null || input.rep_high != null))
-    return false;
+  if (input.mode === "timed" && (input.rep_low != null || input.rep_high != null)) return false;
   if (input.mode === "reps" && input.target_seconds != null) return false;
   return true;
 }
@@ -223,45 +222,128 @@ function strictPlanDay(value: unknown): JsonObject | null {
   return normalizeJsonObject(input);
 }
 
-function strictRevision(value: unknown): CaseConferenceRevision | null {
-  const input = asRecord(value);
-  const normalized = normalizedRevision(value);
-  if (!input || !normalized) return null;
-  if (!hasOwnProperties(input, ["type", "summary"])) return null;
-  if (input.summary != null && typeof input.summary !== "string") return null;
-  if (input.type === "plan_update") {
-    if (!ownKeysAllowed(input, ["type", "summary", "changes"])) return null;
-    if (!hasOwnProperties(input, ["changes"])) return null;
-    if (!Array.isArray(input.changes) || !input.changes.length || input.changes.length > 24) return null;
-    const changes = input.changes.map(strictPlanChange);
-    if (changes.some((change) => change === null) || normalized.type !== "plan_update") return null;
-    return { ...normalized, changes: changes as JsonObject[] };
-  }
-  if (input.type === "plan_restructure") {
-    if (!ownKeysAllowed(input, ["type", "summary", "days"])) return null;
-    if (!hasOwnProperties(input, ["days"])) return null;
-    if (!Array.isArray(input.days) || !input.days.length || input.days.length > 14) return null;
-    const days = input.days.map(strictPlanDay);
-    if (days.some((day) => day === null) || normalized.type !== "plan_restructure") return null;
-    return { ...normalized, days: days as JsonObject[] };
-  }
-  if (input.type === "nutrition_target") {
-    const nutrition = asRecord(input.nutrition);
-    if (!ownKeysAllowed(input, ["type", "summary", "nutrition", "notes"])) return null;
-    if (!hasOwnProperties(input, ["nutrition", "notes"])) return null;
-    if (!nutrition || normalized.type !== "nutrition_target") return null;
-    if (!ownKeysAllowed(nutrition, ["target_kcal", "protein_g", "carbs_g", "fat_g", "delta_kcal"])) return null;
-    if (!hasOwnProperties(nutrition, ["target_kcal", "protein_g", "carbs_g", "fat_g", "delta_kcal"])) return null;
-    if (typeof nutrition.target_kcal !== "number" || !Number.isFinite(nutrition.target_kcal)) return null;
-    if (typeof nutrition.protein_g !== "number" || !Number.isFinite(nutrition.protein_g)) return null;
-    for (const key of ["carbs_g", "fat_g", "delta_kcal"] as const) {
-      if (nutrition[key] != null && (typeof nutrition[key] !== "number" || !Number.isFinite(nutrition[key])))
-        return null;
+// A model filling ONE schema node for a three-way union writes the other two shapes' slots
+// as null, [] or {}. Empty says nothing, so an empty slot is dropped before the shape is
+// judged; a FILLED foreign slot is two revisions at once and stays refused.
+function withoutEmptySlots(input: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(input).filter(([, value]) => {
+      if (value == null || value === "") return false;
+      if (Array.isArray(value)) return value.length > 0;
+      return typeof value === "object" ? Object.values(value).some((inner) => inner != null) : true;
+    })
+  );
+}
+
+const REVISION_KEYS = {
+  plan_update: ["type", "summary", "changes"],
+  plan_restructure: ["type", "summary", "days"],
+  nutrition_target: ["type", "summary", "nutrition", "notes"],
+} as const;
+
+export interface RevisionReading {
+  revision: CaseConferenceRevision | null;
+  /** Why an attempted revision was refused, as a code; null when there is none or it stands. */
+  issue: string | null;
+}
+
+/**
+ * The executable half of a decision: exactly what was asked, or nothing. A revision is never
+ * trimmed to its valid entries, because a plan change without one of its parts is a different
+ * change from the one the team argued for.
+ */
+export function readConferenceRevision(value: unknown): RevisionReading {
+  const refuse = (issue: string): RevisionReading => ({ revision: null, issue });
+  if (value == null) return { revision: null, issue: null };
+  const raw = asRecord(value);
+  if (!raw) return refuse("revision_shape");
+  const input = withoutEmptySlots(raw);
+  if (!Object.keys(input).some((key) => key !== "type" && key !== "summary" && key !== "notes"))
+    return input.type == null || input.type === "none" ? { revision: null, issue: null } : refuse("revision_empty");
+  const type = input.type;
+  if (type !== "plan_update" && type !== "plan_restructure" && type !== "nutrition_target")
+    return refuse("revision_type");
+  // `notes` beside a plan change is prose about it; the change itself is unaltered.
+  if (type !== "nutrition_target") delete input.notes;
+  if (!ownKeysAllowed(input, REVISION_KEYS[type])) return refuse("revision_mixed_shapes");
+  if (input.summary != null && typeof input.summary !== "string") return refuse("revision_shape");
+  if (type === "plan_update") {
+    if (!Array.isArray(input.changes)) return refuse("revision_empty");
+    if (input.changes.length > 24) return refuse("revision_too_long");
+    const changes: JsonObject[] = [];
+    for (const item of input.changes) {
+      const row = asRecord(item);
+      const slim = row ? withoutEmptySlots(row) : null;
+      // "strength" is the only kind a plan change can have, so naming it changes nothing.
+      if (slim?.kind === "strength") delete slim.kind;
+      const change = strictPlanChange(slim);
+      if (!change) return refuse(planChangeIssue(slim));
+      changes.push(change);
     }
-    if (input.notes != null && typeof input.notes !== "string") return null;
-    return normalized;
+    const normalized = normalizedRevision({ ...input, changes });
+    return normalized?.type === "plan_update" && normalized.changes.length === changes.length
+      ? { revision: { ...normalized, changes }, issue: null }
+      : refuse("change_shape");
   }
-  return null;
+  if (type === "plan_restructure") {
+    if (!Array.isArray(input.days)) return refuse("revision_empty");
+    if (input.days.length > 14) return refuse("revision_too_long");
+    const days = input.days.map(strictPlanDay);
+    if (days.some((day) => day === null)) return refuse("restructure_day");
+    const normalized = normalizedRevision(input);
+    return normalized?.type === "plan_restructure"
+      ? { revision: { ...normalized, days: days as JsonObject[] }, issue: null }
+      : refuse("restructure_day");
+  }
+  const nutrition = asRecord(input.nutrition);
+  if (!nutrition) return refuse("revision_empty");
+  if (!ownKeysAllowed(nutrition, ["target_kcal", "protein_g", "carbs_g", "fat_g", "delta_kcal"]))
+    return refuse("nutrition_fields");
+  for (const key of ["target_kcal", "protein_g"])
+    if (typeof nutrition[key] !== "number" || !Number.isFinite(nutrition[key])) return refuse("nutrition_numbers");
+  for (const key of ["carbs_g", "fat_g", "delta_kcal"])
+    if (nutrition[key] != null && (typeof nutrition[key] !== "number" || !Number.isFinite(nutrition[key])))
+      return refuse("nutrition_numbers");
+  if (input.notes != null && typeof input.notes !== "string") return refuse("revision_shape");
+  const normalized = normalizedRevision(input);
+  return normalized ? { revision: normalized, issue: null } : refuse("nutrition_numbers");
+}
+
+function planChangeIssue(change: Record<string, unknown> | null): string {
+  if (!change) return "change_shape";
+  if (!ownKeysAllowed(change, PLAN_CHANGE_KEYS)) return "change_fields";
+  if (typeof change.target_weight === "number" && change.target_weight < 0) return "change_assisted_weight";
+  if (change.exercise == null && change.swap == null) return "change_no_lift";
+  if (change.mode === "timed" && (change.rep_low != null || change.rep_high != null)) return "change_timed_with_reps";
+  return "change_values";
+}
+
+const REPAIR_HINTS: Readonly<Record<string, string>> = {
+  revision_shape: "revision must be null or one object with a type.",
+  revision_type:
+    "revision.type must be plan_update, plan_restructure or nutrition_target; use revision: null for advice.",
+  revision_empty: "revision named a type but carried no change. Fill it, or set revision to null.",
+  revision_too_long: "revision carried too many entries: at most 24 changes or 14 days.",
+  revision_mixed_shapes:
+    "revision mixed shapes. A plan_update carries only changes, a plan_restructure only days, a nutrition_target only nutrition and notes.",
+  change_shape: "every entry in revision.changes must be an object with day_number and exercise (or swap).",
+  change_fields: `a plan change may carry only: ${PLAN_CHANGE_KEYS.join(", ")}.`,
+  change_assisted_weight:
+    "target_weight cannot be negative here. For an assisted lift leave target_weight out and say the change in note.",
+  change_no_lift: "every plan change must name its exercise, or a swap with from and to.",
+  change_timed_with_reps: "a timed change carries target_seconds and no reps; a reps change carries no target_seconds.",
+  change_values:
+    "a plan change held a value outside its range: day_number 1 to 14, sets 0 to 20, reps 1 to 100 with rep_low at most rep_high.",
+  restructure_day: `every day needs day_number, name and items (focus optional, nothing else); items are lifts only, with: ${PLAN_ITEM_KEYS.join(", ")}. Leave runs out.`,
+  nutrition_fields: "nutrition may carry only target_kcal, protein_g, carbs_g, fat_g and delta_kcal.",
+  nutrition_numbers: "nutrition needs target_kcal of at least 1200 and protein_g, both as numbers.",
+  decision_shape: "the reply must be one CaseConferenceDecision object.",
+  decision_words: "summary, rationale and user_explanation are all required and must say something.",
+};
+
+/** The words a repair adds for the rule a conductor reply broke. */
+export function conferenceRepairHint(reason: string): string | null {
+  return REPAIR_HINTS[reason] ?? null;
 }
 
 export function normalizeCaseConferenceDecision(value: unknown): CaseConferenceDecision | null {
@@ -324,10 +406,83 @@ export function normalizeCaseConferenceDecision(value: unknown): CaseConferenceD
   };
 }
 
-/** Conductor boundary: case-conference kind and every non-null nested revision
- * must satisfy its typed shape. The general normalizer remains intentionally
- * tolerant for historical stored rows, but an agent may not turn malformed
- * executable intent into an apparently valid advice-only decision. */
+export interface ConductorReading {
+  /** What stands of the reply; null only when it has no voice of its own to keep. */
+  decision: CaseConferenceDecision | null;
+  /** Expectations as written. The conference settles each against the record. */
+  raw_expectations: unknown[];
+  /** The parts left out, as codes, for the decision's own record. */
+  dropped: string[];
+  /** The rule worth ONE repair (no voice, or a change that could not be read), or null. */
+  issue: string | null;
+}
+
+/**
+ * Read a conductor's reply PART BY PART.
+ *
+ * The whole envelope used to be all or nothing: one prediction with a mistyped evaluator, an
+ * eleventh expectation, or an empty `days` beside a plan change voided the decision, the
+ * summary and every reconciliation with it, and the athlete got the deterministic fallback
+ * after five specialists had answered. Now each part stands or falls on its own:
+ *   - the voice (summary, rationale, user_explanation) is what makes a reply usable at all;
+ *   - bookkeeping the server owns or re-derives anyway falls back to its cautious value;
+ *   - one unreadable row in a list costs that row;
+ *   - an unreadable `revision` costs the change and nothing else. It is never part-applied,
+ *     and the caller must say that nothing was changed.
+ */
+export function readConductorDecision(value: unknown): ConductorReading {
+  const input = asRecord(value);
+  if (!input) return { decision: null, raw_expectations: [], dropped: [], issue: "decision_shape" };
+  const dropped: string[] = [];
+  const summary = cleanText(input.summary, 300);
+  const rationale = cleanText(input.rationale, 1_500);
+  // Kept to whole sentences: these are the words the athlete reads.
+  const spoken = clipText(input.user_explanation, 700, { wordBoundary: true, sentenceBoundary: true });
+  const explanation = cleanText(spoken, 701);
+  // A reply that names some other kind of decision is not a reading of this conference.
+  const foreign = input.kind != null && input.kind !== "case_conference";
+  if (foreign || !rationale || !(summary || explanation))
+    return {
+      decision: null,
+      raw_expectations: [],
+      dropped,
+      issue: foreign ? "decision_shape" : "decision_words",
+    };
+  const list = (key: string): unknown[] => (Array.isArray(input[key]) ? (input[key] as unknown[]) : []);
+  const fallback = <T extends string>(key: string, allowed: readonly T[], cautious: T): T => {
+    const read = enumValue(input[key], allowed);
+    if (!read) dropped.push(key);
+    return read ?? cautious;
+  };
+  const { revision, issue } = readConferenceRevision(input.revision);
+  if (issue) dropped.push(`revision:${issue}`);
+  const decision = normalizeCaseConferenceDecision({
+    ...input,
+    kind: "case_conference",
+    domain: fallback("domain", BRAIN_DOMAINS, "cross_domain"),
+    summary: summary ?? explanation,
+    rationale,
+    risk_class: fallback("risk_class", BRAIN_RISK_CLASSES, "moderate"),
+    reversible: input.reversible === true,
+    autonomy_tier: fallback("autonomy_tier", AUTONOMY_TIERS, "ask"),
+    review_window: cleanText(input.review_window, 200) ?? "Review at the next material signal or within two weeks.",
+    user_explanation: explanation ?? summary,
+    expectations: [],
+    revision: null,
+  });
+  if (!decision) return { decision: null, raw_expectations: [], dropped, issue: "decision_shape" };
+  const lostConflicts = Math.min(12, list("resolved_conflicts").length) - decision.resolved_conflicts.length;
+  if (lostConflicts > 0) dropped.push(`resolved_conflicts:${lostConflicts}`);
+  return {
+    decision: { ...decision, revision },
+    raw_expectations: list("expectations").slice(0, 10),
+    dropped,
+    issue,
+  };
+}
+
+/** A decision with every part intact. The gate for a STORED conference counting as concluded,
+ * and the reading a conductor's reply had to pass whole before readConductorDecision. */
 export function normalizeStrictCaseConferenceDecision(value: unknown): CaseConferenceDecision | null {
   const input = asRecord(value);
   if (!input || input.kind !== "case_conference") return null;
@@ -354,10 +509,11 @@ export function normalizeStrictCaseConferenceDecision(value: unknown): CaseConfe
     !Array.isArray(input.expectations)
   )
     return null;
-  if (input.revision !== null && strictRevision(input.revision) === null) return null;
+  const { revision, issue } = readConferenceRevision(input.revision);
+  if (issue) return null;
   const normalized = normalizeCaseConferenceDecision(value);
   if (!normalized || normalized.kind !== "case_conference") return null;
   if (normalized.resolved_conflicts.length !== input.resolved_conflicts.length) return null;
   if (normalized.expectations.length !== input.expectations.length) return null;
-  return input.revision === null ? normalized : { ...normalized, revision: strictRevision(input.revision) };
+  return { ...normalized, revision };
 }

@@ -31,6 +31,7 @@ import { withoutShadowActivities } from "../repo/activity-shadow.js";
 import { dailySiteSeries } from "../repo/measurement-series.js";
 import { lsqSlopePerDay } from "../repo/health.js";
 import { addDaysISO } from "../repo/shared.js";
+import { canonicalMarker } from "../repo/marker-canon.js";
 import { robustWeightEvidence } from "../repo/weight-evidence.js";
 import { verifiedTopSetInWindow } from "../repo/calibration.js";
 import { normalizedExerciseKey, resolveExerciseName } from "../repo/exercise-canon.js";
@@ -1410,16 +1411,11 @@ function recoveryObservation(context: EvaluatorContext): MetricObservation {
   };
 }
 
-function normalizeName(value: unknown): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
 function markerObservation(context: EvaluatorContext): MetricObservation {
   const { expectation } = context;
-  const wanted = normalizeName(expectation.subject_key);
+  // One marker, many spellings: a lab prints "LDL Chol Calc (NIH)" one draw and
+  // "LDL Cholesterol" the next, and the prediction says "LDL-C". The canonical key is what they share.
+  const wanted = canonicalMarker(String(expectation.subject_key ?? "")).key;
   if (!wanted)
     return { actual: null, evidence_keys: [], counts: { draws: 0 }, issues: ["A marker subject is required."] };
   const rows = db
@@ -1434,7 +1430,7 @@ function markerObservation(context: EvaluatorContext): MetricObservation {
     try {
       const parsed = JSON.parse(row.parsed_json);
       for (const marker of Array.isArray(parsed?.markers) ? parsed.markers.slice(0, 300) : []) {
-        const name = normalizeName(marker?.name ?? marker?.marker ?? marker?.key);
+        const name = canonicalMarker(String(marker?.name ?? marker?.marker ?? marker?.key ?? "")).key;
         const value = finite(marker?.value);
         if (name === wanted && value != null) {
           readings.push({ id: row.id, date: row.date, value, unit: String(marker?.unit ?? "").trim() });

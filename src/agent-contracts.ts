@@ -25,22 +25,17 @@
 
 import { AUTONOMY_TIERS, BRAIN_DOMAINS, BRAIN_RISK_CLASSES } from "./brain/decision-contract.js";
 import {
-  BRAIN_METRIC_KEYS,
+  AGENT_PREDICTION_METRICS,
   EXPECTATION_CONFIDENCE,
-  EXPECTATION_CONFOUNDER_POLICIES,
   EXPECTATION_DIRECTIONS,
-  EXPECTATION_EVALUATORS,
 } from "./brain/expectation-contract.js";
-import { SPECIALIST_DOMAINS } from "./brain/specialist-contract.js";
+import { PRIOR_STANCES, SPECIALIST_DOMAINS } from "./brain/specialist-contract.js";
 import { FOOD_ESTIMATE_PROPERTIES } from "./foodCapture.js";
 import { type JsonSchema, matchesJsonSchema } from "./json-schema.js";
 import { goalReviewTextViolation } from "./repo/goal-review-grammar.js";
 import { assessMealPlanAdequacy } from "./repo/nutrition-safety.js";
 import { reasonHasHistoricalReference, validReasonProvenance } from "./repo/proposal-truth.js";
-import {
-  DAILY_SESSION_SUGGESTION_NORMALIZATION,
-  normalizeSessionSuggestionResult,
-} from "./repo/adaptive-session.js";
+import { DAILY_SESSION_SUGGESTION_NORMALIZATION, normalizeSessionSuggestionResult } from "./repo/adaptive-session.js";
 import { coerceFinite } from "./lib/numbers.js";
 import { WHAT_IF_CHANGE_KINDS, WHAT_IF_CONFIDENCE, WHAT_IF_DIRECTIONS } from "./contracts/what-if.js";
 import { violatesReadingGrammar } from "./repo/day-read-grammar.js";
@@ -238,14 +233,15 @@ export function isPlanProposalResult(value: unknown): boolean {
   const hasDays = Array.isArray(p.days);
   if (!hasChanges && !hasDays) return false;
 
-  const changesOk = !hasChanges || p.changes.every((raw: unknown) => {
-    const change = object(raw);
-    if (!change) return false;
-    const swap = object(change.swap);
-    const reasonOk =
-      !reasonHasHistoricalReference(change.reason) || validReasonProvenance(change.reason_provenance);
-    return reasonOk && (text(change.exercise) || !!(swap && text(swap.from) && text(swap.to)));
-  });
+  const changesOk =
+    !hasChanges ||
+    p.changes.every((raw: unknown) => {
+      const change = object(raw);
+      if (!change) return false;
+      const swap = object(change.swap);
+      const reasonOk = !reasonHasHistoricalReference(change.reason) || validReasonProvenance(change.reason_provenance);
+      return reasonOk && (text(change.exercise) || !!(swap && text(swap.from) && text(swap.to)));
+    });
   const daysOk =
     !hasDays ||
     p.days.every((raw: unknown) => {
@@ -257,14 +253,12 @@ export function isPlanProposalResult(value: unknown): boolean {
             const planItem = object(item);
             return (
               !!planItem &&
-              (!reasonHasHistoricalReference(planItem.reason) ||
-                validReasonProvenance(planItem.reason_provenance))
+              (!reasonHasHistoricalReference(planItem.reason) || validReasonProvenance(planItem.reason_provenance))
             );
           }))
       );
     });
-  const rationaleOk =
-    !reasonHasHistoricalReference(p.rationale) || validReasonProvenance(p.rationale_provenance);
+  const rationaleOk = !reasonHasHistoricalReference(p.rationale) || validReasonProvenance(p.rationale_provenance);
   return changesOk && daysOk && rationaleOk;
 }
 
@@ -604,7 +598,7 @@ export function isReactionNarrativeResult(value: unknown): boolean {
 export function isVerifyResult(value: unknown, validateDraft: (draft: unknown) => boolean): boolean {
   const p = object(value);
   if (!p || typeof p.ok !== "boolean" || !Array.isArray(p.violations)) return false;
-  if (p.ok) return p.violations.length === 0 && (p.fixed_draft == null);
+  if (p.ok) return p.violations.length === 0 && p.fixed_draft == null;
   return p.violations.some(text) && !!object(p.fixed_draft) && validateDraft(p.fixed_draft);
 }
 
@@ -1746,46 +1740,38 @@ export const EXERCISE_ENRICH_SCHEMA: JsonSchema = {
 // provider that enforces nothing.
 //
 // NEITHER schema is an acceptance gate. The specialist is accepted by
-// isSpecialistOpinion and the conductor by normalizeStrictCaseConferenceDecision,
+// isSpecialistOpinion and the conductor part by part by readConductorDecision,
 // and neither runs matchesJsonSchema — so tightening a bound here steers the
 // decoder without being able to reject a payload the normalizer would have taken.
-// The bounds below are therefore mirrored FROM those normalizers on purpose: a
-// slot the decoder fills outside them is a payload the conductor loses anyway.
+// The bounds below are mirrored FROM those normalizers on purpose: a slot the decoder
+// fills outside them is a part the reading drops anyway.
 
-// The expectation leaf both ops carry (normalizeProposedExpectation,
-// src/brain/expectation-contract.ts). `required` names only the eight the
-// normalizer genuinely demands — subject_key, baseline, minimum_data and
-// confounder_policy all have defaults there, and requiring an optional field is
-// how a schema starts rejecting answers the consumer would have accepted.
-// `baseline`/`target`/`minimum_data` stay OPEN object nodes with nothing named
-// because their content is free-form by contract; the prose twin carries the
-// shape guidance a decoder needs for them.
-const CONFERENCE_EXPECTATION_SCHEMA: JsonSchema = {
+// The prediction leaf (conference and insight). The agent says WHAT it expects; the server
+// owns how it is judged, so the evaluator, its version, the baseline and the evidence floor
+// are not asked for (settlePrediction, src/domain/brain/measurable-predictions.ts, attaches
+// them and refuses what this athlete's record cannot settle). The target names the only
+// keys an evaluator reads: left open, it came back as `pain_0_10` and `completed_lift_days`,
+// which nothing could compare.
+const PREDICTION_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: true,
-  required: [
-    "metric_key",
-    "direction",
-    "target",
-    "window_start",
-    "window_end",
-    "confidence",
-    "evaluator",
-    "evaluator_version",
-  ],
+  required: ["metric_key", "direction", "window_end"],
   properties: {
-    metric_key: { type: "string", enum: [...BRAIN_METRIC_KEYS] },
+    metric_key: { type: "string", enum: [...AGENT_PREDICTION_METRICS] },
     subject_key: { type: ["string", "null"] },
     direction: { type: "string", enum: [...EXPECTATION_DIRECTIONS] },
-    baseline: { type: ["object", "null"], additionalProperties: true },
-    target: { type: "object", additionalProperties: true },
-    window_start: { type: "string", minLength: 10 },
+    target: {
+      type: ["object", "null"],
+      additionalProperties: true,
+      properties: {
+        value: { type: ["number", "null"] },
+        min: { type: ["number", "null"] },
+        max: { type: ["number", "null"] },
+      },
+    },
+    window_start: { type: ["string", "null"] },
     window_end: { type: "string", minLength: 10 },
-    minimum_data: { type: ["object", "null"], additionalProperties: true },
-    confounder_policy: { type: "string", enum: [...EXPECTATION_CONFOUNDER_POLICIES] },
-    confidence: { type: "string", enum: [...EXPECTATION_CONFIDENCE] },
-    evaluator: { type: "string", enum: [...EXPECTATION_EVALUATORS] },
-    evaluator_version: { type: "string", minLength: 1 },
+    confidence: { type: ["string", "null"], description: EXPECTATION_CONFIDENCE.join("|") },
   },
 };
 
@@ -1809,10 +1795,18 @@ export const SPECIALIST_OPINION_SCHEMA: JsonSchema = {
     risks: { type: "array", items: { type: "string" } },
     contraindications: { type: "array", items: { type: "string" } },
     uncertainties: { type: "array", items: { type: "string" } },
-    // ONE malformed outcome voids the whole opinion (the normalizer returns null
-    // rather than dropping the row), which is why this leaf is fully named.
-    expected_outcomes: { type: "array", items: CONFERENCE_EXPECTATION_SCHEMA },
+    expected_outcomes: { type: "array", items: PREDICTION_SCHEMA },
     autonomy_ceiling: { type: "string", enum: [...AUTONOMY_TIERS] },
+    // What this seat does with its own last opinion (normalizeSpecialistOpinion `on_prior`).
+    on_prior: {
+      type: ["object", "null"],
+      additionalProperties: true,
+      required: ["stance", "reason"],
+      properties: {
+        stance: { type: "string", enum: [...PRIOR_STANCES] },
+        reason: { type: "string", minLength: 1 },
+      },
+    },
     ...COACH_READ_PROTOCOL_PROPERTIES,
   },
 };
@@ -1871,10 +1865,9 @@ const CONFERENCE_PLAN_ITEM_SCHEMA: JsonSchema = {
 };
 
 // One node for a three-way union, because the top level must stay a single object
-// and the prose twin already carries the oneOf. The exclusivity is REAL — strictRevision
-// runs ownKeysAllowed per `type`, so a plan_update that also carries `days` is
-// rejected whole — but it is not statable here without a union, so the prompt says it
-// and the conductor's own contract line spells out the three exact shapes.
+// and the prose twin already carries the oneOf. A model filling one node writes the other
+// shapes' slots as null or [], so readConferenceRevision drops EMPTY foreign slots; a
+// plan_update that carries real `days` as well is two revisions and is refused.
 const CONFERENCE_REVISION_SCHEMA: JsonSchema = {
   type: ["object", "null"],
   additionalProperties: true,
@@ -1902,8 +1895,8 @@ const CONFERENCE_REVISION_SCHEMA: JsonSchema = {
     nutrition: {
       type: ["object", "null"],
       additionalProperties: true,
-      // strictRevision demands all five keys are PRESENT, so all five are required
-      // even though three of them are nullable.
+      // All five are asked for even though three of them are nullable: a macro left out
+      // reads as not decided, never as zero.
       required: ["target_kcal", "protein_g", "carbs_g", "fat_g", "delta_kcal"],
       properties: {
         target_kcal: { type: "number", minimum: 1_200, maximum: 10_000 },
@@ -1918,9 +1911,9 @@ const CONFERENCE_REVISION_SCHEMA: JsonSchema = {
 };
 
 // The conductor does NOT run the read loop (runChosen, not runChosenWithCoachReads),
-// so this schema carries no coach_read protocol and CAN require its payload's fields:
-// normalizeStrictCaseConferenceDecision runs hasOwnProperties over all fourteen, and a
-// decision missing one is not degraded, it is discarded for the deterministic fallback.
+// so this schema carries no coach_read protocol and CAN require its payload's fields.
+// A provider that enforces nothing may still leave one out: the reading falls back to the
+// cautious value for bookkeeping and needs only the decision's own words.
 export const CASE_CONFERENCE_DECISION_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: true,
@@ -1969,7 +1962,7 @@ export const CASE_CONFERENCE_DECISION_SCHEMA: JsonSchema = {
       },
     },
     deferred: { type: "array", items: { type: "string" } },
-    expectations: { type: "array", items: CONFERENCE_EXPECTATION_SCHEMA },
+    expectations: { type: "array", items: PREDICTION_SCHEMA },
     review_window: { type: "string", minLength: 1 },
     user_explanation: { type: "string", minLength: 1 },
     revision: CONFERENCE_REVISION_SCHEMA,
