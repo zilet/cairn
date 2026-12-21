@@ -4729,7 +4729,10 @@ connected, then letting it talk. Three server pieces:
   the coach asks and nothing is stored. Stored beside either, the fact changes nothing they are coached
   by: `doesNotLift()` (said it AND nothing they do says otherwise) is the read behind
   `getTrainingIntent`, the prompts and the screens; `statesNoLifting` is only what is on file. Stated
-  lifting weekdays are emptied only when they ask for that. Chat's
+  lifting weekdays are emptied only when they ask for that. Asking to begin after it ("I don't lift.
+  Teach me.") reads as "lifts"; starting something else ("a walking plan") does not. Said beside a live
+  plan, the coach says the plan is still there and offers to take it off; only their own words do that,
+  through `plan_update`. Chat's
   `set_training_intent` writes it only in the direction the message says, `groundReply` holds "noted,
   you don't lift" to the stored fact (only on a turn about it), and onboarding's `lifting: "no"` passes the same check. With it
   set and no plan, `welcomeWeek` composes nothing, on a resume and in a handed-off `compose_week` job

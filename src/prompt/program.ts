@@ -87,7 +87,7 @@ profile.days_per_week, never invented weekdays. Fill "lift_split" only with a sp
 run is (a long run on Sunday is "long"), else "any" — never invent run days, and leave it null when
 they gave none. Fill "lifting" with "no" ONLY when they said they do not lift ("I don't lift", "no weights,
 I just run"); then do not repeat it in memories. Saying nothing about lifting is null, wanting to start is
-null, and a pause ("can't lift this month", a sore shoulder, a trip) is null. Fill "endurance_goal" only for a running goal they
+null ("I don't lift, teach me" is wanting to start), and a pause ("can't lift this month", a sore shoulder, a trip) is null. Fill "endurance_goal" only for a running goal they
 stated: a race with a date is mode "race" (resolve the date against today, ${today}, to the next
 such day; a race with no date at all is not a race goal), an ongoing aim with no date ("stay 10k-ready")
 is mode "standing"; a half marathon is 21.1 km, a marathon 42.2 km. Otherwise null.

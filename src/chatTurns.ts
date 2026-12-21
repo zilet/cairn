@@ -117,7 +117,8 @@ import { applyChatStartSession, applyChatTodaySession } from "./domain/training/
 import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { enqueueAgentJob } from "./agentJobs.js";
 import { diagnosticErrorName, recordAsyncFailure } from "./diagnostics.js";
-import { asksToClearLiftingDays, liftingStatementInContext, type LiftingStatement } from "./repo/lifting-words.js";
+import { asksForFirstLiftingPlan, asksToClearLiftingDays, liftingStatementInContext, type LiftingStatement } from "./repo/lifting-words.js";
+import { hasPlannedTraining } from "./repo/first-run.js";
 import { isLifting } from "./repo/training-intent.js";
 import {
   CHAT_LANE_MODEL_CLASS,
@@ -3426,7 +3427,9 @@ export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
     symptomReport: hasExplicitSymptomReportIntent(message),
     symptomResolve: hasExplicitSymptomResolveIntent(message),
     flagTrainingStructure: flagTrainingStructureAuthorized(message),
-    planRestructure: !foodOnly && hasExplicitPlanEditIntent(message),
+    planRestructure:
+      !foodOnly &&
+      (hasExplicitPlanEditIntent(message) || (asksForFirstLiftingPlan(message) && !hasPlannedTraining())),
     // Today's session is opened or built only on the athlete's ask, and the two asks are
     // different licences. "Let's start today's session" opens what is there (startSession:
     // start_session only); "make it a full upper body today" builds or changes it
@@ -3469,9 +3472,9 @@ export function chatActionGateOpen(type: ChatActionType, gates: ChatActionGates)
  * The lifting fact this turn's prompt explains: a stated "I don't lift", or "I lift" from
  * someone on file as not lifting. Null on every other turn, so their prompt never moves.
  */
-export function chatLiftingNote(gates: ChatActionGates): ChatActionGates["lifting"] {
+export function chatLiftingNote(gates: ChatActionGates): ChatActionGates["lifting"] | "none_with_plan" {
   if (gates.lifting === "lifts" && !repo.statesNoLifting()) return null;
-  return gates.lifting;
+  return gates.lifting === "none" && hasPlannedTraining() ? "none_with_plan" : gates.lifting;
 }
 
 /** The action types this turn's coach/deep prompt renders: every prompt type whose gate holds. */
@@ -4212,6 +4215,11 @@ export function applyChatActions(
           // image action is allowed to reach autonomy only because the server
           // classifies that attachment as clinical and guarantees a review hold.
           if (foodOnly && !ctx.imagePath) break;
+          // "I don't lift" is not "take my plan off": the coach offers that, they answer.
+          if ((gates.lifting === "none" || gates.lifting === "confirm") && !explicitPlanEdit) {
+            applied.push({ type: a.type, error: "your lifting plan stays as it is until you ask to take it off" });
+            break;
+          }
           {
             const clinicalProvenance =
               clinicalPlanProvenance({ message, action: a, imagePath: ctx.imagePath }) ?? inheritedClinical;

@@ -113,6 +113,50 @@ function sentencesOf(text: string): string[] {
 const TAKEN_BACK = /^(?:just\s+)?(?:kidding|joking|well|not|only|except|unless|at\s+least|for\s+now)\b/i;
 const PAUSE_FRAGMENT = /^(?:a\s+|my\s+)?(?:sore|bad|injured|hurt|broken|torn|tweaked|pulled|recovering|travelling|traveling)\b/i;
 
+// "I don't lift. Help me start.": an ask to begin, after saying they don't, is the opposite
+// of "leave lifting out". It counts only when nothing else is what they want to start.
+const SAYS_NOT_YET = /\b(?:not|no|never|don['’]?t|haven['’]?t)\b[^.!?\n]{0,30}?\b(?:lift(?:ing|ed|er)?|weights|strength|gym)\b/i;
+const COUNT = String.raw`(?:\d|one|two|three|four|five|six)`;
+const ASK_ENDS = String.raw`(?:\s+(?:now|soon|today|slowly|please|from\s+scratch|lifting|weights|strength\s+(?:training|work)))*(?=\s*(?:$|[.!?,;:)—–]|\s-\s))`;
+const ASKS_TO_START = new RegExp(
+  [
+    String.raw`\b(?:teach|show)\s+me(?:\s+(?:how|the\s+basics|the\s+ropes|how\s+to\s+lift|to\s+lift))?${ASK_ENDS}`,
+    String.raw`\b(?:want|like|love|need|ready|help\s+me|(?:how|where)\s+(?:do|can|should)\s+i)\s+(?:to\s+)?(?:get\s+)?(?:start(?:ed)?|begin|learn|try(?:\s+it)?)${ASK_ENDS}`,
+  ].join("|"),
+  "i"
+);
+const ASKS_FOR_A_PLAN = new RegExp(
+  String.raw`\b(?:want|need|give|build|make|create|write|design|like|love|get|set\s+up)\s+(?:me\s+)?(?:up\s+)?(?:with\s+)?(?:a|an|my|some)\s+(?:[\w-]+\s+){0,3}?(?:beginner(?:['’]?s)?|starter|${COUNT}[\s-]*days?|strength|lifting|weights?|gym|workout|full[\s-]*body)\s+(?:[\w-]+\s+){0,3}?(?:plan|program(?:me)?|routine|split|week)\b`,
+  "i"
+);
+const ANOTHER_THING =
+  /\b(?:runn?(?:ing|er)?|walk\w*|jog\w*|swim\w*|cycl\w*|bik(?:e|ing)|rid(?:e|ing)|hik\w*|row(?:ing)?|climb\w*|boulder\w*|danc\w*|tennis|ski\w*|yoga|pilates|stretch\w*|mobility|cardio|couch|race|marathon|triathlon|\d+\s*k|meals?|food|eat\w*|diet\w*|nutrition|protein|calories|cook\w*|fast(?:ing)?|sleep\w*|meditat\w*|app|logging|tracking)\b/i;
+const NOT_ASKED = /\b(?:don['’]?t|do\s+not|not|never|no|if|maybe|someday|one\s+day)\b[^.!?,;\n]*$/i;
+
+function asks(pattern: RegExp, words: string): boolean {
+  const match = pattern.exec(words);
+  if (!match || NOT_ASKED.test(words.slice(0, match.index)) || LATER.test(words)) return false;
+  return !ANOTHER_THING.test(words) || new RegExp(String.raw`\b${LIFTING}\b`, "i").test(words.slice(match.index));
+}
+
+/** After they said they don't lift, do the words that follow ask to begin, or for a plan? */
+function asksAfterNot(sentences: readonly string[], patterns: readonly RegExp[]): number {
+  let said = false;
+  let at = -1;
+  for (const [i, sentence] of sentences.entries()) {
+    const not = /\?["”')\s]*$/.test(sentence) ? null : SAYS_NOT_YET.exec(sentence);
+    const rest = not ? sentence.slice(not.index + not[0].length) : sentence;
+    if ((said || not) && patterns.some((pattern) => asks(pattern, rest))) at = i;
+    said ||= !!not;
+  }
+  return at;
+}
+
+/** "I don't lift. Can you build me a beginner plan?": a first lifting plan, asked for outright. */
+export function asksForFirstLiftingPlan(text: string | null | undefined): boolean {
+  return asksAfterNot(sentencesOf(String(text ?? "")), [ASKS_FOR_A_PLAN]) >= 0;
+}
+
 interface LiftingRead {
   says: LiftingStatement;
   /** "none" said outright, with nothing after it in the sentence. */
@@ -122,7 +166,12 @@ interface LiftingRead {
 function readLifting(text: string | null | undefined): LiftingRead | null {
   let last: LiftingRead | null = null;
   const sentences = sentencesOf(String(text ?? ""));
+  const askedAt = asksAfterNot(sentences, [ASKS_TO_START, ASKS_FOR_A_PLAN]);
   for (const [i, sentence] of sentences.entries()) {
+    if (i === askedAt) {
+      last = { says: "lifts", final: false };
+      continue;
+    }
     if (/\?["”')\s]*$/.test(sentence)) continue;
     const found: Array<LiftingRead & { at: number; stands: boolean }> = [];
     const scan = (patterns: readonly RegExp[], says: LiftingStatement, outright = true) => {
@@ -204,7 +253,6 @@ const NOT_NOW = /\b(?:if|unless|when(?:ever)?|sometimes|often|some\s+(?:days|wee
 const WORK_AROUND =
   /\b(?:(?:work(?:ing)?|train(?:ing)?|lift(?:ing)?|plan|build|something)\s+around\b(?!\s+(?:\d|one|two|three|four|five|six|noon|midday))|(?:legs?|lower[\s-]*body|upper[\s-]*body|core|everything\s+else|the\s+rest)\s+(?:is|are|feels?)\s+(?:still\s+)?(?:fine|ok(?:ay)?|good)|(?:can|could)\s+still\s+(?:do|train|lift|squat|work)|only\s+(?:legs|lower|upper|core)|bodyweight|dumbbells?|kettlebells?|bands)\b/i;
 // A lifting week they ask for, or lifting days they name for it, unless it is for later.
-const COUNT = String.raw`(?:\d|one|two|three|four|five|six)`;
 const WANTS_A_WEEK = new RegExp(
   [
     String.raw`\b(?:want|need|give|build|make|like|love|looking\s+for)\s+(?:me\s+)?(?:a|an|my)\s+(?:(?!meal|food|run|running|eating|diet|nutrition|cardio|walking|swim)[\w/-]+\s+){0,4}?(?:plan|split|program(?:me)?|routine)\b`,
@@ -259,9 +307,22 @@ export function liftingStatementInContext(
   return trains() ? "confirm" : "none";
 }
 
+// The standing weekdays, plural: "cancel my lifting day tomorrow" is one day, not the week.
+const CLEARS_DAYS = new RegExp(
+  [
+    String.raw`\b(?:clear|remove|drop|delete|erase|wipe|forget|empty|unset|scrap|cancel|get\s+rid\s+of)\s+(?:about\s+)?(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+|those\s+|these\s+)?(?:(?:set|fixed|stated|usual)\s+)?(?:(?:lifting|strength|gym|training|workout)\s+)?(?:days|weekdays|schedule)\b`,
+    String.raw`\b(?:no|not|don['’]?t|without)\b[^.!?\n]{0,20}\b(?:set|fixed|particular|specific)\s+(?:(?:lifting|strength|gym|training|workout)\s+)?(?:days|weekdays|schedule)\b`,
+    String.raw`\b(?:lifting|strength|gym|training|workout)\s+(?:days|weekdays|schedule)\s+(?:are|is)(?:n['’]?t|\s+not|\s+no\s+longer)\s+(?:set|fixed)\b`,
+  ].join("|"),
+  "i"
+);
+const LOOSENS_DAYS = /\b(?:any\s+day|whenever|flexible|(?:you|coach)\s+(?:can\s+)?(?:pick|choose|decide))\b/i;
+const LIFTING_DAYS = /\b(?:lift(?:ing)?|strength|gym|weights|(?:pick|choose|decide)\s+(?:the|my)\s+days)\b/i;
+const ONE_OFF = /\b(?:today|tonight|tomorrow|(?:this|next)\s+(?:week|month|\w+day)|run\w*|ride|meal)\b/i;
+
 /** "Forget my lifting days", "no set days, you pick": the weekdays themselves are the subject. */
 export function asksToClearLiftingDays(text: string | null | undefined): boolean {
-  return /\b(?:clear|remove|drop|delete|erase|wipe|forget|empty|unset|scrap|no\s+(?:longer|(?:set|fixed|particular|specific)))\b[^.!?\n]{0,40}\b(?:days?|weekdays?|schedule)\b|\b(?:any\s+day|whenever|flexible|(?:you|coach)\s+(?:can\s+)?(?:pick|choose|decide))\b/i.test(
-    String(text ?? "")
+  return sentencesOf(String(text ?? "")).some(
+    (s) => !ONE_OFF.test(s) && (CLEARS_DAYS.test(s) || (LOOSENS_DAYS.test(s) && LIFTING_DAYS.test(s)))
   );
 }
