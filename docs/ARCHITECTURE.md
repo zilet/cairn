@@ -3560,7 +3560,8 @@ otherwise ask to move again.
 - Health documents (`addHealthDocument`/`listHealthDocuments`/`getHealthDocumentRaw` (incl.
   `file_path`, internal only) / `getHealthDocument` (public, strips `file_path`) /
   `updateHealthDocFields`/`deleteHealthDocument`).
-- Full-DB export (`exportAll` / `snapshotDbTo`).
+- Data export (`exportAll`, the JSON read of the person's records) and the `.db` snapshot
+  (`snapshotDbTo`): `src/repo/full-export.ts`, where every new table is listed as exported or excluded.
 
 ### `getCoachContext()`
 

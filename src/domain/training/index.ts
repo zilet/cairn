@@ -41,6 +41,7 @@ export { setReactionForLoggedSet, withSetReaction, type SetReaction } from "../.
 export * from "./strength-journey-read.js";
 export * from "../../repo/run-progression.js";
 export { raceBuild, type RaceBuild } from "../../repo/race-build.js";
+export * from "../../repo/full-export.js";
 export * from "../../repo/sessions.js";
 export * from "./run-compliance-read.js";
 export { trainingLoadBand, trainingLoadBaselineRead } from "../../repo/baseline-bands.js";

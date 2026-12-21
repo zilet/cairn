@@ -482,10 +482,11 @@ pending.
 
 **Uploaded files.** Health-document uploads (bloodwork/DEXA/etc.) are written to `data/uploads/`
 inside the mounted `cairn-data` volume — so they survive rebuilds and are captured by the same
-volume backup as the DB. The JSON export (`/api/export`) includes data records, including active
-and superseded daily-session composition history, plus parsed markers and summaries, but NOT raw
-binaries. It is an export only: Cairn has no JSON-import or JSON-restore endpoint. Rely on the
-SQLite snapshot or volume backup for restore, and on the volume backup for uploaded files.
+volume backup as the DB. The JSON export (`/api/export`) holds your own records and coaching
+history, but no uploaded binaries, sign-in or connection credentials, caches, telemetry or job
+queues (the list, with reasons, is `src/repo/full-export.ts`). It is an export only: Cairn has no
+JSON-import or JSON-restore endpoint. Rely on the SQLite snapshot or volume backup for restore, and
+on the volume backup for uploaded files.
 `data/art/` (generated artwork PNGs, see `src/art.ts`) is a regenerable cache — safe to exclude
 from backups; missing images are simply re-generated on demand.
 
