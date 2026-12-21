@@ -26,7 +26,6 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
 
 {
   type RouteSection = import("../contracts/client.js").ClientRoute["section"];
-  type DexaCompare = import("../contracts/health-records.js").ClientDexaCompareRead;
 
   const YOU_LANDING_GROUPS: readonly YouLandingGroup[] = [
     {
@@ -238,65 +237,17 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     }
   }
 
-  async function mountDexaFollowup(host: HTMLElement, resultSlot: HTMLElement | null, arrivalDone: Promise<void> = Promise.resolve()): Promise<void> {
-    if (typeof api !== "function" || typeof dexaCompareHtml !== "function") return;
+  // The landing's health reads in one request (GET /you-health?leaf=landing): each card
+  // below still asks for its own path and takes its answer from here.
+  function primeLanding(): void {
+    if (typeof apiPrime !== "function") return;
     try {
-      const [dexa] = await Promise.all([api("/health-docs/dexa-compare") as Promise<DexaCompare | null>, arrivalDone]);
-      if (!host.isConnected || !dexa?.available || !dexa.previous || !dexa.latest) return;
-      if (resultSlot?.querySelector(`[aria-labelledby="healthResultTitle-${dexa.latest.id}"]`)) {
-        host.replaceChildren();
-        return;
-      }
-      host.innerHTML = `<article class="health-arrival you-dexa-card">
-        ${dexaCompareHtml(dexa, { heading: "Body composition trend" })}
-        <div class="health-arrival-actions">
-          <button type="button" class="linkbtn" data-you-dexa-body>Body composition</button>
-          <button type="button" class="linkbtn" data-you-dexa-doc="${escAttr(dexa.latest.id)}">Open scan</button>
-        </div>
-      </article>`;
-      host.querySelector<HTMLButtonElement>("[data-you-dexa-body]")?.addEventListener("click", () => {
-        openYouRow("stand", "body");
-      });
-      host.querySelector<HTMLButtonElement>("[data-you-dexa-doc]")?.addEventListener("click", (e) => {
-        const id = Number((e.currentTarget as HTMLButtonElement).dataset.youDexaDoc);
-        openRecords(Number.isSafeInteger(id) ? id : null);
-      });
+      apiPrime(
+        ["/health/data-coverage", "/health-docs/arrival", "/health-docs/dexa-compare", "/directives"],
+        api("/you-health?leaf=landing" as "/you-health").then((v) => (v as { responses?: unknown } | null)?.responses ?? null)
+      );
     } catch {
-      /* optional follow-up card */
-    }
-  }
-
-  async function mountDirectiveFollowup(host: HTMLElement): Promise<void> {
-    if (typeof api !== "function") return;
-    try {
-      const res = (await api("/directives")) as { directives?: Array<Record<string, unknown>> } | null;
-      if (!host.isConnected) return;
-      const active = (res?.directives || []).filter((d) => !d.status || d.status === "active");
-      if (!active.length) {
-        host.replaceChildren();
-        return;
-      }
-      const items = active
-        .slice(0, 3)
-        .map(
-          (d) =>
-            `<li><strong>${escHtml(String(d.domain || "watch"))}</strong> ${escHtml(String(d.directive || ""))}</li>`
-        )
-        .join("");
-      const extra = active.length > 3 ? `<p class="health-arrival-more">+ ${active.length - 3} more active</p>` : "";
-      host.innerHTML = `<article class="health-arrival you-directives-card">
-        <div class="lbl">Active guidance</div>
-        <ul>${items}</ul>
-        ${extra}
-        <div class="health-arrival-actions">
-          <button type="button" class="linkbtn" data-you-directives>Directive ledger</button>
-        </div>
-      </article>`;
-      host.querySelector<HTMLButtonElement>("[data-you-directives]")?.addEventListener("click", () => {
-        openYouRow("stand", "connections");
-      });
-    } catch {
-      /* optional ledger summary */
+      /* each card simply asks for its own path */
     }
   }
 
@@ -331,18 +282,21 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     });
     if (takeSearchFocus()) view.querySelector<HTMLElement>(".you-search")?.focus({ preventScroll: true });
 
+    primeLanding();
     const attentionSlot = view.querySelector<HTMLElement>("#youAttentionSlot");
     if (attentionSlot) void mountSourceAttention(attentionSlot);
 
     const slot = view.querySelector("#cairnStackSlot");
     if (slot) teardown = CairnStackController.mount(slot, { ...readDeps(), openStone });
 
-    const resultSlot = view.querySelector<HTMLElement>("#youResultSlot");
-    const arrivalDone = resultSlot && typeof mountHealthArrival === "function" ? mountHealthArrival(resultSlot, false) : Promise.resolve();
-    const dexaSlot = view.querySelector<HTMLElement>("#youDexaSlot");
-    if (dexaSlot) void mountDexaFollowup(dexaSlot, resultSlot, arrivalDone);
-    const directiveSlot = view.querySelector<HTMLElement>("#youDirectiveSlot");
-    if (directiveSlot) void mountDirectiveFollowup(directiveSlot);
+    // The follow-up cards (latest result, DEXA trend, active guidance) are optional and
+    // sit in the lazy health-arrival bundle, asked for as the landing paints.
+    const followup = view.querySelector<HTMLElement>("#youFollowupSlot");
+    if (followup && typeof withBundle === "function") {
+      void Promise.resolve(
+        withBundle("health-arrival", () => CairnYouFollowup.mount(followup, { openRow: openYouRow, openRecords }))
+      ).catch(() => {});
+    }
 
     const dataSlot = view.querySelector("#youDataSlot");
     if (dataSlot && typeof CairnYouDataController !== "undefined") {

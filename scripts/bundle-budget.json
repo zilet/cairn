@@ -3,7 +3,7 @@
   "margin": 0.05,
   "eager": {
     "js": {
-      "brotli": 241664
+      "brotli": 231424
     },
     "styles": {
       "brotli": 66560
@@ -12,22 +12,22 @@
   "bundles": {
     "public/js/bundle-01-core.js": {
       "measured": {
-        "raw": 205085,
-        "brotli": 46826
+        "raw": 199890,
+        "brotli": 45218
       },
       "budget": {
-        "raw": 216064,
-        "brotli": 50176
+        "raw": 209920,
+        "brotli": 48128
       }
     },
     "public/js/bundle-02-today.js": {
       "measured": {
-        "raw": 665929,
-        "brotli": 135946
+        "raw": 624143,
+        "brotli": 128250
       },
       "budget": {
-        "raw": 699392,
-        "brotli": 143360
+        "raw": 655360,
+        "brotli": 135168
       }
     },
     "public/js/bundle-03-capture.js": {
@@ -64,8 +64,8 @@
     "public/js/bundle-05-me-health.js": {
       "lazy": "me-health",
       "measured": {
-        "raw": 450807,
-        "brotli": 91651
+        "raw": 450947,
+        "brotli": 91662
       },
       "budget": {
         "raw": 474112,
@@ -74,11 +74,11 @@
     },
     "public/js/bundle-07-boot.js": {
       "measured": {
-        "raw": 72979,
-        "brotli": 17527
+        "raw": 73169,
+        "brotli": 17586
       },
       "budget": {
-        "raw": 76800,
+        "raw": 77824,
         "brotli": 20480
       }
     },
@@ -239,12 +239,34 @@
     "public/js/bundle-23-session-ideate.js": {
       "lazy": "session-ideate",
       "measured": {
-        "raw": 17854,
-        "brotli": 4832
+        "raw": 23498,
+        "brotli": 6099
       },
       "budget": {
-        "raw": 20480,
-        "brotli": 7168
+        "raw": 25600,
+        "brotli": 8192
+      }
+    },
+    "public/js/bundle-24-exercise-detail.js": {
+      "lazy": "exercise-detail",
+      "measured": {
+        "raw": 29583,
+        "brotli": 6909
+      },
+      "budget": {
+        "raw": 31744,
+        "brotli": 9216
+      }
+    },
+    "public/js/bundle-25-health-arrival.js": {
+      "lazy": "health-arrival",
+      "measured": {
+        "raw": 12954,
+        "brotli": 3560
+      },
+      "budget": {
+        "raw": 15360,
+        "brotli": 6144
       }
     },
     "public/styles.css": {

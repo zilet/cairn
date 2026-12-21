@@ -39,7 +39,7 @@ function armDelete(btn: Element | null | undefined, onConfirm: () => unknown, { 
 }
 
 // ---------- detail controllers (exercise + food full-screen overlays) ----------
-function exerciseDetailDeps(): ExerciseDetailControllerDeps {
+function exerciseDetailDeps(exerciseDetail: ExerciseDetailControllerDeps["exerciseDetail"]): ExerciseDetailControllerDeps {
   return {
     root: view,
     state,
@@ -48,7 +48,7 @@ function exerciseDetailDeps(): ExerciseDetailControllerDeps {
     artImg,
     closeDetail,
     escapeHtml: escHtml,
-    exerciseDetail: CairnExerciseDetail,
+    exerciseDetail,
     fmtDur,
     fmtWeight,
     gotoChatWith,
@@ -63,20 +63,29 @@ function exerciseDetailDeps(): ExerciseDetailControllerDeps {
   };
 }
 
+// The exercise sheet is the lazy exercise-detail bundle: every guide button and its art
+// tile are wired here, and only a tap loads (and opens) the sheet itself.
+function openExerciseDetail(name: string, tile: Element | null): void {
+  void withBundle("exercise-detail", () =>
+    CairnExerciseDetailController.openExerciseModal(name, tile, exerciseDetailDeps(CairnExerciseDetail))
+  );
+}
+
 function wireGuides(scope?: ParentNode | null): void {
-  CairnExerciseDetailController.wireGuides(scope, exerciseDetailDeps());
-}
-
-function exerciseExplanation(d: ExerciseDetailRow | null | undefined): UiExerciseExplanationPayload {
-  return CairnExerciseDetailController.exerciseExplanation(d, exerciseDetailDeps());
-}
-
-function exerciseExplanationHtml(d: ExerciseDetailRow | null | undefined, explanation?: UiExerciseExplanationPayload | null): string {
-  return CairnExerciseDetailController.exerciseExplanationHtml(d, explanation, exerciseDetailDeps());
-}
-
-function replaceExerciseExplanation(el: ParentNode, d: ExerciseDetailRow, explanation: UiExerciseExplanationPayload | null | undefined): void {
-  CairnExerciseDetailController.replaceExerciseExplanation(el, d, explanation, exerciseDetailDeps());
+  type Wired = HTMLElement & { _wired?: boolean };
+  (scope || view).querySelectorAll<Wired>("[data-guide]").forEach((button) => {
+    if (button._wired) return;
+    button._wired = true;
+    const name = decodeURIComponent(String(button.dataset.guide || ""));
+    const tileOf = () => button.closest(".ex, .prog-row")?.querySelector<Wired>(".artile") || null;
+    button.addEventListener("click", () => openExerciseDetail(name, tileOf()));
+    const tile = tileOf();
+    if (tile && !tile._wired) {
+      tile._wired = true;
+      tile.style.cursor = "pointer";
+      tile.addEventListener("click", () => openExerciseDetail(name, tile));
+    }
+  });
 }
 
 function foodDetailDeps(): FoodDetailControllerDeps {
@@ -350,9 +359,6 @@ const CAIRN_UI_SHELL_GLOBALS = {
   toast,
   armDelete,
   wireGuides,
-  exerciseExplanation,
-  exerciseExplanationHtml,
-  replaceExerciseExplanation,
   gotoChatWith,
   homeBackHtml,
   wireHomeBack,

@@ -170,6 +170,14 @@ async function renderChat(options?: MealChatOptions, prefill?: string): Promise<
   const attachBtn = $<HTMLButtonElement>("#chatAttach");
   const preview = $<HTMLElement>("#chatPreview");
   if (!input || !sendBtn || !fileInput || !attachBtn || !preview) return;
+  // One request for the open (GET /chat?surface=ask): the composer's meal context and the
+  // thread below each still ask their own path and take their answer from it.
+  if (typeof apiPrime === "function") {
+    apiPrime(
+      ["/chat?limit=200", "/nutrition/meal-context"],
+      api("/chat?limit=200&surface=ask").then((v) => (v as unknown as { responses?: unknown } | null)?.responses ?? null)
+    );
+  }
   // The one food composer, mounted on the shell's own composer markup: photo,
   // paste, press-to-talk dictation (hidden where Web Speech is absent) and the
   // "usual around now" prefill chips all come with it.

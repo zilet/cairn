@@ -32,6 +32,7 @@ import { getFoodNote, hasRecentFoodNote } from "../domain/nutrition/index.js";
 import { UPLOADS_DIR } from "../uploadPaths.js";
 import { extForMime, isAcceptedMime } from "../uploadMime.js";
 import { withChangeReceipts } from "../repo/change-receipt.js";
+import { mealComposerContext } from "../repo/meal-context.js";
 
 export const chatRouter = Router();
 
@@ -62,9 +63,21 @@ function resumePersistedChatTurn(turn: any) {
 
 // Each assistant message carries `receipts` — the changes that landed that turn, re-read
 // against the ledger so an Undo pressed since reads as undone (src/repo/change-receipt.ts).
-chatRouter.get("/", (req, res) =>
-  res.json(listChatMessages(req.query.limit ? Number(req.query.limit) : 50).map(withChangeReceipts))
-);
+// `?surface=ask` answers Ask's fan-in instead: `responses` keyed by the path each of its
+// opening reads asks with — the thread itself and the composer's meal context.
+chatRouter.get("/", (req, res) => {
+  const thread = listChatMessages(req.query.limit ? Number(req.query.limit) : 50).map(withChangeReceipts);
+  if (req.query.surface !== "ask") return res.json(thread);
+  const responses: Record<string, unknown> = {
+    [req.query.limit ? `/chat?limit=${encodeURIComponent(String(req.query.limit))}` : "/chat"]: thread,
+  };
+  try {
+    responses["/nutrition/meal-context"] = mealComposerContext();
+  } catch {
+    /* the composer falls back to its own request */
+  }
+  res.json({ responses });
+});
 
 // Chat is now a DURABLE, non-blocking turn (see src/chatTurns.ts): we persist the
 // user message + a chat_turn and hand it to the serial worker, returning at once.

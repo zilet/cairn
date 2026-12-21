@@ -187,7 +187,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | Method | Path | Notes |
 |---|---|---|
 | DELETE | `/api/chat` | "Clear" archives rather than deletes (repo.clearChat -> archiveChat): chat is part of the user's history/export, so nothing is hard-deleted anymore. |
-| GET | `/api/chat` | Each assistant message carries `receipts` — the changes that landed that turn, re-read against the ledger so an Undo pressed since reads as undone (src/repo/change-receipt.ts). |
+| GET | `/api/chat` | Each assistant message carries `receipts` — the changes that landed that turn, re-read against the ledger so an Undo pressed since reads as undone (src/repo/change-receipt.ts). `?surface=ask` answers Ask's fan-in instead: `responses` keyed by the path each of its opening reads asks with — the thread itself and the composer's meal context. |
 | POST | `/api/chat` | Chat is now a DURABLE, non-blocking turn (see src/chatTurns.ts): we persist the user message + a chat_turn and hand it to the serial worker, returning at once. The PWA streams progress over GET /api/chat/turns/:id/stream and rebuilds the in-flight + queued thread from GET /api/chat/turns on (re)load — so a follow-up queued mid-think, or a turn interrupted by navigation/reload/restart, survives. |
 | POST | `/api/chat/reset` | "Fresh start": ARCHIVE the live conversation immediately (so the composer is usable at once — no blocking on the agent), then distill durable facts from the pre-archive history into memory in the BACKGROUND as a chat_distill job. The PWA settles a "remembered" pill when the job lands; a message typed during the distill just queues as a normal chat turn (archive-before-enqueue keeps the ordering). This always queues: resetting chat never waits on a coaching CLI. |
 | GET | `/api/chat/search` | Read-only history: browse past conversations (archived by "fresh start") and search across everything. These never mutate — nothing is hard-deleted. |
@@ -1144,7 +1144,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/you-health` | You -> Health in ONE request: the standing overview's reads plus the open leaf's own (`?leaf=health\|records\|markers\|share`). Health data throughout, so no-store (api.ts). |
+| GET | `/api/you-health` | You -> Health in ONE request: the standing overview's reads plus the open leaf's own (`?leaf=health\|records\|markers\|share`), or the You landing's own (`?leaf=landing`: the data coverage, the latest result, the DEXA comparison and the directives). Health data throughout, so no-store (api.ts). |
 
 ---
 

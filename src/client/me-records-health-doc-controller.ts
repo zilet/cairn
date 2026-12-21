@@ -89,8 +89,10 @@ function wireHealthDoc(el: HTMLElement | null, deps: HealthRecordsControllerDeps
     const docId = Number(el.dataset.hdoc);
     followUp.ontoggle = () => {
       const slot = followUp.querySelector<HTMLElement>("[data-result-slot]");
-      if (followUp.open && slot && Number.isSafeInteger(docId) && typeof mountHealthArrival === "function") {
-        void mountHealthArrival(slot, false, docId);
+      if (followUp.open && slot && Number.isSafeInteger(docId)) {
+        void Promise.resolve(withBundle("health-arrival", () => mountHealthArrival(slot, false, docId))).catch(() => {
+          if (slot.isConnected) slot.textContent = "Couldn’t load this comparison. Close it and open it again to retry.";
+        });
       }
     };
   }

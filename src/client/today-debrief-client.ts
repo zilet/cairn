@@ -173,10 +173,26 @@
     }
   }
 
+  /** Today's new-result card. Most days nothing arrived: only a result loads its bundle. */
+  function mountTodayArrival(root: ParentNode, ask: (path: string) => Promise<unknown>): void {
+    const slot = root.querySelector<HTMLElement>("#healthArrivalSlot");
+    if (!slot) return;
+    void (async () => {
+      const result = (await ask("/health-docs/arrival?today=1")) as
+        | import("../contracts/health-records.js").ClientHealthResultArrival
+        | null;
+      if (!result?.id || !slot.isConnected) return;
+      await withBundle("health-arrival", () => mountHealthArrival(slot, true, undefined, result));
+    })().catch(() => {
+      /* an optional card: Records still holds the result */
+    });
+  }
+
   const CAIRN_TODAY_DEBRIEF = {
     debriefHtml,
     mountTodayDebrief,
     groupTodayRunSlot,
+    mountTodayArrival,
     trackSessionPlace,
     saveSnapshot,
     loadSnapshot,

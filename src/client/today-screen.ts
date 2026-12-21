@@ -579,8 +579,7 @@ async function renderToday(opts: any = {}) {
   // original fallback position when there is no Brief (partial shell).
   if (isToday) {
     CairnTodayDebrief.groupTodayRunSlot(todayView);
-    const arrival = todayView.querySelector("#healthArrivalSlot");
-    if (arrival && typeof mountHealthArrival === "function") mountHealthArrival(arrival, true);
+    CairnTodayDebrief.mountTodayArrival(todayView, todayApi);
   }
 
   // Today's run line lands on its own; a stale render never paints over a newer one.

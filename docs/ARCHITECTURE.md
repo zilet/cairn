@@ -8119,12 +8119,17 @@ guard is a no-op, exactly as before.
   `/today?surface=today` carries `responses` — the exact body of every other GET a Today
   open makes, keyed by path — and `/today?surface=session` (Session), `/horizon-race?dates=`
   (Horizon → Race), `/train-home?view=week|overview|program|endurance` (Train) and
-  `/you-health?leaf=health|records|markers|share` (You → Health) do the same for theirs.
+  `/you-health?leaf=health|records|markers|share` (You → Health) do the same for theirs;
+  `/you-health?leaf=landing` carries the You home's own four (data coverage, the latest
+  result, the DEXA comparison, the directives) and none of the Health overview's; and
+  `/chat?surface=ask` (Ask) carries the thread and the composer's meal context, which it asks
+  for at once only from 17:00 on, so the request count never depends on the hour.
   `view=week` (Train's landing) also carries `/plan/day-detail?date=` for the next session,
   the day `trainWeekNextDate` (`src/domain/training/train-week-next.ts`) reads off the same
   week and look-ahead the client picks it from — so the card's movements never wait a round.
   The client primes its request layer with them (`apiPrime`, `api-cache.ts` /
-  `api-core.ts`; `today-prefetch.ts`, `train-fan-in-client.ts`, `stand-screen.ts`), so
+  `api-core.ts`; `today-prefetch.ts`, `train-fan-in-client.ts`, `stand-screen.ts`, `you-screen.ts`,
+  `chat-screen.ts`), so
   every loader keeps asking for its own path; primes clear on any write. A new GET on
   one of those screens joins its fan-in (reuse the route's own body function) and the
   client's path list. `responses` never reaches the SWR tiers. The Session, Train and
@@ -8171,7 +8176,10 @@ on Train), Ask (`bundle-10-ask`: the thread, the ripple card, Changes), Settings
 depends on the AI sign-in panel `bundle-17-agent-login`), the first-run welcome (`bundle-15-welcome`),
 a day's glance (`bundle-18-glance`: the chip and row Today's strip draws), its view (`bundle-19-day-view`)
 and its page and peek (`bundle-12-calendar`), the journey reads (`bundle-20-journey`) and body metrics
-(`bundle-21-body`), plus Health / About you (`bundle-05-me-health`, depends on body metrics) are injected by `ensureBundle(name)` (`src/client/app/lazy-bundles.ts`), which
+(`bundle-21-body`), the sheets that change today's session (`bundle-23-session-ideate`: Ideas to add,
+Adjust today), the exercise sheet a tapped name or art opens (`bundle-24-exercise-detail`; `wireGuides` stays eager),
+the new-result card with You's follow-up cards (`bundle-25-health-arrival`; Today asks for it only when a result
+arrived today), plus Health / About you (`bundle-05-me-health`, depends on body metrics) are injected by `ensureBundle(name)` (`src/client/app/lazy-bundles.ts`), which
 loads the bundle and its `LAZY_BUNDLE_DEPS`, guarantees one `<script>` per bundle, resolves after
 they execute, and rejects into the tab's error state on a failed fetch. Callers go through
 `withBundle(name, fn)`: warm, it calls `fn` synchronously (a warm tab still paints inside its view

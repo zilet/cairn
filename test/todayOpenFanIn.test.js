@@ -18,7 +18,8 @@ import { getAgentConfig } from "../dist/repo/settings.js";
 import { localDateISO } from "../dist/repo/shared.js";
 import { resetResponseMemo } from "../dist/routes/response-memo.js";
 import { todaySurfaceResponses } from "../dist/routes/today-responses.js";
-import { db, repo, isoDaysAgo } from "./_seed.js";
+import { dismissHealthResultArrival } from "../dist/domain/health/result-arrival.js";
+import { db, repo, isoDaysAgo, marker, seedHealthDoc } from "./_seed.js";
 
 let server = null;
 let base = "";
@@ -153,4 +154,42 @@ test("a fan-in reader that throws leaves only its own path out", () => {
   const whole = runWithBrainSnapshot(() => todaySurfaceResponses(date, opts));
   if (new Date().getHours() === hour)
     assert.ok(ideasPath in whole && dayPath in whole, "once the table answers, both are back");
+});
+
+test("a Today open carries today's debrief and result arrival, and a dismissal retires the remembered one", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: midMorning() });
+  resetResponseMemo();
+  seedDay();
+  const date = localDateISO();
+  const arrivalPath = "/health-docs/arrival?today=1";
+  const debriefPath = `/sessions/debrief?date=${date}`;
+  const open = async () => (await get(`/api/today?date=${date}&surface=today`)).responses;
+
+  const quiet = await open();
+  assert.equal(quiet[arrivalPath], null, "nothing arrived: carried as null, so the client never asks");
+  assert.equal(quiet[debriefPath], null);
+
+  const doc = seedHealthDoc(date, [marker("Ferritin", 46, { unit: "ng/mL" })]);
+  repo.addActivity({ type: "run", distance_km: 6, duration_min: 36, date, raw_text: "Easy run" });
+  const id = db.prepare("SELECT MAX(id) AS id FROM health_documents").get().id;
+  assert.ok(doc !== undefined && id);
+  db.prepare(
+    `INSERT INTO health_document_arrivals (document_id, processed_at) VALUES (?, ?)
+     ON CONFLICT(document_id) DO UPDATE SET processed_at = excluded.processed_at`
+  ).run(id, new Date().toISOString().slice(0, 19).replace("T", " "));
+  const arrived = await open();
+  assert.equal(arrived[arrivalPath]?.id, id);
+  assert.ok(arrived[debriefPath]?.run, "the logged run's debrief rides along");
+  for (const path of [arrivalPath, debriefPath]) {
+    assert.deepEqual(comparable(await get(`/api${path}`)), comparable(arrived[path]), path);
+  }
+
+  dismissHealthResultArrival(id);
+  assert.equal((await open())[arrivalPath], null, "a dismissed card never comes back from the memo");
+
+  // Both are today's alone.
+  const past = (await get(`/api/today?date=${isoDaysAgo(2)}&surface=today`)).responses;
+  assert.equal(arrivalPath in past, false);
+  assert.equal(Object.keys(past).some((path) => path.startsWith("/sessions/debrief")), false);
+  t.mock.timers.reset();
 });

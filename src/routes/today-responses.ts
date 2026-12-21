@@ -19,6 +19,8 @@
 //     actually on this open — the agenda names the card — exactly as the client
 //     loaders decide, so a backlog drain or a week-ahead job never fires for a card
 //     nobody drew.
+import { healthResultArrival } from "../domain/health/result-arrival.js";
+import { activityDebrief } from "../domain/training/activity-debrief.js";
 import { brainChangesRead, listVisibleInsights, teamWeekRead } from "../domain/brain/index.js";
 import { getProfile, listContextTags } from "../domain/person/index.js";
 import {
@@ -167,6 +169,10 @@ export function todaySurfaceResponses(
   put(out, `/today-path?date=${q(date)}`, () => todayPath(date));
   put(out, `/today-digest?date=${q(date)}`, () => overnightDigest(date));
   if (isToday) {
+    // How today's logged run or session went (the Brief's activities group).
+    put(out, `/sessions/debrief?date=${q(date)}`, () => activityDebrief(date));
+    // A result that arrived today, still undismissed (null on most days).
+    put(out, "/health-docs/arrival?today=1", () => healthResultArrival(true, null));
     put(out, "/plan/week", () => planWeek());
     put(out, "/recovery/baseline", () => getRecoveryBaselineRead());
     // The Fuel glance under the Brief draws on every Today open for today

@@ -122,6 +122,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/proof-band-client.ts", output: "public/js/proof-band-client.js" },
   { source: "src/client/ahead-strip-client.ts", output: "public/js/ahead-strip-client.js" },
   { source: "src/client/team-seats-client.ts", output: "public/js/team-seats-client.js" },
+  { source: "src/client/today-adjust-sheet-client.ts", output: "public/js/today-adjust-sheet-client.js" },
   { source: "src/client/today-move-notice-client.ts", output: "public/js/today-move-notice-client.js" },
   { source: "src/client/today-debrief-client.ts", output: "public/js/today-debrief-client.js" },
   { source: "src/client/today-rail-controller.ts", output: "public/js/today-rail-controller.js" },
@@ -255,6 +256,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/you-data-client.ts", output: "public/js/you-data-client.js" },
   { source: "src/client/you-data-controller.ts", output: "public/js/you-data-controller.js" },
   { source: "src/client/health-arrival-client.ts", output: "public/js/health-arrival-client.js" },
+  { source: "src/client/you-followup-client.ts", output: "public/js/you-followup-client.js" },
   { source: "src/client/you-screen.ts", output: "public/js/you-screen.js" },
   { source: "src/client/body-metrics-client.ts", output: "public/js/body-metrics-client.js" },
   { source: "src/client/health-fan-in-client.ts", output: "public/js/health-fan-in-client.js" },
@@ -523,7 +525,6 @@ export const BUNDLES = [
       "public/js/decision-undo-client.js",
       "public/js/decision-undo-controller.js",
       "public/js/ui-view-transitions-client.js",
-      "public/js/exercise-detail-client.js",
       "public/js/format-utils.js",
       "public/js/ui-format.js",
       "public/js/client-diagnostics.js",
@@ -563,12 +564,6 @@ export const BUNDLES = [
     inputs: [
       "public/js/detail-overlay-client.js",
       "public/js/ui-motion-client.js",
-      "public/js/exercise-detail-data-client.js",
-      "public/js/exercise-detail-explanation-client.js",
-      "public/js/exercise-guide-client.js",
-      "public/js/exercise-detail-render-client.js",
-      "public/js/exercise-detail-actions-client.js",
-      "public/js/exercise-detail-controller.js",
       "public/js/agent-job-records-client.js",
       "public/js/agent-job-client.js",
       "public/js/rest-timer.js",
@@ -671,7 +666,6 @@ export const BUNDLES = [
       // before the lazy train bundle has loaded.
       "public/js/progress-overview-snapshot-client.js",
       "public/js/today-debrief-client.js",
-      "public/js/health-arrival-client.js",
       "public/js/03-today.js",
       // v2 wave 5: the You landing, the cairn-stack and the stone detail. EAGER on
       // purpose: You paints as fast as Today and never waits on me-health.
@@ -1216,9 +1210,10 @@ export const BUNDLES = [
   },
   {
     output: "public/js/bundle-23-session-ideate.js",
-    label: "Mid-session exercise ideation sheet",
-    // LAZY: opened by tapping "Ideas to add" inside an active strength session,
-    // warmed on idle after first paint, and precached for offline gym use.
+    label: "Sheets that change today's session (Ideas to add, Adjust today)",
+    // LAZY: opened by tapping "Ideas to add" inside an active strength session or
+    // "Adjust today" on the Brief, warmed on idle after first paint, and precached for
+    // offline gym use.
     lazy: "session-ideate",
     views: [],
     routeless: true,
@@ -1226,6 +1221,39 @@ export const BUNDLES = [
       "public/js/session-additions-model.js",
       "public/js/session-additions-client.js",
       "public/js/session-additions-controller.js",
+      "public/js/today-adjust-sheet-client.js",
+    ],
+  },
+  {
+    output: "public/js/bundle-24-exercise-detail.js",
+    label: "The exercise sheet (how to do it, the guide, recent sets, its actions)",
+    // LAZY: opened by a tap on an exercise's name or art, on any surface that lists one.
+    // The wiring (wireGuides, ui-shell) stays eager. Warmed on idle right after Today's
+    // own sheets and precached, so it opens offline in the gym too.
+    lazy: "exercise-detail",
+    views: [],
+    routeless: true,
+    inputs: [
+      "public/js/exercise-detail-client.js",
+      "public/js/exercise-detail-data-client.js",
+      "public/js/exercise-detail-explanation-client.js",
+      "public/js/exercise-guide-client.js",
+      "public/js/exercise-detail-render-client.js",
+      "public/js/exercise-detail-actions-client.js",
+      "public/js/exercise-detail-controller.js",
+    ],
+  },
+  {
+    output: "public/js/bundle-25-health-arrival.js",
+    label: "The new-result card and You's follow-up cards",
+    // LAZY: Today asks for it only when a result arrived today, the You landing as it
+    // paints (its follow-up cards), and Records when a follow-up is opened.
+    lazy: "health-arrival",
+    views: [],
+    routeless: true,
+    inputs: [
+      "public/js/health-arrival-client.js",
+      "public/js/you-followup-client.js",
     ],
   },
 ];

@@ -12,6 +12,7 @@
 // Neither fan-in is memoized: each read is computed on every open, exactly as the
 // individual routes it replaces are, so it can never be staler than they would be.
 import {
+  dataCoverageRead,
   evidenceWantedRead,
   getHealthSynthesisView,
   getRecoverySummary,
@@ -23,6 +24,8 @@ import {
   symptomMarkerLinks,
   visitQuestionsRead,
 } from "../domain/health/index.js";
+import { compareDexaScans } from "../domain/health/dexa-compare.js";
+import { healthResultArrival } from "../domain/health/result-arrival.js";
 import { getCoachingFocus, listVisibleInsights } from "../domain/brain/index.js";
 import { listSupplements } from "../domain/person/index.js";
 import {
@@ -197,10 +200,19 @@ function healthLeaf(value: unknown): YouHealthLeaf {
  * You -> Health in one request: the nine reads behind the standing overview every
  * Health leaf warms, plus the leaf's own (`records`: the documents; `markers`: the
  * evidence-wanted line; `share`: the packet preview, symptom links, visit questions).
+ * `landing` is the You home's own four reads instead (you-screen.ts primeLanding).
  * Every read here is health data, so the response is no-store (api.ts).
  */
 export function youHealthResponses(leafQuery: unknown): ScreenResponses {
   const out: ScreenResponses = {};
+  if (leafQuery === "landing") {
+    // The You home, not a Health leaf: its follow-up cards and "Your data", nothing more.
+    put(out, "/health/data-coverage", () => dataCoverageRead({ asOf: undefined }));
+    put(out, "/health-docs/arrival", () => healthResultArrival(false, null));
+    put(out, "/health-docs/dexa-compare", () => compareDexaScans(null));
+    put(out, "/directives", () => directivesResponse(false));
+    return out;
+  }
   const leaf = healthLeaf(leafQuery);
   put(out, "/markers/priority", () => publicPriorityMarkers());
   put(out, "/coaching-focus", () => getCoachingFocus());

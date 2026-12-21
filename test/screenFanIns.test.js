@@ -132,8 +132,27 @@ test("GET /you-health answers the overview's reads plus the open leaf's, never s
     assert.deepEqual(Object.keys(body.responses).sort(), [...overview, ...extra].sort(), leaf);
     await assertMirrorsRoutes(body.responses);
   }
+  // The You landing asks its own four, and never pays for the Health overview's.
+  const landing = await get("/api/you-health?leaf=landing");
+  assert.equal(landing.cc, "private, no-store");
+  assert.deepEqual(
+    Object.keys(landing.body.responses).sort(),
+    ["/directives", "/health-docs/arrival", "/health-docs/dexa-compare", "/health/data-coverage"]
+  );
+  await assertMirrorsRoutes(landing.body.responses);
   assert.ok(body_hasMarkers(await get("/api/you-health?leaf=markers")), "the seeded panel reaches the fan-in");
   assert.equal(apiCacheControlFor("/you-health"), "private, no-store");
+});
+
+test("GET /chat?surface=ask carries the thread and the composer's meal context; a plain GET is still the thread", async () => {
+  repo.addChatMessage("user", "Log a yogurt bowl", null, {});
+  repo.addFoodNote("dinner", "", { summary: "Yogurt bowl", ingredients: [{ item: "Yogurt", amount: "170 g" }] });
+  const { body } = await get("/api/chat?limit=200&surface=ask");
+  assert.deepEqual(Object.keys(body.responses).sort(), ["/chat?limit=200", "/nutrition/meal-context"]);
+  assert.equal(body.responses["/chat?limit=200"].length, 1);
+  assert.equal(body.responses["/nutrition/meal-context"].recent.meal, "dinner");
+  await assertMirrorsRoutes(body.responses);
+  assert.ok(Array.isArray((await get("/api/chat?limit=200")).body));
 });
 
 function body_hasMarkers({ body }) {

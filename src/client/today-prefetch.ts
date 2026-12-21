@@ -134,7 +134,8 @@ type TodayFanInDeps = {
           `/context-tags?date=${q(deps.localISO())}`, "/directives", "/brain/changes",
           `/today-path?date=${q(date)}`, `/today-digest?date=${q(date)}`);
         if (date === deps.localISO()) {
-          paths.push(`/training-agenda?date=${q(date)}`, "/plan/week", "/recovery/baseline", `/nutrition/day?date=${q(date)}`);
+          paths.push(`/training-agenda?date=${q(date)}`, "/plan/week", "/recovery/baseline", `/nutrition/day?date=${q(date)}`,
+            `/sessions/debrief?date=${q(date)}`, "/health-docs/arrival?today=1");
           // The Fuel glance's ideas, asked for the device's hour exactly as the glance spells
           // them (today-fuel-glance-client.ts); a fan-in framed in another hour leaves it out.
           paths.push(`/fuel/ideas?date=${q(date)}&hour=${new Date().getHours()}`);

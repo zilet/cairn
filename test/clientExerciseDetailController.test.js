@@ -234,22 +234,47 @@ function exerciseDeps(overrides = {}) {
   };
 }
 
-test("exercise detail controller wires guide buttons once and opens the exercise", async () => {
-  const { context } = loadController();
-  const harness = exerciseDeps();
+test("the UI shell wires guide buttons once, and only a tap loads and opens the exercise sheet", async () => {
+  const js = readFileSync(join(root, "public/js/02-ui.js"), "utf8");
+  const wiring = js.slice(js.indexOf("function openExerciseDetail("), js.indexOf("function foodDetailDeps("));
+  assert.match(wiring, /function wireGuides\(/);
+  const bundles = [];
+  const opened = [];
+  const view = new FakeElement("section");
+  const context = {
+    decodeURIComponent,
+    String,
+    view,
+    exerciseDetailDeps: (exerciseDetail) => ({ exerciseDetail }),
+    withBundle: async (name, fn) => {
+      bundles.push(name);
+      // The sheet's globals exist only once its bundle has loaded.
+      context.CairnExerciseDetail = { loaded: true };
+      context.CairnExerciseDetailController = { openExerciseModal: (...args) => opened.push(args) };
+      return fn();
+    },
+  };
+  vm.runInNewContext(wiring, context);
   const card = new FakeElement("article", { className: "ex" });
   const tile = card.appendChild(new FakeElement("div", { className: "artile" }));
   const guide = card.appendChild(new FakeElement("button", { dataset: { guide: encodeURIComponent("Push-up") } }));
-  harness.deps.root.appendChild(card);
+  view.appendChild(card);
 
-  context.CairnExerciseDetailController.wireGuides(null, harness.deps);
-  context.CairnExerciseDetailController.wireGuides(null, harness.deps);
-  guide.click();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-
-  assert.equal(harness.requests.filter((row) => row.path === "/exercise/Push-up").length, 1);
+  context.wireGuides();
+  context.wireGuides(null);
   assert.equal(tile.style.cursor, "pointer");
-  assert.match(harness.mounted.innerHTML, /Upper &lt;A&gt;/);
+  assert.deepEqual(bundles, [], "wiring alone loads nothing");
+
+  guide.click();
+  tile.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(bundles, ["exercise-detail", "exercise-detail"], "one open per tap, however often it was wired");
+  assert.equal(opened.length, 2);
+  for (const [name, from, deps] of opened) {
+    assert.equal(name, "Push-up");
+    assert.equal(from, tile);
+    assert.deepEqual(deps.exerciseDetail, { loaded: true });
+  }
 });
 
 test("exercise detail controller hydrates and replaces matching explanations", async () => {

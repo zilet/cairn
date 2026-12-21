@@ -17,7 +17,8 @@ screensRouter.get("/train-home", (req, res) => {
 });
 
 // You -> Health in ONE request: the standing overview's reads plus the open leaf's own
-// (`?leaf=health|records|markers|share`). Health data throughout, so no-store (api.ts).
+// (`?leaf=health|records|markers|share`), or the You landing's own (`?leaf=landing`:
+// the data coverage, the latest result, the DEXA comparison and the directives). Health data throughout, so no-store (api.ts).
 screensRouter.get("/you-health", (req, res) => {
   res.json({ responses: youHealthResponses(req.query.leaf) });
 });

@@ -1,8 +1,8 @@
 // @ts-check
-// Exercise detail modal controller: guide wiring, explanation hydration, and exercise actions.
+// Exercise detail modal controller: explanation hydration and exercise actions. LAZY (the
+// exercise-detail bundle): opened by a tap, which ui-shell.ts's wireGuides routes here.
 
 type ExerciseDetailControllerRecord = Record<string, unknown>;
-type ExerciseDetailControllerWiredElement = Element & { _wired?: boolean };
 type ExerciseDetailExplanationPayload = { setup?: unknown; move?: unknown; feel?: unknown; avoid?: unknown };
 type ExerciseDetailControllerRow = ExerciseDetailControllerRecord & {
   found?: boolean;
@@ -64,27 +64,6 @@ type ExerciseDetailControllerDeps = {
     await CairnExerciseDetailExplanation.hydrateExerciseExplanation(el, row, deps);
   }
 
-  function wireGuides(scope: ParentNode | null | undefined, deps: ExerciseDetailControllerDeps): void {
-    (scope || deps.root).querySelectorAll<HTMLElement>("[data-guide]").forEach((button) => {
-      const wiredButton = button as HTMLElement & ExerciseDetailControllerWiredElement;
-      if (wiredButton._wired) return;
-      wiredButton._wired = true;
-      const name = decodeURIComponent(String(button.dataset.guide || ""));
-      const tileOf = () => button.closest(".ex, .prog-row")?.querySelector(".artile") || null;
-      button.addEventListener("click", () => {
-        void openExerciseModal(name, tileOf(), deps);
-      });
-      const tile = tileOf() as (HTMLElement & ExerciseDetailControllerWiredElement) | null;
-      if (tile && !tile._wired) {
-        tile._wired = true;
-        tile.style.cursor = "pointer";
-        tile.addEventListener("click", () => {
-          void openExerciseModal(name, tile, deps);
-        });
-      }
-    });
-  }
-
   async function openExerciseModal(nameInput: unknown, fromTile: Element | null | undefined, deps: ExerciseDetailControllerDeps): Promise<void> {
     const name = String(nameInput || "");
     const row = CairnExerciseDetailData.record(await deps.api("/exercise/" + encodeURIComponent(name))) as ExerciseDetailControllerRow;
@@ -131,7 +110,6 @@ type ExerciseDetailControllerDeps = {
     hydrateExerciseExplanation,
     openExerciseModal,
     replaceExerciseExplanation,
-    wireGuides,
   };
 
   Object.assign(globalThis, { CairnExerciseDetailController: CAIRN_EXERCISE_DETAIL_CONTROLLER });

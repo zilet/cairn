@@ -14,7 +14,8 @@
 // last looked" stamp, the Changes feed's seen marker, a drained backlog), ai_cache
 // (a week-ahead or weekly read landing), agent_availability (whether an
 // agent is usable colours the Brief's agent status), the exercise-guide index and the
-// Garmin source rows. And the in-memory agent-state generation
+// Garmin source rows, and a health record's arrival stamp and linked note. And the
+// in-memory agent-state generation
 // (repo/agent-state-generation.ts): a CLI login, install or update changes what
 // /settings and the Brief's agent_status say without writing a row.
 // Freshness beats speed: over-invalidation only costs a recompute.
@@ -51,6 +52,9 @@ const AUX_TABLES = [
   "exercise_guides",
   "garmin_sources",
   "symptom_report_events",
+  // Today's new-result card: when a record arrived and was dismissed, and its linked note.
+  "health_document_arrivals",
+  "health_document_links",
 ] as const;
 
 // An UPDATE on these tables counts only when it moves a column a reader can see. A

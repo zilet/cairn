@@ -198,6 +198,9 @@ test("primeFanIn primes every Today path from ONE widened aggregate, and skips a
     // The Fuel glance under the Brief: the day, and the ideas for the device's hour.
     "/nutrition/day?date=2026-09-26",
     `/fuel/ideas?date=2026-09-26&hour=${new Date(1000).getHours()}`,
+    // How today's activity went, and a result that arrived today.
+    "/sessions/debrief?date=2026-09-26",
+    "/health-docs/arrival?today=1",
   ]) {
     assert.ok(paths.includes(path), path);
   }
