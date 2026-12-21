@@ -5,6 +5,11 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+### Added
+
+- **Training that fits what you have.** A stated equipment list now decides the card: a lift you cannot do gets the nearest movement of the same pattern, or is named as sitting out. "No equipment" and "resistance bands" are understood, and a gym or an empty list behaves exactly as before.
+- **A bodyweight ladder.** With no weight to add, two sessions at the top of the range earn a harder version of the movement, and two short ones step it back, with Undo.
+
 ## [2.6.2] — 2026-12-20
 
 Updates Cairn's Gemini API model defaults, refreshes all four coaching CLI pins, and keeps live CLI model catalogs fresh on long-running servers.

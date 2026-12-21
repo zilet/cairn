@@ -8747,6 +8747,56 @@ detection on every tick of the window.
 `src/contracts/goal-reviews.ts`. The PWA: `src/client/horizon-behind-client.ts` (lazy horizon bundle),
 styles in `src/styles/horizon/behind.css`.
 
+## Equipment as a filter, and the bodyweight ladder (2026-12-21)
+
+**One capability.** `src/repo/equipment-capability.ts` is the only equipment vocabulary and parser.
+A statement is one of four things: `unstated` (nothing said, or nothing recognised: today's gym
+reading), `none` ("no equipment", "bodyweight only"), `partial` (a named list), `gym` (gym words,
+or a barbell beside machines or cables). Only `none` and `partial` restrict anything. The store
+keeps no date for the statement, so `none` and any "only / just / no ..." wording is strict: the
+log never overrides it. An open partial list gains an implement the log shows on two different
+days inside 42 days, never one the person ruled out (`standingEquipment`, `src/repo/equipment.ts`).
+`equipmentOn(date)` is the day's answer: a request for the session wins, then a trip whose own
+words speak of equipment, then the standing statement. Plan-level reads use the standing one.
+`stateEquipment(text)` is the setter for a capture surface, `equipmentPromptBlock` the prompt
+block, and `personFacts(date)` (`src/repo/person-facts.ts`) the read-only sheet that carries the
+capability beside age band and ambition. A pull-up bar or dip station an open list does not
+mention is `unmentioned`: the person's own lift stays, and it is never newly suggested.
+
+**One filter.** `fitOrSubstitute(exercise, capability)` (`src/repo/equipment-fit.ts`) answers fits,
+a stand-in, or none. The stand-in is the rung of the same pattern nearest to where the person is,
+else a same-pattern variant that fits; it never carries the old load over. The decision envelope
+carries it as the candidate's `stand_in`, composition (the agent's card and the deterministic one
+alike) applies it through `applyStandIn`, and a lift with no stand-in is named in the card's `why`
+(`NO_STAND_IN_NOTES`). `on_hand` rides the envelope only when the day is restricted, so a gym or
+unstated day produces the same bytes as before (`test/equipmentGymGolden.test.js`). Injury, pain
+and hold gates still outrank the stand-in. Variations, plateau candidates and lift alternatives
+read the same capability.
+
+**The ladder.** `src/repo/bodyweight-ladder.ts` holds the rungs per movement pattern with what each
+needs, its range and its step-back floor (8 reps for general rungs, 5 for strength rungs). It is
+coaching convention; no body publishes an official ladder. Nothing on it pulls on furniture.
+`climbsByRung` puts it in force only for a restricted capability with no external load, so gym,
+unstated and dumbbell-only people never reach it. `bodyweightLadderSteps`
+(`src/repo/bodyweight-progress.ts`) reads the log per rung:
+
+- up after every prescribed set tops the range in two comparable sessions running, once the
+  existing single rep-range move is spent, does not apply, or has not come in four capped sessions;
+- back after the best set lands under the floor in two sessions running;
+- pain, an injury, a plan adaptation or a constraint note stops the way up, never the way back. A
+  movement consideration naming the area is not a protective gate: it makes the step up a question
+  (a next-day heads-up with Undo under `lead`, by the ordinary autonomy policy);
+- an Undo or a no holds that rung for the block (42 days without one), and a rung stepped back from
+  waits 21 days.
+
+The change is written by `unit-plateau-change.ts` as an `exercise_rotation` swap on every plan day
+the lift sits on, marked `unit_plateau.ladder`, with the same premise, ledger, weekly cap and
+one-structural-change-per-lift rules as the other levers. A lighter week drafted, coming or running
+holds it. Rungs share one movement unit but never a history: `capabilityUnitOf` keys them through
+`ladderUnitKey`, and a step up inside the window reads `climbing` (`movedUpALadder`) unless the new
+rung is itself slipping, so fewer reps on a harder rung is never a slide, a stall or a fuel signal.
+`groundIncomingMovement` puts no load on a rung.
+
 ## Units drive the decisions, the plateau ladder, lifts and runs as one week (2026-11-26)
 
 The capability read (above) stopped being a read only. Everything that used to count single
