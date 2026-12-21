@@ -476,6 +476,7 @@ export const INSIGHT_SCHEMA: JsonSchema = {
     // What would show a new connection holds, and what a followed one turned out to be
     // (src/domain/brain/insight-threads.ts reads both).
     check: { ...PREDICTION_SCHEMA, type: ["object", "null"] },
+    settled_by: { type: ["string", "null"] },
     thread: {
       type: ["object", "null"],
       additionalProperties: true,
@@ -626,7 +627,7 @@ export function isInsightResult(value: unknown): boolean {
   const p = object(value);
   // The follow-up fields are read part by part afterwards: a mistyped check must never
   // cost the connection it came with.
-  if (!p || !matchesJsonSchema(INSIGHT_SCHEMA, { ...p, check: null, thread: null }, { coerce: true })) return false;
+  if (!p || !matchesJsonSchema(INSIGHT_SCHEMA, { ...p, check: null, settled_by: null, thread: null }, { coerce: true })) return false;
   if (!p || typeof p.found !== "boolean") return false;
   return p.found === false || text(p.text);
 }

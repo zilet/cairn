@@ -9,7 +9,7 @@ import {
   settleInsightThreads,
   type InsightThread,
 } from "../../repo/brain/insight-threads.js";
-import { addDaysISO, localDateISO } from "../../repo/shared.js";
+import { addDaysISO, clipText, localDateISO } from "../../repo/shared.js";
 import { evaluateExpectation } from "./evaluation-service.js";
 import { describePrediction, settlePrediction, type MeasurablePredictions } from "./measurable-predictions.js";
 
@@ -108,13 +108,20 @@ export { followInsightThread };
 export function holdInsight(
   insight: { id?: unknown; text?: unknown; rationale?: unknown; intent_key?: unknown },
   check: unknown,
-  measurable: MeasurablePredictions
+  measurable: MeasurablePredictions,
+  settledBy?: unknown
 ): InsightThread | null {
   const expectation: ProposedExpectation | null = check ? settlePrediction(check, measurable).expectation : null;
   return openInsightThread({
     insight,
     expectation,
-    check: expectation ? describePrediction(expectation) : null,
+    // Nothing here measures it: what would settle it is still said, in words, and the next
+    // look judges by that instead of by whatever it happens to notice.
+    check: expectation
+      ? describePrediction(expectation)
+      : typeof settledBy === "string"
+        ? clipText(settledBy, 300, { wordBoundary: true, collapseWhitespace: true }) || null
+        : null,
     asOf: measurable.as_of,
   });
 }

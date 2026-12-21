@@ -401,7 +401,7 @@ async function generateInsightOnce(
   // A new connection is held as a question; an answered one was its thread's last word.
   if (measurable && !followUp) {
     try {
-      holdInsight(insight as Record<string, unknown>, p.check, measurable);
+      holdInsight(insight as Record<string, unknown>, p.check, measurable, p.settled_by);
     } catch (error) {
       log.warn("[insight] stored without a thread", { error });
     }

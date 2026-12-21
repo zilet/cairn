@@ -1169,6 +1169,7 @@ const INSIGHT_SCHEMA = `{
   "rationale": "<ONE short sentence (≤240 chars) of plain-language reasoning that backs the connection — speak TO the user ('your recent labs show…'), never narrate the data structures you were given>",
   "next_step": "<OPTIONAL: one concrete, low-friction next step (a food swap, a retest to consider) in ≤140 chars, or null — calm, never a directive>",
   "check": <what would show this connection holds, or null: {"metric_key": "<from MEASURABLE HERE>", "subject_key": "<name or null>", "direction": "<one it allows>", "target": {"value": <number>}, "window_end": "YYYY-MM-DD"}>,
+  "settled_by": "<for a new connection: one plain sentence naming what, on what record and by roughly when, would show it was real or not; null when you followed a thread>",
   "thread": <only when you followed an OPEN THREAD, else null: {"id": <its number>, "finding": "supported|not_supported|unclear", "reason": "<one sentence: what in the data decided it>"}>
 }`;
 
@@ -1278,7 +1279,8 @@ ${FUEL_CLAIM_RULE}
 ${threadsBlock}${coveredBlock}${recentBlock}${likedBlock}${
   threads.measurable
     ? `\nSAY WHAT WOULD SHOW IT. A new connection may carry one "check": something that will have moved if it is real and will not
-have if it is not. Only from this list, in the unit it names; leave it null when nothing here tests the connection.
+have if it is not. Only from this list, in the unit it names; leave it null when nothing here tests the connection,
+and let "settled_by" say what would.
 MEASURABLE HERE:\n${threads.measurable}\n`
     : ""
 }

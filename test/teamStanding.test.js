@@ -64,7 +64,9 @@ test("with nothing on record it says so, seat by seat", () => {
 
 test("each seat's last words come back dated, and the seats that never spoke are named", async () => {
   await confer(["training", "recovery"], (domain) =>
-    domain === "training" ? opinion(domain, { recommendation: "Keep split squats out until the right knee is quiet." }) : opinion(domain)
+    domain === "training"
+      ? opinion(domain, { recommendation: "Keep split squats out until the right knee is quiet." })
+      : opinion(domain)
   );
   const { data } = read("read_team_standing");
   assert.equal(data.last_review.on, today);
@@ -89,7 +91,10 @@ test("the next conference hands each seat its own last opinion, and records what
         domain === "training" ? { on_prior: { stance: "change", reason: "Three clean sessions since." } } : {}
       );
     },
-    { priorConference: () => null, conductorRun: async () => ({ ...decision(), user_explanation: "Ease back in this week." }) }
+    {
+      priorConference: () => null,
+      conductorRun: async () => ({ ...decision(), user_explanation: "Ease back in this week." }),
+    }
   );
   assert.match(prompts.training, new RegExp(`YOUR OWN LAST OPINION, ${today}: .*Hold training steady`));
   assert.doesNotMatch(prompts.training, /Hold recovery steady/, "never another seat's");
@@ -105,7 +110,10 @@ test("chat always carries the pointer, small, and the rule that goes with it", a
   await confer(["training", "endurance", "nutrition", "health", "recovery", "lifestyle"], (domain) => opinion(domain));
   for (let i = 0; i < 4; i++)
     openInsightThread({
-      insight: repo.addInsight({ kind: "connection", text: `Question ${i}: ${"your sleep and your easy runs ".repeat(6)}` }),
+      insight: repo.addInsight({
+        kind: "connection",
+        text: `Question ${i}: ${"your sleep and your easy runs ".repeat(6)}`,
+      }),
       expectation: null,
       check: null,
     });
@@ -140,7 +148,9 @@ test("the decision ledger is paged: every row is reachable and each page fits", 
   let before = null;
   for (let page = 0; page < 10; page++) {
     const result = read("read_decision_history", { limit: 50, before_id: before });
-    assert.ok(Buffer.byteLength(JSON.stringify(result)) <= COACH_READ_TOOL_CATALOG.read_decision_history.max_response_bytes);
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(result)) <= COACH_READ_TOOL_CATALOG.read_decision_history.max_response_bytes
+    );
     seen.push(...result.data.decisions.map((row) => row.id));
     assert.equal(result.truncated, result.data.next_before_id != null);
     if (page === 0) {
@@ -154,5 +164,8 @@ test("the decision ledger is paged: every row is reachable and each page fits", 
   assert.equal(before, null);
   assert.equal(seen.length, total);
   assert.equal(new Set(seen).size, total);
-  assert.deepEqual(seen, [...seen].sort((a, b) => b - a));
+  assert.deepEqual(
+    seen,
+    [...seen].sort((a, b) => b - a)
+  );
 });
