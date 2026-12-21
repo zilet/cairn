@@ -61,6 +61,7 @@
     let fuelShown = false;
     let revealNode: HTMLElement | null = null;
     let revealNote: string | null = null;
+    let noLifting = false;
     let lastDetail = "";
     let dayKeys: string[] = [];
     const nodes: HTMLElement[] = [];
@@ -108,7 +109,7 @@
 
     function revealMarkup(weekRaw: unknown): string {
       const week = CairnWelcomeModel.weekRows(weekRaw);
-      return CairnWelcomeClient.revealHtml({ reply: "", week, weekNote: revealNote, fuel: null });
+      return CairnWelcomeClient.revealHtml({ reply: "", week, weekNote: revealNote, noLifting, fuel: null });
     }
 
     function showFuel(fuel: { main: string; sub: string } | null): void {
@@ -178,6 +179,7 @@
         showFuel(CairnWelcomeModel.fuelLines(result.fuel, result.fuel_state));
         const week = CairnWelcomeModel.weekRows(result.week);
         revealNote = CairnWelcomeModel.weekNote(result.week_state, week.length > 0);
+        noLifting = result.week_state === "none";
         revealNode = keep(deps.append(revealMarkup(result.week)));
       },
       rereveal(weekRaw) {

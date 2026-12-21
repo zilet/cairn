@@ -17,7 +17,7 @@ import {
   listWeight,
   logWeight,
   movementConsiderationsRead,
-  normalizeTrainingIntent,
+  isTrainingIntentPatch,
   reactivateGoalCheckin,
   setProfile,
 } from "../domain/person/index.js";
@@ -89,16 +89,17 @@ personRouter.get("/training-intent", (_req, res) => {
 });
 // Set or clear ordered training intent. A dated race remains a separate
 // endurance goal and cannot silently replace this durable hierarchy.
+// strength_role "none" = they said they do not lift; it may be sent alone, null clears it.
 personRouter.put("/training-intent", (req, res) => {
   const body = req.body;
   const value =
     body && typeof body === "object" && Object.hasOwn(body, "training_intent")
       ? body.training_intent
       : body;
-  if (value !== null && !normalizeTrainingIntent(value)) {
+  if (value !== null && !isTrainingIntentPatch(value)) {
     return res.status(400).json({
       error:
-        "training_intent requires ordered priorities, an endurance_role, and an optional valid endurance_capacity",
+        "training_intent requires ordered priorities, an endurance_role, and an optional valid endurance_capacity — or strength_role alone (\"none\" when they do not lift, null to clear)",
     });
   }
   try {

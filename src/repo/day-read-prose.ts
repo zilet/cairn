@@ -884,6 +884,12 @@ export const STARTING_OUT_WHY: readonly string[] = [
   "This is the start: no plan yet and nothing to recover from. Any movement you feel like today is a fine first step.",
   "You're at the beginning, so today is open. Your first week comes from a short conversation with your coach.",
 ];
+// Day one for someone who said they do not lift: the same beginning, with no week promised.
+export const STARTING_OUT_NO_LIFTING_WHY: readonly string[] = [
+  "You're just starting out, so today is open. Log what you do and what you eat, and tomorrow's read has something to go on.",
+  "This is the start, and there's nothing to recover from. Any movement you feel like today is a fine first step.",
+  "You're at the beginning, so nothing is asked of today. What you do and how you feel shape the reads from here.",
+];
 // Day one's headline. The read's kind stays `easy` (the safety ladder knows rest < easy <
 // train and nothing else), so this is a FLAVOUR keyed off `signals.starting_out`, exactly
 // as the push and drive headlines are flavours of `train`.
@@ -1778,6 +1784,7 @@ export const DAY_READ_WHY_VARIANTS: Readonly<Record<string, readonly string[]>> 
   lift_open_after_activity: LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY.map((render) => render("run")),
   unprogrammed_easy_day: UNPROGRAMMED_WHY,
   starting_out_day: STARTING_OUT_WHY,
+  "starting_out_day:no_lifting": STARTING_OUT_NO_LIFTING_WHY,
   planned_training: TRAIN_CLEAR_WHY,
   // The clear day with nothing on record — keeps the `planned_training` ledger code for
   // the same reason the push set below does; only the words differ.
@@ -1925,6 +1932,7 @@ export const DAY_READ_REQUIRED_CONCEPT: Readonly<Record<string, RegExp>> = {
   // Day one's whole point is that the person is at the START — a phrasing that drops it
   // is the unprogrammed floor again, which reads as a rest day to someone brand new.
   starting_out_day: /\b(?:start|starting|started|beginning|first)\b/i,
+  "starting_out_day:no_lifting": /\b(?:start|starting|started|beginning|first)\b/i,
   quiet_streak: /\bquiet days?\b/i,
   quiet_streak_guarded: /\bquiet days?\b/i,
   // Each signal voice declares its own required idea in signal-state.ts, beside the

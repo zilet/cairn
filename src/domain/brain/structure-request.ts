@@ -14,6 +14,7 @@
 // through the ONE policy, and when a decision exists for the built change the flag is
 // superseded by it, so the athlete sees exactly one thing: the change itself, landing
 // or waiting, never a second "request" row beside it.
+import { automaticLiftingStandsDown } from "../../repo/training-intent.js";
 import { createAgentJob, getAgentJob } from "../../repo/chat.js";
 import { getBrainDecision, listBrainDecisions, patchBrainDecision, recordDecision } from "../../repo/brain-decisions.js";
 import { recordAsyncFailure } from "../../diagnostics.js";
@@ -345,6 +346,9 @@ export function ensureStructureBuildInFlight(
 ): { job_id: number; decision: any } | null {
   if (!wasHandedToTheCoach(decision)) return null;
   if (structureRequestWasBuilt(decision) || liveStructureBuild(decision)) return null;
+  // They have since said they do not lift, with no plan in place: an old ask is not
+  // restarted behind that. Asking again is theirs to do, and clears it.
+  if (automaticLiftingStandsDown()) return null;
   return enqueueStructureBuild({ decision, trigger: "auto", reason });
 }
 

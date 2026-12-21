@@ -116,6 +116,14 @@ test("a build the restart killed is handed back to the coach, not left holding a
   assert.ok(rebuild.input.task.includes(REQUEST), "with the athlete's own words");
 });
 
+test("someone who has since said they don't lift, with no plan, gets the question back instead of a rebuild", () => {
+  enqueued.length = 0;
+  repo.setProfile({ training_intent: { strength_role: "none" } });
+  const { flag } = flagWithBuild(REQUEST, "error");
+  assert.deepEqual(recoverStructureBuilds(), { resumed: [], settled: [flag.id] });
+  assert.deepEqual(enqueued, [], "the server restarts no lifting build on its own");
+});
+
 // The boot path itself: the job recovery pass is where a restart is noticed, so that is
 // where the flags have to be reconciled. Wired there, an interrupted ask can never
 // survive a restart holding a null outcome.

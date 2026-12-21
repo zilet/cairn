@@ -32,6 +32,7 @@ import { backgroundTimeoutForOp, interactiveTimeoutForOp } from "../repo/setting
 import { listTrainingSymptoms } from "../repo/training-symptoms.js";
 import { planDraftFloorPrecheck, sessionFloorPrecheck } from "../repo/verify-floors.js";
 import { localDateISO } from "../repo/shared.js";
+import { clearNoLifting, statesNoLifting } from "../repo/training-intent.js";
 import { pickDayVariant } from "../repo/brain/day-read-rules.js";
 import { trainingBackstopSignature } from "../repo/training-cache.js";
 import {
@@ -875,6 +876,22 @@ export async function composeWeek(
       tried: [] as { agent: string; error: string }[],
     };
   }
+  // The welcome composes for everyone who did not say otherwise. Someone who said they do
+  // not lift gets no lifting week from it, also when a busy host handed it on or a restart
+  // resumed it. Every other caller is the person asking for a week, and that always runs.
+  if (opts.welcome && statesNoLifting()) {
+    return {
+      proposal: null,
+      autonomy: null,
+      days: 0,
+      ok: true as const,
+      skipped: "no_lifting" as const,
+      agent: null,
+      tried: [] as { agent: string; error: string }[],
+    };
+  }
+  // …and asking for a lifting week IS saying they lift now, so the prompt never argues.
+  clearNoLifting();
   hooks?.onPhase?.("reading where you're starting from");
   const prompt = buildWeekComposePrompt(asked);
   hooks?.onPhase?.("composing your first week");

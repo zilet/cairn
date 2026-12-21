@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { automaticLiftingStandsDown } from "../../repo/training-intent.js";
 import { db } from "../../db.js";
 import { CASE_CONFERENCE_DECISION_SCHEMA, SPECIALIST_OPINION_SCHEMA } from "../../agent-contracts.js";
 import { decideAutonomyTier, leadModelCeiling } from "../../brain/autonomy.js";
@@ -1231,6 +1232,10 @@ export async function runCaseConference(
   // conflicts unresolved, and hold it for review. No mutation is synthesized.
   const decision =
     normalizedDecision ?? fallbackConferenceDecision(opinions, conflicts, unavailable, priority, unavailableReasons);
+  // A conference is the server's own initiative: for someone who said they do not lift and
+  // has no plan it may advise, and set food, but never draft them a lifting week.
+  if (decision.revision && decision.revision.type !== "nutrition_target" && automaticLiftingStandsDown())
+    decision.revision = null;
   const outcomeReport = { ...seatReport, conductor_outcome: conductorOutcome };
   // ONLY PREDICTIONS THAT CAN CONCLUDE ARE RECORDED (2026-10-17). The windows and
   // subjects here are the agents' own, and an unanswerable one — already closed, too

@@ -1039,7 +1039,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/training-intent` | Read the athlete-owned ordered priorities, endurance role, and optional sport-specific duration capability plus its evidence-based current status. |
-| PUT | `/api/training-intent` | Set or clear ordered training intent. A dated race remains a separate endurance goal and cannot silently replace this durable hierarchy. |
+| PUT | `/api/training-intent` | Set or clear ordered training intent. A dated race remains a separate endurance goal and cannot silently replace this durable hierarchy. strength_role "none" = they said they do not lift; it may be sent alone, null clears it. |
 
 ## `/training-load`
 

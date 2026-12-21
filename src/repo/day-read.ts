@@ -108,7 +108,7 @@ import { runIntensityDiscipline } from "./run-progression.js";
 import { programBalance } from "./progression.js";
 import { addDaysISO, daysBetweenISO, localDateISO, nowContext } from "./shared.js";
 import { coachContextBackstopSignature, registerTrainingCacheClear } from "./training-cache.js";
-import { getTrainingIntent, isStrengthLedIntent } from "./training-intent.js";
+import { statesNoLifting, getTrainingIntent, isStrengthLedIntent } from "./training-intent.js";
 import { listTrainingSymptoms } from "./training-symptoms.js";
 import {
   dimensionIsAdviceOnly,
@@ -242,6 +242,7 @@ import {
   TRAIN_PUSH_CAVEAT_LEAD,
   TRAIN_PUSH_WHY,
   UNPROGRAMMED_WHY,
+  STARTING_OUT_NO_LIFTING_WHY,
   STARTING_OUT_WHY,
   VOLUME_SPIKE_CAVEAT,
   VOLUME_SPIKE_WHY,
@@ -4137,7 +4138,9 @@ function computeDayRead(
     kind: "easy" as const,
     focus: null,
     why: startingOut
-      ? pickDayVariant(STARTING_OUT_WHY, d, "starting_out_day")
+      ? signalInput(() => statesNoLifting(), false)
+        ? pickDayVariant(STARTING_OUT_NO_LIFTING_WHY, d, "starting_out_day:no_lifting")
+        : pickDayVariant(STARTING_OUT_WHY, d, "starting_out_day")
       : unprogrammedCaveat
         ? `${unprogrammedWhy.replace(/[.!?]$/, "")} — ${unprogrammedCaveat}.`
         : unprogrammedWhy,

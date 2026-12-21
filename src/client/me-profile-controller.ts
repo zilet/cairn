@@ -347,7 +347,8 @@
         unit,
         sex: String(profile.sex || ""),
         trainingIntent,
-        trainingIntentExplicit: !!profile.training_intent_json,
+        // "I don't lift" alone is stored with no order: saving the page must not freeze the derived one.
+        trainingIntentExplicit: !!profile.training_intent_json && !/"priorities":\[\]/.test(profile.training_intent_json),
       });
     };
     if (opts.animate) await deps.skeletonSwap(draw);

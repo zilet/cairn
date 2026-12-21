@@ -7,6 +7,7 @@ import {
   CHAT_PROMPT_ACTION_TYPES,
   normalizeChatActions,
   renderChatActionPromptProse,
+  renderLiftingFactLine,
   renderChatActionSchema,
   type ChatAction,
   type ChatActionType,
@@ -297,6 +298,8 @@ export interface BuildChatPromptOptions {
   context?: ChatContextMode;
   /** The action types this turn may emit (chatTurns.ts chatPromptActionTypes); omitted, every non-retired type. */
   actionTypes?: readonly ChatActionType[];
+  /** This message says whether they lift (chatTurns.ts chatLiftingNote); omitted, nothing is rendered. */
+  lifting?: "none" | "lifts" | null;
   /** How this attempt stands toward the web (ChatWebPromptMode); omitted, an ordinary turn with no web wording. */
   web?: ChatWebPromptMode;
 }
@@ -665,7 +668,7 @@ ${renderNow(ctx)}${guardrails}
 
 ${CONTEXT_GUARDRAILS}
 
-${renderChatActionPromptProse(actionTypes, omittedTypes)}
+${renderChatActionPromptProse(actionTypes, omittedTypes)}${renderLiftingFactLine(options.lifting)}
 ${stateBlocks}
 ${claims}
 
@@ -683,7 +686,7 @@ ${guardrails}
 
 ${CONTEXT_GUARDRAILS_LEAN}
 
-${renderChatActionPromptProse(actionTypes, omittedTypes)}
+${renderChatActionPromptProse(actionTypes, omittedTypes)}${renderLiftingFactLine(options.lifting)}
 ${claims}
 
 ${outputContract}`,

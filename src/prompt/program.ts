@@ -22,6 +22,7 @@ const ONBOARD_FIELDS = `
   "about_me": "<a clean 1-3 sentence summary of who they are, what they're training for, and any constraints — factual, in plain language>",
   "profile": { "sex": "male|female|null", "age": <int|null>, "height_cm": <number|null>, "weight_lb": <number|null>, "goal_weight_lb": <number|null>, "goal_date": "YYYY-MM-DD|null", "days_per_week": <int|null> },
   "goal": "lose|maintain|gain|recomp|null",
+  "lifting": "no" | null,
   "lift_days": [ <weekday number 0-6, 0 = Sunday, ONLY for weekdays they named as lifting / gym days> ],
   "lift_split": "<the split they NAMED for their lifting week, in their own words, e.g. upper/lower, push/pull/legs, full body — null if they named none>",
   "endurance_schedule": { "days": [ { "dow": <weekday number 0-6, 0 = Sunday, ONLY a weekday they named for running>, "kind": "easy|quality|long|any" } ] } | null,
@@ -56,6 +57,10 @@ Write "fuel_start" only from what they said: protein_g from their bodyweight whe
 0.7-1 g per lb, toward the top when cutting or building), target_kcal only when their weight and goal
 make a sensible estimate possible (a modest deficit for "lose", maintenance for "maintain"/"recomp", a
 small surplus for "gain"); leave either null when you would be guessing. "why" says what it rests on.
+When "lifting" is "no", "welcome_reply" promises no first week, no lifting and no training plan, and does
+not assume they are training for something. Say plainly that you'll leave lifting out and work from what
+they do and log: their days, their food, how they sleep and feel, their health readings. Mention once,
+lightly, that they can tell you if they ever want to start lifting.
 `
     : "";
   return `${CAIRN_PERSONA}
@@ -74,7 +79,9 @@ profile.days_per_week, never invented weekdays. Fill "lift_split" only with a sp
 ("upper/lower", "PPL", "full body"), in their words; never infer one from a count of days. Fill
 "endurance_schedule" only with weekdays they named for running; a day's "kind" is what they said that
 run is (a long run on Sunday is "long"), else "any" — never invent run days, and leave it null when
-they gave none. Fill "endurance_goal" only for a running goal they
+they gave none. Fill "lifting" with "no" ONLY when they said they do not lift ("I don't lift", "no weights,
+I just run"); then do not repeat it in memories. Saying nothing about lifting is null, wanting to start is
+null, and a pause ("can't lift this month", a sore shoulder, a trip) is null. Fill "endurance_goal" only for a running goal they
 stated: a race with a date is mode "race" (resolve the date against today, ${today}, to the next
 such day; a race with no date at all is not a race goal), an ongoing aim with no date ("stay 10k-ready")
 is mode "standing"; a half marathon is 21.1 km, a marathon 42.2 km. Otherwise null.

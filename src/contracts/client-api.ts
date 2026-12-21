@@ -2535,6 +2535,8 @@ export interface ClientTrainingIntent {
     target_duration_min: number;
     context?: string | null;
   } | null;
+  /** Present only when they said they do not lift; absent means nothing was said. */
+  strength_role?: "none";
   source: "explicit" | "derived";
 }
 
@@ -4290,7 +4292,8 @@ export interface ClientFirstWeekDay {
  * The `welcome` job's result (src/coachOps/welcome.ts). `week_state` says where the week
  * is: applied (on the plan now), announced (lands at the person's next boundary), draft
  * (held for review), existing (a plan was already there), queued (a busy host handed it to
- * its own compose job, `week_job_id`), failed, or none.
+ * its own compose job, `week_job_id`), failed, or none (they do not lift: no week is
+ * composed, and `week` holds only the runs they named).
  */
 export type ClientWelcomeResult =
   | {
@@ -4307,6 +4310,8 @@ export type ClientWelcomeResult =
         profile: boolean;
         goal: string | null;
         endurance_goal: "race" | "standing" | null;
+        /** Present only when they said they do not lift. */
+        lifting?: "no";
         lift_days: number[];
         lift_split: string | null;
         run_days: number[];

@@ -993,6 +993,9 @@ export function startScheduler() {
     if (s.proactive_enabled) return;
     const now = new Date();
     if (!weeklySlotDue(now, s.coach_day, s.coach_hour, "coach_last_slot")) return;
+    // Unlike the evolution pass, this review can write a plan from nothing. Someone who said
+    // they do not lift and has no plan is not sent one; the slot stays open for the week.
+    if (repo.automaticLiftingStandsDown()) return;
     const slot = weeklySlotStamp(now, s.coach_day, s.coach_hour);
     coachBusy = true;
     try {

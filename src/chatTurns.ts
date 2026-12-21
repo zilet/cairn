@@ -117,6 +117,7 @@ import { applyChatStartSession, applyChatTodaySession } from "./domain/training/
 import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { enqueueAgentJob } from "./agentJobs.js";
 import { diagnosticErrorName, recordAsyncFailure } from "./diagnostics.js";
+import { liftingStatementInContext, type LiftingStatement } from "./repo/lifting-words.js";
 import {
   CHAT_LANE_MODEL_CLASS,
   chatLaneBindingClass,
@@ -2436,7 +2437,9 @@ export async function runChatCompletion(
   const adaptive = !!decision;
   // The action types the prompt offers: those whose server gate holds for this turn's
   // message — the same gates, from the same inputs, applyChatActions reads after the reply.
-  const promptActionTypes = chatPromptActionTypes(chatActionGates(chatTurnGateInputs(turn)));
+  const turnGates = chatActionGates(chatTurnGateInputs(turn));
+  const promptActionTypes = chatPromptActionTypes(turnGates);
+  const liftingNote = chatLiftingNote(turnGates);
   // The coach/deep lanes' DATA block (settings.chat_context): the lean core whose
   // contract says to LOOK THINGS UP, or the whole snapshot with the original wording.
   // The capture lane keeps its own narrow slice and the original read contract.
@@ -2752,6 +2755,7 @@ export async function runChatCompletion(
           datedWeek: readTurnWeek,
           context: contextMode,
           actionTypes: promptActionTypes,
+          ...(liftingNote ? { lifting: liftingNote } : {}),
           web,
         });
         const mealId = turnMealId(turn);
@@ -3380,6 +3384,8 @@ export interface ChatActionGates {
   startSession: boolean;
   /** An ask to build/change today's session: admits today_session (and start_session). */
   todaySession: boolean;
+  /** What their own words say about lifting (a lasting statement, never a pause). */
+  lifting: LiftingStatement | null;
 }
 
 export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
@@ -3425,6 +3431,9 @@ export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
     // the coach only offered to open it, an open.
     startSession: !foodOnly && (hasExplicitStartSessionIntent(message) || goAhead === "open"),
     todaySession: !foodOnly && (hasExplicitTodaySessionIntent(message) || goAhead === "build"),
+    // Whether they lift is theirs to say: "I don't lift", or a bare "no" to the coach's own
+    // "do you lift?". A sore shoulder this month says nothing about it.
+    lifting: liftingStatementInContext(message, priorMessage),
   };
 }
 
@@ -3449,6 +3458,15 @@ export const CHAT_ACTION_GATE_FOR: Readonly<Partial<Record<ChatActionType, reado
 export function chatActionGateOpen(type: ChatActionType, gates: ChatActionGates): boolean {
   const admitting = CHAT_ACTION_GATE_FOR[type];
   return !admitting || admitting.some((gate) => gates[gate]);
+}
+
+/**
+ * The lifting fact this turn's prompt explains: a stated "I don't lift", or "I lift" from
+ * someone on file as not lifting. Null on every other turn, so their prompt never moves.
+ */
+export function chatLiftingNote(gates: ChatActionGates): LiftingStatement | null {
+  if (gates.lifting === "lifts" && !repo.statesNoLifting()) return null;
+  return gates.lifting;
 }
 
 /** The action types this turn's coach/deep prompt renders: every prompt type whose gate holds. */
@@ -3588,14 +3606,33 @@ export function applyChatActions(
           break;
         }
         case "set_training_intent": {
-          if (!explicitGoalIntent) {
-            droppedGoalFields.push("training_intent");
+          const { type, strength_role: said, ...order } = a;
+          const statesOrder = Array.isArray(a.priorities);
+          // Whether they lift is written only when THEIR words say so, in that direction: a
+          // pause, a question or the model's own reading never becomes a lasting "none".
+          const speaksOfLifting = Object.hasOwn(a, "strength_role");
+          const lifting = !speaksOfLifting
+            ? null
+            : said === "none"
+              ? gates.lifting === "none"
+              : gates.lifting === "lifts";
+          const normalizedIntent = statesOrder && explicitGoalIntent ? repo.normalizeTrainingIntent(order) : null;
+          if (statesOrder && !explicitGoalIntent && !lifting) droppedGoalFields.push("training_intent");
+          if (!normalizedIntent && !lifting) {
+            if (speaksOfLifting && !statesOrder)
+              applied.push({ type: a.type, error: "whether you lift is saved only when you say so" });
             break;
           }
-          const { type, ...trainingIntent } = a;
-          const normalizedIntent = repo.normalizeTrainingIntent(trainingIntent);
-          if (!normalizedIntent) break;
-          applied.push({ type: a.type, result: repo.setProfile({ training_intent: normalizedIntent }) });
+          const profile = repo.setProfile({
+            training_intent: { ...normalizedIntent, ...(lifting ? { strength_role: said ?? null } : {}) },
+          });
+          // `lifting` / `order_saved` say which half landed (chatGrounding.ts reads them).
+          applied.push({
+            type: a.type,
+            result: lifting
+              ? { ...profile, lifting: said === "none" ? "none" : "lifts", order_saved: !!normalizedIntent }
+              : profile,
+          });
           break;
         }
         case "set_endurance_goal": {
@@ -4260,6 +4297,8 @@ export function applyChatActions(
         }
         case "plan_restructure":
           if (!gates.planRestructure) break;
+          // They asked for a lifting week: an earlier "I don't lift" is over.
+          if (gates.lifting === "lifts") repo.clearNoLifting();
           applied.push({
             type: a.type,
             result: routeChatPlanRestructure(

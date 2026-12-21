@@ -47,8 +47,10 @@ import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import { isPlausibleSourceUrl } from "./evidenceGovernance.js";
 import { getDayIntake } from "./repo/nutrition.js";
+import { liftingStatement } from "./repo/lifting-words.js";
 import { finishedSessionOn, openSessionOn } from "./repo/open-session.js";
 import { localDateISO } from "./repo/shared.js";
+import { statesNoLifting } from "./repo/training-intent.js";
 
 export type ClaimClass = "plan" | "session" | "session_state" | "timeline" | "goal" | "food" | "log" | "memory";
 
@@ -95,6 +97,8 @@ export type GroundReplyContext = {
   week?: DatedWeek | null;
   /** Test seam: what today's session is as Today serves it (openSessionOn / finishedSessionOn). */
   readTodaySession?: (date: string) => TodaySessionState;
+  /** Test seam: does the profile hold their stated "I don't lift" (statesNoLifting)? */
+  readNoLifting?: () => boolean;
 };
 
 /** Today's session as Today serves it: open (Start/Continue), finished (Log more), or none. */
@@ -179,6 +183,17 @@ export const MEMORY_CLAIM_UNGROUNDED_VARIANTS = [
   "That isn't saved to what I remember about you yet; ask and I'll keep it.",
   "To be straight with you, I haven't stored that yet. Tell me and I'll keep a note of it.",
   "Nothing from that is in my notes yet — say the word and I'll add it.",
+] as const;
+
+// Whether they lift, held to what is on file. Each line gives the words that save it,
+// phrased the way lifting-words.ts reads them.
+export const LIFTING_NONE_UNGROUNDED_VARIANTS = [
+  `I haven't saved that as "you don't lift", so nothing changes there. If it's a lasting thing, say "I don't lift" and I'll keep to it.`,
+  `Just so it's clear: I haven't marked you as someone who doesn't lift. If that's how it is, tell me "I don't lift" and it will stick.`,
+] as const;
+export const LIFTING_YES_UNGROUNDED_VARIANTS = [
+  `I still have you down as not lifting. Say "I've started lifting" and I'll change that.`,
+  `That isn't saved yet: you're on file as not lifting. Tell me "I've started lifting" and it will stick.`,
 ] as const;
 
 // A goal is identity: it always waits on the athlete's own word (Amendment 1). So the
@@ -765,6 +780,45 @@ function landed(entry: AppliedEntry): boolean {
   return !(result && typeof result === "object" && (result as Record<string, unknown>).ok === false);
 }
 
+// ── whether they lift ────────────────────────────────────────────────────────
+// "Noted, you don't lift" / "Got it, you've started lifting": a sentence that acknowledges
+// the lasting fact. Judged against the PROFILE, not the turn's actions — repeating a fact
+// already on file is true. A sentence about a pause or one day says nothing lasting.
+const LIFTING_ACK =
+  /\b(?:noted|got\s+it|understood|saved|recorded|updated|marked|changed|(?:i['’]ll|i\s+will)\s+(?:remember|keep\s+in\s+mind)|from\s+(?:here|now)\s+on|on\s+file|down\s+as)\b/i;
+const LIFTING_SAID_NONE =
+  /\byou\s+(?:do\s+not|don['’]t|never)\s+lift\b(?!\s+(?:heavy|that|this|too|more|much|enough|on|before|after|when))|\byou(?:['’]re|\s+are)\s+not\s+(?:a\s+lifter|someone\s+who\s+lifts)\b|\b(?:as\s+)?(?:not\s+lifting|a\s+non-?lifter)\b/i;
+const LIFTING_SAID_YES =
+  /\byou(?:['’]re|\s+are)\s+(?:now\s+)?lifting\b|\byou\s+(?:now\s+)?lift\b|\byou(?:['’]ve|\s+have)\s+(?:just\s+)?started\s+lifting\b/i;
+// "I'll leave lifting out", said back to someone who just told us they don't lift.
+const LIFTING_LEFT_OUT =
+  /\b(?:leav(?:e|ing)|keep(?:ing)?)\s+(?:the\s+)?(?:lifting|weights|strength\s+work)\s+out\b|\b(?:won['’]t|will\s+not)\s+(?:plan|suggest|build|add|put|give|schedule)\b[^.!?\n]{0,20}\b(?:lifting|weights|strength)\b/i;
+
+const LIFTING_UNSAID =
+  /\b(?:no\s+longer|stop(?:ped)?|clear(?:ed)?|remov(?:e|ed)|dropp?(?:ed)?|took|instead\s+of|haven['’]t|hasn['’]t|had|was|previous(?:ly)?|old)\b/i;
+
+function liftingFactSaid(text: string, message: string | null | undefined): "none" | "lifts" | null {
+  if (/\?\s*["'”)]*\s*$/.test(text) || /\b(?:today|tonight|tomorrow|this\s+week|this\s+month|for\s+now|until|while|if)\b/i.test(text))
+    return null;
+  const none = LIFTING_SAID_NONE.exec(text);
+  // "I've cleared the note that you don't lift" says the opposite of what it quotes.
+  if (none && LIFTING_UNSAID.test(text.slice(0, none.index))) return null;
+  if (none) return LIFTING_ACK.test(text) ? "none" : null;
+  if (LIFTING_LEFT_OUT.test(text) && liftingStatement(message) === "none") return "none";
+  return LIFTING_SAID_YES.test(text) && LIFTING_ACK.test(text) ? "lifts" : null;
+}
+
+/** The lifting half of a set_training_intent that landed this turn ("none" | "lifts" | null). */
+function liftingFactLanded(applied: readonly AppliedEntry[]): "none" | "lifts" | null {
+  for (const entry of applied) {
+    if (!landed(entry)) continue;
+    const said = (entry.result as Record<string, unknown> | undefined)?.lifting;
+    if (entry.type === "set_training_intent" && (said === "none" || said === "lifts")) return said;
+  }
+  return null;
+}
+const SAVED_THAT = /\b(?:saved|noted|recorded|updated)\s+(?:that|it|this)\b/i;
+
 function runWriteLanded(applied: readonly AppliedEntry[]): boolean {
   return applied.some((entry) => RUN_PLAN_TYPES.has(entry.type) && landed(entry));
 }
@@ -803,13 +857,19 @@ function classGrounded(
     case "food":
       return any(FOOD_TYPES);
     case "log":
-      return any(CAPTURE_TYPES);
+      return any(CAPTURE_TYPES) || (liftingFactLanded(applied) !== null && SAVED_THAT.test(text));
     case "memory":
-      return any(MEMORY_TYPES) || any(CAPTURE_TYPES);
+      return any(MEMORY_TYPES) || any(CAPTURE_TYPES) || liftingFactLanded(applied) !== null;
     case "goal":
       return (
         (!!ctx.appliedGoalPatch && Object.keys(ctx.appliedGoalPatch).length > 0) ||
-        any(GOAL_TYPES) ||
+        // A set_training_intent that saved only whether they lift saved no goal.
+        applied.some(
+          (entry) =>
+            GOAL_TYPES.has(entry.type) &&
+            landed(entry) &&
+            (entry.result as Record<string, unknown> | undefined)?.order_saved !== false
+        ) ||
         // An acknowledged weigh-in is a log, not a goal.
         applied.some((entry) => entry.type === "log_weight" && landed(entry))
       );
@@ -1608,7 +1668,17 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   // Today's session as Today serves it, read once and only when a sentence asks.
   let sessionState: TodaySessionState | undefined;
   const todayState = (): TodaySessionState => (sessionState ??= (ctx.readTodaySession ?? readTodaySessionState)(today));
+  let noLifting: boolean | undefined;
+  const onFileAsNotLifting = () => (noLifting ??= (ctx.readNoLifting ?? statesNoLifting)());
+  const liftingLanded = liftingFactLanded(applied);
+  // A clause that states the lifting fact as it now stands on file, saved or repeated.
+  const liftingTrue = (text: string) => {
+    const said = liftingFactSaid(text, ctx.message);
+    return said === "none" ? onFileAsNotLifting() : said === "lifts" && liftingLanded === "lifts";
+  };
+  let liftingCorrected = false;
   const claimGrounded = (c: StateClaim, text: string) =>
+    liftingTrue(text) ||
     c.classes.some((cls) => classGrounded(cls, applied, ctx, text, todayState)) || subjectGrounded(text, applied);
   const corrected = new Set<ClaimClass>();
   let intakeDropped = false;
@@ -1620,6 +1690,22 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
     for (const unit of unitsOf(line)) {
       if (!modelAuthored(unit)) {
         kept.push(unit);
+        continue;
+      }
+      const lifting = liftingFactSaid(unit, ctx.message);
+      if (lifting && (lifting === "none") !== onFileAsNotLifting()) {
+        notes.push({ kind: "claim", class: "memory", sentence: unit.trim() });
+        touched = true;
+        if (!liftingCorrected) {
+          liftingCorrected = true;
+          kept.push(
+            pickDayVariant(
+              lifting === "none" ? LIFTING_NONE_UNGROUNDED_VARIANTS : LIFTING_YES_UNGROUNDED_VARIANTS,
+              today,
+              `chat-ground-lifting-${lifting}`
+            )
+          );
+        }
         continue;
       }
       const claim = classifySentence(unit, ctx.message);
