@@ -1,5 +1,6 @@
 import { db } from "../db.js";
 import { localDateISO } from "./shared.js";
+import { coachingEvidenceReview, type CoachingEvidenceReview } from "../coachingEvidence.js";
 import { EVIDENCE_PACK } from "../evidencePack.js";
 import {
   downgradedEvidenceConfidence,
@@ -203,6 +204,8 @@ export interface EvidenceSummary {
   research_enabled: boolean;
   total: number;
   by_marker: { marker: string; count: number }[];
+  /** Review state of the training and nutrition pack (coachingEvidence.ts); maintenance, not athlete copy. */
+  coaching_review: CoachingEvidenceReview;
 }
 export function evidenceSummary(): EvidenceSummary {
   let total = 0;
@@ -218,7 +221,7 @@ export function evidenceSummary(): EvidenceSummary {
   } catch { /* evidence_cache absent on a very old DB — empty summary */ }
   let research_enabled = false;
   try { research_enabled = !!getSettings().research_enabled; } catch { /* default off */ }
-  return { research_enabled, total, by_marker };
+  return { research_enabled, total, by_marker, coaching_review: coachingEvidenceReview() };
 }
 
 // ---------- citation verification ----------
