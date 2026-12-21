@@ -29,14 +29,14 @@
   "routes": {
     "today": {
       "cold": {
-        "api": 8,
+        "api": 7,
         "rounds": 2,
         "cls": 0.008,
         "js": 249856,
         "css": 66560
       },
       "warm": {
-        "api": 8,
+        "api": 7,
         "rounds": 2,
         "cls": 0.005,
         "js": 4096,
@@ -64,7 +64,7 @@
         "api": 6,
         "rounds": 2,
         "cls": 0.013,
-        "js": 293888,
+        "js": 309248,
         "css": 68608
       },
       "warm": {

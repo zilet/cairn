@@ -1,6 +1,7 @@
 // @ts-check
 // Health result arrival card (Today, You, and Records "Compare & follow up").
-// Lives in eager bundle-02-today.js so Today, You, and lazy Records all share it.
+// LAZY (the health-arrival bundle): Today loads it only when a result arrived today, You
+// as its landing paints, Records when a follow-up is opened — each through withBundle.
 {
   type Arrival = import("../contracts/health-records.js").ClientHealthResultArrival;
   type DexaCompare = import("../contracts/health-records.js").ClientDexaCompareRead;
@@ -202,14 +203,15 @@
     </article>`;
   }
 
-  async function mountHealthArrival(host: HTMLElement, today: boolean, documentId?: number): Promise<void> {
+  /** `loaded` is the arrival the caller already read (Today); otherwise it is asked for here. */
+  async function mountHealthArrival(host: HTMLElement, today: boolean, documentId?: number, loaded?: Arrival): Promise<void> {
     try {
       const path = documentId
         ? `/health-docs/arrival?document=${documentId}`
         : today
           ? "/health-docs/arrival?today=1"
           : "/health-docs/arrival";
-      const result = (await api(path)) as Arrival | null;
+      const result = loaded ?? ((await api(path)) as Arrival | null);
       if (!host.isConnected) return;
       if (!result?.id) {
         if (documentId) host.textContent = "A comparison is available once this record has been read.";

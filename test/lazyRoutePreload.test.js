@@ -122,6 +122,9 @@ test("a preload names the exact url ensureBundle injects, and the worker precach
     LAZY_BUNDLE_SRC.auth,
     LAZY_BUNDLE_SRC.welcome,
     LAZY_BUNDLE_SRC["session-ideate"],
+    // A tapped exercise, and the result/follow-up cards that paint after their screen.
+    LAZY_BUNDLE_SRC["exercise-detail"],
+    LAZY_BUNDLE_SRC["health-arrival"],
   ]);
   // …and each bundle's own stylesheet (LAZY_BUNDLE_CSS), preloaded as a style beside it.
   const { LAZY_BUNDLE_CSS } = lazyLoader();

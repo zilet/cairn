@@ -138,7 +138,7 @@ test("TodayMoveNotice shows ALL moves for today/tomorrow, deduplicates strip not
       "ui-sheet",
       "changes-line-client",
       "changes-line-controller",
-      "today-move-notice-client",
+      "today-move-notice-client", "today-adjust-sheet-client",
     ],
     {
       globals: {
@@ -229,7 +229,7 @@ test("TodayMoveNotice shows ALL moves for today/tomorrow, deduplicates strip not
   assert.deepEqual(reverted, [101]);
 
   // Adjust sheet renders all 4 paths (less time, easier day, different equipment, Ask)
-  const sheetHtml = win.CairnTodayMoveNotice.adjustSheetHtml({ kind: "train", estMinutes: 60, activeOverride: "" });
+  const sheetHtml = win.CairnTodayAdjustSheet.adjustSheetHtml({ kind: "train", estMinutes: 60, activeOverride: "" });
   assert.match(sheetHtml, /Less time today/);
   assert.match(sheetHtml, /Easier day/);
   assert.match(sheetHtml, /Different equipment/);

@@ -212,7 +212,7 @@ test("a read that lands after the person left writes nothing", async () => {
 function loadRail({ warm = null, respond = () => Promise.resolve(read()) } = {}) {
   const calls = { loads: [] };
   const win = loadClientModule(
-    ["html-utils", "ui-actions-client", "changes-line-client", "changes-line-controller", "today-rail-controller"],
+    ["html-utils", "ui-actions-client", "changes-line-client", "changes-line-controller", "today-move-notice-client", "today-rail-controller"],
     {
       globals: {
         peekCached: () => (warm ? { data: warm, fresh: false } : null),

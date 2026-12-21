@@ -5,29 +5,6 @@ type UiSegment = readonly [string, string];
 type ToastOptions = { action?: string; onAction?: () => void };
 type BusyButton = HTMLButtonElement & { _busyRestore?: (() => void) | null };
 type UiWiredElement = Element & { _wired?: boolean };
-type ExerciseSetRow = UiRecord & {
-  date?: string;
-  duration_sec?: number | string | null;
-  weight?: number | string | null;
-  reps?: number | string | null;
-  rir?: number | string | null;
-  pr?: boolean;
-};
-type ExerciseProgressPoint = UiRecord & { best1rm?: number | string | null };
-type ExercisePlanAppearance = UiRecord & { day_number?: number | string; day_name?: string };
-type UiExerciseExplanationPayload = { setup?: unknown; move?: unknown; feel?: unknown; avoid?: unknown };
-type ExerciseDetailRow = UiRecord & {
-  found?: boolean;
-  name?: string;
-  muscle_group?: string;
-  mode?: string;
-  unit?: string;
-  recent?: ExerciseSetRow[];
-  progress?: { points?: ExerciseProgressPoint[] };
-  appears?: ExercisePlanAppearance[];
-  constraint_note?: string;
-  cues?: string;
-};
 type UiFoodIngredientRow = UiRecord & {
   item?: string;
   amount?: string;

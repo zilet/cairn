@@ -52,8 +52,12 @@ type CairnLazyBundleName = ClientLazyBundleName;
     // Sign-in and the passkey ceremonies: a signed-out device (the eager 401 door,
     // token-sheet.ts) and Settings → Devices.
     "auth": "/js/bundle-16-auth.js",
-    // Mid-session "Ideas to add" sheet.
+    // The "Ideas to add" (mid-session) and "Adjust today" (the Brief) sheets.
     "session-ideate": "/js/bundle-23-session-ideate.js",
+    // The exercise sheet: opened by a tap on any exercise's name or art (wireGuides).
+    "exercise-detail": "/js/bundle-24-exercise-detail.js",
+    // The new-result card (Today, Records) and the You landing's follow-up cards.
+    "health-arrival": "/js/bundle-25-health-arrival.js",
   };
 
   // A lazy bundle's OWN stylesheet (scripts/build-styles.mjs LAZY_STYLE_SHEETS): the last
@@ -100,11 +104,13 @@ type CairnLazyBundleName = ClientLazyBundleName;
     "agent-login": [],
     "auth": [],
     "session-ideate": [],
+    "exercise-detail": [],
+    "health-arrival": [],
   };
 
   // Warm order after first paint: the homes a tap away first, Settings last.
   // Today's own lower half leads: it is the home every open lands on.
-  const PREFETCH_ORDER: readonly CairnLazyBundleName[] = ["today-ahead", "fuel", "session-ideate", "train", "ask", "horizon", "calendar", "me-health", "meals", "settings", "agent-login", "welcome"];
+  const PREFETCH_ORDER: readonly CairnLazyBundleName[] = ["today-ahead", "fuel", "session-ideate", "exercise-detail", "train", "ask", "horizon", "calendar", "health-arrival", "me-health", "meals", "settings", "agent-login", "welcome"];
 
   const inflight = new Map<CairnLazyBundleName, Promise<void>>();
   const executed = new Set<CairnLazyBundleName>();

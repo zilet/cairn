@@ -49,6 +49,9 @@ test("Chat paints the cached live thread and does not erase it on a failed hydra
   const cachedPeek = chatScreen.indexOf("const cachedMessages = peekCached");
   const apiFetch = chatScreen.indexOf('await api("/chat?limit=200")');
   assert.ok(cachedPeek > -1 && apiFetch > cachedPeek, "cached chat paint is attempted before the live fetch");
+  // The composer asks its meal context as it is wired, so Ask's fan-in is primed first.
+  const primed = chatScreen.indexOf('api("/chat?limit=200&surface=ask")');
+  assert.ok(primed > -1 && primed < chatScreen.indexOf("CairnChatContext.wire"));
 });
 
 test("Track D surfaces use cached-first paint and shared optimistic mutations", () => {

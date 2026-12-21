@@ -2437,7 +2437,19 @@ declare global {
   declare function highlightHome(tab?: unknown): ClientHomeName;
   // The You and Horizon homes' landing renderers (you-screen.ts, horizon-screen.ts).
   declare function renderYou(): unknown;
-  declare function mountHealthArrival(host: HTMLElement, today: boolean, documentId?: number): Promise<void>;
+  /** LAZY (health-arrival bundle), like the two renderers below and CairnYouFollowup. */
+  declare function mountHealthArrival(
+    host: HTMLElement,
+    today: boolean,
+    documentId?: number,
+    loaded?: import("./health-records.js").ClientHealthResultArrival
+  ): Promise<void>;
+  declare const CairnYouFollowup: {
+    mount(
+      root: HTMLElement,
+      deps: { openRow(viewName: string, section: string): void; openRecords(docId: number | null): void }
+    ): void;
+  };
   declare function healthArrivalHtml(
     r: import("./health-records.js").ClientHealthResultArrival,
     today: boolean,
@@ -2468,21 +2480,6 @@ declare global {
   declare function wireDetailCommon(): void;
   declare function wireArtZoom(artEl: Element | null | undefined): void;
   declare function wireGuides(scope?: ParentNode | null): void;
-  declare function exerciseExplanation(exercise: { name?: unknown; muscle_group?: unknown } | null | undefined): {
-    setup?: unknown;
-    move?: unknown;
-    feel?: unknown;
-    avoid?: unknown;
-  };
-  declare function exerciseExplanationHtml(
-    exercise: { name?: unknown; muscle_group?: unknown } | null | undefined,
-    explanation?: { setup?: unknown; move?: unknown; feel?: unknown; avoid?: unknown } | null
-  ): string;
-  declare function replaceExerciseExplanation(
-    el: ParentNode,
-    exercise: { name?: unknown; muscle_group?: unknown } & Record<string, unknown>,
-    explanation?: { setup?: unknown; move?: unknown; feel?: unknown; avoid?: unknown } | null
-  ): void;
   declare function openFoodDetail(note: unknown, fromTile?: Element | null): Promise<void>;
   declare function mountFuelLog(host: Element, onLogged: () => void): Promise<ClientFuelLogHandle>;
   declare function openIntake(): void;
@@ -2562,7 +2559,7 @@ declare global {
   declare function primeArtManifest(): Promise<void>;
   declare function jobReconnect(opts?: { reuseWithinMs?: number }): Promise<void>;
   /** Names of the bundles index.html does NOT load eagerly (see build-client's BUNDLES). */
-  declare type ClientLazyBundleName = "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate";
+  declare type ClientLazyBundleName = "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
   /** Inject a lazily-loaded app-shell bundle (and its dependencies) once; resolves after they have executed. */
   declare function ensureBundle(name: ClientLazyBundleName): Promise<void>;
   declare function bundleLoaded(name: ClientLazyBundleName): boolean;
@@ -3096,7 +3093,6 @@ declare global {
         explanation: { setup?: unknown; move?: unknown; feel?: unknown; avoid?: unknown } | null | undefined,
         deps: ExerciseDetailControllerDeps
       ): void;
-      wireGuides(scope: ParentNode | null | undefined, deps: ExerciseDetailControllerDeps): void;
     };
 
     CairnUi: {
@@ -6334,6 +6330,27 @@ declare global {
   declare const CairnTodayActivity: Window["CairnTodayActivity"];
   declare const CairnTodayAgenda: Window["CairnTodayAgenda"];
   declare const CairnTodayRailController: Window["CairnTodayRailController"];
+  /** LAZY (session-ideate bundle): the Adjust today sheet, opened by a tap on the Brief. */
+  declare const CairnTodayAdjustSheet: {
+    adjustSheetHtml(options: {
+      kind?: string;
+      estMinutes?: number | null;
+      activeOverride?: string;
+      equipPresets?: readonly string[];
+    }): string;
+    openAdjustSheet(ctx: {
+      kind: string;
+      estMinutes: number | null;
+      activeOverride: string;
+      planDayName: string;
+      focus: string;
+      headline: string;
+      why: string;
+      applyOverride(intent: string): void;
+      askForSession(opts: { minutes?: unknown; focus?: unknown; equipment?: unknown; constraints?: unknown }): void;
+      resetRead(): void;
+    }): boolean;
+  };
   declare const CairnTodayMoveNotice: {
     matchingChanges(
       read: import("./brain-changes.js").ClientBrainChanges | null | undefined,
@@ -6362,24 +6379,6 @@ declare global {
         refreshToday(options: { soft: boolean }): unknown;
       }
     ): () => void;
-    adjustSheetHtml(options: {
-      kind?: string;
-      estMinutes?: number | null;
-      activeOverride?: string;
-      equipPresets?: readonly string[];
-    }): string;
-    openAdjustSheet(ctx: {
-      kind: string;
-      estMinutes: number | null;
-      activeOverride: string;
-      planDayName: string;
-      focus: string;
-      headline: string;
-      why: string;
-      applyOverride(intent: string): void;
-      askForSession(opts: { minutes?: unknown; focus?: unknown; equipment?: unknown; constraints?: unknown }): void;
-      resetRead(): void;
-    }): boolean;
     wireAdjustTrigger(
       root: Element,
       getCtx: () => {
@@ -6422,6 +6421,7 @@ declare global {
       }
     ): () => void;
     groupTodayRunSlot(root: ParentNode): void;
+    mountTodayArrival(root: ParentNode, ask: (path: string) => Promise<unknown>): void;
     trackSessionPlace(opts: {
       sessionRoot: HTMLElement | null;
       enteredDate: string;

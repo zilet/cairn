@@ -1974,7 +1974,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(clientGlobals, /validExplanationPayload\(payload:/);
   assert.match(clientGlobals, /CairnExerciseDetailController/);
   assert.match(clientGlobals, /declare function wireGuides\(scope\?: ParentNode \| null\): void/);
-  assert.match(clientGlobals, /declare function replaceExerciseExplanation\(/);
   assert.match(clientGlobals, /installMobileViewportGuards\(\): void/);
   assert.match(clientGlobals, /registerServiceWorkerLifecycle\(\): void/);
   assert.match(clientGlobals, /primeDiscipline\(\): void/);
@@ -2868,7 +2867,7 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
     "ui-header-client.js must load after app state helpers and before 02-ui.js"
   );
   assert.ok(
-    bootPos("/js/agent-login-model-client.js") > bootPos("/js/exercise-detail-controller.js") &&
+    bootPos("/js/agent-login-model-client.js") > bootPos("/js/02-ui.js") &&
       bootPos("/js/agent-login-assets-client.js") > bootPos("/js/agent-login-model-client.js") &&
       bootPos("/js/agent-login-modal-client.js") > bootPos("/js/agent-login-assets-client.js") &&
       bootPos("/js/agent-login-session-client.js") > bootPos("/js/agent-login-modal-client.js") &&
@@ -2918,11 +2917,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
     "ui-components.js must load before Today training component consumers"
   );
   assert.ok(
-    bootPos("/js/exercise-detail-client.js") > bootPos("/js/ui-view-transitions-client.js") &&
-      bootPos("/js/exercise-detail-client.js") < bootPos("/js/02-ui.js"),
-    "exercise-detail-client.js must load after shared UI helpers and before 02-ui.js"
-  );
-  assert.ok(
     bootPos("/js/format-utils.js") > -1 && bootPos("/js/format-utils.js") < bootPos("/js/02-ui.js"),
     "format-utils.js must load before 02-ui.js and feature modules"
   );
@@ -2933,10 +2927,9 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
     "detail-overlay-client.js must load after UI shell and before feature consumers"
   );
   assert.ok(
-    bootPos("/js/exercise-detail-controller.js") > bootPos("/js/ui-motion-client.js") &&
-      bootPos("/js/exercise-detail-controller.js") < bootPos("/js/agent-login-client.js") &&
-      bootPos("/js/exercise-detail-controller.js") < bootPos("/js/03-today.js"),
-    "exercise-detail-controller.js must load after detail helpers and before exercise guide consumers"
+    bootPos("/js/exercise-detail-client.js") > bootPos("/js/02-ui.js") &&
+      bootPos("/js/exercise-detail-controller.js") > bootPos("/js/exercise-detail-client.js"),
+    "the exercise sheet is a lazy bundle, its controller after the helpers it runs on"
   );
   assert.ok(
     bootPos("/js/02-ui.js") > -1 &&
@@ -4212,9 +4205,9 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(exerciseDetailControllerSource, /type ExerciseDetailControllerDeps = \{/);
   assert.match(
     exerciseDetailControllerSource,
-    /function wireGuides\(scope: ParentNode \| null \| undefined, deps: ExerciseDetailControllerDeps\): void/
+    /async function openExerciseModal\(/
   );
-  assert.match(exerciseDetailControllerSource, /async function openExerciseModal/);
+  assert.doesNotMatch(exerciseDetailControllerSource, /function wireGuides/, "the wiring is eager, in the UI shell");
   assert.match(exerciseDetailControllerSource, /CairnExerciseDetailData\.view/);
   assert.match(exerciseDetailControllerSource, /CairnExerciseDetailActions\.wireActions/);
   assert.doesNotMatch(
@@ -4222,8 +4215,7 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
     /const exerciseExplainMisses|function detailRows|function detailNumber/
   );
   assert.match(exerciseDetailControllerSource, /const CAIRN_EXERCISE_DETAIL_CONTROLLER = \{/);
-  assert.match(uiShellSource, /CairnExerciseDetailController\.wireGuides/);
-  assert.match(uiShellSource, /CairnExerciseDetailController\.exerciseExplanationHtml/);
+  assert.match(uiShellSource, /withBundle\("exercise-detail", \(\) =>\s*CairnExerciseDetailController\.openExerciseModal\(/);
   assert.doesNotMatch(uiShellSource, /async function openExerciseModal/);
   assert.doesNotMatch(uiShellSource, /function hydrateExerciseExplanation/);
   assert.match(uiActionsSource, /function showToast\(msg: unknown, opts: ToastOptions = \{\}\): void/);
@@ -5998,7 +5990,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   );
   assert.match(exerciseDetailController, /window\.CairnExerciseDetailController = CAIRN_EXERCISE_DETAIL_CONTROLLER/);
   assert.match(exerciseDetailController, /openExerciseModal/);
-  assert.match(exerciseDetailController, /wireGuides/);
   assert.match(todayAgendaClient, /Object\.assign\(globalThis, \{/);
   assert.match(todayAgendaClient, /CairnTodayAgenda/);
   assert.match(todayRailLoaders, /CairnTodayRailLoaders: CAIRN_TODAY_RAIL_LOADERS/);
@@ -6743,18 +6734,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(
     uiSegments,
     /deps\.withViewTransition\(\(\) => Promise\.resolve\(handler\(\)\)\.then\(\(\) => \{[\s\S]*deps\.syncRouteFromState\(\)[\s\S]*return deps\.viewEnter\(\)/
-  );
-  assert.match(
-    ui,
-    /function exerciseExplanation\(d\)[\s\S]*CairnExerciseDetailController\.exerciseExplanation\(d, exerciseDetailDeps\(\)\)/
-  );
-  assert.match(
-    ui,
-    /function exerciseExplanationHtml\(d, explanation\)[\s\S]*CairnExerciseDetailController\.exerciseExplanationHtml\(d, explanation, exerciseDetailDeps\(\)\)/
-  );
-  assert.match(
-    ui,
-    /function replaceExerciseExplanation\(el, d, explanation\)[\s\S]*CairnExerciseDetailController\.replaceExerciseExplanation\(el, d, explanation, exerciseDetailDeps\(\)\)/
   );
   assert.doesNotMatch(ui, /function validExerciseExplanationPayload/);
   assert.doesNotMatch(

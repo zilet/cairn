@@ -204,26 +204,7 @@ type TodayRailDeps = {
   // gets a fresh one; the component mounts into it and never looks outside it. A
   // tap opens the Changes feed the way every other Plan › Changes jump does.
   function mountChangesLine(root: ParentNode, deps: TodayRailDeps): () => void {
-    if (typeof CairnTodayMoveNotice !== "undefined") return CairnTodayMoveNotice.mountChangesLine(root, deps);
-    const anchor = root.querySelector("#cfocusSlot") || root.querySelector("#attentionLead");
-    const parent = anchor?.parentNode;
-    if (!anchor || !parent) return () => {};
-    let slot = root.querySelector("#changesLineSlot");
-    if (!slot) {
-      slot = anchor.ownerDocument.createElement("div");
-      slot.id = "changesLineSlot";
-      slot.className = "changes-line-slot";
-      parent.insertBefore(slot, anchor);
-    }
-    return CairnChangesLineController.mount(slot, {
-      peek: (key) => peekCached(key),
-      load: (path, options) => cachedApi(path, options),
-      reducedMotion: () => reducedMotion(),
-      open: () => {
-        deps.state.planJump = "coach";
-        deps.activateTab("plan");
-      },
-    });
+    return CairnTodayMoveNotice.mountChangesLine(root, deps);
   }
 
   function wireGenericAgendaCards(pending: TodayRailCandidate[], deps: TodayRailDeps): void {
