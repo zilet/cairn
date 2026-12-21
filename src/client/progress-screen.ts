@@ -98,11 +98,6 @@ function gpaceMonthDay(ms: number): string {
   return `${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
 }
 
-// A chart weight in the athlete's unit, bare ("72.6") — the goal label adds the unit.
-function gpaceLb(v: number): string {
-  return CairnFmt.weight(v, undefined, true);
-}
-
 // A finite number or NaN — treating null/undefined/"" as ABSENT (NaN), not 0.
 // The server hands back {weight_lb:null, lb_wk:null, …} rather than dropping the
 // keys, and Number(null) === 0 would silently invent a "0 lb" goal or a
@@ -195,7 +190,7 @@ function goalPaceChartHtml(gp: unknown): string {
     .map(
       (tk) =>
         `<line class="gpace-grid" x1="${L}" y1="${py(tk).toFixed(1)}" x2="${W - R}" y2="${py(tk).toFixed(1)}" stroke="#e7dfd2" stroke-width="1"/>` +
-        `<text class="gpace-ylbl" x="${L - 5}" y="${(py(tk) + 3).toFixed(1)}" text-anchor="end" fill="#9a907d" font-size="9">${escHtml(gpaceLb(tk))}</text>`
+        `<text class="gpace-ylbl" x="${L - 5}" y="${(py(tk) + 3).toFixed(1)}" text-anchor="end" fill="#9a907d" font-size="9">${escHtml(CairnFmt.weight(tk, undefined, true))}</text>`
     )
     .join("");
 
@@ -361,14 +356,13 @@ function paintCalendarBody(data: ProgressRecord) {
   // constitution rules out — §2/§6C of VISION.md. The deterministic streak value
   // still exists in getWeeklyStats for agent context; it just isn't surfaced here.)
   const windowSessions = cells.filter((c) => c.lifted).length;
+  const counted = (n: number, noun: string): string => `${progressCountWord(n, true)} ${noun}${n === 1 ? "" : "s"}`;
   // Nothing lifted but days with activity: speak of the active days, never "no sessions".
   const activityOnly = !windowSessions && activeDays > 0;
   const hero = progressHero("Calendar", [], {
     line: monthSessions
-      ? `${progressCountWord(monthSessions, true)} session${monthSessions === 1 ? "" : "s"} this month.`
-      : activityOnly
-        ? `${progressCountWord(activeDays, true)} active day${activeDays === 1 ? "" : "s"} in twelve weeks.`
-        : `${progressCountWord(windowSessions, true)} session${windowSessions === 1 ? "" : "s"} in twelve weeks.`,
+      ? `${counted(monthSessions, "session")} this month.`
+      : `${activityOnly ? counted(activeDays, "active day") : counted(windowSessions, "session")} in twelve weeks.`,
     fact: activityOnly ? "" : `${activeDays} active day${activeDays === 1 ? "" : "s"} · 12 weeks`,
   });
   const months = [...new Set(cells.map((c) => CairnProgressData.string(c.date).slice(0, 7)))].filter(Boolean).reverse();

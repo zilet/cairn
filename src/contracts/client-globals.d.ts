@@ -8312,6 +8312,12 @@ declare global {
       programWeekModel(read: unknown): ClientProgramWeekView | null;
       liftsText(lift: import("./client-api.js").ClientPlanLookAheadLift | null | undefined): string;
     };
+    CairnTrainEmpty: {
+      linkHtml(): string;
+      lineHtml(cls: string, lead: string, rest: string): string;
+      wire(root: ParentNode): void;
+      overviewHtml(pointerHtml: string, lead?: string): string;
+    };
     CairnProgramWeek: {
       sectionHtml(body: string): string;
       skeletonHtml(): string;
@@ -8324,6 +8330,7 @@ declare global {
     };
   }
   declare const CairnProgramWeekModel: Window["CairnProgramWeekModel"];
+  declare const CairnTrainEmpty: Window["CairnTrainEmpty"];
   declare const CairnProgramWeek: Window["CairnProgramWeek"];
   declare const CairnProgramWeekController: Window["CairnProgramWeekController"];
   declare const CairnSessionAdditionsModel: Window["CairnSessionAdditionsModel"];

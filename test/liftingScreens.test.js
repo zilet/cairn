@@ -108,7 +108,7 @@ function client(...files) {
 const OFF = { history: false, runs: false, lead: "Walking is what's on your record lately." };
 
 test("the week ahead leads with what they do and keeps one way back", () => {
-  const c = client("html-utils", "train-nav-client", "program-week-client");
+  const c = client("html-utils", "train-nav-client", "train-empty-client", "program-week-client");
   const view = { mode: "empty", groups: [], order: [] };
   assert.match(c.CairnProgramWeek.bodyHtml(view), /Build your plan<\/button> or .*draft a week/);
   const html = c.CairnProgramWeek.bodyHtml({ ...view, no_lifting: OFF });

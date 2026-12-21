@@ -562,6 +562,8 @@ function paintProgressProgramBody(data: ProgressProgramState, deps: ClientProgre
       </details>`
     : "";
   const deeperSlot = `<div data-train-deeper-slot></div>`;
+  const readsHtml = testSlot + perfSlot + blockSlot + adjustSlot + muscleSlot + dexaSlot + adaptHtml;
+  const loadHtml = volumeHtml + mesoHtml + endHtml + hybridHtml;
 
   let html = "";
   if (hasConductor) {
@@ -574,20 +576,7 @@ function paintProgressProgramBody(data: ProgressProgramState, deps: ClientProgre
       liftsHtml +
       `<details class="full-read reveal" style="${stagger(6)}">
         <summary>The full read</summary>
-        <div class="full-read-body">${
-          headlineHtml +
-          testSlot +
-          perfSlot +
-          blockSlot +
-          adjustSlot +
-          muscleSlot +
-          dexaSlot +
-          adaptHtml +
-          volumeHtml +
-          mesoHtml +
-          endHtml +
-          hybridHtml
-        }</div>
+        <div class="full-read-body">${headlineHtml + readsHtml + loadHtml}</div>
       </details>` +
       deeperSlot +
       evolveFoot;
@@ -597,19 +586,10 @@ function paintProgressProgramBody(data: ProgressProgramState, deps: ClientProgre
       weekAhead +
       headlineHtml +
       strengthJourneySlot +
-      testSlot +
-      perfSlot +
-      blockSlot +
-      adjustSlot +
-      muscleSlot +
-      dexaSlot +
-      adaptHtml +
+      readsHtml +
       liftsVoiceHtml +
       liftsHtml +
-      volumeHtml +
-      mesoHtml +
-      endHtml +
-      hybridHtml +
+      loadHtml +
       deeperSlot +
       evolveFoot;
   }

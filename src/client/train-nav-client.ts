@@ -95,11 +95,6 @@ function trainNavLiftingOff(): import("../contracts/lifting-screens.js").NoLifti
   return trainNavNoLifting;
 }
 
-/** The one quiet way back, in words: it opens Ask with their own sentence. */
-function startLiftingHtml(): string {
-  return `<button class="linkbtn linkbtn-plain" type="button" data-pahead-ask="I'd like to start lifting. Where should I begin?">Want to start lifting? Tell the coach</button>`;
-}
-
 /** A deeper row's words when they do not lift: null leaves the row out. */
 function trainNavPlainMeta(leaf: string, meta: string): string | null {
   const read = trainNavNoLifting;
@@ -165,5 +160,4 @@ Object.assign(globalThis, {
   CairnTrainNav: CAIRN_TRAIN_NAV,
   trainNavSetLifting,
   trainNavLiftingOff,
-  startLiftingHtml,
 });

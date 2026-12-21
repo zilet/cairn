@@ -53,11 +53,7 @@ function twkText(value: unknown): string {
 function twkUnits(week: TwkWeek | null, ahead: TwkAhead | null): "km" | "mi" {
   return (week?.run_units || ahead?.run_units) === "mi" ? "mi" : "km";
 }
-/** The device's today: a cached week from yesterday never names a day "today". */
-function twkToday(_week: TwkWeek | null, _ahead: TwkAhead | null): string {
-  return localISO();
-}
-/** A held read is painted only when it was read for today; yesterday's week waits for the fresh one. */
+/** A held read is painted only when it was read for today (the device's); yesterday's week waits for the fresh one. */
 function twkFresh<T extends { as_of?: unknown }>(value: T | null): T | null {
   return value && twkText(value.as_of) === localISO() ? value : null;
 }
@@ -90,7 +86,7 @@ function twkLiftsFor(glance: ClientDayGlance, aheadDay: TwkAheadDay | undefined)
  * reading into next week when this one is finished.
  */
 function twkNextOf(week: TwkWeek | null, ahead: TwkAhead | null): TwkNext | null {
-  const today = twkToday(week, ahead);
+  const today = localISO();
   const units = twkUnits(week, ahead);
   const aheadDays = twkAheadDays(ahead);
   const byDate = new Map(aheadDays.map((day) => [String(day.date), day]));
@@ -154,16 +150,7 @@ function twkRunHtml(run: NonNullable<TwkDetail["run"]> | null, fallback: string,
  * The next session, opened up. Before its day detail lands it says what the week knows
  * (the lift's name and key lifts, the run's words); the detail adds the movements.
  */
-function twkNextHtml(
-  next: TwkNext | null,
-  detail: TwkDetail | null,
-  today: string,
-  line: TwkLine | null,
-  off?: { lead: string } | null
-): string {
-  if (!next && off) {
-    return `<p class="twk-none">${escHtml(off.lead)} Nothing is scheduled this week. ${startLiftingHtml()}</p>`;
-  }
+function twkNextHtml(next: TwkNext | null, detail: TwkDetail | null, today: string, line: TwkLine | null): string {
   if (!next) {
     return `<p class="twk-none">Nothing else is planned this week. <button class="linkbtn" type="button" data-pahead-edit>Look at the plan</button></p>`;
   }
@@ -218,7 +205,7 @@ function twkNextHtml(
 
 /** This week, Mon–Sun, a row a day; the week's one progress line under its label. */
 function twkDaysHtml(week: TwkWeek | null, ahead: TwkAhead | null): string {
-  const today = twkToday(week, ahead);
+  const today = localISO();
   const units = twkUnits(week, ahead);
   const byDate = new Map(twkAheadDays(ahead).map((day) => [String(day.date), day]));
   const line = twkText(week?.progress?.line);
@@ -294,11 +281,12 @@ function twkPaint(reads: { week: TwkWeek | null; ahead: TwkAhead | null; detail:
     set("[data-twk-days]", `<p class="pahead-empty" role="status">This week couldn't be read just now.</p>`);
     return;
   }
-  const today = twkToday(week, ahead);
+  const today = localISO();
   const next = twkNextOf(week, ahead);
-  const off = week as unknown as { no_lifting?: { lead: string } | null } | null;
   if (week && typeof trainNavSetLifting === "function") trainNavSetLifting(week);
-  set("[data-twk-next]", twkNextHtml(next, reads.detail, today, week?.strength_line || ahead?.strength_line || null, off?.no_lifting));
+  const off = !next && (week as { no_lifting?: { lead: string } } | null)?.no_lifting;
+  const empty = off ? CairnTrainEmpty.lineHtml("twk-none", off.lead, "Nothing is scheduled this week.") : "";
+  set("[data-twk-next]", empty || twkNextHtml(next, reads.detail, today, week?.strength_line || ahead?.strength_line || null));
   set("[data-twk-days]", twkDaysHtml(week, ahead));
   const fold = root.querySelector<HTMLElement>("[data-twk-ahead]");
   if (fold) {

@@ -645,10 +645,7 @@ type TodayBriefHtmlOptions = {
   ): boolean {
     if (!a || !b) return true;
     const str = (value: unknown): string => (value == null ? "" : String(value).trim());
-    if (str(a.kind) !== str(b.kind)) return true;
-    if (str(a.headline) !== str(b.headline)) return true;
-    if (str(a.why) !== str(b.why)) return true;
-    if (str(a.focus) !== str(b.focus)) return true;
+    if ((["kind", "headline", "why", "focus"] as const).some((key) => str(a[key]) !== str(b[key]))) return true;
     const mins = (value: unknown): number | null => {
       const n = Number(value);
       return value == null || !Number.isFinite(n) ? null : Math.round(n);

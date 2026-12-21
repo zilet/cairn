@@ -138,51 +138,48 @@ type MeProfileFormContext = {
       || ((profile.goal_weight_lb != null && profile.weight_lb != null && profile.goal_weight_lb < profile.weight_lb - 0.5) ? "lose" : "maintain");
   }
 
-  function profileEnduranceGoal(profile: MeProfileProfile): MeProfileEnduranceGoalDraft {
+  // A stored JSON column as a record; unset or malformed reads as empty, so Profile still opens.
+  function profileStored(json: string | null | undefined): MeProfileControllerRecord {
     try {
-      return profile.endurance_goal_json
-        ? profileRecord(JSON.parse(profile.endurance_goal_json)) as MeProfileEnduranceGoalDraft
-        : {};
+      return json ? profileRecord(JSON.parse(json)) : {};
     } catch {
       return {};
     }
   }
 
+  function profileEnduranceGoal(profile: MeProfileProfile): MeProfileEnduranceGoalDraft {
+    return profileStored(profile.endurance_goal_json) as MeProfileEnduranceGoalDraft;
+  }
+
   const TRAINING_PRIORITIES: readonly MeProfileTrainingPriority[] = ["longevity", "muscle", "leanness", "strength", "endurance"];
 
   function profileTrainingIntent(profile: MeProfileProfile, goalMode: string): MeProfileTrainingIntentDraft {
-    // They said they don't lift and nothing about an order: the view below leaves lifting's two goals out.
-    let noLifting = false;
-    try {
-      const parsed = profile.training_intent_json ? profileRecord(JSON.parse(profile.training_intent_json)) : {};
-      const priorities = Array.isArray(parsed.priorities)
-        ? parsed.priorities.filter((priority): priority is MeProfileTrainingPriority => typeof priority === "string" && TRAINING_PRIORITIES.includes(priority as MeProfileTrainingPriority))
-        : [];
-      const role = parsed.endurance_role;
-      noLifting = parsed.strength_role === "none";
-      if (priorities.length && (role === "none" || role === "supporting" || role === "co_primary" || role === "primary")) {
-        const capacity = profileRecord(parsed.endurance_capacity);
-        const duration = Number(capacity.target_duration_min);
-        return {
-          priorities,
-          endurance_role: role,
-          ...(typeof capacity.sport === "string" && Number.isFinite(duration) && duration > 0
-            ? { endurance_capacity: { sport: capacity.sport, target_duration_min: duration, context: typeof capacity.context === "string" ? capacity.context : null } }
-            : {}),
-        };
-      }
-    } catch {
-      // A malformed legacy value should never prevent Profile from opening.
+    const parsed = profileStored(profile.training_intent_json);
+    const priorities = Array.isArray(parsed.priorities)
+      ? parsed.priorities.filter((priority): priority is MeProfileTrainingPriority => typeof priority === "string" && TRAINING_PRIORITIES.includes(priority as MeProfileTrainingPriority))
+      : [];
+    const role = parsed.endurance_role;
+    if (priorities.length && (role === "none" || role === "supporting" || role === "co_primary" || role === "primary")) {
+      const capacity = profileRecord(parsed.endurance_capacity);
+      const duration = Number(capacity.target_duration_min);
+      return {
+        priorities,
+        endurance_role: role,
+        ...(typeof capacity.sport === "string" && Number.isFinite(duration) && duration > 0
+          ? { endurance_capacity: { sport: capacity.sport, target_duration_min: duration, context: typeof capacity.context === "string" ? capacity.context : null } }
+          : {}),
+      };
     }
     const bodyPriority: MeProfileTrainingPriority = goalMode === "lose" ? "leanness" : goalMode === "gain" ? "muscle" : "strength";
     const discipline = profile.primary_discipline;
-    const priorities: MeProfileTrainingPriority[] = discipline === "endurance"
+    const fallback: MeProfileTrainingPriority[] = discipline === "endurance"
       ? ["endurance", "longevity", bodyPriority]
       : discipline === "hybrid"
         ? ["strength", "endurance", "longevity", bodyPriority]
         : ["strength", "longevity", bodyPriority];
+    // They said they don't lift and nothing about an order: lifting's two goals are left out.
     return {
-      priorities: [...new Set(priorities)].filter((priority) => !noLifting || (priority !== "strength" && priority !== "muscle")),
+      priorities: [...new Set(fallback)].filter((priority) => parsed.strength_role !== "none" || (priority !== "strength" && priority !== "muscle")),
       endurance_role: discipline === "endurance" ? "primary" : discipline === "hybrid" ? "co_primary" : "none",
     };
   }
