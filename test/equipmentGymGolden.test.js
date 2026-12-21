@@ -122,7 +122,7 @@ function clean(value) {
 }
 
 function read() {
-  const snapshot = gatherDailyDecisionSnapshot({ date: TODAY, override: "train anyway", train_anyway: true });
+  const snapshot = gatherDailyDecisionSnapshot(TODAY, { override: "train anyway", train_anyway: true });
   const envelope = buildDailySessionDecision(snapshot);
   const goal = computeGoalCheck();
   return JSON.parse(
