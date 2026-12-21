@@ -4744,8 +4744,9 @@ connected, then letting it talk. Three server pieces:
   ("no overhead pressing"), someone else's injury, or a lifting week asked for anyway composes a week.
 - **Starting protein** is bounded by the rule every protein number shares, `src/repo/protein-reference.ts`:
   0.9-1 g per lb of body weight, with the weight capped when they are losing and have a good deal to
-  lose (10% over the goal weight, else a BMI of 27.5; never below 25, never when measured lean), at a
-  BMI of 30 otherwise, and at most 1.6 g per kg for
+  lose (10% over the goal weight, else a BMI of 27.5; never below 25), at a BMI of 30 otherwise. The
+  cap eases off over 8 points as the leaner end of a MEASURED body-fat estimate nears 20% (men) or 28%
+  (women); a height outside 120-230 cm counts as unknown; and at most 1.6 g per kg for
   someone who does not lift. `computeGoalCheck` (so the floor in `setNutritionTarget`) and `cut-target.ts`
   read it; `welcomeFuel` holds the model's number to it, a lifter's up to 1.1 g per lb.
 - **The one follow-up** (`src/coachOps/welcome-follow-up.ts`): read after the first message lands,

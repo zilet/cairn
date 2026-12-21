@@ -15,9 +15,9 @@ import { getPlan } from "../repo/plan.js";
 import { executionProfileForOp, getSettings, interactiveTimeoutForOp, setSettings } from "../repo/settings.js";
 import { localDateISO } from "../repo/shared.js";
 import { liftingOnHold } from "../repo/lifting-words.js";
-import { effectiveGoalMode, getProfile } from "../repo/profile.js";
-import { proteinForDay, proteinReferenceWeightLb } from "../repo/protein-reference.js";
-import { automaticLiftingStandsDown, statesNoLifting } from "../repo/training-intent.js";
+import { currentBodyFatEstimate, effectiveGoalMode, getProfile } from "../repo/profile.js";
+import { measuredLeanEnd, proteinForDay, proteinReferenceWeightLb } from "../repo/protein-reference.js";
+import { automaticLiftingStandsDown, doesNotLift } from "../repo/training-intent.js";
 import { applyDueAnnouncedDecisions } from "../domain/brain/autonomy-service.js";
 import { classifyAgentFailure, resourceFailureHeadline, type AgentFailure } from "../agentAvailability.js";
 import {
@@ -476,8 +476,12 @@ function mostStartingProtein(): number {
   const stored: any = getProfile();
   const weight = Number(stored?.weight_lb);
   if (!(weight > 0)) return PROTEIN_WITHOUT_WEIGHT_G;
-  const profile = { ...stored, losing: effectiveGoalMode(stored) === "lose" };
-  const noLifting = statesNoLifting(stored);
+  const profile = {
+    ...stored,
+    losing: effectiveGoalMode(stored) === "lose",
+    lean_end_body_fat_pct: measuredLeanEnd(currentBodyFatEstimate(stored)),
+  };
+  const noLifting = doesNotLift(stored);
   const capped = proteinReferenceWeightLb(profile) < weight;
   return proteinForDay(noLifting || capped ? 1 : PROTEIN_HEADROOM_G_PER_LB, profile, noLifting);
 }

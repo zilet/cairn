@@ -38,8 +38,8 @@
 
 import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
-import { proteinForDay } from "./protein-reference.js";
-import { statesNoLifting } from "./training-intent.js";
+import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
+import { doesNotLift } from "./training-intent.js";
 import { currentBodyFatEstimate, effectiveGoalMode, getProfile, KCAL_PER_LB, leannessAwareLossRates, protectiveBodyFatPct } from "./profile.js";
 import { getAttentionSchedule } from "./attention.js";
 import { activeBlockContext } from "./program-blocks.js";
@@ -647,17 +647,16 @@ export function cutTargetState(
   }
   // Nothing in force: the goal formula's own number (computeGoalCheck's rule for a cut).
   if (proteinFloor == null && weight != null) {
-    let measured: number | null = null;
+    let leanEnd: number | null = null;
     try {
-      const estimate = currentBodyFatEstimate(profile);
-      measured = estimate?.measured ? finite(estimate.body_fat_pct) : null;
+      leanEnd = measuredLeanEnd(currentBodyFatEstimate(profile));
     } catch {
-      measured = null;
+      leanEnd = null;
     }
     proteinFloor = proteinForDay(
       1,
-      { ...profile, weight_lb: weight, losing: true, measured_body_fat_pct: measured },
-      statesNoLifting(profile)
+      { ...profile, weight_lb: weight, losing: true, lean_end_body_fat_pct: leanEnd },
+      doesNotLift(profile)
     );
   }
 
