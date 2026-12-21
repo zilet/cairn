@@ -186,7 +186,7 @@
    * shows; without one, the framing line and the way to the record of changes.
    */
   function handedHtml(handed: ClientRippleHanded, row: BrainChange | null = null): string {
-    const feedRow = row ? CairnChangesFeed.rowHtml(row, { enter: true, settled: true }) : "";
+    const feedRow = row && typeof CairnChangesFeed !== "undefined" ? CairnChangesFeed.rowHtml(row, { enter: true, settled: true }) : "";
     const body = feedRow
       ? `<ol class="chfeed-rows ripple-feed">${feedRow}</ol>`
       : `<p class="ripple-handed-line" data-ripple-handed-state="${escAttr(handed.state)}">${escHtml(handed.line)}</p>`;

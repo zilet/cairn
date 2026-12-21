@@ -61,10 +61,10 @@
     if (tab === "plan") {
       const jump = state.planJump || state.planSeg || "edit";
       state.planJump = null;
-      // Meals is the week menu (the lazy meals bundle), Changes mounts the ask bundle's
-      // feed, the editor is Train's, the race view Horizon's.
+      // Meals is the week menu (the lazy meals bundle), Changes the changes
+      // bundle's, the editor is Train's, the race view Horizon's.
       return jump === "meals" ? lazy("meals", () => renderMeals())
-        : jump === "coach" ? lazy("ask", () => renderCoach())
+        : jump === "coach" ? lazy("changes", () => renderCoach())
         : jump === "endurance" ? lazy("horizon", () => renderPlanEndurance())
         : lazy("train", () => renderPlanEditor());
     }

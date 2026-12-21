@@ -176,7 +176,7 @@ test("every lazy destination waits for the bundle that defines it", async () => 
   const cases = [
     ["progress", {}, "train", "renderProgram"],
     ["plan", { planJump: "edit" }, "train", "renderPlanEditor"],
-    ["plan", { planJump: "coach" }, "ask", "renderCoach"],
+    ["plan", { planJump: "coach" }, "changes", "renderCoach"],
     ["chat", {}, "ask", "renderChat"],
     ["horizon", {}, "horizon", "renderHorizon"],
     ["settings", {}, "settings", "renderSettings"],

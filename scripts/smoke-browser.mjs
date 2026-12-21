@@ -104,6 +104,9 @@ const lazyBundles = {
   train: { file: "bundle-08-train", globals: { renderTrainOverview: "function", renderProgress: "function", renderPlanEditor: "function", CairnBodyMetrics: "object" } },
   horizon: { file: "bundle-09-horizon", globals: { renderHorizon: "function", renderPlanEndurance: "function" } },
   ask: { file: "bundle-10-ask", globals: { renderChat: "function", CairnChatClient: "object", CairnRippleCardController: "object" } },
+  // Ask → Changes, and the receipt it and Ask's replies both print.
+  changes: { file: "bundle-26-changes", globals: { renderCoach: "function", CairnChangesFeedController: "object" } },
+  "change-receipt": { file: "bundle-27-change-receipt", globals: { CairnChangeReceipt: "object" } },
   settings: { file: "bundle-11-settings", globals: { renderSettings: "function", CairnSettingsAgents: "object" } },
   calendar: { file: "bundle-12-calendar", globals: { renderDay: "function", CairnDayRecord: "object", CairnDrill: "object" } },
   meals: { file: "bundle-13-meals", globals: { CairnMealRecipeController: "object" } },
@@ -121,12 +124,12 @@ function lazyBundlesFor(route) {
   if (route.tab === "progress" && route.expectedState?.progressSeg === "intake") return ["fuel"];
   if (route.tab === "progress") return ["train"];
   if (route.tab === "horizon") return ["horizon"];
-  if (route.tab === "chat") return ["ask", "fuel"];
+  if (route.tab === "chat") return ["ask", "fuel", "change-receipt"];
   if (route.tab === "settings") return ["settings"];
   if (route.tab === "day") return ["calendar"];
   if (route.tab === "plan" && planSeg === "edit") return ["train"];
   if (route.tab === "plan" && planSeg === "endurance") return ["horizon"];
-  if (route.tab === "plan" && planSeg === "coach") return ["ask", "fuel"];
+  if (route.tab === "plan" && planSeg === "coach") return ["changes", "change-receipt"];
   if (route.tab === "plan" && planSeg === "meals") return ["meals"];
   return [];
 }
@@ -440,6 +443,8 @@ async function smokeColdTabNavigation(cdp, base) {
     const cold = await evaluate(cdp, `[...document.querySelectorAll("script[data-cairn-bundle]")].map((s) => s.dataset.cairnBundle)`);
     // Today mounts its own lazy parts (the week-ahead card and the glance its strip draws with, the strip's day peek); nothing else may load itself.
     const todayOwn = ["today-ahead", "glance", "calendar"];
+    // The new-result card's bundle comes only when a result arrived today (the seed files its labs on first boot).
+    if (await apiJson(base, "/health-docs/arrival?today=1")) todayOwn.push("health-arrival");
     ok(Array.isArray(cold) && cold.every((name) => todayOwn.includes(name)), "with the warm-up off, only Today's own lazy parts load", JSON.stringify(cold));
     const hops = [
       { home: "train", tab: "progress", bundles: ["train"] },

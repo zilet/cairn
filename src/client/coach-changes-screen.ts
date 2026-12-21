@@ -1,7 +1,7 @@
 // ==== coach-changes-screen.js ====
-// Ask → Changes (lazy ask bundle): the calm asks, the history-first Changes feed with
+// Ask → Changes (lazy changes bundle): the calm asks, the history-first Changes feed with
 // Undo, the program and meal-plan histories, and the manual review controls. Entered
-// only through the ask bundle (the dispatcher's lazy("ask") and the segment deps'
+// only through that bundle (the dispatcher's lazy("changes") and the segment deps'
 // withLatestRender), so none of it rides the eager shell. The manual meal refresh
 // (runMealPlan) and the meal-plan history paint stay eager in 06-coach-meals.
 type CoachAgent = import("../contracts/client-api.js").ClientAgentInfo & { name?: string };
@@ -25,8 +25,8 @@ function agentName(agent: CoachAgent): string {
 
 // A composition only: the shell paints synchronously, then two components mount into
 // their own slots — the calm asks that still need the athlete (ask-card-*.ts) and the
-// history-first Changes feed with Undo (changes-feed-*.ts), both in the lazy ask bundle
-// (every entry goes through withBundle("ask")). Histories and manual review stay below.
+// history-first Changes feed with Undo (changes-feed-*.ts), both in the lazy changes
+// bundle (every entry goes through withBundle("changes")). Histories and manual review stay below.
 function coachAgentOptionsHtml(agents: CoachAgent[]): string {
   return (
     `<option value="auto">⟳ Auto · rotate enabled agents</option>` +

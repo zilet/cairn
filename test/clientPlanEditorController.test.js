@@ -42,6 +42,7 @@ class FakeElement {
       this.append(new FakeElement("div", { id: "planedit" }));
       this.append(new FakeElement("button", { id: "addDay" }));
       this.append(new FakeElement("div", { id: "planstatus" }));
+      this.append(new FakeElement("datalist", { id: "exerciseNames" }));
       return;
     }
     // The redraw entry's own slot: the composer's textarea + button, or the in-flight
@@ -261,6 +262,7 @@ function loadPlanEditorController(plan) {
   vm.runInNewContext(readFileSync(join(root, "public/js/plan-editor-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/plan-editor-form-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/plan-head-client.js"), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/plan-exercise-names-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/plan-editor-controller.js"), "utf8"), context);
   return {
     context,
@@ -354,6 +356,29 @@ test("plan editor's exercise field gets a datalist fed from the exercise catalog
   assert.match(harness.view.innerHTML, /<datalist id="exerciseNames">/);
   assert.match(harness.view.querySelector("#planedit").innerHTML, /class="pi-ex"[^>]*list="exerciseNames"/);
   assert.deepEqual(exerciseFetches, ["/exercises"]);
+});
+
+test("the exercise catalog is asked for with the screen's first reads, not after them", async () => {
+  const harness = loadPlanEditorController([
+    { day_number: 1, name: "Upper", focus: "Push", items: [{ kind: "strength", exercise: "Bench", sets: 3 }] },
+  ]);
+  const asked = [];
+  let answerPlan;
+  harness.context.cachedApi = (path) => {
+    asked.push(path);
+    return path === "/exercises"
+      ? Promise.resolve([{ name: "Bench" }])
+      : new Promise((resolve) => {
+          answerPlan = () => resolve(harness.context.state.plan);
+        });
+  };
+  const painted = harness.context.renderPlanEditor();
+  // The plan has not answered: the catalog read may not depend on it, or on the paint.
+  assert.deepEqual([...asked].sort(), ["/exercises", "/plan"]);
+  answerPlan();
+  await painted;
+  // It answered before the <datalist> existed, and still fills it.
+  assert.match(harness.view.querySelector("#exerciseNames").innerHTML, /<option value="Bench">/);
 });
 
 test("plan editor controller saves lifts only: blank rows and any run a stale model carries never travel", () => {

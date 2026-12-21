@@ -20,7 +20,7 @@ const MODULES = [
 ];
 
 function load(globals = {}) {
-  return loadClientModule(MODULES, { globals });
+  return loadClientModule(MODULES, { globals: { withBundle: async (_name, fn) => fn(), ...globals } });
 }
 
 const STONES = [
@@ -472,6 +472,32 @@ test("a held hand-over without a feed row says where it waits", async () => {
   const line = card.querySelector(".ripple-handed-line");
   assert.equal(line.getAttribute("data-ripple-handed-state"), "waiting");
   assert.match(line.textContent, /waiting on your yes in Changes/);
+});
+
+test("the hand-over still reads plainly when the Changes bundle cannot load", async () => {
+  const asked = [];
+  const win = load({
+    withBundle: async (name) => {
+      asked.push(name);
+      throw new Error("offline");
+    },
+  });
+  const log = createHost(win.document);
+  const rec = recorder({
+    respond: {
+      "/what-if": { ok: true, job: { id: 7 } },
+      "/what-if/do": { ok: true, state: "waiting", tier: "ask", decision_id: 41, proposal_id: 11, tried: [] },
+      "/brain/changes": changesRead(41),
+    },
+  });
+  const card = await askAndAnswer(win, log, rec);
+  assert.deepEqual(asked, [], "asking a what-if never loads Changes");
+  fire(card.querySelector("[data-ripple-do]"), "click", { bubbles: true });
+  await flush();
+  await flush();
+  assert.deepEqual(asked, ["changes"]);
+  assert.match(card.querySelector(".ripple-handed-line").textContent, /waiting on your yes in Changes/);
+  assert.ok(card.querySelector("[data-ripple-changes]"), "See Changes is still the way on");
 });
 
 test("a refused hand-over prints the server's reason and offers the conversation", async () => {

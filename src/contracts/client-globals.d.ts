@@ -1705,6 +1705,8 @@ declare global {
   declare function swrClearAll(): void;
   declare function swrSweep(): void;
   declare function settledWithin(reads: Promise<unknown>[], ms: number): Promise<void>;
+  /** The plan editor's exercise-name autocomplete: starts the read, returns the paint. */
+  declare const CairnPlanExerciseNames: { load(token: number): () => void };
   declare const CairnPlanHead: {
     WAIT_MS: number;
     WARM_WAIT_MS: number;
@@ -2559,7 +2561,7 @@ declare global {
   declare function primeArtManifest(): Promise<void>;
   declare function jobReconnect(opts?: { reuseWithinMs?: number }): Promise<void>;
   /** Names of the bundles index.html does NOT load eagerly (see build-client's BUNDLES). */
-  declare type ClientLazyBundleName = "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
+  declare type ClientLazyBundleName = "changes" | "change-receipt" | "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
   /** Inject a lazily-loaded app-shell bundle (and its dependencies) once; resolves after they have executed. */
   declare function ensureBundle(name: ClientLazyBundleName): Promise<void>;
   declare function bundleLoaded(name: ClientLazyBundleName): boolean;
