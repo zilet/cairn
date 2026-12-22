@@ -597,7 +597,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     // The SAME reading the apply path used. Reconciling on a second, per-message-only
     // reading is how a go-ahead that really did authorize a change still read as a
     // question to the receipt.
-    const planReply = reconcileChatPlanReply(proposedReply, turn.message, applied, drafts, explicitPlanEdit);
+    const planReply = reconcileChatPlanReply(proposedReply, turn.message, applied, drafts, explicitPlanEdit, kept.length > 0);
     const runReply = reconcileChatRunReply(planReply, turn.message, applied);
     const driveReply = reconcileTrainingDriveReply(runReply, applied);
     const targetReply = reconcileNutritionTargetReply(driveReply, applied);

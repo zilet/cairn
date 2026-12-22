@@ -16,7 +16,7 @@ import { flexedDayIntake } from "./repo/day-intake.js";
 import { nextWeekScheduledDeloadRuns, resolvedBlockPhase } from "./repo/block-phase.js";
 import { classifyMuscleGroup, normalizedExerciseKey } from "./repo/exercise-canon.js";
 import { deficitOff, foodCareFacts, noFoodNumbers } from "./repo/food-care.js";
-import { getActiveNutritionTarget } from "./repo/nutrition.js";
+import { getActiveNutritionTarget, getDayIntake } from "./repo/nutrition.js";
 import { planForReading } from "./repo/plan.js";
 import { recoveryWeekStatus } from "./repo/recovery-week.js";
 import { localDateISO } from "./repo/shared.js";
@@ -119,12 +119,14 @@ export function readServerState(
     const now = before ? serverMark(today) : null;
     const status = recoveryWeekStatus(today);
     const figures = (...values: unknown[]) =>
-      values.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+      values.map((n) => (n == null ? Number.NaN : Number(n))).filter((n) => Number.isFinite(n) && n > 0);
+    const off = deficitOff(today);
     return {
-      kcal: figures(target?.target_kcal, shown?.kcal),
+      // Today's own number and the week's average it leans on. A saved cut that rests is not in force.
+      kcal: figures(off ? null : target?.target_kcal, shown?.kcal, (shown as any)?.average_kcal, getDayIntake(today)?.target?.kcal),
       protein_g: figures(target?.protein_g, shown?.protein_g),
       numbers_off: noFoodNumbers(today),
-      deficit_off: deficitOff(today),
+      deficit_off: off,
       target_changed: !!before && !!now && before.target !== now.target,
       recovery: status
         ? {
@@ -306,7 +308,7 @@ const TARGET_FIGURE_NOW =
 // "180 g it is", "150 g is your new protein goal", "You're on 120 g from here on", "Locked in at 2,400".
 const FIGURE = String.raw`\d[\d,]*\s*(?:k?cals?\b|calories\b|g\b|grams\b)?`;
 const TARGET_FIGURE_SET = new RegExp(
-  String.raw`^${FIGURE}(?:\s*(?:of\s+)?protein)?\s+(?:it\s+is\b|is\s+(?:now\s+)?your\s+new\b)|\byour\s+new\s+(?:${TARGET_NOUN}|daily|target|number|goal)\b[^.!?\n]{0,20}(?:\bis\b|$)|\byou['’]re\s+(?:now\s+)?(?:on|at)\s+${FIGURE}[^.!?\n]{0,20}\b(?:from|starting|going\s+forward)\b|^(?:locked\s+in|set|saved|updated)\s+(?:at|to)\s+${FIGURE}`,
+  String.raw`^${FIGURE}(?:\s*(?:of\s+)?protein)?\s+(?:it\s+is\b|is\s+(?:now\s+)?your\s+new\b)|\byour\s+new\s+(?:${TARGET_NOUN}|daily|target|number|goal)\b[^.!?\n]{0,20}(?:\bis\b|$)|\byou['’]re\s+now\s+on\s+${FIGURE}|\byou['’]re\s+(?:now\s+)?(?:on|at)\s+${FIGURE}[^.!?\n]{0,20}\b(?:from|starting|going\s+forward)\b|^(?:locked\s+in|set|saved|updated)\s+(?:at|to)\s+${FIGURE}`,
   "i"
 );
 const TARGET_TALK = /\b(?:protein|calories?|k?cals?|macros|targets?|deficit|maintenance)\b/i;
@@ -367,10 +369,16 @@ function targetClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | nul
   const state = ctx.state();
   if (!state) return null;
   const claim = (so: boolean): ServerClaim => ({ kind: "target", text: clause.text, so });
-  if (figures.kcal.length || figures.protein.length)
-    return claim(
-      figures.kcal.every((n) => near(n, state.kcal, 10)) && figures.protein.every((n) => near(n, state.protein_g, 1.5))
-    );
+  if (figures.kcal.length || figures.protein.length) {
+    // "About 2,400" for 2,417 is the server's figure, spoken.
+    const loose = /\b(?:about|around|roughly|approximately|close\s+to|near(?:ly)?|just\s+(?:over|under))\b|~|\d\s*(?:[-–—]|to)\s*\d/i.test(text);
+    const so =
+      figures.kcal.every((n) => near(n, state.kcal, loose ? n * 0.03 : 10)) &&
+      figures.protein.every((n) => near(n, state.protein_g, loose ? 6 : 1.5));
+    // Asked what it is, a figure we cannot match is an answer to look at, not a change that was claimed.
+    if (!so && !did && /^\s*(?:what|how\s+(?:much|many)|where|which|remind|show|tell)\b/i.test(String(ctx.message ?? ""))) return null;
+    return claim(so);
+  }
   const landedHere = ctx.applied.some((e) => e.type === "set_nutrition_target" && ctx.landed(e));
   const rested = state.deficit_off && /\b(?:cut|deficit|maintenance)\b/i.test(text);
   const hidden = state.numbers_off && /\b(?:off|away|out|removed|cleared|stopped|number)/i.test(text);
@@ -386,7 +394,7 @@ const RW_MOVED = String.raw`pulled\s+forward|moved|pushed|shifted|brought|postpo
 const RW_OFF = String.raw`cancell?ed|called\s+off|scrapped|dropped|removed|taken|took|ended|stopped|skipped|cleared|finished|wrapped|pulled(?!\s+forward)|lifted`;
 const RW_ING = String.raw`scheduling|booking|setting|planning|adding|putting|locking|starting|moving|pushing|shifting|cancell?ing|calling\s+off|dropping|removing|ending|skipping`;
 const RW_STATE_ON = new RegExp(
-  String.raw`\b(?:${RW_ANY})(?:(?:\s+is|['’]s)\s+(?:now\s+|all\s+|officially\s+)*(?:on\s+(?:the|your)\s+(?:calendar|plan|schedule|books)|in\s+(?:the|your)\s+(?:calendar|plan|schedule)|in\s+place|set|ready\s+for|coming\s+up|live|on\s+for)|\s+(?:now\s+)?(?:starts|begins|kicks\s+off|lands|sits|runs)\s+(?:on\s+|from\s+|in\s+|next\s+|this\s+|the\s+first\s+)*(?:${DAY}|today|tomorrow|week|the\s+\d))|^with\s+(?:a|your)\s+(?:${RW_ANY})\s+(?:beginning|starting|from)\b|\byou['’]re\s+now\s+(?:in|on)\s+(?:a|your)\s+(?:${RW_ANY})\b|\b(?:this|next)\s+week\s+(?:is|['’]s|becomes)\s+(?:now\s+|officially\s+)*(?:a|an|your)\s+(?:\w+\s+)?(?:${RW_ANY})\b`,
+  String.raw`\bthere(?:['’]s|\s+is)\s+now\s+an?\s+(?:${RW_ANY})\b|\b(?:${RW_ANY})(?:(?:\s+is|['’]s)\s+(?:now\s+|all\s+|officially\s+)*(?:on\s+(?:the|your)\s+(?:calendar|plan|schedule|books)|in\s+(?:the|your)\s+(?:calendar|plan|schedule)|in\s+place|set|ready\s+for|coming\s+up|live|on\s+for)|\s+(?:now\s+)?(?:starts|begins|kicks\s+off|lands|sits|runs)\s+(?:on\s+|from\s+|in\s+|next\s+|this\s+|the\s+first\s+)*(?:${DAY}|today|tomorrow|week|the\s+\d))|^with\s+(?:a|your)\s+(?:${RW_ANY})\s+(?:beginning|starting|from)\b|\byou['’]re\s+now\s+(?:in|on)\s+(?:a|your)\s+(?:${RW_ANY})\b|\b(?:this|next)\s+week\s+(?:is|['’]s|becomes)\s+(?:now\s+|officially\s+)*(?:a|an|your)\s+(?:\w+\s+)?(?:${RW_ANY})\b`,
   "i"
 );
 const RW_STATE_OFF = new RegExp(
@@ -506,7 +514,7 @@ function moveClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null 
   if (to) return judge(to[1], to[2]);
   const on = asserted(clause, NOW_ON);
   // A plain "Lower is on Friday" is the week being read out: groundSchedule holds that to the plan.
-  if (on && (clause.done || /\bnow\b|\bfrom\s+(?:this|next|now|here)\b|\binstead\b/i.test(`${clause.before} ${text}`))) return judge(on[1], on[2]);
+  if (on && (clause.done || /\bnow\b|\bfrom\s+(?:this|next|now|here)\b|\bthis\s+week\b|\binstead\b/i.test(`${clause.before} ${text}`))) return judge(on[1], on[2]);
   const run = asserted(clause, RUNNING_ON);
   if (run) return judge(run[1], run[2]);
   if (asserted(clause, DAYS_SWAPPED)) return landedMove() ? byWrite() : claim(false);
@@ -532,7 +540,7 @@ const FROM_PLAN = String.raw`(?:of|from|off)\s+(?:your|the)\s+(?:plan|program(?:
 const IN_PLAN = String.raw`(?:in|on|to|into)\s+(?:your|the)\s+(?:plan|program(?:me)?|week|split|routine|rotation|leg\s+day|(?:push|pull|upper|lower)\s+day)`;
 const END = String.raw`(?=\s*(?:$|[.!,;:)*]|\b(?:from|as\s+of|for\s+(?:now|good|you)|now|starting|on\s+${DAY}|on\s+(?:your|leg|push|pull)|instead|until|completely|entirely|and)\b))`;
 const LIFT_IN = new RegExp(
-  String.raw`^${DET}${LIFT}(?:\s+(?:is|are|was|were|has\s+been|have\s+been|have\s+both\s+been)|['’]s(?:\s+been)?)\s+(?:now\s+|back\s+|officially\s+)*(?:in${END}|(?:added|included|slotted\s+in|worked\s+in|locked\s+in|programmed)\b|${IN_PLAN}\s+(?:now|from|starting)\b|part\s+of\s+your\s+(?:plan|program(?:me)?|week)\s+(?:now|as\s+of|from|starting)\b|(?:the|your)\s+(?:first|second|third|last|final|opening|closing)\s+(?:exercise|lift|movement)\b)`,
+  String.raw`^${DET}${LIFT}(?:\s+(?:is|are|was|were|has\s+been|have\s+been|have\s+both\s+been)|['’]s(?:\s+been)?)\s+(?:now\s+|back\s+|officially\s+)*(?:in${END}|(?:added|included|slotted\s+in|worked\s+in|locked\s+in|programmed)\b|${IN_PLAN}\s+(?:now|from|starting)\b|part\s+of\s+your\s+(?:plan|program(?:me)?|week)\s+(?:now|as\s+of|from|starting)\b|part\s+of\s+your\s+(?:[\w'’-]+\s+){1,2}(?:session|day|workout)\b|(?:the|your)\s+(?:first|second|third|last|final|opening|closing)\s+(?:exercise|lift|movement)\b)`,
   "i"
 );
 const LIFT_OUT = new RegExp(
@@ -548,7 +556,7 @@ const LIFT_VERBED = new RegExp(
   "i"
 );
 /** "Swap made: Split Squat in, Walking Lunge out." */
-const LIFT_BARE = new RegExp(String.raw`^(?![^.!?]*\b(?:is|are|was|were|been|stays?|goes|comes)\b)${DET}${LIFT}\s+(in|out)[.!]*$`, "i");
+const LIFT_BARE = new RegExp(String.raw`^(?![^.!?]*\b(?:is|are|was|were|been|stays?|goes|comes|your|my)\b)${DET}${LIFT}\s+(in|out)[.!]*$`, "i");
 const LIFT_THERE_NOW = new RegExp(
   String.raw`^there(?:['’]s|\s+(?:is|are))\s+(?:now\s+)${DET}${LIFT}\s+(?:in|on)\s+(?:your|the)\b`,
   "i"
@@ -609,7 +617,7 @@ function exerciseClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | n
     return claim(!namesOneOf(name, state.plan));
   };
   const bare = asserted(clause, LIFT_BARE);
-  if (bare) return judge(bare[1], bare[2].toLowerCase() === "in" ? "in" : "out");
+  if (bare && (clause.done || /\b(?:in|out)\b\s*[.!,;]?$/i.test((clause.before.trim() || clause.after.trim()).replace(/[.!]+$/, "")))) return judge(bare[1], bare[2].toLowerCase() === "in" ? "in" : "out");
   const verbed = asserted(clause, LIFT_VERBED);
   if (verbed) return judge(verbed[1], /^(?:added|slotted)/i.test(verbed[2]) ? "in" : "out");
   const into = asserted(clause, LIFT_IN) ?? asserted(clause, LIFT_THERE_NOW) ?? asserted(clause, LIFT_REPLACES);

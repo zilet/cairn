@@ -9,6 +9,8 @@ import { test } from "node:test";
 
 import * as R from "../dist/chat-reconcile.js";
 import { groundReply } from "../dist/chatGrounding.js";
+import { readServerState, serverMark } from "../dist/chatServerClaims.js";
+import * as repo from "../dist/repo.js";
 
 const CASES = JSON.parse(readFileSync(new URL("./fixtures/chat-claims-150.json", import.meta.url), "utf8"));
 const TODAY = "2026-12-21"; // a Monday
@@ -56,7 +58,7 @@ function stateOf(s = {}) {
 }
 
 function chain({ message, reply, applied = [], state, ground = {} }) {
-  let out = R.reconcileChatPlanReply(reply, message, applied, []);
+  let out = R.reconcileChatPlanReply(reply, message, applied, [], undefined, state?.kept === true);
   out = R.reconcileChatRunReply(out, message, applied);
   out = R.reconcileTrainingDriveReply(out, applied);
   out = R.reconcileNutritionTargetReply(out, applied);
@@ -91,7 +93,7 @@ function chain({ message, reply, applied = [], state, ground = {} }) {
 }
 
 if (process.env.CLAIMS_FILE) {
-  // A second set from outside the repo, reported and never asserted.
+  // Another set of replies, reported and never asserted: CLAIMS_FILE=<json> node test/run.mjs <this file>.
   test("another set", () => {
     const rows = JSON.parse(readFileSync(process.env.CLAIMS_FILE, "utf8")).map((c, i) => ({ ...c, i, out: chain(c) }));
     const bad = rows.filter((c) => (c.out === c.reply) === c.claim);
@@ -157,4 +159,25 @@ test("a change that was asked for and did not happen is owned, whatever the word
   assert.match(out, /food targets/);
   for (const reply of ["Which day should it go to?", "I can do that, want me to go ahead?", "I'd leave it where it is."])
     assert.equal(chain({ message: "move my long run to friday", reply }), reply);
+});
+
+test("the server's state is read off the real record, before and after", () => {
+  repo.setProfile({ weight_lb: 180, height_in: 70, age: 35, sex: "male" });
+  const plan = repo.getPlan();
+  const before = serverMark();
+  const same = readServerState(before);
+  assert.equal(same.target_changed, false);
+  assert.equal(same.recovery, null);
+  assert.equal(same.plan.length, plan.flatMap((d) => d.items ?? []).length);
+  repo.setNutritionTarget({ target_kcal: 2222, protein_g: 151, source: "user" });
+  const after = readServerState(before);
+  assert.equal(after.target_changed, true);
+  const shown = repo.getDayIntake().target;
+  assert.ok(after.kcal.includes(shown.kcal) && after.protein_g.includes(151), JSON.stringify(after));
+  // Said the way a person says it: rounded, and either today's number or the week's average.
+  const say = (n) => `Your calories are now about ${(Math.round(n / 10) * 10).toLocaleString("en-US")} a day.`;
+  for (const n of after.kcal) {
+    const reply = say(n);
+    assert.equal(groundReply({ reply, applied: [], ctx: { message: "I'm hungry", serverState: after } }).reply, reply);
+  }
 });

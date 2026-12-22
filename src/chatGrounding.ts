@@ -490,6 +490,8 @@ export function foodRecordClaim(sentence: string, message?: string | null): bool
     const { before, after } = clauseAround(text, at, m[0].length);
     if (NOT_YET_FRAME.test(whole) || FOOD_CLAIM_HYPOTHETICAL.test(before)) continue;
     if (CLAUSE_NEGATED.test(before) || DEVICE_DID_IT.test(after)) continue;
+    // "Put protein at every meal", "Put the fork down": telling them, not saying what was logged.
+    if (/^put$/i.test(m[0]) && !/\w/.test(whole) && !/\b(?:log|diary)\b/i.test(after)) continue;
     if (/^added$/i.test(m[0]) && ADDED_IS_FOOD_FACT.test(after)) continue;
     if (/\byou(?:['’](?:ve|d)|\s+(?:have|had))?(?:\s+\w+){0,2}\s*$/i.test(before)) continue;
     if (/\b(?:the|your|what['’]s|what\s+(?:is|was)|whatever|everything|as)\s*$/i.test(before)) continue;
@@ -2103,8 +2105,10 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   };
   const soOnTheServer = (c: StateClaim, text: string) => {
     if (!c.classes.every((cls) => SETTLED_BY_STATE.has(cls))) return false;
-    const said = serverClaims(text).claims;
-    return said.length > 0 && said.every((one) => one.so && !one.by_write);
+    const { claims: said, clauses } = serverClaims(text);
+    if (!said.length || !said.every((one) => one.so && !one.by_write)) return false;
+    // One true part never vouches for another: "I've lightened today's session and dropped the squats."
+    return clauses.every((part) => said.some((one) => one.text === part) || !classifySentence(part, ctx.message));
   };
   const missedFoods = new Set<string>();
   const claimGrounded = (c: StateClaim, text: string) => {
