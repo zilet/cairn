@@ -47,6 +47,7 @@ import type {
   DayDetailZoneKey,
 } from "../../contracts/day-detail.js";
 import { crossTrainingDayOn, crossDayName } from "../../repo/cross-training-day.js";
+import { runIfYouWant } from "../../repo/day-read-prose.js";
 import { sleepWords } from "./standing/words.js";
 import { addDaysISO, mondayOf } from "../../lib/dates.js";
 import { type DayCard, composedDayCard, recoveryDayCard } from "./day-card.js";
@@ -1749,6 +1750,9 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
   const hasLift = !!strengthOf(cell) || !!done?.session || !!chosen;
   const hasRun = !!ownRun(cell) && ownRun(cell)?.kind !== "logged";
   const status = statusOf(day, today, cell, hasLift, hasRun, done);
+  // A day they are counting on being out: it leads, and a run beside it is there if they want it.
+  const leads = !!own?.firm && !hasLift && (!hasRun || !!cell?.run?.optional);
+  const beside = leads && hasRun && !cell?.run?.rested ? cell!.run!.kind : null;
 
   const liftRead = buildLift(
     day,
@@ -1774,12 +1778,12 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
     today,
     status,
     placed,
-    focus: focusLine(lift, run, status, cell?.cross?.label),
+    focus: focusLine(lift, leads ? null : run, status, cell?.cross?.label),
     ...(status === "rest" && cell?.cross ? { cross: crossDayName(cell.cross.label) } : {}),
     ...(own ? { planned: own } : {}),
-    headline: own && status !== "done" && (own.line || (own.firm && !hasLift && !hasRun)) ? (own.line ?? `${crossDayName(own.name)}.`) : away && status !== "done" ? `Away: ${away}.` : headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
+    headline: own && status !== "done" && (own.line || leads) ? (own.line ?? `${crossDayName(own.name)}.${beside ? ` ${runIfYouWant(beside)}` : ""}`) : away && status !== "done" ? `Away: ${away}.` : headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
     why:
-      own?.firm && status === "rest"
+      own?.firm && (status === "rest" || leads)
         ? null
         : status === "rest" && cell?.cross
         ? crossWhy(day, today)

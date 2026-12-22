@@ -14,7 +14,7 @@ import { intervalSessionEvidence } from "./run-structure.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
 import { mondayOf } from "../lib/dates.js";
-import { dowToDayNumber, optionalLongRunWords, getEnduranceSchedule, isoDow, WEEKDAY_NAMES, nextScheduledRunWeekday } from "./profile.js";
+import { dowToDayNumber, getEnduranceGoal, optionalLongRunWords, getEnduranceSchedule, isoDow, WEEKDAY_NAMES, nextScheduledRunWeekday } from "./profile.js";
 import { travelOn } from "./travel-days.js";
 import { plannedDayTaken } from "./hard-days.js";
 import { crossTrainingLoadsLegs, crossTrainingNoun, impactFamily, isKnownCrossTrainingDate } from "./cross-training-day.js";
@@ -923,6 +923,15 @@ function crossTrainingLongCaveat(suggested: string, asOf: string, cardio: { nonR
     .replaceAll("{noun}", crossTrainingNoun(known.sport_family, known.label));
 }
 
+function goalRaceDate(date: string): boolean {
+  try {
+    const goal = getEnduranceGoal(date);
+    return !!goal?.is_race && String(goal.date ?? "").slice(0, 10) === date;
+  } catch {
+    return false;
+  }
+}
+
 function safeTravelOn(date: string) {
   try {
     return travelOn(date);
@@ -1200,6 +1209,13 @@ function flexibleTrainingAgendaRead(
       const caveat = crossTrainingLongCaveat(suggested, asOf, cardio);
       if (caveat) row.intent.rationale = `${row.intent.rationale} ${caveat}`;
     }
+  }
+
+  // A run on a day they planned to be out on is there if they want it, never owed. The race
+  // is the race whatever else is down for its day.
+  for (const intent of intents) {
+    const on = intent.status === "open" ? intent.suggested_date : null;
+    if (on && plannedDayTaken(on) && !goalRaceDate(on)) intent.optional = true;
   }
 
   // ---- today's run, re-decided this morning ----

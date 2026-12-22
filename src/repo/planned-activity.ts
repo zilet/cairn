@@ -50,6 +50,8 @@ export interface PlannedActivityRow {
   maybe_reason: string | null;
   stay_start: string | null;
   stay_end: string | null;
+  stay_arrives: string | null;
+  stay_leaves: string | null;
   stay_place: string | null;
   stay_equipment: string | null;
   trip_event_id: number | null;
@@ -259,7 +261,7 @@ function hydrate(row: PlannedActivityRow & { meant_end?: string }, today: string
     firm,
     status,
     logged_dates: logged,
-    stay: row.stay_start && row.stay_end ? { start: row.stay_start, end: row.stay_end, place: row.stay_place, equipment: row.stay_equipment } : null,
+    stay: row.stay_start && row.stay_end ? { start: row.stay_start, end: row.stay_end, arrives: row.stay_arrives, leaves: row.stay_leaves, place: row.stay_place, equipment: row.stay_equipment } : null,
     trip_event_id: row.trip_event_id,
     since: row.planned_on,
     words: row.words,

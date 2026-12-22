@@ -4,7 +4,7 @@
 // the day's planned dose (the server's relative height, never a number), the lift's
 // colour below the run's on a day that holds both; a done day solid and ticked, what is
 // still ahead hollow in its stone's deep line, planned work a past day did not get dashed,
-// a rest day a low stub, today outlined in dawn. What is dated over the days (a trip, an
+// what may still be called off is dashed in its own stone, a rest day a low stub, today outlined in dawn. What is dated over the days (a trip, an
 // event of theirs) lies above them as a thin band wearing its name once (`spansHtml`). Each dated column is a real button whose label is
 // the day in words with its dose WORD; tapping it peeks the day (the controller asks
 // CairnDrill). A day with no date (a week in plan order) is a still picture.
@@ -25,7 +25,7 @@
     glances?: ReadonlyArray<ClientDayGlance>;
   };
 
-  type SegmentStatus = "done" | "key" | "missed" | "planned";
+  type SegmentStatus = "done" | "key" | "missed" | "maybe" | "planned";
 
   function glanceFor(day: ClientWeekShapeDay, index: number, opts: ShapeOpts): ClientDayGlance | null {
     if (!day.date || !Array.isArray(opts.glances)) return null;
@@ -42,7 +42,8 @@
   ): SegmentStatus {
     const state = stone === "strength" ? glance?.lift?.state : glance?.run?.state;
     if (day.done || state === "done") return "done";
-    if (state === "open" || day.missed || day.maybe) return "missed";
+    if (state === "open" || day.missed) return "missed";
+    if (day.maybe) return "maybe";
     if (day.key_open) return "key";
     return "planned";
   }
@@ -53,6 +54,10 @@
     }
     if (status === "missed") {
       return `<svg class="wkshape-seg-svg" viewBox="0 0 18 18" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><rect x="0.75" y="0.75" width="16.5" height="16.5" fill="none" stroke="var(--line-strong)" stroke-width="1.25" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/></svg>`;
+    }
+    // Planned, and it may be called off: the planned mark in its own stone, dashed like its band.
+    if (status === "maybe") {
+      return `<svg class="wkshape-seg-svg" viewBox="0 0 18 18" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><rect x="1" y="1" width="16" height="16" fill="none" stroke="var(--cd)" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/></svg>`;
     }
     return `<svg class="wkshape-seg-svg" viewBox="0 0 18 18" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><rect x="1" y="1" width="16" height="16" fill="none" stroke="var(--cd)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
   }

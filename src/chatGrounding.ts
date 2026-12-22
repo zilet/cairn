@@ -70,8 +70,7 @@ import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import { isPlausibleSourceUrl } from "./evidenceGovernance.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
-import { activityLoadFamily } from "./repo/endurance-sports.js";
-import { plannedActivities, plannedFamily } from "./repo/planned-activity.js";
+import { OUTING_NOUN, outingAsItStands, outingStateHolds, outingStatesSaid } from "./chatOutingState.js";
 import { noFoodNumbers } from "./repo/food-care.js";
 import { proteinInsistWords } from "./repo/protein-origin.js";
 import { liftingStatement } from "./repo/lifting-words.js";
@@ -785,31 +784,24 @@ const TIMELINE_CLAIM =
 
 // Something they plan to do besides the plan, said to be put down, moved or called off. The
 // outing itself must be named; a lift or a run keeps its own class.
-const OUTING_NOUN =
-  /\b(?:ski(?:ing|s)?|snowboard\w*|snowshoe\w*|hik(?:e|es|ing)|climb(?:ing|s)?|kayak\w*|canoe\w*|paddl\w*|canyoning|surf\w*|rid(?:e|es|ing)|bik(?:e|ing)|swim(?:s|ming)?|outing|planned\s+activit\w+)\b/i;
 const OUTING_CLAIM = verbForms(
-  String.raw`planned|pencill?ed(?:\s+in)?|booked|put|added|marked|blocked(?:\s+(?:off|out))?|set|saved|noted|moved|shifted|rescheduled|pushed|changed|updated|cancell?ed|called(?=[^.!?\n]{0,40}\boff\b)|scrapped|cleared|removed|taken|confirmed`,
+  String.raw`planned|pencill?ed(?:\s+in)?|booked|put|added|marked|blocked(?:\s+(?:off|out))?|set|saved|noted|moved|shifted|rescheduled|pushed|changed|updated|cancell?ed|called(?=[^.!?\n]{0,40}\boff\b)|scrapped|cleared|removed|taken|confirmed|made(?=[^.!?\n]{0,30}\b(?:certain|definite|official|firm)\b)`,
   String.raw`planning|pencill?ing|putting|adding|marking|blocking|moving|shifting|cancell?ing|calling|removing|confirming`
 );
-// "The ski week is on your calendar", "your ski day is now Sunday", "the ski trip is off".
-const OUTING_STATE =
-  /\b(?:is|are|['’]s)\s+(?:now\s+|all\s+)?(?:(?:planned|pencill?ed|set|down|in|on)\b[^.!?\n]{0,24}\b(?:calendar|plan|week|schedule|horizon)\b|cancell?ed\b|called\s+off\b|off\s+(?:the|your)\s+(?:calendar|plan|schedule)\b|now\s+(?:on\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)))/i;
-const NOT_AN_OUTING = /\b(?:sets?|reps?|squats?|bench|deadlifts?|rows?|log(?:ged)?|timeline)\b/i;
+const NOT_AN_OUTING = /\b(?:sets|(?:an?|one|another|extra|last|top|each|every|per|working|\d+)\s+set|reps?|squats?|bench|deadlifts?|rows?|log(?:ged)?|timeline)\b/i;
 
+/** An act of putting it down, moving it or calling it off; or what it says IS so (chatOutingState.ts). */
 function outingClaim(text: string, message: string | null | undefined): boolean {
   if (!OUTING_NOUN.test(text) || NOT_AN_OUTING.test(text)) return false;
-  return claimAt(text, OUTING_CLAIM, message) || assertedAt(text, firstMatchIndex(text, [OUTING_STATE]));
+  return claimAt(text, OUTING_CLAIM, message) || outingStatesSaid(text).length > 0;
 }
 
-/** Does the plan already hold an outing of a sport this sentence names, still ahead or under way? */
-function outingOnFile(text: string): boolean {
-  try {
-    const today = localDateISO();
-    const named = activityLoadFamily(OUTING_NOUN.exec(text)?.[0]).family;
-    return plannedActivities(today, addDaysISO(today, 400) ?? today, today).some((p) => plannedFamily(p) === named);
-  } catch {
-    return false;
-  }
+/** "I've moved the ski days", "Moved your ski day": only a landed action makes it true. */
+function outingActClaimed(text: string): boolean {
+  const [perfect, passive, progressive] = OUTING_CLAIM.asserted;
+  if (assertedAt(text, firstMatchIndex(text, [perfect, progressive])) || OUTING_CLAIM.lead.test(text)) return true;
+  // "Your ski week has been moved": an act too, unless it is read as a state.
+  return assertedAt(text, firstMatchIndex(text, [passive])) && !outingStatesSaid(text).length;
 }
 
 const MEMORY_CLAIM = new RegExp(
@@ -1063,7 +1055,6 @@ const OUTING_TYPES: ReadonlySet<string> = new Set<string>(["plan_activity", "cha
 const RUN_NAMED = /\b(?:runs?|running|tempo|intervals?|strides|fartlek|jogs?)\b/i;
 // What else can truly put an outing in their week: a weekday they keep, a dated event.
 const OUTING_ELSEWHERE: ReadonlySet<string> = new Set<string>([...PLAN_TYPES, "add_context_event", "resolve_context_event", "log_activity", "set_activity_effort"]);
-const CALLED_OFF = /\b(?:cancell?ed|cancell?ing|called|calling|off|scrapped|cleared|removed|removing)\b/i;
 const TIMELINE_TYPES: ReadonlySet<string> = new Set<string>(["add_context_event", "resolve_context_event"]);
 const FOOD_TYPES: ReadonlySet<string> = new Set<string>(["log_food", "update_food_note"]);
 // Food-shaped captures filed elsewhere: whey as a supplement, wine as a day tag.
@@ -1343,7 +1334,7 @@ function classGrounded(
         todaySessionShownOpen(applied) || (!todaySessionShownFinished(applied) && todayState() === "open")
       );
     case "outing":
-      return any(OUTING_TYPES) || any(OUTING_ELSEWHERE) || (!CALLED_OFF.test(text) && /\b(?:is|are|['’]s)\b/i.test(text) && outingOnFile(text));
+      return any(OUTING_TYPES) || any(OUTING_ELSEWHERE) || (!outingActClaimed(text) && outingStateHolds(text));
     case "timeline":
       return any(TIMELINE_TYPES) || any(OUTING_TYPES);
     case "food":
@@ -1454,7 +1445,7 @@ function honestSentence(
         ? pickDayVariant(PLAN_LIFTING_UNCHANGED_RUN_SAVED_VARIANTS, today, "chat-ground-plan-lifting")
         : pickDayVariant(PLAN_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-plan");
     case "outing":
-      return pickDayVariant(OUTING_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-outing");
+      return outingAsItStands(claim.sentence) ?? pickDayVariant(OUTING_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-outing");
     case "timeline":
       return pickDayVariant(TIMELINE_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-timeline");
     case "food":

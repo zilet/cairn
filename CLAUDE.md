@@ -397,6 +397,8 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   / the agenda; a non-lifting weekday is a run or rest day (`calendarDayRead`, plan-selection) and
   `selectAdaptivePlanDay` answers it with `day_number:null`. An empty editor scaffold is never
   startable. Details in `docs/ARCHITECTURE.md`.
+- **What they plan to do besides the plan is `planned_activities`**, read only through `plannedActivities()`; a
+  maybe changes nothing but free swaps, and one called off reads as never said. Details: `docs/ARCHITECTURE.md` "Planned activities".
 - **No logged activity is ever dose 0, and none needs a modality of its own.** An unmapped Garmin type
   gets a family guess off its type key (`activityLoadFamily`, `src/repo/endurance-sports.ts`: paddle,
   court, snow, combat, else a light whole-body read) — extend the family table, never add a one-sport branch.

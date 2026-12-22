@@ -8,7 +8,7 @@
  * it, in the week before, and nothing about the Sunday after.
  */
 import type { PlannedActivity } from "../contracts/planned-activity.js";
-import { addDaysISO, daysBetweenISO } from "../lib/dates.js";
+import { addDaysISO, daysBetweenISO, mondayOf } from "../lib/dates.js";
 import { crossTrainingDayName, type CrossTrainingRegion, hardCrossTrainingDays } from "./cross-training-day.js";
 import { familyRegion, loadFamilyNoun, walkOrHikeWord } from "./endurance-sports.js";
 import { datesOf, plannedActivities, plannedFamily, plannedSportName } from "./planned-activity.js";
@@ -36,6 +36,10 @@ export interface HardDayPlace {
   ahead: number[];
   /** The day after it ends. */
   after: number[];
+  /** The day after two or more they counted on: heavy legs keep off it before any weekly habit. */
+  held: number[];
+  /** The eves the stress budget eases when a heavy day has to stay on one; a maybe eases none. */
+  eased: number[];
 }
 
 export interface PlannedHardDay {
@@ -46,6 +50,8 @@ export interface PlannedHardDay {
   planned_id: number;
   /** Counted on. A maybe may move a day, and never takes one or trims one. */
   firm: boolean;
+  /** How many of its days they expect to be out. */
+  active: number;
   /** The first and last of its days. */
   first: string;
   last: string;
@@ -85,7 +91,7 @@ export function plannedHardDays(from: string, to: string): PlannedHardDay[] {
     const longest = addDaysISO(row.start_date, PLANNED_EFFECT_DAYS - 1)!;
     const last = row.end_date < longest ? row.end_date : longest;
     const meant = row.meant_end ?? row.end_date;
-    const entry = { regions: regionsOf(row), noun: nounOf(row), since: row.since, planned_id: row.id, firm: row.firm, first: row.start_date, last, meant: meant < longest ? meant : longest };
+    const entry = { regions: regionsOf(row), noun: nounOf(row), since: row.since, planned_id: row.id, firm: row.firm, active: row.count_max ?? Number.POSITIVE_INFINITY, first: row.start_date, last, meant: meant < longest ? meant : longest };
     return datesOf(row.start_date > from ? row.start_date : from, last < to ? last : to).map((date) => ({ date, ...entry }));
   });
 }
@@ -117,6 +123,24 @@ export function dayOffName(date: string): string | null {
   }
 }
 
+/** Days in a row on the legs after which the first heavy leg day waits. */
+const HELD_SPAN_DAYS = 2;
+
+/** Two or more days they counted on, loading the legs, that end inside `date`'s week before it. */
+function afterLongSpan(date: string): boolean {
+  const monday = mondayOf(date);
+  return (
+    !!monday &&
+    monday < date &&
+    plannedHardDays(monday, addDaysISO(date, -1)!).some((day) => day.last < date && holdsLegsAfter(day))
+  );
+}
+
+function holdsLegsAfter(day: PlannedHardDay): boolean {
+  const days = (daysBetweenISO(day.last, day.first) ?? 0) + 1;
+  return day.firm && day.regions.includes("legs") && Math.min(days, day.active) >= HELD_SPAN_DAYS;
+}
+
 /** The planned hard days whose first day is tomorrow, certain or not. */
 export function plannedEveOn(date: string): PlannedHardDay[] {
   const tomorrow = addDaysISO(date, 1);
@@ -125,13 +149,16 @@ export function plannedEveOn(date: string): PlannedHardDay[] {
 
 /**
  * Tomorrow, when it is a hard day for `region` that may ease today: a planned one that is
- * certain, else the recurring one. A maybe on that date answers for it and eases nothing.
+ * certain, else the recurring one. A maybe on that date answers for it and eases nothing. Nor
+ * does the recurring one in the days right after two or more on the legs: the heavy day was
+ * put there to keep off those, and the habit may not even happen (`HardDayPlace.held`).
  */
 export function hardDayTomorrow(date: string, region: CrossTrainingRegion): { noun: string } | null {
   const tomorrow = addDaysISO(date, 1);
   if (!tomorrow) return null;
   const planned = plannedHardDays(tomorrow, tomorrow);
   if (planned.length) return planned.find((day) => day.firm && day.first === tomorrow && day.regions.includes(region)) ?? null;
+  if (region === "legs" && afterLongSpan(date)) return null;
   return hardCrossTrainingDays(date).find((day) => day.region === region && day.dow === isoDow(tomorrow)) ?? null;
 }
 
@@ -146,6 +173,8 @@ export function recurringHardPlaces(asOf?: string): HardDayPlace[] {
     eve: [(day.dow + 6) % 7],
     ahead: [],
     after: [(day.dow + 1) % 7],
+    held: [],
+    eased: [(day.dow + 6) % 7],
   }));
 }
 
@@ -157,7 +186,8 @@ export function hardDaysOfWeek(monday: string, recurringAsOf: string = addDaysIS
   const sunday = addDaysISO(monday, 6)!;
   const planned = plannedHardDays(addDaysISO(monday, -1)!, addDaysISO(sunday, 2)!);
   const taken = new Set<number>(planned.filter((d) => d.date >= monday && d.date <= sunday).map((d) => isoDow(d.date)));
-  const recurring = recurringHardPlaces(recurringAsOf).flatMap((place) => {
+  const recurring = recurringHardPlaces(recurringAsOf).flatMap((usual) => {
+    const place = { ...usual, eased: usual.eased.filter((dow) => usual.region !== "legs" || !afterLongSpan(addDaysISO(monday, (dow + 6) % 7)!)) };
     if (!taken.has(place.on[0])) return [place];
     // This Monday's is the planned one; next Monday's usual day still has its Sunday.
     return place.on[0] === 1 ? [{ ...place, on: [], after: [] }] : [];
@@ -168,15 +198,19 @@ export function hardDaysOfWeek(monday: string, recurringAsOf: string = addDaysIS
     if (seen.has(day.planned_id)) return [];
     seen.add(day.planned_id);
     const long = (daysBetweenISO(day.meant, day.first) ?? 0) + 1 >= LONG_SPAN_DAYS;
+    const eve = inWeek(addDaysISO(day.first, -1));
+    const after = day.firm ? inWeek(addDaysISO(day.last, 1)) : [];
     return day.regions.map((region) => ({
       region,
       noun: day.noun,
       since: day.since,
       planned_id: day.planned_id,
       on: planned.filter((d) => d.planned_id === day.planned_id).flatMap((d) => inWeek(d.date)),
-      eve: inWeek(addDaysISO(day.first, -1)),
+      eve,
       ahead: long && region === "legs" ? inWeek(addDaysISO(day.first, -2)) : [],
-      after: day.firm ? inWeek(addDaysISO(day.last, 1)) : [],
+      after,
+      held: region === "legs" && holdsLegsAfter(day) ? after : [],
+      eased: day.firm ? eve : [],
     }));
   });
   return [...recurring, ...dated];

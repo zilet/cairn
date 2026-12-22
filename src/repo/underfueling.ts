@@ -187,7 +187,7 @@ function hasAthleteResponse(families: Set<CausalFamily>): boolean {
 // window ends at the EARLIER of `end_date` and `resolved_at`). An open-ended trip with
 // neither is capped at `OPEN_TRIP_MAX_DAYS` from its start, so a trip nobody closed
 // cannot blind the recovery read forever.
-export { OPEN_TRIP_MAX_DAYS, tripCoversDay, tripRows, tripWindowEnd } from "./trip-window.js";
+export { OPEN_TRIP_MAX_DAYS, tripCoversDay, tripRows, tripTouchesDay, tripWindowEnd } from "./trip-window.js";
 
 // Consecutive calendar days ending YESTERDAY with nothing trained. A run, a ride, a
 // logged set, a finished or rated session, or a Garmin-reconciled one closes the span;

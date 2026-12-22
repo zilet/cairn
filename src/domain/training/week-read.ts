@@ -63,6 +63,7 @@ import {
   weightWords,
   type AthleteUnits,
 } from "../../repo/display-words.js";
+import { runIfYouWant } from "../../repo/day-read-prose.js";
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
 import { canonicalBodyweightSeries } from "../../repo/bodyweight.js";
 import { goalReviewRecords, type RaceReviewFacts } from "../../repo/goal-reviews.js";
@@ -251,7 +252,9 @@ function chipOf(
           : null,
       }
     : null;
-  const run = cell.run
+  // On a day they planned to be out on, that leads and the run is a clause of it.
+  const beside = cell.planned?.firm && cell.cross && cell.run?.optional && !cell.run.rested ? runIfYouWant(cell.run.kind) : null;
+  const run = cell.run && !beside
     ? {
         kind: cell.run.kind,
         label: runChipLabel(cell.run),
@@ -277,7 +280,7 @@ function chipOf(
   const words =
     [lift?.title ?? "", runWords].filter(Boolean).join(" · ") ||
     activity?.label ||
-    cross?.label ||
+    (cross && beside ? `${cross.label}. ${beside}` : cross?.label) ||
     (cell.status === "done" ? "Logged" : "Rest");
   return {
     date,
@@ -293,7 +296,7 @@ function chipOf(
     rest: !lift && !run && !cross && !activity,
     hard: cell.hard,
     words,
-    load: doseOf(cell, longestKm, heavyLower, eased),
+    load: doseOf(beside ? { ...cell, run: null } : cell, longestKm, heavyLower, eased),
     href: date ? `/app/day/${date}` : null,
   };
 }

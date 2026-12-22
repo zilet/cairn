@@ -270,7 +270,7 @@ type TodayRunLineDeps = Pick<TodayPlanSurfaceDeps, "escapeHtml"> & {
     // still have the lift on.
     const rested = adjustment?.dose === "rest";
     const label = rested ? "Sits out today" : String(intent.label || "").trim() || `${kindWord} run`;
-    const kicker = rested ? "Run" : `Run · ${kindWord}`;
+    const kicker = rested ? "Run" : `Run · ${kindWord}${intent.optional === true ? ", if you want it" : ""}`;
     const dose: string[] = [];
     const km = Number(intent.target_distance_km);
     const min = Number(intent.target_duration_min);

@@ -1744,10 +1744,15 @@ export const TEMPLATE_CROSS_DAY_WHY: ReadonlyArray<(day: string) => string> = [
 ];
 // A day they said they are out on themselves: their plan, on whatever weekday it falls.
 export const PLANNED_DAY_WHY: ReadonlyArray<(day: string) => string> = [
-  (day) => `Today is your ${day}. Nothing else is planned around it.`,
-  (day) => `You planned a ${day} for today, so nothing else is on.`,
-  (day) => `This is your ${day}. Go by feel out there; nothing else is planned.`,
+  (day) => `Today is your ${day}, and that is plenty for one day.`,
+  (day) => `You planned a ${day} for today. That is what the day is for.`,
+  (day) => `This is your ${day}. Go by feel out there.`,
 ];
+/** The run their week also has on such a day: "The easy run is there if you want it." */
+export function runIfYouWant(kind: string): string {
+  const run = kind === "long" ? "long run" : kind === "quality" ? "quality run" : "easy run";
+  return `The ${run} is there if you want it.`;
+}
 export const CROSS_DAY_HEADLINE: ReadonlyArray<(day: string) => string> = [
   (day) => `Your ${day} today.`,
   (day) => `Today is your ${day}.`,
@@ -1832,6 +1837,7 @@ export function afterWorkCauseOf(why: string, subject?: string | null): AfterWor
 export const DAY_READ_WHY_VARIANTS: Readonly<Record<string, readonly string[]>> = {
   template_rest_day: TEMPLATE_REST_DAY_WHY,
   "template_rest_day:planned": PLANNED_DAY_WHY.map((render) => render("ski day")),
+  "template_rest_day:planned_run": PLANNED_DAY_WHY.map((render) => `${render("ski day")} ${runIfYouWant("easy")}`),
   "template_rest_day:cross": TEMPLATE_CROSS_DAY_WHY.map((render) => render("ski day")),
   stated_run_day: STATED_RUN_DAY_WHY,
   stated_key_run_dosed: [
@@ -1940,6 +1946,7 @@ export const DAY_READ_REQUIRED_CONCEPT: Readonly<Record<string, RegExp>> = {
   // rest day was built to stop producing.
   template_rest_day: /\b(?:plan|week|template)\b/i,
   "template_rest_day:planned": /\bski day\b/i,
+  "template_rest_day:planned_run": /\bski day\b.*\bif you want it\b/i,
   "template_rest_day:cross": /\bweek\b/i,
   // The run is this read's whole basis: a phrasing that stops naming it is an
   // unexplained quiet day on the morning the week asked for a run.

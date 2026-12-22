@@ -14,6 +14,7 @@
  * reversible decision with their words, whose Undo acts only while what it wrote is still
  * what is stored. A row is never deleted: called off, it reads as if it was never planned.
  */
+import { randomUUID } from "node:crypto";
 import type {
   PlannedActivity,
   PlannedActivityInput,
@@ -50,6 +51,7 @@ import { bumpTrainingDataVersion } from "../../repo/training-cache.js";
 import { tripRows, tripWindowEnd } from "../../repo/trip-window.js";
 import { UndoRefusal } from "../brain/undo-refusal.js";
 import { plannedActivityEffects, plannedWeekWords } from "./planned-effects.js";
+import { lastDayAway, stayTime, stayTimesSaid, stayTimeWords } from "./stay-times.js";
 
 export interface PlannedActivityContext {
   words?: unknown;
@@ -163,6 +165,14 @@ function raceBeside(row: Said, today: string): string | null {
   return null;
 }
 
+/** "arrive Sun, Jan 19 in the evening", "leave Thu, Jan 23 in the morning": the days of the stay besides the active ones. */
+function stayEnds(row: PlannedActivityRow, today: string): string[] {
+  return [
+    row.stay_start && row.stay_start < row.start_date ? `arrive ${nearDateWords(row.stay_start, today)}${stayTimeWords(row.stay_arrives)}` : null,
+    row.stay_end && row.stay_end > row.end_date ? `leave ${nearDateWords(row.stay_end, today)}${stayTimeWords(row.stay_leaves)}` : null,
+  ].filter(Boolean) as string[];
+}
+
 function describe(row: PlannedActivityRow, today: string, took: boolean): string {
   const name = plannedName(row);
   const when = daysWords(row.start_date, row.end_date, today);
@@ -171,7 +181,7 @@ function describe(row: PlannedActivityRow, today: string, took: boolean): string
   else if (row.maybe) parts.push(`${name}, ${when}, ${maybeWords(row.maybe_reason)}.`);
   else parts.push(`${name}: ${when}.`);
   if (row.stay_start && row.stay_end) {
-    const outside = [row.stay_start < row.start_date ? `arrive ${nearDateWords(row.stay_start, today)}` : null, row.stay_end > row.end_date ? `leave ${nearDateWords(row.stay_end, today)}` : null].filter(Boolean) as string[];
+    const outside = stayEnds(row, today);
     if (outside.length) parts.push(`You ${joinList(outside)}${took ? `, so I took ${row.start_date === row.end_date ? "the day" : "the days"} between` : ""}.`);
   }
   if (row.shape === "span" && row.count_max) {
@@ -190,10 +200,7 @@ export function readPlannedActivity(id: number, today: string = localDateISO()):
   const planned = getPlannedActivity(id, today);
   const row = planned && getPlannedActivityRow(id);
   if (!planned || !row) return null;
-  const outside = [
-    row.stay_start && row.stay_start < row.start_date ? `arrive ${nearDateWords(row.stay_start, today)}` : null,
-    row.stay_end && row.stay_end > row.end_date ? `leave ${nearDateWords(row.stay_end, today)}` : null,
-  ].filter(Boolean) as string[];
+  const outside = stayEnds(row, today);
   return {
     ok: true,
     planned,
@@ -205,11 +212,12 @@ export function readPlannedActivity(id: number, today: string = localDateISO()):
 
 // ---------- the trip that goes with a stay ----------
 
-/** The days the stay stands: to its end, or to the last one lived when it was called off. */
+/** The days they train away: to the stay's last one, or to the last one lived when it was called off part way. */
 function stayWindow(row: PlannedActivityRow): { start: string; end: string } | null {
-  if (!row.stay_start || !row.stay_end) return null;
-  const last = row.cancelled_on ? shift(row.cancelled_on, -1) : row.stay_end;
-  const end = last < row.stay_end ? last : row.stay_end;
+  const away = lastDayAway(row);
+  if (!row.stay_start || !away) return null;
+  const last = row.cancelled_on ? shift(row.cancelled_on, -1) : away;
+  const end = last < away ? last : away;
   return end < row.stay_start ? null : { start: row.stay_start, end };
 }
 
@@ -240,6 +248,8 @@ function syncTrip(row: PlannedActivityRow, before: PlannedActivityRow | null, to
   const firm = !row.maybe || getPlannedActivity(row.id, today)?.firm === true;
   const window = firm ? stayWindow(row) : null;
   const trip = row.trip_event_id ? (getContextEvent(row.trip_event_id) as any) : null;
+  // The morning they woke up there and drove home, when the trip itself ends the day before.
+  const left = window && row.stay_end && window.end < row.stay_end && !row.cancelled_on ? { left_on: row.stay_end } : { left_on: undefined };
   const facts = {
     title: row.stay_place ? `${plannedSportName(row.sport)} trip, ${row.stay_place}` : `${plannedSportName(row.sport)} trip`,
     detail: row.stay_equipment,
@@ -258,7 +268,8 @@ function syncTrip(row: PlannedActivityRow, before: PlannedActivityRow | null, to
       updateContextEvent(trip.id, {
         archived: false,
         ...(moved ? { start_date: window.start, end_date: window.end } : {}),
-        ...(reworded ? { ...facts, meta: { ...(trip.meta ?? {}), location: row.stay_place ?? undefined } } : {}),
+        ...(reworded ? facts : {}),
+        ...(moved || reworded ? { meta: { ...(trip.meta ?? {}), ...(reworded ? { location: row.stay_place ?? undefined } : {}), ...left } } : {}),
       });
     return;
   }
@@ -268,14 +279,23 @@ function syncTrip(row: PlannedActivityRow, before: PlannedActivityRow | null, to
     ...facts,
     start_date: window.start,
     end_date: window.end,
-    meta: { planned_activity_id: row.id, ...(row.stay_place ? { location: row.stay_place } : {}) },
+    meta: { planned_activity_id: row.id, ...left, ...(row.stay_place ? { location: row.stay_place } : {}) },
   }) as any;
   if (made?.id) db.prepare(`UPDATE planned_activities SET trip_event_id = ? WHERE id = ?`).run(made.id, row.id);
 }
 
+/** A watch that syncs this long after the stay still says it happened. */
+const LATE_LOG_DAYS = 14;
+
+const liftedIn = (from: string, to: string): boolean =>
+  !!db.prepare(`SELECT 1 FROM sessions s JOIN logged_sets l ON l.session_id = s.id WHERE s.date >= ? AND s.date <= ? LIMIT 1`).get(from, to);
+
 /**
  * A maybe settles itself the first time an outing is logged in it: from then on it is
- * certain, so its stay becomes a real trip. Idempotent; run from the scheduler's tick.
+ * certain, so its stay becomes a real trip. Idempotent; run from the scheduler's tick. A log
+ * that arrives after they are home settles it too, as it would have on the day: those days
+ * then explain a tired week. Unless they lifted in them, when a trip written afterwards would
+ * turn lifts done at home into ones done away.
  */
 export function settlePlannedStays(today: string = localDateISO()): number {
   const rows = db
@@ -284,10 +304,11 @@ export function settlePlannedStays(today: string = localDateISO()): number {
         WHERE maybe = 1 AND cancelled_on IS NULL AND trip_event_id IS NULL AND stay_start IS NOT NULL
           AND start_date <= ? AND stay_end >= ?`
     )
-    .all(today, today) as unknown as PlannedActivityRow[];
+    .all(today, shift(today, -LATE_LOG_DAYS)) as unknown as PlannedActivityRow[];
   let settled = 0;
   for (const row of rows) {
     if (!getPlannedActivity(row.id, today)?.firm) continue;
+    if (row.stay_end! < today && liftedIn(row.stay_start!, row.stay_end!)) continue;
     withSqliteSavepoint("planned_stay", () => syncTrip(row, null, today));
     if (getPlannedActivityRow(row.id)?.trip_event_id) settled++;
   }
@@ -298,7 +319,7 @@ export function settlePlannedStays(today: string = localDateISO()): number {
 
 const COLUMNS = [
   "planned_on", "shape", "sport", "title", "start_date", "end_date", "count_min", "count_max", "prefer", "effort",
-  "minutes", "region", "maybe", "maybe_reason", "stay_start", "stay_end", "stay_place", "stay_equipment", "words",
+  "minutes", "region", "maybe", "maybe_reason", "stay_start", "stay_end", "stay_arrives", "stay_leaves", "stay_place", "stay_equipment", "words",
   "source", "cancelled_on",
 ] as const;
 
@@ -367,7 +388,8 @@ function record(title: string, explanation: string, ctx: PlannedActivityContext,
     autonomy_tier: "observe",
     risk_class: "low",
     reversible: true,
-    input_fingerprint: null,
+    // Each thing they say is an entry of its own, the same plan made again after an Undo too.
+    input_fingerprint: `planned_activity:${randomUUID()}`,
     context: { stated_by_athlete: true, stated_kind: "planned_activity", words: text(ctx.words, 240) },
     action: { kind: "stated_planned_activity", title, user_explanation: explanation, stated_at: at },
     specialist: null,
@@ -383,7 +405,7 @@ function record(title: string, explanation: string, ctx: PlannedActivityContext,
 const todayOf = (ctx: PlannedActivityContext): string => isoDate(ctx.today) ?? localDateISO();
 
 /** The fields besides the dates, laid over what is already stored. Only what was said moves. */
-function fieldsOf(input: PlannedActivityInput, base: Said | null, shape: PlannedShape, days: number): Omit<Said, "planned_on" | "shape" | "sport" | "start_date" | "end_date" | "stay_start" | "stay_end" | "cancelled_on"> {
+function fieldsOf(input: PlannedActivityInput, words: string | null, base: Said | null, shape: PlannedShape, days: number): Omit<Said, "planned_on" | "shape" | "sport" | "start_date" | "end_date" | "stay_start" | "stay_end" | "cancelled_on"> {
   const has = (key: keyof PlannedActivityInput) => input[key] !== undefined;
   const keep = <T>(key: keyof PlannedActivityInput, value: T, stored: T | null | undefined): T | null => (has(key) ? value : (stored ?? null));
   const most = shape === "loose" ? 31 : days;
@@ -393,7 +415,9 @@ function fieldsOf(input: PlannedActivityInput, base: Said | null, shape: Planned
   if (max == null && min != null) max = shape === "loose" ? min : most;
   if (min != null && max != null && min > max) [min, max] = [max, min];
   if (shape === "day" || (shape === "span" && min === days)) [min, max] = [null, null];
-  const maybe = has("maybe") ? (input.maybe ? 1 : 0) : (base?.maybe ?? 0);
+  // Read only beside a stay: "leaving work in the morning" says nothing about one.
+  const times = input.stay || (!base && input.away) ? stayTimesSaid(words) : { arrives: null, leaves: null };
+  const maybe = has("maybe") ? (input.maybe === true ? 1 : 0) : (base?.maybe ?? 0);
   return {
     title: keep("title", text(input.title, 80), base?.title),
     count_min: min,
@@ -404,6 +428,9 @@ function fieldsOf(input: PlannedActivityInput, base: Said | null, shape: Planned
     region: keep("region", oneOf<PlannedRegion>(input.region, ["legs", "pull", "whole"]), base?.region),
     maybe,
     maybe_reason: maybe ? keep("maybe_reason", text(input.maybe_reason, 60), base?.maybe_reason) : null,
+    // Their own words before a reading of them; a time nobody said is never filled in.
+    stay_arrives: times.arrives ?? stayTime(input.stay?.arrives) ?? base?.stay_arrives ?? null,
+    stay_leaves: times.leaves ?? stayTime(input.stay?.leaves) ?? base?.stay_leaves ?? null,
     stay_place: input.stay?.place !== undefined ? text(input.stay?.place, 80) : (base?.stay_place ?? null),
     stay_equipment: input.stay?.equipment !== undefined ? text(input.stay?.equipment, 240) : (base?.stay_equipment ?? null),
   };
@@ -459,7 +486,7 @@ export function planActivity(input: PlannedActivityInput, ctx: PlannedActivityCo
         cancelled_on: null,
         words,
         source: ctx.source ?? "chat",
-        ...fieldsOf(input, null, shape, spanDays(dates.start, dates.end)),
+        ...fieldsOf(input, words, null, shape, spanDays(dates.start, dates.end)),
       },
       today
     );
@@ -496,7 +523,7 @@ function write(id: number, input: PlannedActivityInput, dates: Dates, shape: Pla
   const sport = text(input.sport, 60) ?? previous.sport;
   const next = {
     ...previous,
-    ...fieldsOf(input, previous, shape, spanDays(dates.start, dates.end)),
+    ...fieldsOf(input, words, previous, shape, spanDays(dates.start, dates.end)),
     // Knowing it is on is not new information about when it is.
     planned_on: moved || !sameSportWord(sport, previous.sport) ? today : previous.planned_on,
     shape,
@@ -590,6 +617,7 @@ export function changePlannedActivity(match: PlannedActivityMatch, input: Planne
 export function cancelPlannedActivity(match: PlannedActivityMatch, one: string | null | undefined, ctx: PlannedActivityContext = {}): PlannedActivityResult {
   const today = todayOf(ctx);
   const day = isoDate(one);
+  if (one && !day) return refuse("I couldn't read that date, so nothing is called off. Which day is it?");
   const found = find(match.id != null || match.sport || match.date || !day ? match : { date: day }, today);
   if ("error" in found) return { ok: false, ...found };
   const previous = getPlannedActivityRow(found.row.id)!;
@@ -601,10 +629,11 @@ export function cancelPlannedActivity(match: PlannedActivityMatch, one: string |
   return withSqliteSavepoint("cancel_planned_activity", () => {
     const row = store(previous.id, { ...previous, cancelled_on: from }, today);
     const name = plannedName(previous);
+    const be = /days$/i.test(name) ? "are" : "is";
     const partWay = from > previous.start_date;
     const sentence = partWay
-      ? `${name} is off from ${dateWords(from, today, "relative")}. The days ahead are your ordinary ones again.`
-      : `${name} is off. ${previous.start_date === previous.end_date ? `${nearDateWords(previous.start_date, today)} is an ordinary day again.` : "Those days are your ordinary ones again."}`;
+      ? `${name} ${be} off from ${dateWords(from, today, "relative")}. The days ahead are your ordinary ones again.`
+      : `${name} ${be} off. ${previous.start_date === previous.end_date ? `${nearDateWords(previous.start_date, today)} is an ordinary day again.` : "Those days are your ordinary ones again."}`;
     const decision_id = record(`${name} called off: ${daysWords(previous.start_date, previous.end_date, today)}`, sentence, ctx, today, { version: 1, applied: row, previous });
     return { ok: true, outcome: "called_off", decision_id, sentence, planned: getPlannedActivity(row.id, today)! };
   });

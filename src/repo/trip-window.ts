@@ -27,6 +27,25 @@ export function tripRows(from: string, to: string): any[] {
     return [];
   }
 }
+
+/** The last day the trip still touches: the morning they woke up away counts, though they train at home that day (`meta.left_on`, a stay they left by noon). */
+function tripTouchEnd(row: any): string | null {
+  const end = tripWindowEnd(row);
+  try {
+    const left = JSON.parse(String(row?.meta_json ?? "null"))?.left_on;
+    if (end && end === String(row.end_date ?? "") && left === addDaysISO(end, 1)) return left;
+  } catch {
+    /* no meta to read: the trip ends where it ends */
+  }
+  return end;
+}
+/** Does a trip still explain how `iso` felt? The days away and the day they came home. */
+export function tripTouchesDay(iso: string): boolean {
+  return tripRows(addDaysISO(iso, -1) ?? iso, iso).some((row) => {
+    const end = tripTouchEnd(row);
+    return end == null || end >= iso;
+  });
+}
 export function tripCoversDay(iso: string): boolean {
   return tripRows(iso, iso).some((row) => {
     const end = tripWindowEnd(row);
@@ -35,9 +54,9 @@ export function tripCoversDay(iso: string): boolean {
 }
 export function travelWindowDates(since: string, today: string): Set<string> {
   const out = new Set<string>();
-  for (const row of tripRows(since, today)) {
+  for (const row of tripRows(addDaysISO(since, -1) ?? since, today)) {
     const from = row.start_date && String(row.start_date) > since ? String(row.start_date) : since;
-    const end = tripWindowEnd(row);
+    const end = tripTouchEnd(row);
     const to = end && end < today ? end : today;
     for (let d: string | null = from; d && d <= to; d = addDaysISO(d, 1)) out.add(d);
   }

@@ -53,7 +53,7 @@ import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
 import { getEnduranceSchedule, isoDow, raceBuildOpensOn } from "./profile.js";
 import { DEMONSTRATED_CAPACITY_WEEKS } from "./run-ramp.js";
 import { LONGEST_RUN_TOLERANCE_KM, longestRunNovelty } from "./training-read.js";
-import { tripCoversDay } from "./underfueling.js";
+import { tripTouchesDay } from "./underfueling.js";
 import { copyDeep, copyFlat, memoKey, requestMemo } from "./request-memo.js";
 
 export interface DemonstratedRunCapacity {
@@ -130,7 +130,7 @@ function confoundedDay(iso: string): boolean {
   const days = next ? [iso, next] : [iso];
   return days.some((d) => {
     try {
-      return tripCoversDay(d) || illnessCoversDay(d);
+      return tripTouchesDay(d) || illnessCoversDay(d);
     } catch {
       return false;
     }

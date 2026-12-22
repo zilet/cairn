@@ -1419,6 +1419,8 @@ CREATE TABLE IF NOT EXISTS planned_activities (
   maybe_reason TEXT,                  -- their word for why: "snow"
   stay_start TEXT,                    -- first day away (arriving); NULL = not away
   stay_end TEXT,                      -- last day away (leaving)
+  stay_arrives TEXT,                  -- as said: morning | noon | afternoon | evening | HH:MM
+  stay_leaves TEXT,                   -- the same; by noon, that day is a day at home
   stay_place TEXT,
   stay_equipment TEXT,                -- what they have to train with there, in their words
   trip_event_id INTEGER,              -- the trip written for the stay once it is firm (context_events.id)

@@ -22,6 +22,8 @@ const fields = {
     .object({
       from: day.optional(),
       to: day.optional(),
+      arrives: z.string().optional().describe("only as said: morning, noon, afternoon, evening or HH:MM"),
+      leaves: z.string().optional().describe("the same; leaving by noon makes that day a day at home"),
       place: z.string().nullable().optional(),
       equipment: z.string().nullable().optional().describe("what they have to train with there, in their words"),
     })

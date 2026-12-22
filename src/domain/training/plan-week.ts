@@ -10,6 +10,7 @@
 // Changes nothing. Suggestion voice only — no scores, no gates.
 
 import type { PlannedActivity } from "../../contracts/planned-activity.js";
+import { plannedDayTaken } from "../../repo/hard-days.js";
 import { maybeDayLine, plannedActivities, plannedSportName } from "../../repo/planned-activity.js";
 import { db } from "../../db.js";
 import { travelDaysIn } from "../../repo/travel-days.js";
@@ -692,7 +693,7 @@ export function planWeek(date?: string): PlanWeek {
         weekday: shortWeekday(dow),
         dow,
         ...outcome,
-        ...(shown?.firm && restDay
+        ...(shown?.firm && (restDay || (run?.optional && !plan_day && !session))
           ? { cross: { label: shownName, short: shownName } }
           : crossDay && !shown
             ? { cross: crossTrainingLabel(crossDay) }
@@ -805,7 +806,8 @@ export function planWeek(date?: string): PlanWeek {
     // (no run today), and listing "rest or an easy walk Tuesday" beside the week's
     // real openings read as a run still owed. It simply drops out of the line.
     runs_open: intents
-      .filter((i) => i.status === "open" && i.adjustment?.dose !== "rest")
+      // Nor is one on a day they planned to be out on: it is there if they want it.
+      .filter((i) => i.status === "open" && i.adjustment?.dose !== "rest" && !(i.suggested_date && plannedDayTaken(i.suggested_date)))
       .map((i) => ({
         kind: String(i.kind),
         label: String(i.label || `${i.kind} run`),

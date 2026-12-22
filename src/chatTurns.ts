@@ -141,7 +141,7 @@ import { describeLandingDay, requestStructureRedraw } from "./domain/brain/struc
 import { hearRungAnswers } from "./domain/training/rung-answers.js";
 import { setTrainingDrive } from "./domain/training/training-drive.js";
 import { moveTraining } from "./domain/training/lift-move.js";
-import { applyPlannedAction, foldPlannedStay } from "./chatPlannedActivity.js";
+import { applyPlannedAction, foldPlannedStay, PLANNED_WHEN_ASK, saidWhen } from "./chatPlannedActivity.js";
 import { answerEquipmentQuestion, recordStatedEquipment } from "./domain/training/stated-equipment.js";
 import { recordRunWeekMove, recordStatedRunWeek } from "./domain/training/stated-input.js";
 import { applyChatStartSession, applyChatTodaySession } from "./domain/training/chat-today-session.js";
@@ -4448,6 +4448,12 @@ export function applyChatActions(
         case "plan_activity":
         case "change_planned_activity":
         case "cancel_planned_activity": {
+          const recent = () => ctx.recentAthleteMessages ?? recentAthleteStatements(ctx.userMessageId);
+          const before = () => (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).message;
+          if (a.type === "plan_activity" && !saidWhen(a, { message, image: !!ctx.imagePath, recent, before })) {
+            applied.push({ type: a.type, error: PLANNED_WHEN_ASK });
+            break;
+          }
           const planned = applyPlannedAction(a, message);
           applied.push(planned.ok ? { type: a.type, result: planned } : { type: a.type, error: planned.error });
           break;

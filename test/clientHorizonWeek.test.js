@@ -2124,7 +2124,7 @@ test("bands: something they plan opens from its band, dashed while it may be cal
     next.days[4] = { ...next.days[4], rest: false, cross: { label: "Ski", short: "Ski" }, planned: { id: 4, label: "Ski", name: "Ski", firm, line: null } };
     return landing(win, twoWeeks({ next_week: next })).querySelector(`[data-week-day="${next.days[4].date}"] .wkshape-seg`).getAttribute("data-seg-status");
   };
-  assert.deepEqual([free(false), free(true)], ["missed", "planned"]);
+  assert.deepEqual([free(false), free(true)], ["maybe", "planned"]);
 });
 
 test("no plan: the one empty line, trips as lines, and the door to the future stays", () => {

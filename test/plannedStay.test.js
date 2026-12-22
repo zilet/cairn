@@ -4,6 +4,7 @@
 // Invented people, places and dates only. 2031-01-13 is a Monday.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import express from "express";
 import { db, repo } from "./_seed.js";
 import { revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { routeTripVersions } from "../dist/domain/today/brief-asks.js";
@@ -21,6 +22,8 @@ import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
 import { readAdherenceOutcome, dayTrainingTruth } from "../dist/repo/brain/read-adherence.js";
 import { logSetByName } from "../dist/repo/sessions.js";
 import { todayStrengthLine } from "../dist/repo/today-strength-line.js";
+import { tripCoversDay, tripTouchesDay } from "../dist/repo/trip-window.js";
+import { plannedActivitiesRouter } from "../dist/routes/planned-activities.js";
 import { untrainedSpanEndingYesterday } from "../dist/repo/underfueling.js";
 import { activity, resetLiveWeekTables } from "./_liveWeekFixture.js";
 
@@ -383,4 +386,170 @@ test("the stay, with a session logged under the traded order: nothing the week h
   cancelPlannedActivity({ id }, null, { today: NEXT_MON });
   assert.deepEqual(Object.values(week(TUE)).sort(), PLAN.map(([n]) => n).sort());
   assert.equal(week(TUE)[1], first);
+});
+
+// ── the week of the stay, certain, to its Friday ──────────────────────────────────
+// Lifting Monday to Friday; most Saturdays they ski anyway, which is a habit and not a plan.
+
+const HINGE = ["Deadlift", "Romanian Deadlift", "Leg Curl"];
+const FIVE = [PLAN[0], PLAN[2], PLAN[3], ["Deadlift", HINGE], PLAN[1]];
+const SAT_SKI = [{ dow: 6, sport: "ski", optional: true }];
+const NIGHTS = "Skiing next week, arriving Sunday late afternoon and leaving Thursday morning.";
+const FIRM_STAY = { sport: "skiing", stay: { from: day(6), to: THU, place: "Pine Hollow", equipment: "no gym" } };
+
+function fiveDays(t, order = FIVE, cross = SAT_SKI) {
+  clock(t, MON);
+  for (const name of HINGE) repo.upsertExercise({ name, muscle_group: "hamstrings", mode: "reps" });
+  person(order, [1, 2, 3, 4, 5], [{ dow: 3, kind: "easy" }]);
+  repo.setProfile({ endurance_schedule: { days: [{ dow: 3, kind: "easy" }], cross_training: cross, source: "athlete" } });
+}
+const eased = (date) => {
+  const { snapshot, envelope } = decideDailySession(date);
+  return { from: snapshot.stress_budget ?? null, reduced: envelope.stress?.reduced ?? [], excluded: envelope.stress?.excluded ?? [], volume: envelope.caps?.volume };
+};
+
+test("the week of the stay: the first lift back is not the heavy leg day, and neither day is trimmed", (t) => {
+  fiveDays(t);
+  assert.deepEqual([week(NEXT_MON)[4], week(NEXT_MON)[5]], ["Deadlift", "Push"]);
+  const made = planActivity(FIRM_STAY, { today: MON, words: NIGHTS });
+  assert.deepEqual([made.planned.start_date, made.planned.end_date], [NEXT_MON, WED]);
+  assert.match(made.sentence, /leave Thu, Jan 23 in the morning/);
+  assert.match(made.sentence, /you still have Push on Thu, Jan 23 and Deadlift on Fri, Jan 24\./, "the receipt reads the week as it is laid");
+  assert.deepEqual(trips(), [[day(6), WED]], "a day they are home by noon is not a day away");
+  for (const date of [NEXT_MON, TUE, WED]) { clock(t, date); ski(date); assert.equal(todayStrengthLine(date).text, "Ski day"); }
+  assert.equal(routeTripVersions({ date: WED }).status, "none", "and gets no trip version");
+  clock(t, THU);
+  assert.deepEqual(week(THU), { 4: "Push", 5: "Deadlift" });
+  assert.equal(todayStrengthLine(THU).title, "Push");
+  assert.equal(cells(THU)[THU].travel, null);
+  assert.deepEqual(eased(THU), { from: null, reduced: [], excluded: [], volume: "normal" });
+  lift(THU, 5);
+  clock(t, FRI);
+  assert.equal(todayStrengthLine(FRI).title, "Deadlift");
+  assert.equal(hardDayTomorrow(FRI, "legs"), null, "the usual Saturday eases nothing after three days out");
+  assert.deepEqual(eased(FRI), { from: null, reduced: [], excluded: [], volume: "normal" });
+  lift(FRI, 4);
+  assert.deepEqual(week(FRI), { 4: "Push", 5: "Deadlift" });
+});
+
+test("the week of the stay: only a morning that was said makes the leaving day a day at home", (t) => {
+  fiveDays(t);
+  const ends = (words) => {
+    const made = planActivity(FIRM_STAY, { today: MON, words });
+    const [[, end]] = trips();
+    undo(made.decision_id);
+    return end;
+  };
+  assert.equal(ends("Skiing next week, leaving Thursday at 11am."), WED);
+  assert.equal(ends("Skiing next week, leaving Thursday afternoon."), THU);
+  assert.equal(ends("Skiing next week."), THU);
+  // Said later, it ends the trip a day sooner; that morning still explains a tired check-in.
+  const made = planActivity(FIRM_STAY, { today: MON, words: "Skiing next week." });
+  changePlannedActivity({ id: made.planned.id }, { stay: { leaves: "morning" } }, { today: MON, words: "We head home first thing." });
+  assert.deepEqual(trips(), [[day(6), WED]]);
+  assert.deepEqual([WED, THU, FRI].map(tripCoversDay), [true, false, false]);
+  assert.deepEqual([WED, THU, FRI].map(tripTouchesDay), [true, true, false]);
+});
+
+test("the day after: one day out, or a maybe, moves no leg day off it; two that are sure do", (t) => {
+  const after = (input) => {
+    fiveDays(t);
+    const made = planActivity({ sport: "skiing", end_date: WED, ...input }, { today: MON, words: "invented" });
+    const laid = [week(NEXT_MON)[4], week(NEXT_MON)[5]];
+    undo(made.decision_id);
+    return laid;
+  };
+  assert.deepEqual(after({ start_date: TUE }), ["Push", "Deadlift"]);
+  assert.deepEqual(after({ start_date: TUE, maybe: true }), ["Deadlift", "Push"]);
+  assert.deepEqual(after({ start_date: WED }), ["Deadlift", "Push"], "the usual Saturday outranks one day");
+});
+
+test("a maybe never undoes a trade made for a usual day, nor eases any lift", (t) => {
+  // Every phase of the week's order, and the possible days on every stretch of it.
+  const gained = [];
+  const read = (dates) => dates.map((date) => { clock(t, date); return eased(date); });
+  const dates = Array.from({ length: 10 }, (_, i) => day(4 + i));
+  for (let phase = 0; phase < FIVE.length; phase++) {
+    const order = [...FIVE.slice(phase), ...FIVE.slice(0, phase)];
+    fiveDays(t, order);
+    const without = read(dates);
+    for (const [from, to] of [[NEXT_MON, WED], [TUE, THU], [WED, WED], [THU, FRI], [day(12), day(13)]]) {
+      clock(t, MON);
+      const made = planActivity({ sport: "skiing", start_date: from, end_date: to, maybe: true, maybe_reason: "snow" }, { today: MON, words: "invented" });
+      read(dates).forEach((now, i) => {
+        const more = [...now.reduced, ...now.excluded].filter((g) => ![...without[i].reduced, ...without[i].excluded].includes(g));
+        if (more.length || (now.from && !without[i].from)) gained.push([phase, from, to, dates[i], more, now.from]);
+      });
+      clock(t, MON);
+      undo(made.decision_id);
+    }
+  }
+  assert.deepEqual(gained, []);
+});
+
+test("a run on a day they are out: the outing leads, and the run is a clause of it", (t) => {
+  fiveDays(t);
+  plan({ ...FIRM_STAY }, MON);
+  const clause = "The easy run is there if you want it.";
+  clock(t, WED);
+  assert.equal(calendarDayRead(WED).kind, "rest");
+  assert.equal(todayStrengthLine(WED).text, "Ski day");
+  const read = repo.dayRead(WED);
+  assert.match(read.why, /ski day/i);
+  assert.ok(read.why.endsWith(clause), read.why);
+  assert.doesNotMatch(read.why, /today's work|nothing else/i);
+  assert.equal(violatesReadingGrammar(read.why), null);
+  const chip = weekRead(WED).days[2];
+  assert.deepEqual([chip.words, chip.run, chip.cross.label], [`Ski. ${clause}`, null, "Ski"]);
+  const page = dayDetail(WED, { today: WED });
+  assert.deepEqual([page.headline, page.focus, page.why], [`Ski day. ${clause}`, "Ski", null]);
+  assert.ok(page.run, "and it can still be opened");
+  assert.equal(dayRecord(WED, { today: WED }).line, `Ski day. ${clause}`);
+  assert.doesNotMatch(planWeek(WED).progress.line ?? "", /easy run/i, "never listed as owed");
+  clock(t, THU);
+  assert.equal(cells(THU)[WED].missed, false);
+});
+
+test("a log that arrives after they are home still settles the stay", (t) => {
+  const late = (lifted) => {
+    resetLiveWeekTables();
+    db.prepare("DELETE FROM planned_activities").run();
+    const { id } = booked(t);
+    if (lifted) { clock(t, WED); lift(WED, 2); }
+    clock(t, day(13));
+    assert.equal(settlePlannedStays(day(13)), 0, "nothing says it happened yet");
+    ski(TUE);
+    const settled = settlePlannedStays(day(13));
+    assert.equal(readPlannedActivity(id, day(13)).planned.firm, true);
+    assert.equal(settlePlannedStays(day(13)), 0);
+    return [settled, trips()];
+  };
+  assert.deepEqual(late(false), [1, [[NEXT_MON, FRI]]]);
+  assert.deepEqual(late(true), [0, []], "a lift logged in those days was not one done away");
+});
+
+test("the HTTP door takes a yes or a no, and a date, or says what is wrong", async () => {
+  const app = express();
+  app.use(express.json(), plannedActivitiesRouter);
+  const server = app.listen(0);
+  try {
+    const call = async (method, path, body) => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/planned-activities${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return [res.status, await res.json()];
+    };
+    const good = { sport: "skiing", start_date: "2099-01-20", maybe: true };
+    for (const bad of [{ maybe: "false" }, { away: 1 }, { start_date: "Jan 20" }, { count_max: "3" }, { sport: ["ski"] }, { stay: "yes" }, { stay: { from: 3 } }, { words: 4 }]) {
+      const [status, out] = await call("POST", "", { ...good, ...bad });
+      assert.equal(status, 400, JSON.stringify(bad));
+      assert.equal(out.ok, false);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM planned_activities").get().n, 0);
+    const [, made] = await call("POST", "", good);
+    assert.equal(made.planned.maybe, true);
+    assert.equal((await call("PATCH", `/${made.planned.id}`, { maybe: "false" }))[0], 400);
+    assert.equal((await call("POST", `/${made.planned.id}/cancel`, { date: "the 20th" }))[0], 400, "an unread date never calls it all off");
+    assert.equal((await call("PATCH", `/${made.planned.id}`, { maybe: false }))[1].planned.maybe, false);
+  } finally {
+    server.close();
+  }
 });

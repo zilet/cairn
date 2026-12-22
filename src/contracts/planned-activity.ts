@@ -15,6 +15,9 @@ export type PlannedStatus = "ahead" | "on" | "done" | "moved" | "quiet" | "calle
 export interface PlannedStay {
   start: string;
   end: string;
+  /** As they said it: morning, noon, afternoon, evening or HH:MM. Null when unsaid. */
+  arrives: string | null;
+  leaves: string | null;
   place: string | null;
   equipment: string | null;
 }
@@ -69,7 +72,7 @@ export interface PlannedActivityInput {
   maybe?: boolean | null;
   maybe_reason?: string | null;
   away?: boolean | null;
-  stay?: { from?: string | null; to?: string | null; place?: string | null; equipment?: string | null } | null;
+  stay?: { from?: string | null; to?: string | null; arrives?: string | null; leaves?: string | null; place?: string | null; equipment?: string | null } | null;
 }
 
 /** Which one they mean: an id, else the sport and/or a date inside it. */

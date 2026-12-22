@@ -1659,17 +1659,26 @@ observe-tier decision in their words, and has an Undo that yields to a newer wor
   "it's off" is the same as never having said it, from that day on. No row is ever deleted.
 - **A stay is not the activity.** `start_date`/`end_date` are the days they expect to be active;
   `stay_*` is arriving to leaving. Given only a booking, the server takes the days between and the
-  reply says which.
+  reply says which. When they arrive and leave is kept as said (`stay.arrives` / `stay.leaves`, an hour
+  or a part of the day, `stay-times.ts`): leaving by noon ends the trip the day before, so that day keeps
+  its own lift at home, and that morning still counts as travel for a tired check-in (`tripTouchesDay`).
+  Unsaid, the leaving day is a trip day.
 - **A maybe touches nothing.** Trips are read by `kind='trip'` in a dozen places with no notion of
   "perhaps", so the stay sits on the row and its trip (`meta.planned_activity_id`) is written only when
   the plan is certain: by their word, or by the first outing of that sport logged in it
   (`settlePlannedStays`, on the scheduler's quarter-hour). Called off part way, the trip ends on the
   last day lived; before it began, it is archived. A trip of their own over those days is left alone.
+  An outing that syncs up to `LATE_LOG_DAYS` after the stay still settles it, and the past trip is written
+  unless they lifted in those days.
 - **`planned_on`** is the day the dates were said. "It's on" keeps it; new dates renew it.
 - In chat, whatever else the turn says about the same stay (a trip event, a dated equipment statement)
   is folded into the plan (`foldPlannedStay`), the server writes the sentence, and a claim to have
-  planned, moved or called off an outing is held to those actions or to what is on file
-  (`outing`, `src/chatGrounding.ts`).
+  planned, moved or called off an outing is held to those actions (`outing`, `src/chatGrounding.ts`).
+  What is on file vouches only for what the row says: a maybe is never certain, and its days are its own
+  (`outingStateHolds`, `src/chatOutingState.ts`).
+- **No day, no plan.** `plan_activity` lands only when they said when: in this message, the recent
+  exchange, an answer to the coach asking, a picture, or a plan or trip already dated (`saidWhen`).
+  Otherwise the coach asks.
 
 ### Hard days: the recurring ones and the planned ones (`src/repo/hard-days.ts`, 2026-12-22)
 
@@ -1680,10 +1689,18 @@ a date never does, so a planned Monday reaches back to the Sunday of the week be
 
 | | Certain (`firm`) | May be called off |
 |---|---|---|
-| Placement (`crossTrainingAwarePlacement`) | heavy legs off the eve, two days clear before three days or more, off the day after | the same, except the day after |
+| Placement (`crossTrainingAwarePlacement`) | heavy legs off the eve, two days clear before three days or more, off the day after | free swaps only, never one that undoes a trade made for a usual day |
 | The day | the activity's: `calendarDayRead` is not `lift`, the laid session goes to `set_aside`, no lift is asked or missed | its own session stays; the cell's `planned.line` says both |
 | The eve | `hardDayTomorrow` lets the stress budget trim lower accessories | nothing trimmed |
 | The eve, both | no reach and no weekly-dose set on a lower lift (`plannedEveOn`) | |
+
+After two or more certain days on the legs in a row the first lift back is not the heavy leg day when a
+later one that week can trade with it (`held`). That outranks the eve of a usual day, and that eve is then
+not trimmed either (`afterLongSpan`). A trade is refused when it puts a heavy leg day on an eve the stress
+budget would ease and the laid week had none there.
+
+On a certain day the outing leads every surface. A run the week also has there is optional, never owed or
+missed, and is one clause (`runIfYouWant`); a race on its own date stays the race.
 
 A planned weekday takes part in no trade, so a session at home is never moved onto one and lost, and what
 was laid on it is not dealt again. Weekdays before the plan was said keep what they were laid with. The

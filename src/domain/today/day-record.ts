@@ -28,6 +28,7 @@ import type {
 import { db } from "../../db.js";
 import { trainingOnDate } from "../../repo/activities.js";
 import { crossDayName } from "../../repo/cross-training-day.js";
+import { runIfYouWant } from "../../repo/day-read-prose.js";
 import { getCachedDayRead } from "../../repo/day-read-cache.js";
 import { canonicalEnduranceSport } from "../../repo/endurance-sports.js";
 import { listContextEvents } from "../../repo/health.js";
@@ -292,8 +293,8 @@ export function dayRecord(date: string, opts: { today?: string } = {}): DayRecor
     line:
       relation === "past"
         ? pastLine(session, activities, { intake, weight })
-        : own && (own.line || (!lift && !run))
-          ? (own.line ?? `${crossDayName(own.name)}.`)
+        : own && (own.line || (!lift && (!run || day?.run?.optional)))
+          ? (own.line ?? `${crossDayName(own.name)}.${day?.run?.optional && !day.run.rested ? ` ${runIfYouWant(day.run.kind)}` : ""}`)
           : away
           ? `Away: ${away}.`
           : futureLine(lift, run, day?.cross?.label),
