@@ -1632,7 +1632,7 @@ function mesocycleDecide(
   // deload-due may come ONLY from a long loaded streak, or from a 4-week loaded
   // streak plus log-confirmed fatigue plus physiology. Felt ratings never trigger.
   // An ask that was closed, unanswered or refused, spent the weeks behind it (recovery-ask.ts).
-  const sinceClosed = loadedStreak >= FATIGUE_DELOAD_MIN_WEEKS ? weeksSinceAskClosed(date) : null;
+  const sinceClosed = loadedStreak >= FATIGUE_DELOAD_MIN_WEEKS ? weeksSinceAskClosed(date, loadedStreak) : null;
   const freshStreak = sinceClosed == null ? loadedStreak : Math.min(loadedStreak, sinceClosed);
   const deloadDueByStreak = freshStreak >= DELOAD_DUE_CONSECUTIVE_WEEKS;
   const fatigueDeload =

@@ -144,24 +144,6 @@ export function newSafetyGradeSignalSince(since: string, today = localDateISO())
     )
   )
     return true;
-  // A run-down check-in is news only when it CARRIED its day. Under the tap law (owner
-  // ruling, 2026-09-29) a lone tap eases the day and never rests it, so on its own it
-  // cannot reopen a structural "no" the athlete already gave either: it must be
-  // corroborated by something objective about the same 24 hours — the one predicate
-  // the day read uses (runDownCheckinCorroboratedOn, felt-brake.ts). Illness keeps its
-  // own arm below and needs no witness.
-  try {
-    const lowTapDates = db
-      .prepare(
-        `SELECT DISTINCT date FROM checkins
-          WHERE date > ? AND date <= ? AND (energy <= 2 OR sleep_feel <= 2)
-          ORDER BY date DESC`
-      )
-      .all(since, today) as Array<{ date: string }>;
-    if (lowTapDates.some((row) => isDate(row.date) && runDownCheckinCorroboratedOn(row.date))) return true;
-  } catch {
-    /* unreadable check-ins → no claim from this shape */
-  }
   if (
     one(
       `SELECT 1 FROM sessions
@@ -198,6 +180,25 @@ export function newSafetyGradeSignalSince(since: string, today = localDateISO())
     }
   } catch {
     /* unreadable context events → no clinical claim from this shape */
+  }
+  // Asked last: the arms above are one row each, this one weighs a morning per low tap.
+  // A run-down check-in is news only when it CARRIED its day. Under the tap law (owner
+  // ruling, 2026-09-29) a lone tap eases the day and never rests it, so on its own it
+  // cannot reopen a structural "no" the athlete already gave either: it must be
+  // corroborated by something objective about the same 24 hours — the one predicate
+  // the day read uses (runDownCheckinCorroboratedOn, felt-brake.ts). Illness keeps its
+  // own arm above and needs no witness.
+  try {
+    const lowTapDates = db
+      .prepare(
+        `SELECT DISTINCT date FROM checkins
+          WHERE date > ? AND date <= ? AND (energy <= 2 OR sleep_feel <= 2)
+          ORDER BY date DESC`
+      )
+      .all(since, today) as Array<{ date: string }>;
+    if (lowTapDates.some((row) => isDate(row.date) && runDownCheckinCorroboratedOn(row.date))) return true;
+  } catch {
+    /* unreadable check-ins → no claim from this shape */
   }
   return false;
 }

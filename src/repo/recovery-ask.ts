@@ -14,7 +14,12 @@
 // Safety-grade news re-opens a no (recovery-refusal.ts). Read-only.
 // ============================================================================
 import { db } from "../db.js";
-import { latestRecoveryRefusalOn, newSafetyGradeSignalSince, recoveryWeekMayBeAnnounced } from "./recovery-refusal.js";
+import {
+  latestRecoveryRefusalOn,
+  newSafetyGradeSignalSince,
+  recoveryWeekMayBeAnnounced,
+  recoveryWeekRefusedOn,
+} from "./recovery-refusal.js";
 import { copyFlat, requestMemo } from "./request-memo.js";
 import { RECOVERY_WEEK_INSTRUCTION_PREFIX } from "./recovery-week-ledger.js";
 import { daysBetweenISO, stampLocalDay } from "./shared.js";
@@ -94,23 +99,28 @@ function lastLapseOn(date: string): string | null {
 
 /**
  * How many whole weeks of fresh evidence there can be since the question was last closed,
- * or null when it never was. A no still standing is `declined` above, not counted here.
+ * or null when it never was (or longer ago than the `streak` weeks being asked about, which
+ * changes nothing). A no still standing is `declined` above, not counted here.
  */
-export function weeksSinceAskClosed(date: string): number | null {
+export function weeksSinceAskClosed(date: string, streak: number): number | null {
   try {
-    const refused = latestRecoveryRefusalOn();
+    const weeksAgo = (day: string | null) => {
+      const age = day == null ? null : daysBetweenISO(date, day);
+      return age == null ? null : Math.max(0, Math.floor(age / 7));
+    };
+    const lapsed = weeksAgo(lastLapseOn(date));
+    const no = latestRecoveryRefusalOn();
+    const refused = no != null && no <= date ? weeksAgo(no) : null;
+    // What came after a no is only asked when that no could shorten the streak. One in this
+    // block either still stands or was reopened by news: it closed nothing.
     const spentNo =
-      refused != null && refused <= date && recoveryRefusalStanding(date) == null
-        ? newSafetyGradeSignalSince(refused, date)
-          ? null
-          : refused
+      refused != null &&
+      refused < Math.min(streak, lapsed ?? streak) &&
+      recoveryWeekRefusedOn(date) == null &&
+      !newSafetyGradeSignalSince(String(no), date)
+        ? refused
         : null;
-    const closed = [lastLapseOn(date), spentNo]
-      .filter((day): day is string => day != null)
-      .sort()
-      .at(-1);
-    const age = closed ? daysBetweenISO(date, closed) : null;
-    return age == null ? null : Math.max(0, Math.floor(age / 7));
+    return spentNo ?? (lapsed != null && lapsed < streak ? lapsed : null);
   } catch {
     return null;
   }

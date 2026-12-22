@@ -7,19 +7,35 @@
 //
 // Nobody said how heavy: every function here answers null / returns its input untouched.
 // ============================================================================
-import {
-  type EquipmentCapability,
-  exerciseNeeds,
-  loadImplements,
-} from "./equipment-capability.js";
+import { type EquipmentCapability, exerciseNeeds, loadImplements } from "./equipment-capability.js";
 import { equipmentOn, standingEquipment } from "./equipment.js";
 import { findExercise } from "./exercises.js";
+import { type KeptRead, keptRead, nothingWritten } from "./kept-read.js";
 import type { LimitedImplement, LoadLimit } from "./load-limit-words.js";
+import { registerTrainingCacheClear } from "./training-cache.js";
+import { db } from "../db.js";
 
 /** Two readings of one weight: 16 kg is 35.27 lb, and people write 35. */
 const SAME_WEIGHT_LB = 0.5;
 /** The lightest weight there is stands in for a prescription at least this close under it. */
 const LIGHTEST_STANDS_IN = 0.8;
+
+// What each stored lift is loaded with, in one read: every prescription asks, lift by lift.
+let storedEquipment: KeptRead<Map<string, string | null>> | null = null;
+registerTrainingCacheClear(() => {
+  storedEquipment = null;
+});
+export function storedEquipmentOf(exercise: string): string | null {
+  storedEquipment = keptRead(storedEquipment, "", nothingWritten, () => {
+    const rows = db.prepare(`SELECT name, equipment FROM exercises`).all() as Array<{
+      name: string;
+      equipment: string | null;
+    }>;
+    return new Map(rows.map((row) => [row.name.toLowerCase(), row.equipment]));
+  });
+  const exact = storedEquipment.value.get(exercise.toLowerCase());
+  return exact !== undefined ? exact : (findExercise(exercise)?.equipment ?? null);
+}
 
 /** How heavy this lift can go with what they have; null when nothing they said caps it. */
 export function loadLimitFor(
@@ -42,7 +58,7 @@ function limitOf(exercise: string, read: () => EquipmentCapability): LoadLimit |
   try {
     const capability = read();
     if (!capability.limits) return null;
-    return loadLimitFor(exercise, capability, findExercise(exercise)?.equipment ?? null);
+    return loadLimitFor(exercise, capability, storedEquipmentOf(exercise));
   } catch {
     return null;
   }

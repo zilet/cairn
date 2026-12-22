@@ -7,14 +7,13 @@ import { copyDeep, requestMemo } from "./request-memo.js";
 import { withSymptomClosures } from "./injury-symptom-link.js";
 import { getMarkerHistory, lsqSlopePerDay } from "./health.js";
 import { completedIntakeRange } from "./intake-window.js";
-import { comparableLiftDates, exposureEasing } from "./lift-comparability.js";
+import { comparableLiftDates, exposureEasing, sessionCountsTowardLiftTrajectory } from "./lift-comparability.js";
 import { latestNutritionTargetRaise, nutritionTargetKcalByDay } from "./nutrition.js";
 import { painAreaLoadsExercise } from "./pain-relevance.js";
 // Straight from the leaf that DECLARES them (propagation.ts only re-exports these).
 // Going through propagation.ts would pull this module into propagation -> coach ->
 // whole-person-trajectory, a cycle that buys nothing: the zone table is pure data.
 import { matchOptimalZone, optimalDistance } from "./propagation-data.js";
-import { recoverySessionDose } from "./training-read.js";
 import { withoutShadowActivities } from "./activities.js";
 import { dailyManualWeighIns } from "./bodyweight.js";
 import { exerciseIdentityKey } from "./exercise-canon.js";
@@ -722,7 +721,7 @@ export function lighterOnPurposeReader(
       let recovery = compliant.get(id);
       if (recovery == null) {
         try {
-          recovery = recoverySessionDose(id).classification === "compliant";
+          recovery = !sessionCountsTowardLiftTrajectory(id);
         } catch {
           recovery = false; // an unreadable session dose is no evidence of a lighter prescription
         }
@@ -774,7 +773,7 @@ export function exposureLighterOnPurpose(
 ): boolean {
   if (!opts.recoveryChecked) {
     try {
-      if (recoverySessionDose(sessionId).classification === "compliant") return true;
+      if (!sessionCountsTowardLiftTrajectory(sessionId)) return true;
     } catch {
       // an unreadable session dose is no evidence of a lighter prescription
     }
@@ -799,7 +798,7 @@ function strengthRead(start: string, end: string, parked: boolean): WholePersonD
     const sessionId = Number(row.session_id);
     const cached = trajectoryEligibility.get(sessionId);
     if (cached != null) return cached;
-    const eligible = recoverySessionDose(sessionId).classification !== "compliant";
+    const eligible = sessionCountsTowardLiftTrajectory(sessionId);
     trajectoryEligibility.set(sessionId, eligible);
     return eligible;
   });
