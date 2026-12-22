@@ -97,8 +97,9 @@ const questionTheCut = () =>
     next_due: today(),
     last_checked: day(-7),
     reason: "Is the goal still the goal?",
-    trigger: null,
     release_condition: "They answer.",
+    source: "goal-checkin",
+    state: {},
   });
 
 // ---------- what it rests on ----------
