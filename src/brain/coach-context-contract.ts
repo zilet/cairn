@@ -496,6 +496,10 @@ export interface CoachContextEnvelope {
   // optional, so partial context builders and imported DBs never synthesize it.
   read_adherence?: CoachRecord | null;
   recent_decisions: CoachRecord[];
+  // When the specialist team last met, whose opinion is on file and from when, and the
+  // questions it is holding (src/repo/team-standing.ts). Chat only; the opinions are the
+  // read_team_standing coach read. Optional so partial context builders never synthesize it.
+  team_standing?: CoachRecord | null;
   trajectory: CoachRecord | null;
   whole_person_trajectory: CoachRecord | null;
   // The block's goal priority order plus, per goal, the next milestone on its road

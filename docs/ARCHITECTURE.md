@@ -4180,7 +4180,15 @@ to be kept or given a read. The four reads behind the core — `read_run_week`, 
 (`current`), `read_recovery_window` (`summary`) and `read_body_composition_history` (`current`) return the
 SAME context blocks the full DATA carried, through `projectCoachContextKeys` (deep-copied before the byte
 budget trims anything; a slice that still cannot fit sheds whole blocks and names them in `omitted`).
-`read_decision_history` with neither kind nor subject is the recent ledger. `read_today_session` returns
+`read_decision_history` with neither kind nor subject is the recent ledger. It is paged by bytes as well as
+rows: a page ends before the budget does and `next_before_id` is the `before_id` of the next one; a row's
+own large `context`/`action` is shed first (named in `omitted`), and specialist opinions are not in it.
+**What the team said is `read_team_standing`** (`src/repo/team-standing.ts`): the team's week, the last
+conference, each seat's latest opinion with its date (`seatOpinions`), the areas with none on file, the last
+three insights with their status, and the open questions. It repeats what is stored and derives nothing, so
+a subject that appears nowhere in it is one the team has not looked at, and chat says so. Chat always carries
+the pointer to it, `DATA.team_standing` (dates and clipped questions only, a few hundred bytes).
+`read_today_session` returns
 the day's composed session as Today serves it, and whether it is started. When a slice is over its byte
 budget mostly because of one large non-array block, that block is shed (named in `omitted`) before any
 rows are trimmed (`finalizeCoachRead`). The week's runs ride as the
@@ -4991,6 +4999,14 @@ empty run as `[agents] <agent> attempt failed` with `op`, `exit`, `signal`, `ms`
 column (migration 126) for failed attempts only; `error_message` stays taxonomy-only. Prompts are
 never an input. A streamed run's `error_text` (the lifted error report) is what lets the chat
 classifier read claude's `is_error` result line, which its assistant-text-only `raw` never held.
+
+**A refused contract always names its rule (`src/contractRejection.ts`).** Every `acceptParsed` refusal
+is explained in one order: the check's own note (`refuseContract` / `noteContractRejection`, with the
+path), else the op's schema (`jsonSchemaMismatch`, the evaluator `matchesJsonSchema` itself runs), else
+`op_check_refused` with the reply's field names. `agent_runs.error_message` carries `<rule>:<path>` and
+`failure_tail` carries `first: rule= path= got= want=` and, when the one repair ran, `after repair: …`.
+`got` is a SHAPE (type, length, field names), never the reply's words; the only literal kept is one plain
+identifier in a closed vocabulary's slot. A row's `latency_ms` covers the first run AND its repair.
 
 ---
 
@@ -5981,6 +5997,36 @@ forever — a window closed more than `LATE_EVIDENCE_GRACE_DAYS` (14) ago with a
 leaves the candidate set (`evaluation-service.ts`), except a `next_draw` prediction still waiting for
 its draw. NOT changed: an advisory conference's prediction is still confounded by an applied decision
 on the same metric (whether a forecast should be is a ruling for the owner, not a fix).
+
+**A conductor's reply is read part by part (2026-12-21, `src/brain/case-conference-contract.ts`).**
+`readConductorDecision` keeps every part that is valid and names what it dropped (`dropped_parts` on the
+decision): one malformed prediction or conflict no longer voids the whole reply. The revision is the
+exception, read whole or not at all (`readConferenceRevision`), because half a plan change is a different
+change. An empty slot of another revision type is the schema's own shape, not a mistake. When a revision
+could not be read, the reply gets one repair turn that says what was wrong (`conferenceRepairHint`); if that
+fails too, the conclusion is kept as advice and its text says nothing was changed. The clinician floor, the
+tiers and the conflict checks run on whatever survives, exactly as before.
+A negative `target_weight` (assistance) is accepted only on a lift the plan already carries as assisted
+(`planAssistance`); on any other lift it drops the revision as `change_assisted_weight`. An unsigned load
+within 1.5x of that assistance is read as assistance, the logger's own rule; a larger one is refused.
+
+**A model picks a prediction from what can be measured here
+(`src/domain/brain/measurable-predictions.ts`).** The conference and the insight are shown the metrics this
+athlete logs often enough to settle, each with its target shape and window; `settlePrediction` fills in the
+evaluator, baseline and minimum data, and drops anything else with a reason (`dropped_expectations`). A model
+never names an evaluator or a baseline.
+
+**Each seat meets its own last opinion.** `seatOpinions()` (`src/repo/brain/seat-opinions.ts`) finds the
+latest opinion a domain gave in any conference; the prompt hands it back to that seat only, dated, and the
+seat may answer `on_prior` (hold, change or withdraw, with a reason).
+
+**An insight is a question that gets followed (`src/repo/brain/insight-threads.ts`).** A new insight is also
+filed as an observe-tier `observation` decision, with an expectation when one can be measured. Later insight
+runs see the OPEN THREADS (what was noticed, what would settle it, what has happened since) and may follow
+one instead of finding something new. A thread closes itself as supported, refuted, stale, waved off or to
+make room (`settleInsightThreads`, nightly, no agent); five may be open, deduped by the facets they join. An
+`observation` changes nothing: it carries no action, and every read of changes, learning and the team's week
+excludes the kind. A background review signal with no thread to follow spends no agent run.
 
 **The conference earns its cost (2026-10-17, `case-conference.ts`).** Each conference records
 `input_signal` on its job result: a watermark per specialist domain over the tables it reads (row

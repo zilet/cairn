@@ -1064,7 +1064,8 @@ test("default specialist and conductor dispatch enforce literal contracts and pr
     specialistPrompts[0],
     /"autonomy_ceiling":\{"type":"string","enum":\["observe","quiet_apply","announce","ask","clinician"\]/
   );
-  assert.match(specialistPrompts[0], /"metric_key":\{"type":"string","enum":\["weight_trend_lb_wk"/);
+  assert.match(specialistPrompts[0], /MEASURABLE HERE:\n\(nothing in this record can settle/, "no menu on an empty record");
+  assert.match(specialistPrompts[0], /first opinion on record for your seat/);
   assert.match(specialistPrompts[0], /domain MUST be exactly "nutrition"/);
   assert.match(conductorPrompt, /kind MUST be "case_conference"/);
   assert.match(conductorPrompt, /"risk_class":\{"type":"string","enum":\["low","moderate","high","clinical"\]/);
@@ -1130,7 +1131,7 @@ test("strict conductor contract rejects coercible or out-of-range nested plan fi
     { day_number: 1, exercise: "Barbell Bench Press", sets: "3", target_weight: 120 },
     { day_number: 1, exercise: "Barbell Bench Press", sets: 3, target_weight: "120" },
     { day_number: 1, exercise: "Barbell Bench Press", sets: 21, target_weight: 120 },
-    { day_number: 1, exercise: "Barbell Bench Press", sets: 3, target_weight: -1 },
+    { day_number: 1, exercise: "Barbell Bench Press", sets: 3, target_weight: -1_001 },
   ]) {
     assert.equal(
       normalizeStrictCaseConferenceDecision({
@@ -1218,7 +1219,7 @@ test("conductor repair rejects wrong kind and malformed revision before rotating
   assert.equal(result.decision.kind, "case_conference");
 });
 
-test("a malformed nested conductor revision degrades to advice and never becomes a proposal", async () => {
+test("a malformed nested conductor revision costs the change, never the conductor's own reading", async () => {
   let parses = 0;
   const result = await runCaseConference(
     "auto",
@@ -1247,7 +1248,10 @@ test("a malformed nested conductor revision degrades to advice and never becomes
 
   assert.equal(result.ok, true);
   assert.equal(parses, 2, "the malformed nested revision receives one repair attempt before safe degradation");
-  assert.equal(result.degraded, true);
+  assert.equal(result.degraded, undefined, "the conductor's reading stands; only the change is gone");
+  assert.deepEqual(result.dropped_parts, ["revision:nutrition_numbers"]);
+  assert.equal(result.decision.summary, conductorDecision().summary);
+  assert.match(result.decision.user_explanation, /nothing in your plan or targets was changed\.$/);
   assert.equal(result.decision.revision, null);
   assert.equal(result.proposal_id, undefined);
   assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM plan_proposals`).get().n, 0);

@@ -220,7 +220,7 @@ export function recentEst1rm(exerciseId: number, asOf: string, lookbackDays = LO
 
 // Distinct days in the lookback with a LOADED set of this lift — the exposure unit the
 // est-1RM evaluator counts (one best set per day).
-function loadedExposureDays(exerciseId: number, asOf: string, lookbackDays = LOOKBACK_DAYS): number {
+export function loadedExposureDays(exerciseId: number, asOf: string, lookbackDays = LOOKBACK_DAYS): number {
   const end = addDaysISO(asOf, -1) ?? asOf;
   const start = addDaysISO(asOf, -Math.max(1, Math.trunc(lookbackDays))) ?? asOf;
   const row = db

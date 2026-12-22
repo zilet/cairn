@@ -24,7 +24,13 @@ import { getMarkerHistory } from "./health.js";
 import { labValueText, renderLabQuantities } from "./lab-display.js";
 import { labUnitSystem } from "./settings.js";
 import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
-import { normalizedExerciseKey, canonicalGroup, isMobility, resolveExerciseName, sameLiftName } from "./exercise-canon.js";
+import {
+  normalizedExerciseKey,
+  canonicalGroup,
+  isMobility,
+  resolveExerciseName,
+  sameLiftName,
+} from "./exercise-canon.js";
 import { getAppState, setAppState } from "./app-state.js";
 import { addMemory } from "./memory.js";
 import { addDaysISO, localDateISO, metricLabel, stampLocalDay, localDayStartStamp } from "./shared.js";
@@ -1131,6 +1137,7 @@ function evaluatedDecisionRows(): EvaluatedDecisionRow[] {
            ORDER BY e2.id DESC LIMIT 1
         )
           AND e.verdict IN ('aligned','not_aligned')
+          AND d.kind <> 'observation'
         ORDER BY e.evaluated_at DESC, e.id DESC
         LIMIT 500`
       )
@@ -1731,8 +1738,7 @@ function learningForGroup(
     ? "tentative"
     : // Weighted, so the observed cap keeps `strong` out of an observed-only group's
       // reach: its effective run can never exceed OBSERVED_EFFECTIVE_CAP (2.0).
-      (effectiveEvidenceN(latestRun) >= 4 && contradictions === 0) ||
-        (strongSingle && measurementCount(latest) >= 12)
+      (effectiveEvidenceN(latestRun) >= 4 && contradictions === 0) || (strongSingle && measurementCount(latest) >= 12)
       ? "strong"
       : "observed";
   const supersededEvidenceN = activeVerdict ? rows.filter((row) => row.verdict !== activeVerdict).length : 0;
@@ -2435,6 +2441,7 @@ export function liftLedgerRead(exercise: string): LiftLedgerRead {
             AND x.metric_key IN (${LIFT_LEDGER_METRICS.map(() => "?").join(", ")})
             AND COALESCE(x.subject_key, '') <> ''
             AND d.superseded_by IS NULL
+            AND d.kind <> 'observation'
             AND d.status NOT IN ('rejected','reverted','superseded','canceled')
             AND datetime(e.evaluated_at) >= ?
           ORDER BY e.evaluated_at DESC, e.id DESC
