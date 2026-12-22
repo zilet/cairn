@@ -339,6 +339,6 @@ for (const { name, p } of PEOPLE) {
       deficit_kcal: g.goal_mode === "lose" ? g.recommended.daily_deficit_kcal : 0,
     }).grams;
     assert.ok(Math.abs(g.protein.heading_g - direct) <= 5, `${g.protein.heading_g}, directly ${direct}`);
-    assert.equal(g.effective_target.protein_g, g.protein.heading_g);
+    everywhere(g.protein.heading_g);
   });
 }

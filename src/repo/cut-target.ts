@@ -40,7 +40,7 @@ import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { proteinToday } from "./protein-target.js";
 import { deficitGuard, foodCareFacts, heldProtein } from "./food-care.js";
-import { currentBodyFatEstimate, effectiveGoalMode, getProfile, KCAL_PER_LB, leannessAwareLossRates, protectiveBodyFatPct } from "./profile.js";
+import { computeGoalCheck, currentBodyFatEstimate, effectiveGoalMode, getProfile, KCAL_PER_LB, leannessAwareLossRates, protectiveBodyFatPct } from "./profile.js";
 import { getAttentionSchedule } from "./attention.js";
 import { activeBlockContext } from "./program-blocks.js";
 import { getProgramState, strengthBlockPeaking } from "./program-state.js";
@@ -643,8 +643,11 @@ export function cutTargetState(
   } catch {
     bodyFat = null;
   }
-  // The protein in force, by the same read the goal check makes (protein-target.ts).
-  if (weight != null) {
+  // Cairn's own protein number is the goal check's, so the two never say different numbers;
+  // where somebody else decides it, the same read answers (protein-target.ts).
+  const goal = weight == null ? null : (computeGoalCheck() as any);
+  if (goal?.protein) proteinFloor = goal.protein.in_force_g;
+  else if (weight != null) {
     try {
       const { care, path } = proteinToday({
         person: { ...profile, weight_lb: weight },
