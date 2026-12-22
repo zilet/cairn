@@ -64,10 +64,10 @@ function drive(over = {}) {
   };
 }
 
-test("the push line: 'Push · until Nov 15 — holding today:' with at most three plain chips, escaped", () => {
+test("the push line: 'Push · until Nov 15 — why not more today:' with at most three plain chips, escaped", () => {
   const w = load();
   const host = renderHtml(w.CairnTodayPush.stateHtml(drive(), "easy"));
-  assert.equal(host.querySelector(".tpush-line").textContent, "Push until Nov 15 — holding today:");
+  assert.equal(host.querySelector(".tpush-line").textContent, "Push until Nov 15 — why not more today:");
   const chips = [...host.querySelectorAll("button.tpush-chip")];
   // The day's own quiet read is the why above (said once): not a chip while anything else holds.
   assert.deepEqual(

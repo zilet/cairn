@@ -110,7 +110,7 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
             kind: z
               .string()
               .describe(
-                "easy|quality|long|any for a run day. A non-run sport here (ride, swim, walk, row, paddle, other) with optional: true is moved into cross_training, never kept as a run day"
+                "easy|quality|long|any for a run day. A non-run sport here (ride, swim, walk, row, paddle, ski, snow, climb, court, combat, other) with optional: true is moved into cross_training, never kept as a run day"
               ),
             optional: z.boolean().optional(),
           })
@@ -132,7 +132,7 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
         .array(
           z.object({
             dow: z.number().int().min(0).max(6).describe("0=Sunday … 6=Saturday"),
-            sport: z.string().describe("ride|swim|walk|row|paddle|other"),
+            sport: z.string().describe("ride|swim|walk|row|paddle|ski|snow|climb|court|combat|other"),
             optional: z.literal(true).optional(),
           })
         )

@@ -155,6 +155,8 @@ export interface StrengthJourney {
     stalled_or_regressing: boolean;
   };
   capacity_basis: string | null;
+  // The goal's lift is no longer on the plan: it makes no "going backwards" claim.
+  off_plan?: boolean;
   // Set only while the goal is CARRIED: the plan swapped the objective's exercise for a
   // same-pattern variant, so `exercise` is the lift now trained and counted, `from` the
   // objective's own, `since` the swap day. Null (or absent) while the goal reads its own lift.
@@ -746,6 +748,11 @@ function exactLiftState(exercise: string, programState: ProgramState): LiftState
   return (programState.lifts || []).find((lift) => normalizedExerciseKey(lift.exercise) === key) ?? null;
 }
 
+// Off a plan that has other lifts on it: with no plan at all, nothing has been left.
+function leftThePlan(lift: LiftState | null, programState: ProgramState): boolean {
+  return lift?.in_plan === false && (programState.lifts || []).some((other) => other.in_plan);
+}
+
 export function getStrengthJourney(
   opts: { programState?: ProgramState; exercise?: string | null; activeObjectives?: StrengthObjective[] } = {}
 ): StrengthJourney {
@@ -838,6 +845,9 @@ export function getStrengthJourney(
   // therefore cannot erase demonstrated capacity or create a false regression.
   const stalledOrRegressing = liftState?.status === "plateaued" || liftState?.status === "regressing";
   const gap = currentPoint ? round1(Math.max(0, objective.target_est_1rm - currentPoint.est_1rm)) : null;
+  // A lift set aside (off the plan, or not trained lately) is resting: no trend claim on it.
+  const offPlan = leftThePlan(liftState, state);
+  const quiet = direction === "falling" && (offPlan || (latestAgeDays != null && latestAgeDays > 28));
 
   let phase: StrengthJourney["phase"];
   // Safety state dominates milestone state. Reaching the snapped target does not
@@ -920,7 +930,13 @@ export function getStrengthJourney(
         ? null
         : { est_1rm: objective.baseline_est_1rm, date: objective.baseline_date },
     gap_lb: gap,
-    trend: { direction, est_1rm_lb_per_week: trendPerWeek, exposures: recent.length, span_days: spanDays },
+    off_plan: offPlan,
+    trend: {
+      direction: quiet ? null : direction,
+      est_1rm_lb_per_week: quiet ? null : trendPerWeek,
+      exposures: recent.length,
+      span_days: spanDays,
+    },
     phase,
     next_prescription: next,
     planned_support: plannedSupport,
@@ -1016,6 +1032,8 @@ function repsJourney(
   const plannedSupport =
     loadConstraint || relevantPain || activeInjuryLabels.length ? [] : plannedSupportFor(trained, recentPain);
   const latestAgeDays = latestExposure ? dayNumber(today) - dayNumber(latestExposure.date) : null;
+  const offPlan = leftThePlan(liftState, state);
+  const quiet = direction === "back" && (offPlan || (latestAgeDays != null && latestAgeDays > 28));
   return {
     available: true,
     objective,
@@ -1025,8 +1043,9 @@ function repsJourney(
     baseline: null,
     gap_lb: null,
     // The reps move over four weeks in the journey's own words (no lb/week: there is no load).
+    off_plan: offPlan,
     trend: {
-      direction: direction === "toward" ? "rising" : direction === "back" ? "falling" : direction ? "stable" : null,
+      direction: quiet ? null : direction === "toward" ? "rising" : direction === "back" ? "falling" : direction ? "stable" : null,
       est_1rm_lb_per_week: null,
       exposures: exposures.length,
       span_days: spanDays,

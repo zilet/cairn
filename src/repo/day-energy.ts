@@ -453,7 +453,8 @@ function shapeWeek(week: string, today: string, average: number): WeekShape {
       (known.typical_load === "moderate" || known.typical_load === "heavy" || (known.source === "stated" && known.typical_load == null));
     if (counts && !baselineRunDates.has(date)) baselineCosts[dates.indexOf(date)] += kg * CROSS_NET_KCAL_PER_KG;
     if (known && counts && !day.run) {
-      const noun = crossTrainingNoun(known.sport_family, known.label);
+      const named = crossTrainingNoun(known.sport_family, known.label);
+      const noun = named === "session" ? "cross-training" : named;
       day.kcal += kg * CROSS_NET_KCAL_PER_KG;
       day.work.push(known.source === "stated" ? `the ${noun} you named` : `your usual ${known.weekday} ${noun}`);
       day.cross = true;

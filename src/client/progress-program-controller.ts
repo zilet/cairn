@@ -76,10 +76,13 @@ function strengthJourneyCardHtml(value: unknown): string {
     ? "milestone complete"
     : reps ? reps.gap : Number.isFinite(Number(gap)) && Number(gap) > 0
       ? `${Number(gap).toFixed(1)} lb to rebuild`
-      : "at the target";
+      : current == null && journey.latest
+        ? "resting"
+        : "at the target";
   const phase = String(journey.phase || "establishing").replace(/_/g, " ");
   const trend = journey.trend;
-  const trendText =
+  // Not trained lately: the lift is resting, so no old slope is read out as a present one.
+  const trendText = !reps && current == null && journey.latest ? "Not trained lately, so there's no trend to read yet" :
     trend?.direction === "rising" && Number.isFinite(Number(trend.est_1rm_lb_per_week))
       ? `${trend.direction} · about ${Number(trend.est_1rm_lb_per_week).toFixed(1)} lb/week from ${Number(trend.exposures) || 0} exact-lift exposures`
       : trend?.direction
@@ -123,13 +126,14 @@ function sjourneyRowState(journey: ProgressStrengthJourney): string {
   if (Number.isFinite(gap) && gap > 0) return `${gap.toFixed(1)} lb to go`;
   // No exposure yet means there is no estimate to compare — an anchor chosen
   // this morning must not read as one already standing at its target.
-  if (!Number.isFinite(Number(journey.current?.est_1rm))) return CairnTodaySessionJourney.repsWords(journey)?.gap ?? "no exposure logged yet";
+  if (!Number.isFinite(Number(journey.current?.est_1rm))) return CairnTodaySessionJourney.repsWords(journey)?.gap ?? (journey.latest ? "not trained lately" : "no exposure logged yet");
   return "at the target";
 }
 
 // The direction, spoken. `trend.direction` is the server's word; anything else
 // (no exposures yet) says so plainly rather than implying a flat trend.
 function sjourneyRowTrend(journey: ProgressStrengthJourney): string {
+  if (journey.latest && !journey.current) return "resting";
   switch (journey.trend?.direction) {
     case "rising":
       return "climbing";
@@ -138,7 +142,7 @@ function sjourneyRowTrend(journey: ProgressStrengthJourney): string {
     case "stable":
       return "holding";
     default:
-      return "still establishing";
+      return journey.off_plan ? "off your plan" : "still establishing";
   }
 }
 
@@ -565,11 +569,17 @@ function paintProgressProgramBody(data: ProgressProgramState, deps: ClientProgre
   const readsHtml = testSlot + perfSlot + blockSlot + adjustSlot + muscleSlot + dexaSlot + adaptHtml;
   const loadHtml = volumeHtml + mesoHtml + endHtml + hybridHtml;
 
+  // Train's own page already lays the week out day by day, so here it waits folded.
+  const weekFold = `<details class="full-read prog-week-fold reveal">
+      <summary>Day by day, this week and next</summary>
+      <div class="full-read-body">${weekAhead}</div>
+    </details>`;
+
   let html = "";
   if (hasConductor) {
     html =
       head +
-      weekAhead +
+      weekFold +
       focusFold +
       strengthJourneySlot +
       liftsVoiceHtml +
@@ -583,7 +593,7 @@ function paintProgressProgramBody(data: ProgressProgramState, deps: ClientProgre
   } else {
     html =
       head +
-      weekAhead +
+      weekFold +
       headlineHtml +
       strengthJourneySlot +
       readsHtml +

@@ -2240,6 +2240,8 @@ declare global {
     missed: boolean;
     /** A logged non-run activity (the diamond), by load family. */
     activity: { family: string; label: string } | null;
+    /** A cross-training day's one label when nothing else is on the day, else "". */
+    cross: string;
     swappedFrom: string;
     /** "Thursday 8: Lower B, planned; Quality run · 6.4 km, planned" */
     aria: string;

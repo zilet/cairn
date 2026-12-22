@@ -634,7 +634,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     type: "set_endurance_schedule",
     applyMode: "immediate",
     shape: `// dow: 0=Sunday … 6=Saturday. kind: easy | quality | long | any, or for a non-run
-    // day ride | swim | walk | row | paddle | other. "Weekend" without Sat/Sun → Saturday
+    // day ride | swim | walk | row | paddle | ski | snow | climb | court | combat | other (send the sport they named). "Weekend" without Sat/Sun → Saturday
     // (dow 6) as the long-run day. quality.type: threshold | tempo | vo2 | hills. "scope":
     // "standing" (default) | "this_week"; with this_week, "week": "this" (default) | "next".
     { "type": "set_endurance_schedule", "scope": "standing",
@@ -648,7 +648,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `A STANDING change needs their words to make it standing ("from now on", "every week", "always", "my run days are…"). Its "days" (no scope) REPLACES the whole standing run week and stands every week, so resend every run day they keep with only the changed one different — a day you leave out is deleted, and with fewer than three run days the engine plans no quality run at all. When you cannot tell whether they mean this week or every week, ask once.`,
       `Emit set_endurance_schedule when the athlete states which days they run. Map named weekdays only; do not fill in a third day they did not mention. Duplicate weekdays keep the first kind. For an optional long run alongside their standing weekdays, send "optional_long_run": true and leave the optional run out of days. Set false when they take that option back.`,
       `How long an EASY run should be is stored: "easy_km". "Why are my runs so short", "make them longer", "I want 8 km easy runs" is a request to change the plan, not a question to explain away — send {"type": "set_endurance_schedule", "easy_km": <km>} alone (no days) with their number (miles converted to km), or, when they gave none, the distance their recent runs usually were (DATA). It lasts every week; the engine still holds a week under it when their recent running or recovery calls for less, and says so. "easy_km": null hands the length back to the engine. Any other distance, time or zone is not stored: Cairn sizes the long and quality runs from the run days and recent running (DATA.run_plan shows this week's), so explain those in words. Changing WHICH days they run, or the kind a day carries, is this action — never plan_update or plan_restructure: plan days hold lifting only, and a run sent that way is refused.`,
-      `A ride, swim, walk, paddle or other sport they keep on a weekday ("Saturday optional, MTB or other") is a cross-training day, NEVER a run day: send it as {"dow": 6, "kind": "ride", "optional": true} beside the run days. The engine plans the runs around it (a ride the day before the long run is a known pattern, not a conflict). Never turn it into an easy or "any" run. A cross-training day already stated is kept when you resend only the run days.`,
+      `A ride, swim, walk, paddle, ski, climb or other sport they keep on a weekday ("Saturday optional, MTB or other") is a cross-training day, NEVER a run day: send it as {"dow": 6, "kind": "ride", "optional": true} beside the run days. The engine plans the runs around it (a ride the day before the long run is a known pattern, not a conflict). Never turn it into an easy or "any" run. A cross-training day already stated is kept when you resend only the run days.`,
     ],
   },
   set_strength_schedule: {

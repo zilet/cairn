@@ -258,8 +258,11 @@ function chipOf(
         ? `${run.label} already in`
         : `${run.label}${run.distance_words ? `, ${run.distance_words}` : ""}`
     : "";
+  const cross = !lift && !run ? (cell.cross ?? null) : null;
   const words =
-    [lift?.title ?? "", runWords].filter(Boolean).join(" · ") || (cell.status === "done" ? "Logged" : "Rest");
+    [lift?.title ?? "", runWords].filter(Boolean).join(" · ") ||
+    cross?.label ||
+    (cell.status === "done" ? "Logged" : "Rest");
   return {
     date,
     date_words: date ? dateWords(date, today, "weekday") : null,
@@ -268,7 +271,8 @@ function chipOf(
     today: !!date && date === today,
     lift,
     run,
-    rest: !lift && !run,
+    ...(cross ? { cross } : {}),
+    rest: !lift && !run && !cross,
     hard: cell.hard,
     words,
     load: doseOf(cell, longestKm, heavyLower),
@@ -561,6 +565,10 @@ function lastTrainedWords(date: string | null | undefined, goal: string | null, 
   return `Last trained ${dateWords(date, today)}${goal ? `, goal ${goal}` : ""}`;
 }
 
+function offPlanWords(goal: string | null): string {
+  return `Off your plan now${goal ? `, goal ${goal}` : ""}`;
+}
+
 type GoalThread = Pick<
   WeekReadGoal,
   | "id"
@@ -797,6 +805,9 @@ function strengthThread(
   let move: string | null = null;
   if (row.reached) direction = "reached";
   else if (stale) words = lastTrainedWords(journey?.latest?.date, goal != null ? load(goal) : null, today);
+  else if (journey?.off_plan && ago && now && now.est_1rm - ago.est_1rm <= -LIFT_BACK_LB)
+    // A lift taken off the plan cannot drift back: it is resting, and says only that.
+    words = offPlanWords(goal != null ? load(goal) : null);
   else if (ago && now) {
     const delta = now.est_1rm - ago.est_1rm;
     direction = delta >= LIFT_TOWARD_LB ? "toward" : delta <= -LIFT_BACK_LB ? "back" : "holding";
@@ -880,6 +891,8 @@ function repsThread(
   let move: string | null = null;
   if (row.reached) direction = "reached";
   else if (stale) words = lastTrainedWords(reps.latest?.date, reps.goal_text ?? null, today);
+  else if (journey.off_plan && now && ago && repsDirection(now, ago) === "back")
+    words = offPlanWords(reps.goal_text ?? null);
   else if (now && ago) {
     direction = repsDirection(now, ago);
     if (now.value === 0 && ago.value === 0) move = assistWords(now.assist_lb, ago.assist_lb, load);

@@ -44,8 +44,10 @@
   box-shadow:0 0 0 3px var(--surface)}
 
 /* first light behind the summit, and a step for every week walked */
-.hjour-dawn{position:absolute;left:var(--x);top:var(--y);width:120px;height:120px;margin:-74px 0 0 -60px;border-radius:50%;
-  pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--dawn) 26%,transparent),transparent)}
+/* The glow is painted inside a band exactly as wide as the plot: a box centred on a
+   summit near the right edge would reach past the page and scroll it sideways. */
+.hjour-dawn{position:absolute;left:0;right:0;top:var(--y);height:120px;margin-top:-74px;pointer-events:none;
+  background:radial-gradient(60px 60px at var(--x) 60px,color-mix(in srgb,var(--dawn) 26%,transparent),transparent)}
 .hjour-step{position:absolute;left:var(--x);top:var(--y);width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;
   background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--dawn);pointer-events:none}
 .hjour-node[data-hjour-mark]{cursor:pointer}

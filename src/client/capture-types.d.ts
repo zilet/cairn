@@ -23,6 +23,10 @@ type CaptureInsight = import("../contracts/client.js").ClientInsight & {
   uncertain?: unknown;
   stale?: unknown;
   stale_note?: unknown;
+  /** The week a weekly read is about and the local day it was written (server-derived). */
+  week_start?: unknown;
+  written_date?: unknown;
+  missing_week_start?: unknown;
 };
 type CaptureInsightResult = {
   ok?: boolean;
@@ -47,10 +51,13 @@ type CaptureReadsController = {
 type CaptureReadsRuntime = {
   createController(deps: CaptureReadsDeps): CaptureReadsController;
   weekRangeLabel(iso: unknown): string;
+  behindWeekHtml(insights: unknown): string;
   prefetch?(slots: { weekly: boolean; insight: boolean }, api: (path: string) => Promise<unknown>): void;
 };
 type CaptureReadDateApi = {
+  behindWeekHtml(insights: unknown): string;
   weekRangeLabel(iso: unknown): string;
+  missingWeekHtml(ins: CaptureInsight, deps: Pick<CaptureReadCardDeps, "escapeHtml" | "weekRangeLabel">): string;
 };
 type CaptureReadCardDeps = {
   api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;

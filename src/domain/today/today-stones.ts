@@ -187,7 +187,8 @@ export const TODAY_STONE_LINES = {
   } satisfies Record<RaceWeekKind, readonly string[]>,
   running: ["Recent runs are on record.", "You've been running lately."],
   moving: ["Recent time out moving is on record.", "You've been out and moving lately."],
-  fuel_complete: ["Today reads as a full day of eating.", "Today's meals cover the whole day."],
+  // Says the LOG is complete enough to count, never that the day's targets are met.
+  fuel_complete: ["Today's food log is full enough to count.", "Enough is logged today to read your eating."],
   fuel_settled: [
     "Your intake and weight trend agree on your energy balance.",
     "Your energy balance has a settled read.",

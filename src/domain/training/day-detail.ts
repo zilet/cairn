@@ -414,9 +414,11 @@ const POINT_RACE_WEEK: Partial<Record<LegTrim, readonly string[]>> = {
     "The days after the race keep you moving — a lighter dose, smooth reps, plenty in the tank.",
   ],
 };
-const POINT_PLAIN: readonly ((what: string) => string)[] = [
-  (what) => `${cap(what)} work — steady sets, form first.`,
-  (what) => `Keep ${lower(what)} moving forward: good reps, nothing ground out.`,
+// Never built around the plan day's focus: that is free text, often a whole sentence,
+// and splicing it in front of "work" printed broken lines.
+const POINT_PLAIN: readonly string[] = [
+  "Steady sets today, form first.",
+  "Good reps and nothing ground out: that is the whole job today.",
 ];
 
 function liftPoint(
@@ -424,7 +426,6 @@ function liftPoint(
   anchor: DayDetailExercise | null,
   p: Prescription | undefined,
   phase: string | null,
-  what: string,
   trim: LegTrim | null = null
 ): string {
   const parts: string[] = [];
@@ -448,7 +449,7 @@ function liftPoint(
   const phaseLines = phase ? POINT_PHASE[phase] : null;
   if (raceLines) parts.push(pickDayVariant(raceLines, date, `day-detail:point:race:${trim}`));
   else if (phaseLines) parts.push(pickDayVariant(phaseLines, date, `day-detail:point:phase:${phase}`));
-  if (!parts.length) parts.push(pickDayVariant(POINT_PLAIN, date, "day-detail:point:plain")(what));
+  if (!parts.length) parts.push(pickDayVariant(POINT_PLAIN, date, "day-detail:point:plain"));
   return parts.join(" ");
 }
 
@@ -683,7 +684,6 @@ function buildLift(
   const anchor = exercises.find((e) => e.anchor) ?? null;
   const anchorP = anchor ? byName.get(anchor.name.toLowerCase()) : undefined;
   const totalSets = exercises.filter((e) => e.mode !== "mobility").reduce((n, e) => n + (e.sets ?? 0), 0);
-  const what = text(plan?.focus) || title;
 
   const isToday = date === ctx.today;
   const suggestion =
@@ -703,7 +703,7 @@ function buildLift(
     focus: legTrimFocus(text(plan?.focus) || null, trim, date),
     trim,
     intent: plan ? liftIntent(date, exercises, anchor) : "A session off the plan — what was lifted is below.",
-    point: plan ? liftPoint(date, anchor, anchorP, phase, what, trim) : "The log is the record of this one.",
+    point: plan ? liftPoint(date, anchor, anchorP, phase, trim) : "The log is the record of this one.",
     anchor: anchor?.name ?? null,
     exercises,
     total_sets: totalSets,
@@ -1468,10 +1468,15 @@ function stackOf(
   return null;
 }
 
-function focusLine(lift: DayDetailLift | null, run: DayDetailRun | null, status: DayDetailStatus): string {
+function focusLine(
+  lift: DayDetailLift | null,
+  run: DayDetailRun | null,
+  status: DayDetailStatus,
+  cross?: string
+): string {
   const parts = [lift?.title, run?.label].filter((s): s is string => !!s);
   if (parts.length) return parts.join(" · ");
-  return status === "done" ? "Logged" : "Rest";
+  return status === "done" ? "Logged" : (cross ?? "Rest");
 }
 
 /** A run label inside a sentence: a leading acronym keeps its case ("VO2 intervals"). */
@@ -1487,6 +1492,11 @@ function runPhrase(run: DayDetailRun): string {
   return `the quality session (${runNoun(run.label)})`;
 }
 
+const HEAD_CROSS: readonly ((sport: string) => string)[] = [
+  (sport) => `${sport}, if you feel like it.`,
+  (sport) => `${sport} is the day's own, whenever it suits.`,
+  (sport) => `Room for ${lower(sport)}, if you want it.`,
+];
 const HEAD_LIFT: readonly ((lift: string) => string)[] = [(lift) => `${lift}.`, (lift) => `The lift: ${lift}.`];
 const HEAD_LIFT_RUN: readonly ((lift: string, run: string) => string)[] = [
   (lift, run) => `${lift}, then ${run}.`,
@@ -1499,7 +1509,8 @@ function headlineOf(
   lift: DayDetailLift | null,
   run: DayDetailRun | null,
   done: DayDetailDone | null,
-  past: boolean
+  past: boolean,
+  cross?: string
 ): string {
   const runWords = run ? runPhrase(run) : "";
   if (status === "done") {
@@ -1517,6 +1528,7 @@ function headlineOf(
   if (lift) return pickDayVariant(HEAD_LIFT, date, "day-detail:headline:lift")(cap(title));
   if (run) return `${cap(runWords)}.`;
   if (status === "open") return "Nothing was logged this day.";
+  if (cross) return pickDayVariant(HEAD_CROSS, date, "day-detail:headline:cross")(cross);
   return past ? "A rest day." : "A rest day. Nothing is planned.";
 }
 
@@ -1644,8 +1656,9 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
     today,
     status,
     placed,
-    focus: focusLine(lift, run, status),
-    headline: headlineOf(day, status, lift, run, done, day < today),
+    focus: focusLine(lift, run, status, cell?.cross?.label),
+    ...(status === "rest" && cell?.cross ? { cross: cell.cross.label } : {}),
+    headline: headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
     why: whyLine(day, asOf, weekRead, lift, run, covered, build, liftSlot, runUnits),
     week: weekRead,
     lift,

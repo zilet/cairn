@@ -1,10 +1,9 @@
 /* -------------------------------------------------------------------
    35 · Garmin — wearable strip (Today) + sync status (Settings)
    ------------------------------------------------------------------- */
-.wearstrip{display:flex;align-items:center;gap:var(--space-8);background:var(--card);
+.wearstrip{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-3) var(--space-8);background:var(--card);
   border-radius:var(--radius-sm);box-shadow:var(--shadow-sm);padding:var(--space-5) var(--space-7);
-  margin:0 0 var(--space-6);overflow-x:auto;scrollbar-width:none}
-.wearstrip::-webkit-scrollbar{display:none}
+  margin:0 0 var(--space-6)}
 .wear-kicker{flex:none;white-space:nowrap}
 .wear-cell{display:inline-flex;align-items:baseline;gap:var(--space-3);white-space:nowrap;flex:none}
 .wear-n{font-size:var(--text-lead);font-weight:var(--weight-semibold);line-height:1;color:var(--ink);

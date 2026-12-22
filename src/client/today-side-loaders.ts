@@ -181,6 +181,21 @@ type TodaySideComposite = Record<string, unknown>;
       : "";
   }
 
+  // The bands the recovery gauges draw with a current reading (today-week-client).
+  async function gaugedKeys(deps: TodaySideLoaderDeps): Promise<Set<string>> {
+    let data: unknown = await sideValue(deps, "recovery_baseline");
+    if (data === undefined) {
+      try { data = await deps.api("/recovery/baseline"); } catch { return new Set(); }
+    }
+    const dims = (data as { dimensions?: unknown } | null)?.dimensions;
+    const drawn = (v: unknown) => v != null && Number.isFinite(Number(v));
+    return new Set(
+      (Array.isArray(dims) ? (dims as Array<Record<string, unknown>>) : [])
+        .filter((d) => d && drawn(d.p25) && drawn(d.p75) && drawn(d.current))
+        .map((d) => String(d.key))
+    );
+  }
+
   // Today: slim Garmin wearable strip under the compass.
   function holdFailed(slot: Element): void {
     (globalThis as { CairnTodaySlotHold?: { settleFailed(slot: Element): void } }).CairnTodaySlotHold?.settleFailed(slot);
@@ -204,24 +219,28 @@ type TodaySideComposite = Record<string, unknown>;
     const yest = new Date();
     yest.setDate(yest.getDate() - 1);
     if (m.date !== deps.localISO() && m.date !== deps.localISO(yest)) { slot.innerHTML = ""; return; }
+    // The Body & recovery gauges right above already say last night's sleep, resting HR
+    // and HRV: a figure they carry is not said again, so the strip keeps what is its own.
+    const gauged = await gaugedKeys(deps);
+    if (!isCurrentToday(deps) || !slot.isConnected) return;
     const cells: string[] = [];
     if (m.steps != null) {
       cells.push(`<span class="wear-cell"><span class="wear-n numeral" data-cu="${Number(m.steps) || 0}" data-cufmt="k">0</span><span class="wear-l lbl">steps</span></span>`);
     }
-    if (m.sleep_min != null) {
+    if (m.sleep_min != null && !gauged.has("sleep")) {
       // Duration only. Garmin's own sleep_score is a 0-100 grade, and the
       // constitution bans printing a score anywhere in the app — the number is
       // still carried on the payload for the brain, it just never renders.
       const v = Math.max(0, Math.round(Number(m.sleep_min) || 0));
       cells.push(`<span class="wear-cell"><span class="wear-n numeral">${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}</span><span class="wear-l lbl">sleep</span></span>`);
     }
-    if (m.resting_hr != null) {
+    if (m.resting_hr != null && !gauged.has("rhr")) {
       cells.push(`<span class="wear-cell"><span class="wear-n numeral" data-cu="${Math.round(Number(m.resting_hr)) || 0}">0</span><span class="wear-l lbl">rest hr</span></span>`);
     }
-    if (m.hrv_ms != null && cells.length < 4) {
+    if (m.hrv_ms != null && !gauged.has("hrv")) {
       cells.push(`<span class="wear-cell"><span class="wear-n numeral" data-cu="${Math.round(Number(m.hrv_ms)) || 0}">0</span><span class="wear-l lbl">hrv</span></span>`);
     }
-    if (m.body_battery_avg != null && cells.length < 4) {
+    if (m.body_battery_avg != null) {
       cells.push(`<span class="wear-cell"><span class="wear-n numeral" data-cu="${Math.round(Number(m.body_battery_avg)) || 0}">0</span><span class="wear-l lbl">battery</span></span>`);
     }
     if (!cells.length) { slot.innerHTML = ""; return; }

@@ -377,6 +377,8 @@ export interface ClientDexaCompareRead {
   headline: string | null;
   deltas: ClientDexaMetricDelta[];
   notes: string[];
+  /** Today's one body-fat estimate, said beside the scan's own figures. */
+  now_words?: string | null;
 }
 
 export interface ClientHealthResultArrival {

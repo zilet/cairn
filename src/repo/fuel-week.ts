@@ -13,8 +13,9 @@
 // The line above the strip (`words`) is composed here, deterministically, from the numbers
 // themselves: the average, then the day the week gives most to and the day it gives least,
 // rotating its phrasing by date (pickDayVariant).
+import { addDaysISO } from "../lib/dates.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
-import { crossTrainingNoun } from "./cross-training-day.js";
+import { crossTrainingDays, crossTrainingLabel, crossTrainingNoun } from "./cross-training-day.js";
 import { type DayEnergy, dayEnergyWeek } from "./day-energy.js";
 import { recentEnduranceImpacts } from "./hybrid-load.js";
 import { completedIntakeRange } from "./intake-window.js";
@@ -83,7 +84,10 @@ const TAGS: Array<[RegExp, string]> = [
   [/\brow\b/, "Row"],
   [/\bskiing\b/, "Ski"],
   [/\bpaddle\b/, "Paddle"],
+  [/snow day/, "Snow"],
+  [/\bgame\b/, "Game"],
   [/lifting/, "Lift"],
+  [/cross-training/, "Cross"],
 ];
 
 // A lived day whose logged outing moved no energy (a short walk, an easy climb) still
@@ -94,13 +98,23 @@ function loggedWorkByDate(monday: string, sunday: string): Map<string, string[]>
     for (const impact of recentEnduranceImpacts(7, sunday)) {
       const date = String(impact.date).slice(0, 10);
       if (date < monday) continue;
-      const word = impact.family === "walk" ? impact.label : crossTrainingNoun(impact.family);
+      const noun = impact.family === "walk" ? impact.label : crossTrainingNoun(impact.family);
+      const word = noun === "session" ? "cross-training" : noun;
       out.set(date, [...(out.get(date) ?? []), word]);
     }
   } catch {
     // No load read: the strip keeps the day's own work.
   }
   return out;
+}
+
+function crossByDow(monday: string): Map<number, string> {
+  try {
+    const days = crossTrainingDays(addDaysISO(monday, -1) ?? monday);
+    return new Map(days.map((d) => [d.dow, crossTrainingLabel(d).short]));
+  } catch {
+    return new Map();
+  }
 }
 
 /** One short word for a day's work ("Long", "Lift", … "Rest"); exported for its tests. */
@@ -218,8 +232,16 @@ export function fuelWeekRead(
         if (day.credible) complete.set(day.date, day.kcal);
     }
     const logged = loggedWorkByDate(monday, sunday);
+    // A cross-training day still ahead is never "Rest", whatever it costs (the week's own
+    // label, cross-training-day.ts).
+    const cross = crossByDow(monday);
     const days: FuelWeekDay[] = energy.map((day) => {
       const when: FuelWeekWhen = day.date < today ? "past" : day.date === today ? "today" : "ahead";
+      const tag = fuelWeekTag(
+        day.work.length || day.outcome_work.length || when === "ahead"
+          ? [...day.work, ...day.outcome_work]
+          : (logged.get(day.date) ?? [])
+      );
       return {
         date: day.date,
         weekday: WEEKDAY_SHORT[dowOf(day.date)],
@@ -228,11 +250,7 @@ export function fuelWeekRead(
         outcome_shift_kcal: day.outcome_shift_kcal,
         work: [...day.work],
         outcome_work: [...day.outcome_work],
-        tag: fuelWeekTag(
-          day.work.length || day.outcome_work.length || when === "ahead"
-            ? [...day.work, ...day.outcome_work]
-            : (logged.get(day.date) ?? [])
-        ),
+        tag: tag === "Rest" && when !== "past" ? (cross.get(dowOf(day.date)) ?? tag) : tag,
         words: day.words,
         when,
         logged_kcal: when !== "ahead" && complete.has(day.date) ? Math.round(complete.get(day.date)!) : null,

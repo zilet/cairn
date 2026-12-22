@@ -308,6 +308,8 @@ export interface DayDetail {
   placed: boolean;
   /** The day's focus in a few words: "Push · Threshold intervals", "Long run", "Rest". */
   focus: string;
+  /** Set on a day off the lifting and running calendar that is cross-training: its name. */
+  cross?: string;
   /** One athlete-facing sentence naming the day ("A Push day, then threshold intervals."). */
   headline: string;
   /** Why this day sits where it does: the race build's week, the block's phase. Null when nothing grounds it. */

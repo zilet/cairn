@@ -71,6 +71,8 @@ export interface PlanLookAheadDay {
   rest: boolean;
   /** Heavy lower or a quality/long run: the week's harder days, said as a quiet mark. */
   hard: boolean;
+  /** A cross-training day's one label, when nothing else is on the day. */
+  cross?: string;
 }
 
 export type PlanLookAheadMarkerKind = "race_build" | "recovery" | "deload";
@@ -202,7 +204,8 @@ function dayOf(day: PlanWeekDay, today: string, items: Map<number, PlanDayItems>
   const isToday = date === today;
   const lift = liftOf(day, items, isToday);
   const run = runOf(day, isToday);
-  return { date, weekday: shortWeekday(date), today: isToday, lift, run, rest: !lift && !run, hard: !!day.hard };
+  const cross = !lift && !run && day.cross ? { cross: day.cross.label } : {};
+  return { date, weekday: shortWeekday(date), today: isToday, lift, run, rest: !lift && !run, hard: !!day.hard, ...cross };
 }
 
 

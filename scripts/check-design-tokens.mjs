@@ -57,7 +57,7 @@ export const SPACE = [
   [48, "--space-15"],
 ];
 export const TEXT = [
-  [0.62, "--text-2xs"],
+  [0.6875, "--text-2xs"],
   [0.74, "--text-xs"],
   [0.8, "--text-sm"],
   [0.88, "--text-md"],

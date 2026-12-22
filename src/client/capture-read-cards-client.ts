@@ -108,14 +108,14 @@ function captureReadRenderWeeklyCard(
   const text = deps.escapeHtml(String(ins.text || ""));
   const change = String(ins.next_step || "").trim();
   const why = String(ins.rationale || "").trim();
-  const range = deps.weekRangeLabel(ins.created_at);
+  const range = deps.weekRangeLabel(ins.week_start || ins.created_at);
   // Staleness (pull-only): when the picture has moved past this read, the server
   // nulls the "one change". The card says so in ONE quiet muted line under its
   // masthead — when it was written, that things have moved since, and a re-read
   // link — rather than keep asserting a stale change. No pill, no box, no alarm
   // color: adherence-neutral, never a nag. A fresh read is untouched.
   const stale = ins.stale === true;
-  const written = captureReadWrittenWeekday(ins.created_at);
+  const written = captureReadWrittenWeekday(ins.written_date || ins.created_at);
   // Reading grammar: the HERO carries the read + the one change (+ the wins strip,
   // injected by the caller), and the deterministic team-week detail sits one pull
   // away behind a native fold. The lead line is the agent's, so the team block omits
@@ -136,7 +136,7 @@ function captureReadRenderWeeklyCard(
         <span class="weekly-kicker lbl">The week</span>
         ${range ? `<span class="weekly-range">${deps.escapeHtml(range)}</span>` : ""}
       </div>
-      ${staleLine}
+      ${CairnCaptureReadDate.missingWeekHtml(ins, deps)}${staleLine}
       <p class="weekly-text">${text}</p>
       ${change ? `<div class="weekly-change well-accent-sm">
           <span class="weekly-change-lbl lbl">One change</span>
@@ -171,9 +171,9 @@ function captureReadRenderWeeklyAcked(
 ): void {
   const change = String(ins.next_step || "").trim();
   target.innerHTML = `<section class="weekly-acked settle-in">
-      <div class="weekly-acked-line">
+      ${CairnCaptureReadDate.missingWeekHtml(ins, deps)}<div class="weekly-acked-line">
         <span class="weekly-acked-mark" aria-hidden="true">✓</span>
-        <span class="weekly-acked-lbl">The week, read</span>
+        <span class="weekly-acked-lbl">The week, read${ins.week_start ? ` · ${deps.escapeHtml(deps.weekRangeLabel(ins.week_start))}` : ""}</span>
         <button class="linkbtn-quiet weekly-acked-more" data-weekly-expand type="button">see the full read</button>
       </div>
       ${change ? `<div class="weekly-acked-change well-accent-sm">

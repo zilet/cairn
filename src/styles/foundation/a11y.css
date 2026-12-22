@@ -16,14 +16,16 @@
    '‹ You' back link (.home-back, text-height) keep their calm visual size too. */
 .feel-dot,.iconbtn,.delbtn,.ex-skip,.togglebtn,.agent-detail-link,.logbtn,.rest-btn,
 .bpsheet-x,.outbox-review-close,.edset-del,
-.pillbtn,.home-back,.stone-detail-chip,.hdr-changes,.wt-mini,.tag-chip{position:relative}
+.pillbtn,.home-back,.stone-detail-chip,.hdr-changes,.wt-mini,.tag-chip,
+.brief-why-more,.brief-sync,.phone-coach-dismiss,.insight-act{position:relative}
 .feel-dot::before,.iconbtn::before,.delbtn::before,
 .ex-skip::before,.togglebtn::before,.agent-detail-link::before,.sheet-x::before,
 .logbtn::before,.rest-btn::before,
 .bpsheet-x::before,.outbox-review-close::before,.edset-del::before,
 .detail-x::before,.chat-jump::before,.qlmic::before,
 .pillbtn::before,.home-back::before,.stone-detail-chip::before,.hdr-changes::before,
-.wt-mini::before,.tag-chip::before{
+.wt-mini::before,.tag-chip::before,
+.brief-why-more::before,.brief-sync::before,.phone-coach-dismiss::before,.insight-act::before{
   content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
   min-width:44px;min-height:44px;width:100%;height:100%;
 }

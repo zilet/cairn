@@ -27,9 +27,10 @@
   };
 
   /** The hero's mono kicker: "Tomorrow · Planned", "Today · Still to do", "Yesterday · Done". */
-  function kicker(detail: Pick<DayDetail, "date" | "today" | "status">): string {
+  function kicker(detail: Pick<DayDetail, "date" | "today" | "status" | "cross">): string {
     const where = CairnFmt.relDay(detail.date, detail.today);
-    const word = STATUS_WORD[detail.status] || "";
+    // A cross-training day is not a rest day: the server names what it is.
+    const word = (detail.status === "rest" && detail.cross) || STATUS_WORD[detail.status] || "";
     if (detail.status === "today" && where === "Today") return "Today";
     return word ? `${where} · ${word}` : where;
   }
