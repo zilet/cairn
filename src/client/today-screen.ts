@@ -773,6 +773,10 @@ type OpenSessionOptions = {
   trainAnyway?: boolean;
   /** The exact authoritative candidate the athlete just reviewed on Today. */
   preview?: DailySessionPreview | null;
+  /** The plan day the tapped button stood under, where no preview was on screen to bind. */
+  shownDay?: number | null;
+  /** Repaint the tapped surface when that day has moved since it was drawn. */
+  onMoved?: () => unknown;
 };
 
 function dailySessionProvenanceLabel(
@@ -1115,6 +1119,14 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
         // Entry points without a visible preview (for example the Brief's direct
         // Start action) may fetch one immediately before prepare.
         adaptivePreview = await loadAdaptiveSessionPreview(targetDate, override, options.trainAnyway === true);
+        const shown = todayState.plan.find((day) => Number(day.day_number) === Number(options.shownDay)) as { id?: unknown } | undefined;
+        if (options.shownDay != null && shown?.id != null && adaptivePreview?.plan_day_id != null && Number(shown.id) !== Number(adaptivePreview.plan_day_id)) {
+          // Start opens the day on screen or shows the new one first, never a day unseen.
+          prepareSay(trigger, "Today’s session changed since this was drawn. Here it is now.");
+          CairnWriteInvalidation.invalidateWrite("day_moved");
+          await (options.onMoved ? options.onMoved() : renderToday({ soft: true }));
+          return false;
+        }
       } catch {
         // Preview is additive. If the read itself is offline, preserve the
         // existing durable local staging path and reconcile when connectivity returns.
@@ -1220,7 +1232,9 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
     // Repaint from server truth instead of patching individual text nodes. This
     // replaces every displayed field (including constraints) and, crucially,
     // re-wires Start with the fresh preview fingerprint so the next click cannot
-    // loop on the stale token captured by the old listener.
+    // loop on the stale token captured by the old listener. The strip and the pick may
+    // name the old day too, so their held answers go first.
+    CairnWriteInvalidation.invalidateWrite("day_moved");
     await renderToday({ soft: true });
     return false;
   }

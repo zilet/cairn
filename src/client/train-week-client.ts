@@ -306,7 +306,13 @@ function twkWire(root: HTMLElement): void {
       state.dayPicked = false;
       state.dayPickedOn = null;
       if (typeof openSession === "function") {
-        void openSession(localISO(), { source: "adaptive_plan", trigger: start, provenance: { entry: "train_week" } });
+        void openSession(localISO(), {
+          source: "adaptive_plan",
+          trigger: start,
+          provenance: { entry: "train_week" },
+          shownDay: twkRecord<TwkWeek>(peekCached(TWK_WEEK[1])?.data)?.strength_line?.day_number ?? null,
+          onMoved: () => renderTrainWeek(),
+        });
       }
       return;
     }

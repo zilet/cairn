@@ -5789,6 +5789,8 @@ declare global {
     CairnCaptureReadJobs: CaptureReadJobsApi;
     CairnCaptureReads: CaptureReadsRuntime;
 
+    /** The one plan day every part of Today names (today-one-day-client.ts). */
+    CairnTodayOneDay: { settle(): boolean };
     CairnTodayBriefCache: {
       read(date: string): TodayBriefControllerDayRead | null;
       persist(date: string, override: string, read: TodayBriefControllerDayRead | null | undefined): void;

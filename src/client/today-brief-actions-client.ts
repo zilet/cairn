@@ -102,7 +102,9 @@ type TodayBriefActionsDayRead = import("../contracts/client.js").ClientDayRead &
         provenance: { entry: action === "reveal-plan" ? "train_anyway" : "brief_start" },
         ...(folded
           ? { preview: (fold!.preview ?? null) as import("../contracts/client-api.js").ClientDailySessionPreview | null }
-          : {}),
+          : action === "start-session"
+            ? { shownDay: (deps.state as { day?: number | null }).day ?? null }
+            : {}),
       });
       return;
     }

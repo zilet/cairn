@@ -188,7 +188,13 @@ type TodayBriefControllerDeps = {
     } catch {}
   }
 
+  // The read is in: when the rest of the screen names another plan day, Today repaints whole.
   async function upgradeBriefInPlace(date: string, isToday: boolean, deps: TodayBriefControllerDeps): Promise<void> {
+    await upgradeBriefNode(date, isToday, deps);
+    (globalThis as { CairnTodayOneDay?: Window["CairnTodayOneDay"] }).CairnTodayOneDay?.settle();
+  }
+
+  async function upgradeBriefNode(date: string, isToday: boolean, deps: TodayBriefControllerDeps): Promise<void> {
     const inflight = deps.state._briefInflight;
     if (!inflight || inflight.date !== date) return;
     // What's painted right now: a `_cached` read reconciles SILENTLY (it's already
