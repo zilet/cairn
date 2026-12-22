@@ -134,7 +134,7 @@ function parsedNote(note: FoodNoteRow | null | undefined): FoodParsedNote | null
 
 function noteEntryInner(note: FoodNoteRow): string {
   const parsed = parsedNote(note);
-  const date = String(note.created_at || "").slice(0, 10);
+  const date = stampLocalDay(note.created_at);
   const text = note.raw || note.raw_output || "";
   let detail = "";
   if (parsed) {

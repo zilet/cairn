@@ -332,7 +332,7 @@ export function focusWithoutAbsentMovements(
 
 // `post_race_recovery` is the whole card, not only the legs: the days after a race
 // (race-recovery.ts) every lift goes lighter. It rides the same reader and wording path.
-export type LegTrim = "race_taper_legs" | "race_week_legs" | "key_run_eve" | "post_race_recovery";
+export type LegTrim = "race_taper_legs" | "race_week_legs" | "key_run_eve" | "cross_training_eve" | "post_race_recovery";
 
 const LEG_TRIM_PHRASES: Record<LegTrim, readonly string[]> = {
   race_taper_legs: ["Lighter on the legs — taper week.", "Taper week: the legs go lighter.", "Legs kept light for the taper."],
@@ -345,6 +345,11 @@ const LEG_TRIM_PHRASES: Record<LegTrim, readonly string[]> = {
     "Fewer leg sets — a key run is close.",
     "Leg sets trimmed so the key run gets fresh legs.",
     "A little lighter on the legs ahead of the key run.",
+  ],
+  cross_training_eve: [
+    "Fewer leg sets — tomorrow asks for the legs too.",
+    "Leg sets trimmed so tomorrow starts fresher.",
+    "A little lighter on the legs ahead of tomorrow.",
   ],
   post_race_recovery: [
     "Lighter — recovering from the race.",
@@ -359,6 +364,7 @@ const LEG_TRIM_NOTES: Record<LegTrim, readonly ((name: string) => string)[]> = {
   race_taper_legs: [(n) => `${n}, lighter — taper week.`, (n) => `${n} stays on, lighter for the taper.`],
   race_week_legs: [(n) => `${n}, heavy legs sit out — race week.`, (n) => `${n} without the heavy leg work — race week.`],
   key_run_eve: [(n) => `${n}, fewer leg sets — key run next.`, (n) => `${n}, a little lighter ahead of the key run.`],
+  cross_training_eve: [(n) => `${n}, fewer leg sets — big legs day next.`, (n) => `${n}, a little lighter ahead of tomorrow.`],
   post_race_recovery: [
     (n) => `${n}, lighter — recovering from the race.`,
     (n) => `${n} stays on, lighter after the race.`,
@@ -372,6 +378,7 @@ const LEG_TRIM_CLAUSES: Record<LegTrim, readonly string[]> = {
   race_taper_legs: ["lighter for the taper", "with lighter legs for the taper"],
   race_week_legs: ["without the heavy leg work for race week", "with the heavy legs sitting out for race week"],
   key_run_eve: ["with fewer leg sets ahead of the key run", "a little lighter ahead of the key run"],
+  cross_training_eve: ["with fewer leg sets ahead of tomorrow", "a little lighter ahead of tomorrow"],
   post_race_recovery: ["lighter while you recover from the race", "a little lighter after the race"],
 };
 
@@ -384,6 +391,7 @@ export function isLegTrim(value: unknown): value is LegTrim {
     value === "race_taper_legs" ||
     value === "race_week_legs" ||
     value === "key_run_eve" ||
+    value === "cross_training_eve" ||
     value === "post_race_recovery"
   );
 }

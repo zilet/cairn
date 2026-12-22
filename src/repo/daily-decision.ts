@@ -207,6 +207,9 @@ export const DAILY_DECISION_REASONS = [
   // lower ACCESSORY work is lighter. Never on a day the weekly lower guarantee holds
   // (stress-budget.ts).
   "key_run_eve",
+  // Tomorrow is a hard cross-training day (a long ride, a ski day) and the week could not
+  // move the leg day off its eve: the same small trim as the key run's (stress-budget.ts).
+  "cross_training_eve",
   // The race build's taper week: the legs keep their lifts at a lighter dose.
   "race_taper_legs",
   // Race week: the heavy leg work sits out; calves and core stay light.

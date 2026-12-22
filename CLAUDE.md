@@ -338,6 +338,10 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   strength session landed on in 3 of the last 6 weeks, labelled
   `source:"observed"` everywhere it is spoken; an explicitly EMPTIED stated schedule stays silent
   rather than reopening the log. Chat is the only setter UI — there is no settings form, by design.
+- **An all-easy week is sized from the usual run, never a split total** (`usualEasyRunKm`), and a length
+  they ask for is `endurance_schedule.easy_km`. A hard cross-training day in season has an eve like a key
+  run's (`hardCrossTrainingDays`, `crossTrainingAwarePlacement`), and a week order they asked for outranks
+  the ring's phase. Details: `docs/ARCHITECTURE.md` "A week planned around the person".
 - **The race build is a read OVER the run engine, never a second engine** — `raceBuild()`
   (`src/repo/race-build.ts`) walks `raceRamp()` Monday by Monday for the ladder, so a week's km is
   always the engine's own next step; its `kind` follows the engine's arrival count in CALENDAR

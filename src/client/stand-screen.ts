@@ -194,7 +194,7 @@ type StandStatus = "ok" | "watch" | "warn" | "mute";
     const prios = (syn?.priorities || []).slice(0, 3);
     // No synthesis yet → a quiet invite to read the whole picture.
     if (!headline && !prios.length) return readGenHtml();
-    const age = syn && typeof syn.generated_at === "string" ? ` · ${relAge(syn.generated_at)}` : "";
+    const age = syn && typeof syn.generated_at === "string" ? ` · ${relAge(stampLocalDay(syn.generated_at))}` : "";
     const zones = prios
       .map((p, i) => {
         const label = String(p.label || "");

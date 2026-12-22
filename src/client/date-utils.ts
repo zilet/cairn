@@ -6,6 +6,16 @@ function localISO(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+// The local calendar day of a stored stamp. A zoneless stamp is SQLite's UTC
+// (never pass a local wall-clock field such as measured_at); a bare day is kept.
+function stampLocalDay(value: unknown): string {
+  const text = String(value ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const iso = text.replace(" ", "T");
+  const at = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(at.getTime()) ? "" : localISO(at);
+}
+
 function relTime(iso: string): string {
   const t = Date.parse(iso);
   if (!t) return "";
@@ -40,6 +50,7 @@ function pickDayVariant<T>(variants: readonly T[], date?: string, key = ""): T {
 
 Object.assign(globalThis, {
   localISO,
+  stampLocalDay,
   relTime,
   pickDayVariant,
 });

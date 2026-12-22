@@ -286,9 +286,9 @@ function computeAccountablePlanChanges(): Map<string, AccountablePlanChange> {
         const fallbackAsOf = String(
           reasonProvenance?.as_of_date ??
             context?.proposal_as_of_date ??
-            row.proposal_created_at ??
+            localDayOfStamp(row.proposal_created_at) ??
             row.effective_date ??
-            row.created_at ??
+            localDayOfStamp(row.created_at) ??
             localDateISO()
         ).slice(0, 10);
         map.set(key, {
