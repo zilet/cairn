@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import { keepPlanAdaptationsOf } from "./repo/plan-adaptations.js";
-import { listsTodaysLifts, saysKeepIt } from "./chat-listed-swap.js";
+import { planChangeIsOver } from "./repo/plan-adaptations.js";
+import { endsOnKeepQuestion, listsTodaysLifts, saysKeepIt } from "./chat-listed-swap.js";
 import { reconcileStrengthGoalChangeReply, strengthGoalChange } from "./chatStrengthGoal.js";
 import {
   strengthGoalDropInContext,
@@ -102,7 +102,7 @@ import { asksIfDone, groundReply, LIFTING_FACT_REFUSED, replyClaimsFoodLogged, o
 import { completedRaceRows } from "./repo/race-results.js";
 import { datedWeek, datedWeekDay, type DatedWeek } from "./domain/training/dated-week.js";
 import { strengthPlanDayOn, thisWeekPlanDayMap } from "./repo/plan-selection.js";
-import { sameLiftName } from "./repo/exercise-canon.js";
+import { sameLiftAsAny, sameLiftName } from "./repo/exercise-canon.js";
 import { logMobilityCheck } from "./repo/mobility-checks.js";
 import { isoDow, WEEKDAY_NAMES } from "./repo/profile.js";
 import type { MemoryKind } from "./repo/memory.js";
@@ -132,7 +132,7 @@ import { deficitGuard, noFoodNumbers } from "./repo/food-care.js";
 import { allergiesWith, learnFoodCare, mayCarryCareFlag, raiseCareFlag } from "./repo/food-care-learn.js";
 import { withFoodCare } from "./repo/food-care-voice.js";
 import { statedProtein } from "./repo/food-care-words.js";
-import { applyProposalWithAutonomy, revertDecision, userSetNutritionTarget } from "./domain/brain/autonomy-service.js";
+import { applyProposalWithAutonomy, keepTodaysPlanChange, revertDecision, userSetNutritionTarget } from "./domain/brain/autonomy-service.js";
 import { clinicalPlanProvenance, type ClinicalPlanProvenance } from "./domain/brain/clinical-provenance.js";
 // The re-ask lookup that used to live here moved beside the hand-off it guards, in
 // src/domain/brain/structure-request.ts — both doors (chat and the Plan tab) have to
@@ -200,6 +200,7 @@ import {
   recordOrNull,
   STALE_OFFER_HELD,
   reconcileChatPlanReply,
+  withKeepQuestion,
   staleOfferReply,
   reconcileChatIntakeReply,
   reconcileChatRevertReply,
@@ -659,7 +660,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       log.info(`[chat] turn#${id} grounded: ${kinds.join(", ")}`);
     }
     const late = answerLateYes(turn, proposedReply, grounded.reply, applied);
-    const { reply, sent: foodCareSent } = withFoodCare(late.reply, turn.message);
+    const { reply, sent: foodCareSent } = withFoodCare(withKeepQuestion(late.reply, applied), turn.message);
     const failedAttempts = attempts.filter((a) => !a.ok);
     const meta: {
       applied: typeof applied;
@@ -1075,7 +1076,8 @@ function readCoachMessage(row: any): PriorCoachMessage {
           Number(recordOrNull(recordOrNull(entry)?.result)?.proposal_id) > 0
       ),
   };
-  for (const entry of applied) {
+  // Armed only while the server's question is the last one the message asks.
+  for (const entry of endsOnKeepQuestion(read.message ?? "") ? applied : []) {
     const result = recordOrNull(recordOrNull(entry)?.result);
     if (result?.asks_permanent === true && Number(result.proposal_id) > 0) read.asksPermanent = Number(result.proposal_id);
   }
@@ -1085,7 +1087,12 @@ function readCoachMessage(row: any): PriorCoachMessage {
   // What was offered is what the older message said, whatever short form restated it.
   const { restates: _, ...originalMeta } = recordOrNull(original.meta) ?? {};
   const older = readCoachMessage({ ...original, meta: originalMeta });
-  return { message: `${read.message}\n\n${older.message}`, drafted: read.drafted || older.drafted, restated: true };
+  return {
+    message: `${read.message}\n\n${older.message}`,
+    drafted: read.drafted || older.drafted,
+    restated: true,
+    ...(older.asksPermanent && endsOnKeepQuestion(read.message ?? "") ? { asksPermanent: older.asksPermanent } : {}),
+  };
 }
 
 function priorAssistantContext(excludeMessageId?: number | null): PriorCoachMessage {
@@ -1242,6 +1249,14 @@ function todaysLiftNames(): string[] {
   } catch {
     return [];
   }
+}
+
+/** Do these changes only say again the swap that proposal made? */
+function repeatsSwapOf(proposalId: number, changes: unknown): boolean {
+  const swapsIn = (rows: unknown) => (Array.isArray(rows) ? rows : []).map((row) => String((row as any)?.swap?.to ?? ""));
+  const made = sameLiftAsAny(swapsIn((repo.getProposal(proposalId) as any)?.parsed?.changes).filter(Boolean));
+  const said = swapsIn(changes);
+  return said.length > 0 && said.every((to) => !!to && made(to));
 }
 
 /** A plan change that landed and is over when today is. */
@@ -3849,6 +3864,8 @@ export interface StaleOffer {
   at: string;
   /** Their message is a yes and nothing else, so every action would be an answer to the old offer. */
   bare: boolean;
+  /** The today-only change the old message asked about keeping. */
+  asksPermanent?: number;
 }
 
 /**
@@ -3880,6 +3897,7 @@ export function chatStaleOffer(inputs: ChatActionGateInputs, gates: ChatActionGa
     if (!offered) return null;
     const asked = question ?? questions.at(-1) ?? null;
     return {
+      ...(prior.asksPermanent ? { asksPermanent: prior.asksPermanent } : {}),
       message_id: Number(recordOrNull(old.meta)?.restates) || Number(old.id),
       question: asked && asked.length <= 240 ? asked : null,
       said: clipProse(asked ?? prior.message, 300),
@@ -4022,9 +4040,13 @@ export function applyChatActions(
     planUpdateTargetsToday(message, explicitPlanEdit) ||
     (listedLiftEdit && !PLAN_NAMED_OTHER_DAY_RE.test(String(message ?? "")) && listsTodaysLifts(String(listed() ?? ""), todaysLiftNames));
   // "Want me to make it permanent?" is the server's question, so a yes is acted on here,
-  // whatever the model made of it. Its own plan_update beside the yes is the same thing twice.
-  const keeps = saysKeepIt(message) ? ((ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).asksPermanent ?? null) : null;
-  const keptChange = keeps != null && keepPlanAdaptationsOf(keeps) > 0;
+  // whatever the model made of it. One that came late is put to them again like any other
+  // offer, unless the change is over and there is nothing left to keep.
+  const keeps = saysKeepIt(message)
+    ? ((ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).asksPermanent ?? staleOffer?.asksPermanent ?? null)
+    : null;
+  const keep =
+    keeps == null || (staleOffer && !planChangeIsOver(keeps, localDateISO())) ? null : keepTodaysPlanChange(keeps);
   const inheritedClinical = inheritedClinicalLineage({
     turnId: ctx.turnId,
     userMessageId: ctx.userMessageId,
@@ -4052,13 +4074,23 @@ export function applyChatActions(
     const { result } = aboutEquipment;
     applied.push(result.ok ? { type: "set_equipment", result } : { type: "set_equipment", error: result.error });
   }
-  if (keptChange) {
+  if (keep === "over") {
+    applied.push({ type: "plan_update", result: { ok: false, keep_over: true, proposal_id: keeps } });
+  } else if (keep === "kept") {
     applied.push({ type: "plan_update", result: { ok: true, applied: true, persisted: true, committed: true, verified: true, kept: true, proposal_id: keeps } });
   }
   const dropGoal = strengthGoalChange("drop", gates.strengthGoalDrop);
   const restoreGoal = strengthGoalChange("restore", gates.strengthGoalRestore);
   for (const a of actions) {
     try {
+      // Their yes went to the server's question. The same swap beside it is that yes said twice;
+      // anything else on the plan is a change they have not said yes to.
+      if (keep && a.type === "plan_update") {
+        if (keep === "kept" && !repeatsSwapOf(Number(keeps), a.changes)) {
+          applied.push({ type: a.type, error: "your yes kept today's change. Say the other one again and I'll make it." });
+        }
+        continue;
+      }
       if (staleOffer && (staleOffer.bare || !chatActionGateOpen(a.type, gates))) {
         applied.push({ type: a.type, error: STALE_OFFER_HELD });
         continue;
@@ -4765,7 +4797,6 @@ export function applyChatActions(
           break;
         }
         case "plan_update":
-          if (keptChange) break;
           // Text-only food turns still cannot trigger plan edits. An attached
           // image action is allowed to reach autonomy only because the server
           // classifies that attachment as clinical and guarantees a review hold.

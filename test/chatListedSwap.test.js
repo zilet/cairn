@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db, localDaysAgo, repo } from "./_seed.js";
 import { applyChatActions, runQueuedChatTurn } from "../dist/chatTurns.js";
-import { CHANGE_KEPT_VARIANTS, PERMANENT_QUESTION_VARIANTS } from "../dist/chat-listed-swap.js";
-import { reconcileChatPlanReply } from "../dist/chat-reconcile.js";
-import { expirePlanAdaptations } from "../dist/domain/brain/autonomy-service.js";
+import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, PERMANENT_QUESTION_VARIANTS } from "../dist/chat-listed-swap.js";
+import { withKeepQuestion } from "../dist/chat-reconcile.js";
+import { expirePlanAdaptations, revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { activePlanAdaptations } from "../dist/repo/plan-adaptations.js";
 
 const TOMORROW = localDaysAgo(-1);
@@ -60,17 +60,19 @@ test("a list for another day, and their own 'from now on', are not today's", () 
   assert.equal(activePlanAdaptations(TOMORROW).length, 0);
 });
 
-test("the reply asks once whether to keep it, and never beside a question that already does", () => {
+test("the server's question comes last; only a question of the model's about keeping it goes", () => {
   seed();
-  const { applied, explicitPlanEdit } = say("swap the second one", `Here is today:\n${PLAIN_LIST}`);
-  const ask = (reply) => reconcileChatPlanReply(reply, "swap the second one", applied, [], explicitPlanEdit);
-  const said = ask("Upright rows are in for the raises.");
-  assert.equal(PERMANENT_QUESTION_VARIANTS.filter((line) => said.includes(line)).length, 1, said);
-  assert.ok(said.trimEnd().endsWith("?"));
-  const other = ask("Upright rows are in. Want an extra set too?");
-  assert.equal((other.match(/\?/g) ?? []).length, 1, other);
-  const own = ask("Upright rows are in for today. Want me to make that permanent?");
-  assert.equal(PERMANENT_QUESTION_VARIANTS.filter((line) => own.includes(line)).length, 0);
+  const { applied } = say("swap the second one", `Here is today:\n${PLAIN_LIST}`);
+  const ask = (reply) => withKeepQuestion(reply, applied);
+  const asked = (reply) => PERMANENT_QUESTION_VARIANTS.some((line) => reply.endsWith(line));
+  assert.ok(asked(ask("Upright rows are in for the raises.")));
+  const load = ask("Upright rows are in. Keep it at 15 lb?");
+  assert.ok(load.includes("Keep it at 15 lb?") && asked(load), load);
+  for (const own of ["Want me to make that permanent?", "Want to keep it?", "Should it stay in your plan from now on?"]) {
+    const said = ask(`Upright rows are in for today. ${own}`);
+    assert.ok(!said.includes(own) && asked(said), said);
+  }
+  assert.equal(withKeepQuestion("Keep it?", []), "Keep it?", "nothing changed for today, nothing asked");
 });
 
 const queued = (message) => {
@@ -81,12 +83,13 @@ const answerWith = (raw) => {
   const run = async () => ({ raw, stderr: "", parsed: null, code: 0, truncated: false });
   return { runAgent: run, runAgentStreaming: run };
 };
-async function swapThen(answer, raw) {
+async function swapThen(answer, raw, { said = "Upright rows are in.", between = () => {} } = {}) {
   seed();
   repo.addChatMessage("assistant", `Here is today:\n${PLAIN_LIST}`, "stub", { applied: [] });
   const first = queued("swap the second one");
-  await runQueuedChatTurn(first, answerWith(`===CAIRN_REPLY===\nUpright rows are in.\n===CAIRN_ACTIONS===\n${JSON.stringify({ actions: [swap()] })}`));
+  await runQueuedChatTurn(first, answerWith(`===CAIRN_REPLY===\n${said}\n===CAIRN_ACTIONS===\n${JSON.stringify({ actions: [swap()] })}`));
   assert.ok(lifts().includes("Upright Row"), "the swap landed");
+  between();
   const second = queued(answer);
   await runQueuedChatTurn(second, answerWith(raw));
   expirePlanAdaptations(TOMORROW);
@@ -114,5 +117,76 @@ test("anything short of a yes leaves it a change for today", async () => {
     await swapThen(answer, "===CAIRN_REPLY===\nSure.");
     assert.ok(lifts().includes("Lateral Raise"), answer);
     db.exec("DELETE FROM chat_messages; DELETE FROM chat_turns; DELETE FROM plan_adaptations;");
+  }
+});
+
+const reset = () => db.exec("DELETE FROM chat_messages; DELETE FROM chat_turns; DELETE FROM plan_adaptations;");
+const messages = () => repo.listChatMessages(10);
+
+test("a yes under 'keep it at 15 lb?' answers the server's question, which stood last", async () => {
+  const said = "Upright rows are in. Keep it at 15 lb?";
+  const reply = await swapThen("yes", "===CAIRN_REPLY===\nDone.", {
+    said,
+    between: () => {
+      const { content } = messages().at(-1);
+      assert.ok(content.includes("Keep it at 15 lb?"), content);
+      assert.ok(PERMANENT_QUESTION_VARIANTS.some((line) => content.endsWith(line)), content);
+    },
+  });
+  assert.ok(CHANGE_KEPT_VARIANTS.some((line) => reply.includes(line)), reply);
+  assert.ok(lifts().includes("Upright Row"));
+  reset();
+  // The model's question alone, however it reached them, arms nothing; nor does its answer.
+  await swapThen("yes", "===CAIRN_REPLY===\nFifteen it is.", {
+    said,
+    between: () => db.prepare("UPDATE chat_messages SET content = ? WHERE id = ?").run(said, messages().at(-1).id),
+  });
+  assert.ok(lifts().includes("Lateral Raise"), "the model's own question arms nothing");
+  reset();
+  await swapThen("keep it at 20 lb", "===CAIRN_REPLY===\nTwenty it is.", { said });
+  assert.ok(lifts().includes("Lateral Raise"), "a load is not a yes to keeping it");
+});
+
+test("a different plan change beside the yes is not made, and is said", async () => {
+  const other = { type: "plan_update", summary: "More", changes: [{ day_number: 1, exercise: "Overhead Press", sets: 5 }] };
+  const reply = await swapThen("yes", `===CAIRN_REPLY===\nDone.\n===CAIRN_ACTIONS===\n${JSON.stringify({ actions: [other] })}`);
+  assert.ok(lifts().includes("Upright Row"));
+  assert.equal(repo.getPlanDay(1).items.find((item) => item.exercise === "Overhead Press").sets, 3);
+  assert.match(reply, /not saved/, reply);
+});
+
+test("once kept, the ledger and its receipt stop saying the change ends", async () => {
+  let id = null;
+  await swapThen("yes", "===CAIRN_REPLY===\nDone.", {
+    between: () => {
+      const decision = repo.listBrainDecisions({ limit: 5 }).find((row) => row.action?.plan_adaptation);
+      id = decision.id;
+      assert.match(decision.summary, /returns/);
+    },
+  });
+  const kept = repo.getBrainDecision(id);
+  assert.match(kept.summary, /Upright Row in for Lateral Raise: kept in your plan/);
+  assert.doesNotMatch(JSON.stringify([kept.summary, kept.rationale, kept.action]), /until|returns|goes back/);
+  assert.equal(kept.status, "applied");
+  assert.equal(revertDecision(id).ok, true, "its Undo still puts the old lift back");
+  assert.ok(lifts().includes("Lateral Raise") && !lifts().includes("Upright Row"));
+});
+
+test("a yes the morning after keeps nothing, and the reply does not claim it", async () => {
+  const lasting = JSON.stringify({ actions: [swap("Upright Row", { lasting: true })] });
+  const yesterday = localDaysAgo(1);
+  for (const late of [false, true]) {
+    for (const restored of [true, false]) {
+      const reply = await swapThen("yes", `===CAIRN_REPLY===\nDone, I've made it permanent.\n===CAIRN_ACTIONS===\n${lasting}`, {
+        between: () => {
+          if (restored) assert.equal(expirePlanAdaptations(TOMORROW).restored.length, 1);
+          db.prepare("UPDATE plan_adaptations SET until_date = ?").run(yesterday);
+          if (late) db.exec("UPDATE chat_messages SET created_at = datetime(created_at, '-20 hours')");
+        },
+      });
+      assert.ok(CHANGE_OVER_VARIANTS.includes(reply), reply);
+      assert.ok(lifts().includes("Lateral Raise") && !lifts().includes("Upright Row"), `late ${late}, restored ${restored}`);
+      reset();
+    }
   }
 });

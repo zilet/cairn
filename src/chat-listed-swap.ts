@@ -13,6 +13,11 @@ export const CHANGE_KEPT_VARIANTS = [
   "It's in your plan for good now, until you change it.",
 ] as const;
 
+export const CHANGE_OVER_VARIANTS = [
+  "That change ended with the day, so your regular plan is back. Ask for it again if you want it to stay.",
+  "Your regular plan is back: that change was for the one day. Ask for it again and say it should stay.",
+] as const;
+
 const DOSE_LINE_RE = /\b\d{1,2}\s*(?:[x×*]\s*\d{1,3}|sets?\b)/i;
 const TODAY_RE = /\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b/i;
 const OTHER_DAY_RE = /\b(?:tomorrow|yesterday|next\s+\w+|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i;
@@ -39,13 +44,34 @@ export function listsTodaysLifts(list: string, todaysLifts: () => readonly strin
   return listed.filter(todays).length * 2 > listed.length;
 }
 
-/** Does the reply already ask whether to keep the change? */
-export function asksToKeep(reply: string): boolean {
-  return /\b(?:permanent(?:ly)?|for\s+good|from\s+now\s+on|every\s+(?:time|week)|keep\s+(?:it|that|this))\b[^.!?]*\?/i.test(reply);
+// "Keep it at 15 lb?" is about the load: only words that reach past today ask what the server asks.
+const ASKS_TO_KEEP_RE =
+  /\b(?:permanent(?:ly)?|for\s+good|from\s+(?:now|here)\s+on|going\s+forward|every\s+(?:time|week)|next\s+(?:time|week)|in\s+(?:your|the)\s+(?:regular\s+)?plan)\b|\bkeep\s+(?:it|that|this)(?:\s+that\s+way)?\s*\?/i;
+
+/** The reply without a question of the model's own about keeping the change; its other questions stay. */
+export function withoutKeepQuestions(reply: string): string {
+  return reply
+    .split("\n")
+    .map((line) => {
+      const said = line.split(/(?<=[.!?])\s+/);
+      const kept = said.filter((sentence) => !(/\?\W*$/.test(sentence) && ASKS_TO_KEEP_RE.test(sentence)));
+      return kept.length === said.length ? line : kept.join(" ");
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+const KEEP_QUESTION = "Want me to make it permanent?";
+
+/** Is the server's question the last one this message asks? Only then does a bare yes answer it. */
+export function endsOnKeepQuestion(message: string): boolean {
+  const at = message.lastIndexOf(KEEP_QUESTION);
+  return at >= 0 && !message.slice(at + KEEP_QUESTION.length).includes("?");
 }
 
 const YES_RE = /^(?:yes|yep|yeah|yup|sure)(?:[\s,]+(?:please|thanks|thank\s+you|do\s+it|do\s+that|go\s+ahead))*$/;
-const KEEP_RE = /\b(?:make\s+(?:it|that|this)\s+(?:permanent|stick)|keep\s+(?:it|that|this)|permanently|for\s+good|from\s+now\s+on)\b|^(?:please\s+)?(?:do\s+it|go\s+ahead)$/;
+const KEEP_RE = /\b(?:make\s+(?:it|that|this)\s+(?:permanent|stick)|permanently|for\s+good|from\s+now\s+on)\b|\bkeep\s+(?:it|that|this)(?:\s+(?:that\s+way|in\s+(?:my|the)\s+plan|please))*$|^(?:please\s+)?(?:do\s+it|go\s+ahead)$/;
 const NOT_KEEP_RE = /\b(?:no|not|don't|never|only|just|today|maybe|later|but|wait)\b|\?/;
 
 /** Their answer to PERMANENT_QUESTION_VARIANTS, when it is a yes. */

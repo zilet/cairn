@@ -4374,9 +4374,12 @@ is a `plan` claim held to a landed plan change. `read_today_session` is the coac
 An UNDATED `plan_update` the athlete scoped to today now ends today (`until`), like a dated one.
 A place in the coach's list ("swap the third one") is scoped to today the same way when the list is today's
 (`listsTodaysLifts`, `src/chat-listed-swap.ts`: what heads it, else what today holds), unless their own words
-make it last. It lands as their request and the reply asks one question, whether to make it permanent. A plain
-yes is acted on by the server (`saysKeepIt` → `keepPlanAdaptationsOf`): the restore is called off, whatever
-the model did with the yes.
+make it last. It lands as their request and the server asks, as the reply's last question, whether to make it
+permanent (`withKeepQuestion`; a question of the model's about keeping it goes, its others stay). A plain yes
+is acted on by the server only while that question is the last one the message asks (`endsOnKeepQuestion`):
+`keepTodaysPlanChange` calls the restore off and rewrites the decision, so the ledger no longer says the change
+ends. A different plan change beside that yes is not made and is said; a yes after the day is over keeps
+nothing and says so.
 "Only for today" over a plan change that stays (no row has `until`, or it is queued for a later day) is
 corrected by `groundReply` (`planChangeStays`); a change that does end today leaves the sentence alone.
 
