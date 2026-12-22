@@ -32,6 +32,7 @@ import { availableEquipment } from "./equipment.js";
 import { nextPrescription, recentAutoregulation, type Prescription } from "./progression.js";
 import { painAreaLoadsExercise } from "./pain-relevance.js";
 import { getProgramState, type LiftState, type ProgramState } from "./program-state.js";
+import { copyRows, requestMemo } from "./request-memo.js";
 import { localDateISO } from "./shared.js";
 import { strengthObjectiveCarry, type StrengthObjectiveCarry } from "./strength-objective-carry.js";
 import {
@@ -289,6 +290,11 @@ function objectiveExerciseName(raw: unknown): {
 // Exact normalized-exercise history. This intentionally does NOT use movementKey:
 // "Incline DB Press" cannot contribute to "Incline Barbell Bench Press" here.
 export function strengthObjectiveHistory(exercise: string): StrengthExposure[] {
+  if (typeof exercise !== "string") return strengthObjectiveHistoryRead(exercise);
+  return requestMemo(`strength_objective_history:${exercise}`, () => strengthObjectiveHistoryRead(exercise), copyRows);
+}
+
+function strengthObjectiveHistoryRead(exercise: string): StrengthExposure[] {
   const key = normalizedExerciseKey(exercise);
   if (!key) return [];
   const resolvedId = resolveExerciseName(exercise).exercise_id;

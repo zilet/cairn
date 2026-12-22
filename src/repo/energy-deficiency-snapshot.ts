@@ -10,12 +10,13 @@
 //
 // Cheap when nothing is happening: with no affirmed deficit running, the state
 // assembly short-circuits before any arm is evaluated.
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
 import { localDateISO } from "./shared.js";
 import { foodBackstopSignature, registerTrainingCacheClear, trainingBackstopSignature } from "./training-cache.js";
 import { type EnergyDeficiencyArmKey, type EnergyDeficiencyRead, energyDeficiencyRead } from "./energy-deficiency.js";
 
-let currentReadCache: { key: string; value: EnergyDeficiencyRead } | null = null;
+let currentReadCache: KeptRead<EnergyDeficiencyRead> | null = null;
 registerTrainingCacheClear(() => {
   currentReadCache = null;
 });
@@ -40,11 +41,13 @@ function nutritionTargetSignature(): string {
 
 export function currentEnergyDeficiencyRead(today = localDateISO()): EnergyDeficiencyRead {
   const d = String(today || localDateISO());
-  const key = `${d}|${trainingBackstopSignature()}|${foodBackstopSignature()}|${nutritionTargetSignature()}`;
-  if (currentReadCache?.key === key) return structuredClone(currentReadCache.value);
-  const value = energyDeficiencyRead(d);
-  currentReadCache = { key, value: structuredClone(value) };
-  return value;
+  currentReadCache = keptRead(
+    currentReadCache,
+    d,
+    () => `${trainingBackstopSignature()}|${foodBackstopSignature()}|${nutritionTargetSignature()}`,
+    () => energyDeficiencyRead(d)
+  );
+  return structuredClone(currentReadCache.value);
 }
 
 /**

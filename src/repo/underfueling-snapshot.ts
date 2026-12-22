@@ -2,14 +2,13 @@
 // dependencies are computed once for standalone callers; callers that already
 // own a coherent coach snapshot pass them explicitly. `undefined` authorizes a
 // compute, while `null` is a terminal "attempted but unavailable" sentinel.
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { getProgramState } from "./program-state.js";
 import { computeGoalCheck } from "./profile.js";
 import { localDateISO } from "./shared.js";
 import {
-  currentFoodDataVersion,
-  currentTrainingDataVersion,
   foodBackstopSignature,
   registerTrainingCacheClear,
   trainingBackstopSignature,
@@ -25,7 +24,7 @@ export interface UnderfuelingSnapshotOptions {
   wholePerson?: any | null;
 }
 
-let currentReadCache: { key: string; value: UnderfuelingRead } | null = null;
+let currentReadCache: KeptRead<UnderfuelingRead> | null = null;
 registerTrainingCacheClear(() => {
   currentReadCache = null;
 });
@@ -74,7 +73,7 @@ export function currentUnderfuelingRead(
   // the day's fuel read ~20 times, each three backstop queries and a structuredClone.
   if (!hasExplicitSnapshot(opts))
     return requestMemo(
-      `current_underfueling:${d}:${localDateISO()}:${currentTrainingDataVersion()}:${currentFoodDataVersion()}`,
+      `current_underfueling:${d}`,
       () => currentUnderfuelingReadCached(d, opts),
       copyDeep
     );
@@ -82,12 +81,17 @@ export function currentUnderfuelingRead(
 }
 
 function currentUnderfuelingReadCached(d: string, opts: UnderfuelingSnapshotOptions): UnderfuelingRead {
-  const cacheable = !hasExplicitSnapshot(opts);
-  const key = cacheable
-    ? `${d}|${trainingBackstopSignature()}|${foodBackstopSignature()}|${underfuelingBackstopSignature()}`
-    : null;
-  if (key && currentReadCache?.key === key) return structuredClone(currentReadCache.value);
+  if (hasExplicitSnapshot(opts)) return hydratedUnderfuelingRead(d, opts);
+  currentReadCache = keptRead(
+    currentReadCache,
+    d,
+    () => `${trainingBackstopSignature()}|${foodBackstopSignature()}|${underfuelingBackstopSignature()}`,
+    () => hydratedUnderfuelingRead(d, opts)
+  );
+  return structuredClone(currentReadCache.value);
+}
 
+function hydratedUnderfuelingRead(d: string, opts: UnderfuelingSnapshotOptions): UnderfuelingRead {
   const expenditure = opts.expenditure === undefined
     ? attempted(() => estimateExpenditure(21))
     : opts.expenditure;
@@ -100,13 +104,11 @@ function currentUnderfuelingReadCached(d: string, opts: UnderfuelingSnapshotOpti
   const goal = opts.goal === undefined
     ? attempted(() => computeGoalCheck(undefined, { expenditure }))
     : opts.goal;
-  const value = underfuelingRead(d, {
+  return underfuelingRead(d, {
     windowDays: 14,
     expenditure,
     goal,
     programState,
     wholePerson,
   });
-  if (key) currentReadCache = { key, value: structuredClone(value) };
-  return value;
 }

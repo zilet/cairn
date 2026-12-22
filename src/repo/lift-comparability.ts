@@ -16,6 +16,7 @@
 // program-state.ts re-exports `comparableLiftDates`, so every existing caller
 // and test keeps importing it from where it has always been.
 // ============================================================================
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
 import { progressionLineageIds } from "./exercise-canon.js";
 import { recoverySessionDose } from "./training-read.js";
@@ -33,25 +34,19 @@ import { currentTrainingDataVersion, registerTrainingCacheClear } from "./traini
 // friends) fold that counter into their key for exactly this reason. The
 // registered clear stays for the test isolate, which wipes tables out of band and
 // resets the counter to zero, so a version match alone cannot be trusted there.
-let trajectorySessionEligibility = new Map<number, boolean>();
-let eligibilityVersion = currentTrainingDataVersion();
-registerTrainingCacheClear(() => {
-  trajectorySessionEligibility = new Map();
-  eligibilityVersion = currentTrainingDataVersion();
-});
+const trajectorySessionEligibility = new Map<number, KeptRead<boolean>>();
+registerTrainingCacheClear(() => trajectorySessionEligibility.clear());
 
 export function sessionCountsTowardLiftTrajectory(sessionId: number): boolean {
-  const version = currentTrainingDataVersion();
-  if (version !== eligibilityVersion) {
-    trajectorySessionEligibility = new Map();
-    eligibilityVersion = version;
-  }
   const id = Number(sessionId);
-  const cached = trajectorySessionEligibility.get(id);
-  if (cached != null) return cached;
-  const eligible = recoverySessionDose(id).classification !== "compliant";
-  trajectorySessionEligibility.set(id, eligible);
-  return eligible;
+  const slot = keptRead(
+    trajectorySessionEligibility.get(id),
+    "",
+    () => String(currentTrainingDataVersion()),
+    () => recoverySessionDose(id).classification !== "compliant"
+  );
+  trajectorySessionEligibility.set(id, slot);
+  return slot.value;
 }
 
 // `through` is the day being read. liftStates() already scopes which lifts EXIST

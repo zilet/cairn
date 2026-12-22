@@ -31,6 +31,7 @@
 // every registered memo — a fresh-floor test never sees a prior test's training reads.
 
 import { db } from "../db.js";
+import { noteMemoryRead, noteMemoryWrite } from "../readTracking.js";
 
 let trainingDataVersion = 0;
 let foodDataVersion = 0;
@@ -42,17 +43,21 @@ const cacheClears: Array<() => void> = [];
 
 export function bumpTrainingDataVersion(): void {
   trainingDataVersion++;
+  noteMemoryWrite("memory:training");
 }
 
 export function currentTrainingDataVersion(): number {
+  noteMemoryRead("memory:training");
   return trainingDataVersion;
 }
 
 export function bumpFoodDataVersion(): void {
   foodDataVersion++;
+  noteMemoryWrite("memory:food");
 }
 
 export function currentFoodDataVersion(): number {
+  noteMemoryRead("memory:food");
   return foodDataVersion;
 }
 
@@ -256,6 +261,8 @@ export function resetTrainingDataCache(): void {
   trainingDataVersion = 0;
   foodDataVersion = 0;
   coachContextVersion = 0;
+  noteMemoryWrite("memory:training");
+  noteMemoryWrite("memory:food");
   for (const clear of cacheClears) clear();
 }
 

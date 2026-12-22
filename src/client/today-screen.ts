@@ -137,16 +137,11 @@ async function refreshTodayBrief(): Promise<void> { await todayRuntimeRefreshBri
 const todayRailDeps = () => todayDeps().rail();
 
 // ---- warm instant-paint for the Today plan surface (mirrors Stand/Train) ------
-// The fetch chain behind the plan surface is several network round trips deep
-// (session prep + brief, see the Promise.all above), so a bare re-entry — a cold
-// app load, or switching back from another tab — otherwise shows nothing useful
-// for that whole duration: switchTab's paintTabSkeleton() actually skips its own
-// skeleton once "plan" is SWR-warm, which leaves the PREVIOUS tab's stale markup
-// on screen rather than anything Today-shaped. Cache the exact wrapped HTML this
-// function last wrote, keyed by date, and repaint it immediately, before any
-// fetch; the normal fetch-then-write flow below still always runs afterward and
-// settles on the true content, so this is purely an earlier, best-effort paint —
-// never a substitute for it.
+// Several round trips stand behind the plan surface, so a bare entry showed nothing
+// useful (or the previous tab) for that long. The exact HTML last written for a date
+// is repainted before any fetch; the normal fetch-then-write below always follows and
+// settles on the true content. today-instant-paint-client.ts owns what survives a
+// closed app and what a save lays on top.
 const TODAY_PLAN_SNAP_KEY = "cairn.today.plan.v2";
 const todaySlotHold = (): TodaySlotHoldApi | undefined =>
   (globalThis as unknown as { CairnTodaySlotHold?: TodaySlotHoldApi }).CairnTodaySlotHold;
@@ -199,10 +194,11 @@ async function renderToday(opts: any = {}) {
     if (typeof skeleton === "function") todayView.innerHTML = skeleton();
   }
   if (!opts?.soft && !showingFreshToday && todayState.tab === "today") {
-    const snap = todayLoadSurfaceSnapshot(enteredDate);
+    const snap = todayLoadSurfaceSnapshot(enteredDate) ?? CairnTodayInstantPaint.loadFrame(enteredDate);
     if (snap) {
       todayView.innerHTML = snap;
       paintedSnapshot = true;
+      CairnTodayInstantPaint.raise(todayView, todayState, briefHtml);
     }
   }
 
@@ -564,6 +560,8 @@ async function renderToday(opts: any = {}) {
   // hydrated surface replaces it once phase two has settled (saveHydratedSnapshot).
   todayPaintedRealFor = enteredDate;
   todaySaveSurfaceSnapshot(enteredDate, todayWrappedHtml);
+  const paintedOptions = { showPlan, showDone, isToday, nothingToStart };
+  CairnTodayInstantPaint.painted(todayWrappedHtml, { date: enteredDate, read, options: paintedOptions, session: todayState.briefSession, open, name: folded?.name ?? "", items: strengthItems, logged: loggedByEx });
 
   // The lead entry: one tap opens the isolated Session destination.
   (todayView.querySelector("#sessLaunch") as HTMLElement | null)?.addEventListener("click", (event: Event) => {
@@ -632,6 +630,7 @@ async function renderToday(opts: any = {}) {
   CairnTodaySessionSetActions.restoreExDrafts(todayView, todayDrafts);
 
   todayDataLoader.scheduleSoftRepaint(todayData, todayDeps().dataRefresh());
+  CairnTodayInstantPaint.settle(todayView);
 
   // ---- PHASE 2: hydrate the conductor thread + agenda rail as they resolve ----
   // Everything above painted without waiting on these two network reads. Fold them in

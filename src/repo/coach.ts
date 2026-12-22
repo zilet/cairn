@@ -98,7 +98,7 @@ import { recordSymptomReport } from "./symptom-reports.js";
 import { symptomAreaKey } from "./symptom-area.js";
 import { symptomTextMentionsBody } from "../symptomCapture.js";
 import { listTrainingSymptoms } from "./training-symptoms.js";
-import { addDaysISO, localDateISO, nowContext } from "./shared.js";
+import { addDaysISO, localDateDaysAgo, localDateISO, nowContext } from "./shared.js";
 import {
   bumpTrainingDataVersion,
   coachContextBackstopSignature,
@@ -2330,7 +2330,7 @@ export function recordDailyMetrics(source: string, date: string, metrics: DailyM
 export function getDailyMetrics(source?: string | null, days = 30) {
   const windowDays = recoveryWindowDays(days, 30);
   const today = localDateISO();
-  const since = localDateISO(new Date(Date.now() - Math.max(0, windowDays - 1) * 864e5));
+  const since = localDateDaysAgo(Math.max(0, windowDays - 1));
   const src = source == null ? null : dailyMetricSource(source);
   const rows = src
     ? (db

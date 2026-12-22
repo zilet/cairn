@@ -23,12 +23,14 @@
 // ============================================================================
 import { type SetQualityLifts, setQualityLiftsFromLadder } from "./composition-set-quality.js";
 import { finishedPlateauLadder } from "./program-state.js";
-import { requestMemo } from "./request-memo.js";
+import { registerMemoGuard, requestMemo } from "./request-memo.js";
 import { localDateISO } from "./shared.js";
 import { currentTrainingDataVersion } from "./training-cache.js";
 import { unitLadderInFlight } from "./unit-plateau.js";
 
 let reading = 0;
+let readingReads = 0;
+registerMemoGuard(() => ({ active: reading > 0, reads: readingReads }));
 
 /** The plan lifts whose movement's next lever is effort, for a train read on `date`; null otherwise or on any failure. */
 export function todaySetQualityLifts(
@@ -37,12 +39,13 @@ export function todaySetQualityLifts(
 ): SetQualityLifts | null {
   if (envelope?.kind !== "train") return null;
   const d = typeof date === "string" && /^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : null;
+  readingReads++;
   if (!d || reading > 0) return null;
   reading++;
   try {
     if (unitLadderInFlight()) return null;
     const lifts = requestMemo(
-      `today_set_quality:${d}:${localDateISO()}:${currentTrainingDataVersion()}`,
+      `today_set_quality:${d}`,
       () => [...setQualityLiftsFromLadder(finishedPlateauLadder(d))],
       (keys) => [...keys]
     );

@@ -250,7 +250,7 @@ function trainedGroups(sets: Array<{ exercise_id?: unknown }>): Set<MuscleGroup>
 // session trained reads at least "loaded"; "saturated" is the shared gate's own answer as
 // of that day (strengthLegLoad for the legs — the lifting alone; acuteGates for the rest).
 function strengthOn(date: string): WeekLoadStrength | null {
-  const session = getSessionByDate(date) as { id: number; title?: string; sets?: any[] } | null;
+  const session = getSessionByDate(date, { reactions: false }) as { id: number; title?: string; sets?: any[] } | null;
   if (!session || !Array.isArray(session.sets) || !session.sets.length) return null;
   const groups = trainedGroups(session.sets);
   const prime = new Set<MuscleGroup>(RUN_PRIME_GROUPS);

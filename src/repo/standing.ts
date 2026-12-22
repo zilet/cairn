@@ -1,3 +1,4 @@
+import { clockNow } from "./shared.js";
 import { getRecoverySummary } from "./coach.js";
 import { parseDexaRegional } from "./dexa-canon.js";
 import { distanceValue } from "./display-words.js";
@@ -529,7 +530,7 @@ export function standingMomentum(
   // The canonical current bodyweight (manual + the watch's scale), the one every read uses.
   const currentWeight = currentWeightLb(profile, weights);
   const stats = (opts.weeklyStats ?? (() => { try { return getWeeklyStats(); } catch { return null; } })()) as any;
-  const comp = opts.bodyComp ?? bodyCompositionRead(markers, currentWeight, new Date().toISOString(), profile);
+  const comp = opts.bodyComp ?? bodyCompositionRead(markers, currentWeight, new Date(clockNow()).toISOString(), profile);
   const bp = opts.bp ?? bpRead((() => { try { return bloodPressureHistory(); } catch { return []; } })());
 
   const chips: { kind: string; text: string; dir: string }[] = [];
@@ -614,7 +615,7 @@ export interface BodyFatReading extends HealthReading {
  * notes; its own projection is one input to the estimate, not the answer.
  */
 export function bodyFatReading(markers: any[], profile: any, _rec: any, opts: { weightLb?: number | null; nowISO?: string; weights?: any[] } = {}): BodyFatReading | null {
-  const nowISO = opts.nowISO ?? new Date().toISOString();
+  const nowISO = opts.nowISO ?? new Date(clockNow()).toISOString();
   const weight = opts.weightLb !== undefined ? opts.weightLb : currentWeightLb(profile, opts.weights);
   const comp = bodyCompositionRead(markers, weight ?? null, nowISO, profile);
   const est = (() => { try { return bodyFatEstimate(profile); } catch { return null; } })();
@@ -674,7 +675,7 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
   const bpInterp = bpRead(bpRows);
   const bpLevel = bpInterp.home ?? bpInterp.clinic_series ?? bpInterp.latest;
   const distUnit = athleteUnits().distance;
-  const nowISO = new Date().toISOString();
+  const nowISO = new Date(clockNow()).toISOString();
   const stats = (() => { try { return getWeeklyStats(); } catch { return null; } })() as any;
   const weights = (() => { try { return listWeight(60); } catch { return []; } })();
   const currentWeight = currentWeightLb(profile, weights);
@@ -857,7 +858,7 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
   ];
 
   return {
-    generated_at: new Date().toISOString(),
+    generated_at: new Date(clockNow()).toISOString(),
     subject: { age, sex, reference_age: referenceAge, reference_age_band: `${referenceAge}s` },
     headline,
     // The hero leads with DIRECTION in plain language. biological_age is a REAL
