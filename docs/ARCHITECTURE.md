@@ -4414,13 +4414,18 @@ is a `plan` claim held to a landed plan change. `read_today_session` is the coac
 An UNDATED `plan_update` the athlete scoped to today now ends today (`until`), like a dated one.
 A place in the coach's list ("swap the third one") is scoped to today the same way when the list is today's
 (`listsTodaysLifts`, `src/chat-listed-swap.ts`: what heads it, else what today holds), unless their own words
-make it last. It lands as their request and the server asks, as the reply's last question, whether to make it
-permanent (`withKeepQuestion`; a question of the model's about keeping it goes, its others stay). A plain yes
-is acted on by the server only while that question is the last one the message asks (`endsOnKeepQuestion`):
-`keepTodaysPlanChange` calls the restore off and rewrites the decision, so the ledger no longer says the change
-ends. A different plan change of the model's beside a bare yes is not made and is said; what they ask for in the same
-message ("make it permanent and move Friday's lifts", `keepAnswer().more`) goes through the ordinary gates and
-lands beside the keep. A yes after the day is over keeps nothing and says so.
+make it last. Whoever ended their swap today, the server or the model's own date, the server asks as the
+reply's last question whether to make it permanent (`withKeepQuestion`), unless the one day was their own word;
+a question of the model's about keeping it goes, its others stay. Two answers keep it, both acted on by the
+server (`keepAnswer`): a plain yes, only while that question is the last one the message asks
+(`endsOnKeepQuestion`), and words that name the act ("make it permanent", "from now on") right after the swap,
+asked or not; "keep that swap" names it from further off. `keepTodaysPlanChange` keeps the swap made last (the
+rest of its proposal still ends), names it, and rewrites the decision so the ledger no longer says it ends. The
+model's own change to that slot is settled by the keep (`changesBesideKept`). Any other plan change of the
+model's beside a bare yes is not made and is said; what they ask for in the same message goes through the
+ordinary gates and lands beside the keep. A yes after the day is over keeps nothing and says so.
+A sentence that says a NAMED lift was changed is held to that lift (`liftsByOutcome`, `src/chatGrounding.ts`):
+refused, it goes, whatever else landed; in for the day only, it cannot say "your regular".
 "Only for today" over a plan change that stays (no row has `until`, or it is queued for a later day) is
 corrected by `groundReply` (`planChangeStays`); a change that does end today leaves the sentence alone.
 

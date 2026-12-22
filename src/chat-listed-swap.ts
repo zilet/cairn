@@ -8,17 +8,18 @@ export const PERMANENT_QUESTION_VARIANTS = [
   "It's in for today only. Want me to make it permanent?",
 ] as const;
 
-export const CHANGE_KEPT_VARIANTS = [
-  "That change now stays in your plan.",
-  "It's in your plan for good now, until you change it.",
-] as const;
+export const CHANGE_KEPT_VARIANTS: ReadonlyArray<(what: string) => string> = [
+  (what) => `Kept: ${what}, in your plan from now on.`,
+  (what) => `It stays in your plan until you change it: ${what}.`,
+];
 
 export const CHANGE_OVER_VARIANTS = [
   "That change ended with the day, so your regular plan is back. Ask for it again if you want it to stay.",
   "Your regular plan is back: that change was for the one day. Ask for it again and say it should stay.",
 ] as const;
 
-const DOSE_LINE_RE = /\b\d{1,2}\s*(?:[x×*]\s*\d{1,3}|sets?\b)/i;
+/** A line that prescribes a lift: "3x10", "3 sets", "6 reps with 40 lb", "12 easy reps". */
+const DOSE_LINE_RE = /\b\d{1,2}\s*(?:[x×*]\s*\d{1,3}|sets?\b)|\b\d{1,3}\s+(?:[a-z]+\s+)?reps?\b/i;
 const TODAY_RE = /\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b/i;
 const OTHER_DAY_RE = /\b(?:tomorrow|yesterday|next\s+\w+|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i;
 
@@ -79,13 +80,35 @@ export function endsOnKeepQuestion(message: string): boolean {
   return at >= 0 && !message.slice(at + KEEP_QUESTION.length).includes("?");
 }
 
+const SWAP_ASK_RE =
+  /\b(?:swap|replace|switch|trade|change)\b[^.!?]*\b(?:for|with|to|out)\b|\binstead\s+of\b|\b(?:something|anything)\s+(?:else|different)\b|\bother\s+than\b|\bdifferent\s+(?:lift|exercise|movement|one)\b/i;
+const ONE_DAY_RE = /\b(?:today(?:['’]s)?|tonight|this\s+(?:morning|afternoon|evening|once|time)|just\s+once|(?:for|right)\s+now)\b/i;
+
+/** Do their words ask for one lift in place of another? */
+export const asksForSwap = (message: string | null | undefined): boolean => SWAP_ASK_RE.test(String(message ?? ""));
+/** Did they say themselves that it is for the one day? Then nobody asks whether to keep it. */
+export const saysOneDay = (message: string | null | undefined): boolean => ONE_DAY_RE.test(String(message ?? ""));
+
 const YES = String.raw`(?:yes|yep|yeah|yup|sure|ok(?:ay)?\s+yes)`;
-const KEEP = String.raw`(?:make\s+(?:it|that|this|the\s+(?:swap|change))\s+(?:permanent|stick)|keep\s+(?:it|that|this|the\s+(?:swap|change))|permanently|for\s+good|from\s+now\s+on)`;
+const KEEP = String.raw`(?:make\s+(?:it|that|this|(?:the|that|this)\s+(?:swap|change))\s+(?:permanent|stick)|keep\s+(?:it|that|this|(?:the|that|this)\s+(?:swap|change))|permanently|for\s+good|from\s+now\s+on)`;
 const KIND = String.raw`(?:please|thanks|thank\s+you)`;
 const AFTER = String.raw`(?:${KIND}|permanently|for\s+good|from\s+now\s+on|that\s+way|in\s+(?:my|the)\s+plan)`;
-const ASKING_FOR = String.raw`(?:please|ok(?:ay)?|let'?s|(?:can|could)\s+you|you\s+can|i(?:'d|\s+would)\s+like\s+to|i\s+want\s+(?:you\s+)?to)`;
+const ASKING_FOR = String.raw`(?:please|actually|and|also|ok(?:ay)?|let'?s|(?:can|could)\s+you|you\s+can|i(?:'d|\s+would)\s+like\s+to|i\s+want\s+(?:you\s+)?to)`;
 const YES_RE = new RegExp(String.raw`^${YES}(?:[\s,]+(?:${KIND}|do\s+(?:it|that)|go\s+ahead))*$`);
 const KEEP_RE = new RegExp(String.raw`^(?:${YES}[\s,]+)?(?:${ASKING_FOR}[\s,]+)*(?:${KEEP}|do\s+it$|go\s+ahead$)(?:[\s,]+${AFTER})*$`);
+/** Words that say themselves that the change is to last, whether or not anybody asked. */
+const NAMES_KEEPING_RE = /\b(?:permanent(?:ly)?|make\s.*\bstick|for\s+good|from\s+now\s+on|that\s+way|in\s+(?:my|the)\s+plan|(?:the|that|this)\s+(?:swap|change))\b/;
+const NAMES_THE_SWAP_RE = /\b(?:the|that|this)\s+(?:swap|change)\b/;
+
+export interface KeepAnswer {
+  /** What else they ask for in the same message; null when keeping is all they say. */
+  more: string | null;
+  /** They name the keeping themselves; a plain yes only answers the server's question. */
+  explicit: boolean;
+  /** They say "that swap", so it need not be the one the last message made. */
+  namesSwap: boolean;
+}
+
 /** Where one thing they say can end and another begin. */
 const JOINT_RE = /\s*[,.;!]+\s*(?:(?:and|also|then|plus)\b\s*)*|\s+(?:(?:and|also|then|plus)\b\s*)+/g;
 /** What follows takes the yes back, or only says how things were. */
@@ -94,14 +117,16 @@ const TAKES_BACK_RE =
 const REQUEST_RE =
   /^(?:(?:please|can\s+you|could\s+you)\s+)*(?:move|swap|change|add|drop|remove|make|set|log|put|switch|skip|take|give|replace|bump|lower|raise|cut)\b/;
 
-/**
- * Their answer to PERMANENT_QUESTION_VARIANTS, when it is a yes. `more` is what else they ask
- * for in the same message, and null when the yes is all there is. Null for anything in doubt.
- */
-export function keepAnswer(message: string | null | undefined): { more: string | null } | null {
+/** Do they say to keep a change that was for one day? Null for anything in doubt. */
+export function keepAnswer(message: string | null | undefined): KeepAnswer | null {
+  const read = (said: string, more: string | null): KeepAnswer => ({
+    more,
+    explicit: NAMES_KEEPING_RE.test(said),
+    namesSwap: NAMES_THE_SWAP_RE.test(said),
+  });
   const text = String(message ?? "").replace(/[‘’]/g, "'").toLowerCase().replace(/\s+/g, " ").trim().replace(/[.!\s]+$/, "");
   if (!text || text.length > 400) return null;
-  if (YES_RE.test(text) || KEEP_RE.test(text)) return { more: null };
+  if (YES_RE.test(text) || KEEP_RE.test(text)) return read(text, null);
   // The longest opening that is a yes: "yes, make it permanent | and move Friday's lifts".
   for (const joint of [...text.matchAll(JOINT_RE)].reverse()) {
     const said = text.slice(0, joint.index);
@@ -110,7 +135,7 @@ export function keepAnswer(message: string | null | undefined): { more: string |
     if (!more || (!keeps && !YES_RE.test(said))) continue;
     if (TAKES_BACK_RE.test(more)) return null;
     // After a plain yes, only another request: "yeah, long day" is talk.
-    return keeps || /[a-z]/.test(joint[0]) || REQUEST_RE.test(more) ? { more } : null;
+    return keeps || /[a-z]/.test(joint[0]) || REQUEST_RE.test(more) ? read(said, more) : null;
   }
   return null;
 }

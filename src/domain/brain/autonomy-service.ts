@@ -1,3 +1,4 @@
+import type { BrainDecision } from "../../brain/decision-contract.js";
 import { db } from "../../db.js";
 import { installingCounters } from "../../readTracking.js";
 import { UNDO_NOT_NOW, UNDO_UNAVAILABLE, UndoRefusal } from "./undo-refusal.js";
@@ -140,7 +141,10 @@ import {
   planAdaptationRowsByIds,
   type PlanAdaptationRestoreOutcome,
   type PlanAdaptationRow,
-  keepPlanAdaptationsOf,
+  adaptationDecisionWords,
+  keepPlanAdaptations,
+  keptChangeWords,
+  planChangeIsOver,
 } from "../../repo/plan-adaptations.js";
 import { invalidateDayRead } from "../../repo/intelligence.js";
 import { isProtectiveFuelAsk } from "../../repo/protective-fuel-draft.js";
@@ -1053,29 +1057,53 @@ function decisionForAppliedProposal(proposalId: number, result: any) {
   );
 }
 
+export type KeptPlanChange = { state: "kept"; rows: PlanAdaptationRow[]; what: string } | { state: "over" };
+
 /**
- * "Want me to make it permanent?" answered yes: the restore is called off and the ledger's own
- * record stops saying the change ends. Says what became of it (keepPlanAdaptationsOf).
+ * A change made for today is to stay: the restore is called off and the ledger's own record
+ * stops saying that part ends. `over` when its day has passed, null when nothing is in force.
  */
-export function keepTodaysPlanChange(proposalId: number): "kept" | "over" | null {
+export function keepTodaysPlanChange(pick: { proposal_id: number } | "latest_swap"): KeptPlanChange | null {
   return withSqliteSavepoint("keep_todays_plan_change", () => {
-    const kept = keepPlanAdaptationsOf(proposalId, localDateISO());
-    if (kept?.state !== "kept") return kept?.state ?? null;
-    const decision = kept.decision_id != null ? getBrainDecision(kept.decision_id) : decisionForAppliedProposal(proposalId, null);
-    if (!decision?.id) return kept.state;
-    const { plan_adaptation: _ended, ...action } = (decision.action ?? {}) as Record<string, any>;
-    const changes = (Array.isArray(action.changes) ? action.changes : []).map(({ until: _until, ...change }: any) => change);
-    const swaps = Array.isArray(action.swaps) ? action.swaps : [];
-    const what = swaps.length
-      ? swaps.map((swap: any) => `${swap.to} in for ${swap.from}`)
-      : changes.map((change: any) => String(change.exercise ?? "")).filter(Boolean);
-    const reasons = [...new Set(changes.map((change: any) => String(change.reason ?? "").trim()).filter(Boolean))];
-    patchBrainDecision(decision.id, {
-      summary: clipProse(`${what.join(", ") || "This change"}: kept in your plan, as you asked.`, 300),
-      rationale: ["You asked for it for one day, then to keep it.", ...reasons].join(" ").slice(0, 1_500),
-      action: { ...action, changes },
-    });
-    return kept.state;
+    const today = localDateISO();
+    const rows = keepPlanAdaptations(pick, today);
+    if (!rows.length) return pick !== "latest_swap" && planChangeIsOver(pick.proposal_id, today) ? { state: "over" as const } : null;
+    const what = rows.map(keptChangeWords).join(", ");
+    const decisionId = rows[0].decision_id;
+    const decision =
+      decisionId != null ? getBrainDecision(decisionId) : decisionForAppliedProposal(Number(rows[0].proposal_id), null);
+    if (decision?.id) recordKeptChange(decision as BrainDecision & { id: number }, rows, what);
+    return { state: "kept" as const, rows, what };
+  });
+}
+
+function recordKeptChange(decision: BrainDecision & { id: number }, rows: PlanAdaptationRow[], what: string): void {
+  const keptIds = new Set(rows.flatMap((row) => [row.exercise, row.after?.exercise ?? row.exercise]).map((name) => name.toLowerCase()));
+  const { plan_adaptation: scope, ...action } = (decision.action ?? {}) as Record<string, any>;
+  const changes = (Array.isArray(action.changes) ? action.changes : []).map((change: any) => {
+    if (!keptIds.has(String(change?.exercise ?? "").toLowerCase())) return change;
+    const { until: _until, ...lasting } = change;
+    return lasting;
+  });
+  const ending = changes.filter((change: any) => change?.until);
+  const kept = changes.filter((change: any) => !change?.until);
+  const reasonsOf = (list: any[]) => [...new Set(list.map((change) => String(change.reason ?? "").trim()).filter(Boolean))] as string[];
+  const words = ending.length
+    ? adaptationDecisionWords({
+        until: String(ending.map((change: any) => String(change.until)).sort().at(-1)),
+        exercises: ending.map((change: any) => String(change.exercise ?? "")),
+        reasons: reasonsOf(ending),
+        today: localDateISO(),
+        lasting: { exercises: kept.map((change: any) => String(change.exercise ?? "")), reasons: reasonsOf(kept) },
+      })
+    : {
+        summary: `${what}: kept in your plan, as you asked.`,
+        rationale: ["You asked for it for one day, then to keep it.", ...reasonsOf(kept)].join(" ").slice(0, 1_500),
+      };
+  patchBrainDecision(decision.id, {
+    summary: clipProse(words.summary, 300),
+    rationale: words.rationale,
+    action: { ...action, changes, ...(ending.length && scope ? { plan_adaptation: scope } : {}) },
   });
 }
 

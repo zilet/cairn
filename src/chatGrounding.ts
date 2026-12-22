@@ -30,6 +30,7 @@
 // correction naming what the plan actually has that day. The chat agent once guessed
 // weekdays off the plan's day_numbers and told the athlete Lower was Tuesday when the
 // week had it on Friday (2026-10-19).
+import { expandExerciseAbbreviations } from "./repo/exercise-canon.js";
 import { readStrengthGoalClaim, withoutStrengthGoalClaim } from "./chatStrengthGoal.js";
 import {
   ACTIVITY_NOT_LOGGED_VARIANTS,
@@ -93,7 +94,7 @@ export type ClaimClass =
 
 // `type` is a plain string so a capture action this module does not know by name yet
 // (another stream's add_session_note) still grounds by the tables below.
-type AppliedEntry = { type: string; result?: unknown; error?: string };
+type AppliedEntry = { type: string; result?: unknown; error?: string; /** The lifts a plan change named. */ lifts?: string[] };
 
 export type StateClaim = {
   sentence: string;
@@ -1126,6 +1127,55 @@ function landed(entry: AppliedEntry): boolean {
   if (!result || typeof result !== "object") return true;
   const { ok, error } = result as Record<string, unknown>;
   return ok !== false && !(typeof error === "string" && error);
+}
+
+// ── a lift's change that did not land ─────────────────────────────────────────
+// A plan claim is grounded by the turn's plan writes as a whole, because their receipts say
+// what happened. One refused part beside a landed one still leaves "I'm making the row your
+// opener" standing over its own refusal (2026-12-22). So a sentence that says a NAMED lift was
+// changed is held to that lift: refused, it goes; in for the day only, it cannot say "for good".
+const SAYS_CHANGED = new RegExp(
+  String.raw`\bI(?:['’](?:m|ve|ll)|\s+(?:am|have|will))?\s+(?:(?:now|also|just|already|then)\s+)*(?:${PLAN_PAST}|${PLAN_ING}|made|making|kept|keeping|set|setting|gave|giving|make|swap|move|change|add|drop|replace|remove|update|switch|keep|lower|raise|bump|cut|trim)\b|\b(?:is|are)\s+now\b|['’]s\s+now\b|\b(?:replaces|takes\s+(?:the\s+place\s+of|over\s+from))\b`,
+  "i"
+);
+const SAYS_LASTING =
+  /\b(?:regular|permanent(?:ly)?|for\s+good|from\s+(?:now|here|this\s+week)\s+on|going\s+forward|standing|every\s+(?:week|time|\w+day))\b/i;
+export const LIFT_CHANGE_REFUSED_VARIANTS: ReadonlyArray<(lift: string) => string> = [
+  (lift) => `The change to ${lift} didn't go through, so that part of your plan is as it was.`,
+  (lift) => `${lift} is as it was in your plan: that change didn't go through.`,
+];
+export const LIFT_CHANGE_ONE_DAY_VARIANTS: ReadonlyArray<(lift: string) => string> = [
+  (lift) => `${lift} is in for today only so far. Say "make it permanent" and it stays.`,
+  (lift) => `For now ${lift} is only today's change. Say "make it permanent" to keep it.`,
+];
+
+const liftKey = (text: string) => ` ${expandExerciseAbbreviations(text.replace(/[*_]/g, "")).replace(/[^a-z0-9]+/gi, " ").toLowerCase().trim()} `;
+
+function liftsByOutcome(applied: readonly AppliedEntry[]): { refused: string[]; oneDay: string[] } {
+  const refused = new Set<string>();
+  const oneDay = new Set<string>();
+  const lasting: string[] = [];
+  for (const entry of applied) {
+    if (entry.type !== "plan_update") continue;
+    const result = (entry.result ?? {}) as Record<string, any>;
+    if (!landed(entry)) {
+      for (const lift of entry.lifts ?? []) refused.add(lift);
+      continue;
+    }
+    if (typeof result.kept_change === "string") lasting.push(liftKey(result.kept_change));
+    for (const row of Array.isArray(result.applied) ? result.applied : []) {
+      const names = [row?.exercise, row?.from].filter((name) => typeof name === "string" && name);
+      if (row?.unchanged === "same_lift") continue;
+      if (row?.until) for (const name of names) oneDay.add(name);
+      else lasting.push(...names.map(liftKey));
+    }
+    for (const skip of result.date_resolution?.skipped ?? []) if (skip?.exercise) refused.add(String(skip.exercise));
+  }
+  const stands = (lift: string) => lasting.some((said) => said.includes(liftKey(lift)));
+  return {
+    refused: [...refused].filter((lift) => !stands(lift) && !oneDay.has(lift)),
+    oneDay: [...oneDay].filter((lift) => !stands(lift)),
+  };
 }
 
 // ── whether they lift ────────────────────────────────────────────────────────
@@ -2260,6 +2310,23 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       : honestSentence(cls, { sentence, classes: [cls], goal: null }, today, applied, todayState, ctx.message);
   const stays = planChangeStays(applied);
   let saidStays = false;
+  const outcome = liftsByOutcome(applied);
+  const liftCorrected = new Set<string>();
+  // The server's own lines already in the reply: a refusal said there is not said twice.
+  const serverSaid = liftKey(reply.split("\n").filter((line) => line.trim() && !modelAuthored(line)).join(" "));
+  const liftClaim = (unit: string): { lift: string; line: string } | null => {
+    if (unit.trim().endsWith("?") || !SAYS_CHANGED.test(unit.replace(/[*_]/g, ""))) return null;
+    const said = liftKey(unit);
+    const first = (lifts: string[]) =>
+      lifts.filter((lift) => said.includes(liftKey(lift))).sort((a, b) => said.indexOf(liftKey(a)) - said.indexOf(liftKey(b)))[0];
+    const refused = first(outcome.refused);
+    if (refused) {
+      const told = outcome.refused.some((lift) => serverSaid.includes(liftKey(lift)));
+      return { lift: refused, line: told ? "" : pickDayVariant(LIFT_CHANGE_REFUSED_VARIANTS, today, "chat-ground-lift-refused")(refused) };
+    }
+    const oneDay = SAYS_LASTING.test(unit) && !TODAY_WORDS.test(unit) ? first(outcome.oneDay) : undefined;
+    return oneDay ? { lift: oneDay, line: pickDayVariant(LIFT_CHANGE_ONE_DAY_VARIANTS, today, "chat-ground-lift-one-day")(oneDay) } : null;
+  };
   const equipmentUnsettled = applied.some(
     (entry) => entry.type === "set_equipment" && (!!entry.error || /\?$/.test(String((entry.result as any)?.sentence ?? "")))
   );
@@ -2283,6 +2350,14 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
           saidStays = true;
           continue;
         }
+      }
+      const ofLift = liftClaim(unit);
+      if (ofLift) {
+        notes.push({ kind: "claim", class: "plan", sentence: unit.trim() });
+        touched = true;
+        if (ofLift.line && !liftCorrected.has(ofLift.lift)) kept.push(ofLift.line);
+        liftCorrected.add(ofLift.lift);
+        continue;
       }
       // "I've dropped your row goal" is judged against the goals on file (chatStrengthGoal.ts);
       // a true one never vouches for what else its sentence claims.

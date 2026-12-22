@@ -564,19 +564,40 @@ export function supersedePlanAdaptationsForRequest(proposalId: number, changes: 
   return count;
 }
 
+const isSwap = (row: PlanAdaptationRow): boolean =>
+  !row.layer && !!row.before && !!row.after && row.before.exercise_id !== row.after.exercise_id;
+
+/** The swap made last among those that end `today`. */
+export function latestSwapInForce(today: string): PlanAdaptationRow | null {
+  const row = (
+    db.prepare(`SELECT * FROM plan_adaptations WHERE status = 'active' AND until_date = ? ORDER BY id DESC`).all(today) as any[]
+  )
+    .map(hydrate)
+    .find(isSwap);
+  return row ?? null;
+}
+
 /**
- * They want one scoped change kept: its rows end here and nothing comes back. The change's own
- * Undo still puts the old lift back. `over` when its day has passed: there is nothing to keep.
- * Null when no such change is waiting (already kept, undone, or changed again since).
+ * They want one change that ends today kept: its rows end here and nothing comes back. The
+ * change's own Undo still puts the old lift back. A proposal that swapped a lift keeps the swap
+ * alone; whatever else it did for the day still ends with it. Empty when none is in force.
  */
-export function keepPlanAdaptationsOf(proposalId: number, today: string): { state: "kept" | "over"; decision_id: number | null } | null {
-  const rows = (
-    db.prepare(`SELECT * FROM plan_adaptations WHERE proposal_id = ? ORDER BY id`).all(Number(proposalId)) as any[]
-  ).map(hydrate);
-  const live = rows.filter((row) => row.status === "active" && row.until_date >= today);
-  for (const row of live) resolve(row.id, "superseded", "you asked to keep this change, so it stays");
-  if (live.length) return { state: "kept", decision_id: live[0].decision_id ?? null };
-  return planChangeIsOver(proposalId, today) ? { state: "over", decision_id: null } : null;
+export function keepPlanAdaptations(pick: { proposal_id: number } | "latest_swap", today: string): PlanAdaptationRow[] {
+  let rows: PlanAdaptationRow[];
+  if (pick === "latest_swap") {
+    const latest = latestSwapInForce(today);
+    rows = latest ? [latest] : [];
+  } else {
+    const all = (
+      db
+        .prepare(`SELECT * FROM plan_adaptations WHERE proposal_id = ? AND status = 'active' AND until_date >= ? ORDER BY id`)
+        .all(Number(pick.proposal_id), today) as any[]
+    ).map(hydrate);
+    const swaps = all.filter(isSwap);
+    rows = swaps.length ? swaps : all;
+  }
+  for (const row of rows) resolve(row.id, "superseded", "you asked to keep this change, so it stays");
+  return rows;
 }
 
 /** Has every scoped part of this change had its last day, with the plan back (or due back) as it was? */
@@ -585,6 +606,12 @@ export function planChangeIsOver(proposalId: number, today: string): boolean {
     .prepare(`SELECT status, until_date FROM plan_adaptations WHERE proposal_id = ? AND status IN ('active', 'restored')`)
     .all(Number(proposalId)) as Array<{ status: string; until_date: string }>;
   return rows.length > 0 && rows.every((row) => String(row.until_date) < today);
+}
+
+/** A kept change in words: "Cable Row in for Barbell Row", "Face Pull left out". */
+export function keptChangeWords(row: PlanAdaptationRow): string {
+  if (row.kind === "removed") return `${row.exercise} left out`;
+  return isSwap(row) ? `${row.after?.exercise} in for ${row.before?.exercise}` : `${row.exercise} as it is today`;
 }
 
 /** Whether a proposal's apply recorded adaptations (its Undo then owns their rows). */

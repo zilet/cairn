@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import { planChangeIsOver } from "./repo/plan-adaptations.js";
-import { endsOnKeepQuestion, keepAnswer, listsTodaysLifts } from "./chat-listed-swap.js";
+import { type PlanAdaptationRow, planChangeIsOver } from "./repo/plan-adaptations.js";
+import { asksForSwap, endsOnKeepQuestion, keepAnswer, listsTodaysLifts, saysOneDay } from "./chat-listed-swap.js";
 import { reconcileStrengthGoalChangeReply, strengthGoalChange } from "./chatStrengthGoal.js";
 import {
   strengthGoalDropInContext,
@@ -132,7 +132,7 @@ import { deficitGuard, noFoodNumbers } from "./repo/food-care.js";
 import { allergiesWith, learnFoodCare, mayCarryCareFlag, raiseCareFlag } from "./repo/food-care-learn.js";
 import { withFoodCare } from "./repo/food-care-voice.js";
 import { statedProtein } from "./repo/food-care-words.js";
-import { applyProposalWithAutonomy, keepTodaysPlanChange, revertDecision, userSetNutritionTarget } from "./domain/brain/autonomy-service.js";
+import { applyProposalWithAutonomy, type KeptPlanChange, keepTodaysPlanChange, revertDecision, userSetNutritionTarget } from "./domain/brain/autonomy-service.js";
 import { clinicalPlanProvenance, type ClinicalPlanProvenance } from "./domain/brain/clinical-provenance.js";
 // The re-ask lookup that used to live here moved beside the hand-off it guards, in
 // src/domain/brain/structure-request.ts — both doors (chat and the Plan tab) have to
@@ -1060,6 +1060,8 @@ interface PriorCoachMessage {
   restated?: boolean;
   /** The proposal behind a today-only change this message asked about keeping. */
   asksPermanent?: number;
+  /** The proposal behind a swap this message made for the one day, asked about or not. */
+  madeSwap?: number;
 }
 
 function readCoachMessage(row: any): PriorCoachMessage {
@@ -1076,10 +1078,14 @@ function readCoachMessage(row: any): PriorCoachMessage {
           Number(recordOrNull(recordOrNull(entry)?.result)?.proposal_id) > 0
       ),
   };
-  // Armed only while the server's question is the last one the message asks.
-  for (const entry of endsOnKeepQuestion(read.message ?? "") ? applied : []) {
+  // A yes is an answer only while the server's question is the last one the message asks.
+  const asks = endsOnKeepQuestion(read.message ?? "");
+  for (const entry of applied) {
     const result = recordOrNull(recordOrNull(entry)?.result);
-    if (result?.asks_permanent === true && Number(result.proposal_id) > 0) read.asksPermanent = Number(result.proposal_id);
+    const proposalId = Number(result?.proposal_id);
+    if (!result || !(proposalId > 0)) continue;
+    if (asks && result.asks_permanent === true) read.asksPermanent = proposalId;
+    if (result.persisted === true && swappedForOneDay(result)) read.madeSwap = proposalId;
   }
   const restates = Number(meta?.restates);
   const original = Number.isSafeInteger(restates) && restates > 0 && restates < Number(row.id) ? (repo.getChatMessage(restates) as any) : null;
@@ -1091,6 +1097,7 @@ function readCoachMessage(row: any): PriorCoachMessage {
     message: `${read.message}\n\n${older.message}`,
     drafted: read.drafted || older.drafted,
     restated: true,
+    ...(older.madeSwap ? { madeSwap: older.madeSwap } : {}),
     ...(older.asksPermanent && endsOnKeepQuestion(read.message ?? "") ? { asksPermanent: older.asksPermanent } : {}),
   };
 }
@@ -1263,13 +1270,31 @@ const PLAN_CHANGE_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 const KEPT_ONLY = "Your yes kept today's change. Say the other one again and I'll make it.";
 
-/** The changes that do not just say again the swap that proposal made. */
-function changesBesideSwapOf(proposalId: number, changes: any[]): any[] {
-  const swapsIn = (rows: unknown) => (Array.isArray(rows) ? rows : []).map((row) => String((row as any)?.swap?.to ?? ""));
-  const made = sameLiftAsAny(swapsIn((repo.getProposal(proposalId) as any)?.parsed?.changes).filter(Boolean));
+function liftsNamedIn(changes: unknown): string[] {
+  const names = (Array.isArray(changes) ? changes : []).flatMap((change: any) => [change?.exercise, change?.swap?.from, change?.swap?.to]);
+  return [...new Set(names.map((name) => String(name ?? "").trim()).filter(Boolean))];
+}
+
+/** Did this plan write put one lift in for another for the day only? */
+function swappedForOneDay(result: Record<string, unknown>): boolean {
+  const rows = Array.isArray(result.applied) ? (result.applied as any[]) : [];
+  return rows.some((row) => row?.action === "swapped" && !!row.until);
+}
+
+/**
+ * The changes the keep has not already settled. The same swap again is that keep said twice; so
+ * is the kept lift named with the dose it has, unless they asked for another dose beside it.
+ */
+function changesBesideKept(kept: PlanAdaptationRow[], changes: any[], more: string | null): any[] {
+  const asksDose = /\d|\b(?:sets?|reps?|weight|heavier|lighter)\b/.test(more ?? "");
   return changes.filter((change) => {
-    const [to] = swapsIn([change]);
-    return !to || !made(to);
+    const day = Number(change?.day_number);
+    return !kept.some((row) => {
+      if (day > 0 && !change?.date && day !== row.day_number) return false;
+      const isKept = sameLiftAsAny([row.after?.exercise ?? row.exercise]);
+      const to = String(change?.swap?.to ?? "");
+      return to ? isKept(to) : !asksDose && isKept(String(change?.exercise ?? ""));
+    });
   });
 }
 
@@ -3728,7 +3753,7 @@ export interface ChatActionGateInputs {
   imagePath?: string | null;
   userMessageId?: number | null;
   // Test seam: the coach's immediately preceding message (see applyChatActions).
-  priorAssistant?: { message?: string | null; drafted?: boolean; asksPermanent?: number };
+  priorAssistant?: { message?: string | null; drafted?: boolean; asksPermanent?: number; madeSwap?: number };
 }
 
 export interface ChatActionGates {
@@ -3881,6 +3906,7 @@ export interface StaleOffer {
   bare: boolean;
   /** The today-only change the old message asked about keeping. */
   asksPermanent?: number;
+  madeSwap?: number;
 }
 
 /**
@@ -3913,6 +3939,7 @@ export function chatStaleOffer(inputs: ChatActionGateInputs, gates: ChatActionGa
     const asked = question ?? questions.at(-1) ?? null;
     return {
       ...(prior.asksPermanent ? { asksPermanent: prior.asksPermanent } : {}),
+      ...(prior.madeSwap ? { madeSwap: prior.madeSwap } : {}),
       message_id: Number(recordOrNull(old.meta)?.restates) || Number(old.id),
       question: asked && asked.length <= 240 ? asked : null,
       said: clipProse(asked ?? prior.message, 300),
@@ -3986,7 +4013,7 @@ export function applyChatActions(
     // Test seam: the coach's immediately preceding message and whether that turn
     // drafted a plan, for the go-ahead carry-forward. Omitted in the real flow, where
     // both are read from the live chat log (priorAssistantContext).
-    priorAssistant?: { message?: string | null; drafted?: boolean; asksPermanent?: number };
+    priorAssistant?: { message?: string | null; drafted?: boolean; asksPermanent?: number; madeSwap?: number };
     // Test seam: how a structure request's build job is handed to the agent-job
     // runner. Omitted in the real flow, where it is enqueueAgentJob.
     enqueueJob?: (id: number) => void;
@@ -4009,7 +4036,7 @@ export function applyChatActions(
   /** Riskier movements their own words asked for or refused, kept by the server (rung-answers.ts). */
   rungs: { asked: string[]; refused: string[] };
 } {
-  const applied: Array<{ type: ChatActionType; result?: unknown; error?: string }> = [];
+  const applied: Array<{ type: ChatActionType; result?: unknown; error?: string; lifts?: string[] }> = [];
   const drafts: unknown[] = [];
   const labConfirms: LabConfirmDraft[] = [];
   // Ids of revert_decision actions the gate refused. They deliberately stay OUT of
@@ -4051,18 +4078,34 @@ export function applyChatActions(
   const staleOffer = ctx.priorAssistant ? null : chatStaleOffer(ctx, gates);
   // Scoped to today in the athlete's own words: this change happens today or not at all.
   // An edit to the list of today's lifts is today's too, though only the list said the day.
+  // Whoever made their swap end today, the model's date or the server, they are asked about it,
+  // unless the one day was their own word.
+  const asksToKeepSwap = (result: unknown): boolean =>
+    endsToday(result) &&
+    !saysOneDay(message) &&
+    (listedLiftEdit || (asksForSwap(message) && swappedForOneDay((result ?? {}) as Record<string, unknown>)));
   const planUpdateTodayScoped =
     planUpdateTargetsToday(message, explicitPlanEdit) ||
     (listedLiftEdit && !PLAN_NAMED_OTHER_DAY_RE.test(String(message ?? "")) && listsTodaysLifts(String(listed() ?? ""), todaysLiftNames));
-  // "Want me to make it permanent?" is the server's question, so a yes is acted on here,
-  // whatever the model made of it. One that came late is put to them again like any other
-  // offer, unless the change is over and there is nothing left to keep.
+  // Keeping a change made for today is acted on here, whatever the model made of it. A yes
+  // answers the server's question; "make it permanent" needs none, right after the swap, and
+  // "keep that swap" names it from any distance: either way it is the swap made last.
   const keepSaid = keepAnswer(message);
-  const keeps = keepSaid
-    ? ((ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).asksPermanent ?? staleOffer?.asksPermanent ?? null)
+  const keepPrior = keepSaid ? (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)) : null;
+  const keepOf = keepSaid
+    ? (keepPrior?.asksPermanent ??
+      staleOffer?.asksPermanent ??
+      (keepSaid.explicit ? (keepPrior?.madeSwap ?? staleOffer?.madeSwap) : undefined) ??
+      null)
     : null;
-  const keep =
-    keeps == null || (staleOffer && !planChangeIsOver(keeps, localDateISO())) ? null : keepTodaysPlanChange(keeps);
+  const keep = ((): KeptPlanChange | null => {
+    if (!keepSaid || (keepOf == null && !keepSaid.namesSwap)) return null;
+    // One that came late is put to them again like any other offer, unless the change is over.
+    if (staleOffer && !(keepOf != null && planChangeIsOver(keepOf, localDateISO()))) return null;
+    const theirs = keepOf != null ? keepTodaysPlanChange({ proposal_id: keepOf }) : null;
+    if (theirs?.state === "kept" || !keepSaid.explicit) return theirs;
+    return keepTodaysPlanChange("latest_swap") ?? theirs;
+  })();
   const inheritedClinical = inheritedClinicalLineage({
     turnId: ctx.turnId,
     userMessageId: ctx.userMessageId,
@@ -4090,24 +4133,29 @@ export function applyChatActions(
     const { result } = aboutEquipment;
     applied.push(result.ok ? { type: "set_equipment", result } : { type: "set_equipment", error: result.error });
   }
-  if (keep === "over") {
-    applied.push({ type: "plan_update", result: { ok: false, keep_over: true, more: keepSaid?.more != null, proposal_id: keeps } });
-  } else if (keep === "kept") {
-    applied.push({ type: "plan_update", result: { ok: true, applied: true, persisted: true, committed: true, verified: true, kept: true, proposal_id: keeps } });
+  if (keep?.state === "over") {
+    applied.push({ type: "plan_update", result: { ok: false, keep_over: true, more: keepSaid?.more != null } });
+  } else if (keep?.state === "kept") {
+    applied.push({
+      type: "plan_update",
+      result: { ok: true, applied: true, persisted: true, committed: true, verified: true, kept: true, kept_change: keep.what },
+    });
   }
   const dropGoal = strengthGoalChange("drop", gates.strengthGoalDrop);
   const restoreGoal = strengthGoalChange("restore", gates.strengthGoalRestore);
   for (const a of actions) {
+    const at = applied.length;
+    // The lifts it asked for, so a sentence about one that was refused can be told as such.
+    const lifts = a.type === "plan_update" ? liftsNamedIn(a.changes) : [];
     try {
-      // Their yes went to the server's question. The same swap beside it is that yes said twice.
       // Any other plan change is theirs when they asked for more in the same message, and goes
       // through the ordinary gates; beside a bare yes it is one they have not said yes to.
-      if (keep && a.type === "plan_update") {
-        a.changes = changesBesideSwapOf(Number(keeps), a.changes);
+      if (keep?.state === "kept" && a.type === "plan_update") {
+        a.changes = changesBesideKept(keep.rows, a.changes, keepSaid?.more ?? null);
         if (!a.changes.length) continue;
       }
       if (keep && keepSaid?.more == null && PLAN_CHANGE_ACTIONS.has(a.type)) {
-        if (keep === "kept") applied.push({ type: a.type, error: KEPT_ONLY });
+        if (keep.state === "kept") applied.push({ type: a.type, error: KEPT_ONLY });
         continue;
       }
       if (staleOffer && (staleOffer.bare || !chatActionGateOpen(a.type, gates))) {
@@ -4906,7 +4954,7 @@ export function applyChatActions(
                   ? {
                       ...(result as Record<string, unknown>),
                       ...dateResolution,
-                      ...(listedLiftEdit && endsToday(result) ? { asks_permanent: true } : {}),
+                      ...(asksToKeepSwap(result) ? { asks_permanent: true } : {}),
                     }
                   : result,
             });
@@ -4985,6 +5033,8 @@ export function applyChatActions(
       }
     } catch (e: unknown) {
       applied.push({ type: a.type, error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      if (lifts.length) for (const entry of applied.slice(at)) if (entry.type === "plan_update") entry.lifts = lifts;
     }
   }
   return {

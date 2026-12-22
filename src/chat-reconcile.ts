@@ -664,9 +664,9 @@ export function reconcileChatPlanReply(
     ...datedPlanChangeReceipts(applied),
     ...todaySessionReceipts(applied),
     ...plans.filter((result) => result.persisted === true).flatMap((result) => repo.sameLiftSwapLines(result.applied)),
-    ...(plans.some((result) => result.kept === true)
-      ? [pickDayVariant(CHANGE_KEPT_VARIANTS, localDateISO(), "chat-listed-swap-kept")]
-      : []),
+    ...plans
+      .filter((result) => result.kept === true)
+      .map((result) => pickDayVariant(CHANGE_KEPT_VARIANTS, localDateISO(), "chat-listed-swap-kept")(String(result.kept_change))),
   ].filter((line) => !out.includes(line));
   return receipts.length ? appendReceipt(out, receipts.join(" ")) : out;
 }

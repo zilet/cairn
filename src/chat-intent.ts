@@ -772,7 +772,7 @@ export function hasExplicitPlanEditIntentInContext(
 // over a list of doses not yet done, so a list of meals or a finished session is never edited.
 const LISTED_LIFT_RE =
   /^(?:(?:ok(?:ay)?|yes|please|and|actually|hey|then|just)[\s,]+)*(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:let'?s\s+)?(?:swap|replace|change|switch|drop|remove|delete|skip|lose|take\s+out)\s+(?:out\s+)?(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|\d{1,2}(?:st|nd|rd|th)|(?:number\s+|#\s?)\d{1,2})(?:\s+(?:one|lift|exercise|movement))?(?:\s+(?:out|for|with|please|today|tonight|to)\b.*)?[\s.!?]*$/i;
-const LISTED_DOSE_RE = /\b\d{1,2}\s*(?:[x×*]\s*\d{1,3}|sets?\b)/i;
+const LISTED_DOSE_RE = /\b\d{1,2}\s*(?:[x×*]\s*\d{1,3}|sets?\b)|\b\d{1,3}\s+(?:[a-z]+\s+)?reps?\b/i;
 
 export function editsListedLift(message: string | null | undefined, priorCoachMessage: () => string | null | undefined): boolean {
   if (!LISTED_LIFT_RE.test(normalizePlanIntentText(message))) return false;
