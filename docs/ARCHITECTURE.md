@@ -4960,6 +4960,14 @@ column (migration 126) for failed attempts only; `error_message` stays taxonomy-
 never an input. A streamed run's `error_text` (the lifted error report) is what lets the chat
 classifier read claude's `is_error` result line, which its assistant-text-only `raw` never held.
 
+**A refused contract always names its rule (`src/contractRejection.ts`).** Every `acceptParsed` refusal
+is explained in one order: the check's own note (`refuseContract` / `noteContractRejection`, with the
+path), else the op's schema (`jsonSchemaMismatch`, the evaluator `matchesJsonSchema` itself runs), else
+`op_check_refused` with the reply's field names. `agent_runs.error_message` carries `<rule>:<path>` and
+`failure_tail` carries `first: rule= path= got= want=` and, when the one repair ran, `after repair: …`.
+`got` is a SHAPE (type, length, field names), never the reply's words; the only literal kept is one plain
+identifier in a closed vocabulary's slot. A row's `latency_ms` covers the first run AND its repair.
+
 ---
 
 ## Headless token streaming (`src/agents.ts`)
@@ -5958,6 +5966,9 @@ change. An empty slot of another revision type is the schema's own shape, not a 
 could not be read, the reply gets one repair turn that says what was wrong (`conferenceRepairHint`); if that
 fails too, the conclusion is kept as advice and its text says nothing was changed. The clinician floor, the
 tiers and the conflict checks run on whatever survives, exactly as before.
+A negative `target_weight` (assistance) is accepted only on a lift the plan already carries as assisted
+(`planAssistance`); on any other lift it drops the revision as `change_assisted_weight`. An unsigned load
+within 1.5x of that assistance is read as assistance, the logger's own rule; a larger one is refused.
 
 **A model picks a prediction from what can be measured here
 (`src/domain/brain/measurable-predictions.ts`).** The conference and the insight are shown the metrics this

@@ -188,7 +188,8 @@ test("empty slots from the other revision shapes do not void the change", () => 
   assert.ok(normalizeStrictCaseConferenceDecision(reply({ revision: filled })), "and the stored gate agrees");
   // Two REAL shapes are two revisions: refused whole, never half-applied.
   const both = { ...filled, days: [{ day_number: 1, name: "Push", items: [] }] };
-  assert.deepEqual(readConferenceRevision(both), { revision: null, issue: "revision_mixed_shapes" });
+  assert.equal(readConferenceRevision(both).revision, null);
+  assert.equal(readConferenceRevision(both).issue, "revision_mixed_shapes");
   assert.ok(conferenceRepairHint("revision_mixed_shapes"));
 });
 
@@ -212,7 +213,8 @@ test("a bad row costs the row, and a missing bookkeeping field reads cautiously"
 
 test("one good change beside one unreadable one is never part-applied", () => {
   const read = readConductorDecision(
-    reply({ revision: { type: "plan_update", summary: null, changes: [change, { ...change, target_weight: -20 }] } })
+    reply({ revision: { type: "plan_update", summary: null, changes: [change, { ...change, target_weight: -20 }] } }),
+    { assistance: () => null }
   );
   assert.equal(read.issue, "change_assisted_weight");
   assert.equal(read.decision.revision, null);

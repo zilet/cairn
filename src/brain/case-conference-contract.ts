@@ -132,6 +132,10 @@ function nullableInteger(value: unknown, min: number, max: number): boolean {
   return value == null || (typeof value === "number" && Number.isInteger(value) && value >= min && value <= max);
 }
 
+/** The most assistance a written load can carry. Negative = assisted, everywhere in Cairn. */
+const MIN_LOAD = -1_000;
+const ASSIST_SIGN_BAND = 1.5;
+
 const PLAN_CHANGE_KEYS = [
   "day_number",
   "exercise",
@@ -154,7 +158,7 @@ function strictPlanChange(value: unknown): JsonObject | null {
   if (input.day_number < 1 || input.day_number > 14) return null;
   if (input.exercise != null && (typeof input.exercise !== "string" || !input.exercise.trim())) return null;
   if (input.remove != null && typeof input.remove !== "boolean") return null;
-  if (!nullableBoundedFinite(input.target_weight, 0, 5_000)) return null;
+  if (!nullableBoundedFinite(input.target_weight, MIN_LOAD, 5_000)) return null;
   if (!nullableInteger(input.target_seconds, 1, 3_600)) return null;
   if (!nullableInteger(input.sets, 0, 20)) return null;
   if (!nullableInteger(input.rep_low, 1, 100) || !nullableInteger(input.rep_high, 1, 100)) return null;
@@ -200,7 +204,7 @@ function strictPlanItem(value: unknown): boolean {
   if (!nullableInteger(input.rep_low, 1, 100) || !nullableInteger(input.rep_high, 1, 100)) return false;
   if (typeof input.rep_low === "number" && typeof input.rep_high === "number" && input.rep_low > input.rep_high)
     return false;
-  if (!nullableBoundedFinite(input.target_weight, 0, 5_000)) return false;
+  if (!nullableBoundedFinite(input.target_weight, MIN_LOAD, 5_000)) return false;
   if (!nullableInteger(input.warmup_sets, 0, 20)) return false;
   if (!nullableInteger(input.target_seconds, 1, 3_600)) return false;
   if (!nullableInteger(input.superset_group, 1, 100)) return false;
@@ -241,10 +245,28 @@ const REVISION_KEYS = {
   nutrition_target: ["type", "summary", "nutrition", "notes"],
 } as const;
 
+/** Where a rule was broken. The value is handed over whole; only its shape is ever recorded. */
+export interface RefusalSite {
+  path: string;
+  got?: unknown;
+  want?: string;
+}
+
 export interface RevisionReading {
   revision: CaseConferenceRevision | null;
   /** Why an attempted revision was refused, as a code; null when there is none or it stands. */
   issue: string | null;
+  at?: RefusalSite;
+}
+
+export interface RevisionReadOptions {
+  /**
+   * How much assistance the plan carries for this lift today (30 for a -30 slot), or null
+   * when it is not an assisted lift. A negative load means assistance, so it is believed only
+   * on a lift that already carries some; anywhere else it is a mistyped load. Left out when a
+   * stored row is re-read, whose loads were judged when they were written.
+   */
+  assistance?: (exercise: string) => number | null;
 }
 
 /**
@@ -252,70 +274,138 @@ export interface RevisionReading {
  * trimmed to its valid entries, because a plan change without one of its parts is a different
  * change from the one the team argued for.
  */
-export function readConferenceRevision(value: unknown): RevisionReading {
-  const refuse = (issue: string): RevisionReading => ({ revision: null, issue });
+export function readConferenceRevision(value: unknown, opts: RevisionReadOptions = {}): RevisionReading {
+  const refuse = (issue: string, path = "", got?: unknown, want?: string): RevisionReading => ({
+    revision: null,
+    issue,
+    at: { path: path ? `revision.${path}` : "revision", got, want },
+  });
+  const mistypedAssistance = (row: JsonObject): boolean => {
+    const weight = row.target_weight;
+    if (!opts.assistance || typeof weight !== "number" || weight === 0) return false;
+    const assist = opts.assistance(String(row.exercise ?? ""));
+    if (assist == null) return weight < 0;
+    if (weight < 0) return false;
+    // "25" on a -30 slot is 25 lb of help written without its sign: every live reply to an
+    // earned assistance step came back that way. The band is the logger's own (sessions.ts
+    // assistSignContext); past it the number is added load, a different lift, so it is refused.
+    if (weight > assist * ASSIST_SIGN_BAND) return true;
+    row.target_weight = -weight;
+    return false;
+  };
   if (value == null) return { revision: null, issue: null };
   const raw = asRecord(value);
-  if (!raw) return refuse("revision_shape");
+  if (!raw) return refuse("revision_shape", "", value);
   const input = withoutEmptySlots(raw);
   if (!Object.keys(input).some((key) => key !== "type" && key !== "summary" && key !== "notes"))
-    return input.type == null || input.type === "none" ? { revision: null, issue: null } : refuse("revision_empty");
+    return input.type == null || input.type === "none"
+      ? { revision: null, issue: null }
+      : refuse("revision_empty", "", raw);
   const type = input.type;
   if (type !== "plan_update" && type !== "plan_restructure" && type !== "nutrition_target")
-    return refuse("revision_type");
+    return refuse("revision_type", "type", type, "plan_update|plan_restructure|nutrition_target");
   // `notes` beside a plan change is prose about it; the change itself is unaltered.
   if (type !== "nutrition_target") delete input.notes;
-  if (!ownKeysAllowed(input, REVISION_KEYS[type])) return refuse("revision_mixed_shapes");
-  if (input.summary != null && typeof input.summary !== "string") return refuse("revision_shape");
+  if (!ownKeysAllowed(input, REVISION_KEYS[type])) return refuse("revision_mixed_shapes", "", input);
+  if (input.summary != null && typeof input.summary !== "string")
+    return refuse("revision_shape", "summary", input.summary, "string|null");
   if (type === "plan_update") {
-    if (!Array.isArray(input.changes)) return refuse("revision_empty");
-    if (input.changes.length > 24) return refuse("revision_too_long");
+    if (!Array.isArray(input.changes)) return refuse("revision_empty", "changes", input.changes);
+    if (input.changes.length > 24) return refuse("revision_too_long", "changes", input.changes, "at most 24");
     const changes: JsonObject[] = [];
-    for (const item of input.changes) {
+    for (const [index, item] of input.changes.entries()) {
       const row = asRecord(item);
       const slim = row ? withoutEmptySlots(row) : null;
       // "strength" is the only kind a plan change can have, so naming it changes nothing.
       if (slim?.kind === "strength") delete slim.kind;
       const change = strictPlanChange(slim);
-      if (!change) return refuse(planChangeIssue(slim));
+      if (!change) {
+        const { issue, field } = planChangeIssue(slim);
+        return refuse(issue, `changes.${index}${field ? `.${field}` : ""}`, field ? slim?.[field] : (slim ?? item));
+      }
+      if (mistypedAssistance(change))
+        return refuse("change_assisted_weight", `changes.${index}.target_weight`, change.target_weight);
       changes.push(change);
     }
     const normalized = normalizedRevision({ ...input, changes });
     return normalized?.type === "plan_update" && normalized.changes.length === changes.length
       ? { revision: { ...normalized, changes }, issue: null }
-      : refuse("change_shape");
+      : refuse("change_shape", "changes", input.changes);
   }
   if (type === "plan_restructure") {
-    if (!Array.isArray(input.days)) return refuse("revision_empty");
-    if (input.days.length > 14) return refuse("revision_too_long");
-    const days = input.days.map(strictPlanDay);
-    if (days.some((day) => day === null)) return refuse("restructure_day");
+    if (!Array.isArray(input.days)) return refuse("revision_empty", "days", input.days);
+    if (input.days.length > 14) return refuse("revision_too_long", "days", input.days, "at most 14");
+    const days: JsonObject[] = [];
+    for (const [index, item] of input.days.entries()) {
+      const day = strictPlanDay(item);
+      if (!day) {
+        const items = asRecord(item)?.items;
+        const bad = Array.isArray(items) ? items.findIndex((entry) => !strictPlanItem(entry)) : -1;
+        return refuse(
+          "restructure_day",
+          `days.${index}${bad >= 0 ? `.items.${bad}` : ""}`,
+          bad >= 0 ? (items as unknown[])[bad] : item
+        );
+      }
+      const wrong = (day.items as JsonObject[]).findIndex(mistypedAssistance);
+      if (wrong >= 0)
+        return refuse(
+          "change_assisted_weight",
+          `days.${index}.items.${wrong}.target_weight`,
+          (day.items as JsonObject[])[wrong].target_weight
+        );
+      days.push(day);
+    }
     const normalized = normalizedRevision(input);
     return normalized?.type === "plan_restructure"
-      ? { revision: { ...normalized, days: days as JsonObject[] }, issue: null }
-      : refuse("restructure_day");
+      ? { revision: { ...normalized, days }, issue: null }
+      : refuse("restructure_day", "days", input.days);
   }
   const nutrition = asRecord(input.nutrition);
-  if (!nutrition) return refuse("revision_empty");
+  if (!nutrition) return refuse("revision_empty", "nutrition", input.nutrition);
   if (!ownKeysAllowed(nutrition, ["target_kcal", "protein_g", "carbs_g", "fat_g", "delta_kcal"]))
-    return refuse("nutrition_fields");
+    return refuse("nutrition_fields", "nutrition", nutrition);
   for (const key of ["target_kcal", "protein_g"])
-    if (typeof nutrition[key] !== "number" || !Number.isFinite(nutrition[key])) return refuse("nutrition_numbers");
+    if (typeof nutrition[key] !== "number" || !Number.isFinite(nutrition[key]))
+      return refuse("nutrition_numbers", `nutrition.${key}`, nutrition[key], "number");
   for (const key of ["carbs_g", "fat_g", "delta_kcal"])
     if (nutrition[key] != null && (typeof nutrition[key] !== "number" || !Number.isFinite(nutrition[key])))
-      return refuse("nutrition_numbers");
-  if (input.notes != null && typeof input.notes !== "string") return refuse("revision_shape");
+      return refuse("nutrition_numbers", `nutrition.${key}`, nutrition[key], "number|null");
+  if (input.notes != null && typeof input.notes !== "string")
+    return refuse("revision_shape", "notes", input.notes, "string|null");
   const normalized = normalizedRevision(input);
-  return normalized ? { revision: normalized, issue: null } : refuse("nutrition_numbers");
+  return normalized
+    ? { revision: normalized, issue: null }
+    : refuse("nutrition_numbers", "nutrition", nutrition, "target_kcal 1200 to 10000, protein_g 0 to 500");
 }
 
-function planChangeIssue(change: Record<string, unknown> | null): string {
-  if (!change) return "change_shape";
-  if (!ownKeysAllowed(change, PLAN_CHANGE_KEYS)) return "change_fields";
-  if (typeof change.target_weight === "number" && change.target_weight < 0) return "change_assisted_weight";
-  if (change.exercise == null && change.swap == null) return "change_no_lift";
-  if (change.mode === "timed" && (change.rep_low != null || change.rep_high != null)) return "change_timed_with_reps";
-  return "change_values";
+/** Which rule a refused change broke, and the field it broke it in. */
+function planChangeIssue(change: Record<string, unknown> | null): { issue: string; field: string | null } {
+  if (!change) return { issue: "change_shape", field: null };
+  if (!ownKeysAllowed(change, PLAN_CHANGE_KEYS)) return { issue: "change_fields", field: null };
+  if (change.exercise == null && change.swap == null) return { issue: "change_no_lift", field: "exercise" };
+  if (change.mode === "timed" && (change.rep_low != null || change.rep_high != null))
+    return { issue: "change_timed_with_reps", field: "mode" };
+  if (change.mode === "reps" && change.target_seconds != null)
+    return { issue: "change_timed_with_reps", field: "mode" };
+  const integer = (key: string, min: number, max: number) => nullableInteger(change[key], min, max);
+  const checks: Array<[string, boolean]> = [
+    ["day_number", change.day_number != null && integer("day_number", 1, 14)],
+    ["exercise", change.exercise == null || (typeof change.exercise === "string" && !!change.exercise.trim())],
+    ["remove", change.remove == null || typeof change.remove === "boolean"],
+    ["target_weight", nullableBoundedFinite(change.target_weight, MIN_LOAD, 5_000)],
+    ["target_seconds", integer("target_seconds", 1, 3_600)],
+    ["sets", integer("sets", 0, 20)],
+    ["rep_low", integer("rep_low", 1, 100)],
+    ["rep_high", integer("rep_high", 1, 100)],
+    ["reason", nullableString(change.reason)],
+    ["note", nullableString(change.note)],
+    ["mode", change.mode == null || change.mode === "reps" || change.mode === "timed"],
+  ];
+  const broken = checks.find(([, ok]) => !ok)?.[0];
+  if (broken) return { issue: "change_values", field: broken };
+  if (Number(change.rep_low) > Number(change.rep_high)) return { issue: "change_values", field: "rep_low" };
+  return { issue: "change_values", field: change.swap != null ? "swap" : null };
 }
 
 const REPAIR_HINTS: Readonly<Record<string, string>> = {
@@ -329,7 +419,7 @@ const REPAIR_HINTS: Readonly<Record<string, string>> = {
   change_shape: "every entry in revision.changes must be an object with day_number and exercise (or swap).",
   change_fields: `a plan change may carry only: ${PLAN_CHANGE_KEYS.join(", ")}.`,
   change_assisted_weight:
-    "target_weight cannot be negative here. For an assisted lift leave target_weight out and say the change in note.",
+    "a negative target_weight means assistance, and is only for a lift whose CURRENT PLAN SLOT is already negative; that lift's load stays negative (-25 = 25 lb of help). Every other load is positive.",
   change_no_lift: "every plan change must name its exercise, or a swap with from and to.",
   change_timed_with_reps: "a timed change carries target_seconds and no reps; a reps change carries no target_seconds.",
   change_values:
@@ -415,6 +505,8 @@ export interface ConductorReading {
   dropped: string[];
   /** The rule worth ONE repair (no voice, or a change that could not be read), or null. */
   issue: string | null;
+  /** Where that rule was broken. */
+  at?: RefusalSite;
 }
 
 /**
@@ -430,9 +522,10 @@ export interface ConductorReading {
  *   - an unreadable `revision` costs the change and nothing else. It is never part-applied,
  *     and the caller must say that nothing was changed.
  */
-export function readConductorDecision(value: unknown): ConductorReading {
+export function readConductorDecision(value: unknown, opts: RevisionReadOptions = {}): ConductorReading {
   const input = asRecord(value);
-  if (!input) return { decision: null, raw_expectations: [], dropped: [], issue: "decision_shape" };
+  if (!input)
+    return { decision: null, raw_expectations: [], dropped: [], issue: "decision_shape", at: { path: "", got: value } };
   const dropped: string[] = [];
   const summary = cleanText(input.summary, 300);
   const rationale = cleanText(input.rationale, 1_500);
@@ -447,6 +540,11 @@ export function readConductorDecision(value: unknown): ConductorReading {
       raw_expectations: [],
       dropped,
       issue: foreign ? "decision_shape" : "decision_words",
+      at: foreign
+        ? { path: "kind", got: input.kind, want: "case_conference" }
+        : rationale
+          ? { path: "user_explanation", got: input.user_explanation, want: "a non-empty string" }
+          : { path: "rationale", got: input.rationale, want: "a non-empty string" },
     };
   const list = (key: string): unknown[] => (Array.isArray(input[key]) ? (input[key] as unknown[]) : []);
   const fallback = <T extends string>(key: string, allowed: readonly T[], cautious: T): T => {
@@ -454,7 +552,7 @@ export function readConductorDecision(value: unknown): ConductorReading {
     if (!read) dropped.push(key);
     return read ?? cautious;
   };
-  const { revision, issue } = readConferenceRevision(input.revision);
+  const { revision, issue, at } = readConferenceRevision(input.revision, opts);
   if (issue) dropped.push(`revision:${issue}`);
   const decision = normalizeCaseConferenceDecision({
     ...input,
@@ -478,6 +576,7 @@ export function readConductorDecision(value: unknown): ConductorReading {
     raw_expectations: list("expectations").slice(0, 10),
     dropped,
     issue,
+    at,
   };
 }
 

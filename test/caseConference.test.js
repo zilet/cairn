@@ -1131,7 +1131,7 @@ test("strict conductor contract rejects coercible or out-of-range nested plan fi
     { day_number: 1, exercise: "Barbell Bench Press", sets: "3", target_weight: 120 },
     { day_number: 1, exercise: "Barbell Bench Press", sets: 3, target_weight: "120" },
     { day_number: 1, exercise: "Barbell Bench Press", sets: 21, target_weight: 120 },
-    { day_number: 1, exercise: "Barbell Bench Press", sets: 3, target_weight: -1 },
+    { day_number: 1, exercise: "Barbell Bench Press", sets: 3, target_weight: -1_001 },
   ]) {
     assert.equal(
       normalizeStrictCaseConferenceDecision({

@@ -43,8 +43,9 @@ import { getCoachContext } from "../../repo/coach.js";
 import { projectCoachContext } from "../../prompt/context-projection.js";
 import { renderStatedInputLine } from "../../prompt/shared.js";
 import { addDaysISO, clipText, localDateISO } from "../../repo/shared.js";
+import { resolveExerciseName } from "../../repo/exercise-canon.js";
 import { seatOpinions, type SeatOpinion } from "../../repo/brain/seat-opinions.js";
-import { noteContractRejection } from "../../contractRejection.js";
+import { noteContractRejection, refuseContract } from "../../contractRejection.js";
 import { listTrainingSymptoms } from "../../repo/training-symptoms.js";
 import { recentlySettledPlaces } from "../../repo/injury-symptom-link.js";
 import { getSettings } from "../../repo/settings.js";
@@ -607,7 +608,7 @@ const PLAN_ITEM_PROMPT_SCHEMA = {
     sets: { type: ["integer", "null"], minimum: 1, maximum: 20 },
     rep_low: { type: ["integer", "null"], minimum: 1, maximum: 100 },
     rep_high: { type: ["integer", "null"], minimum: 1, maximum: 100 },
-    target_weight: { type: ["number", "null"], minimum: 0, maximum: 5_000 },
+    target_weight: { type: ["number", "null"], minimum: -1_000, maximum: 5_000 },
     note: { type: ["string", "null"] },
     warmup_sets: { type: ["integer", "null"], minimum: 0, maximum: 20 },
     target_seconds: { type: ["integer", "null"], minimum: 1, maximum: 3_600 },
@@ -626,7 +627,7 @@ const PLAN_CHANGE_PROMPT_SCHEMA = {
     day_number: { type: "integer", minimum: 1, maximum: 14 },
     exercise: { type: ["string", "null"] },
     remove: { type: ["boolean", "null"] },
-    target_weight: { type: ["number", "null"], minimum: 0, maximum: 5_000 },
+    target_weight: { type: ["number", "null"], minimum: -1_000, maximum: 5_000 },
     target_seconds: { type: ["integer", "null"], minimum: 1, maximum: 3_600 },
     sets: { type: ["integer", "null"], minimum: 0, maximum: 20 },
     rep_low: { type: ["integer", "null"], minimum: 1, maximum: 100 },
@@ -823,6 +824,19 @@ function planSlots(context: unknown): string {
     : "";
 }
 
+/** The assistance the plan carries per assisted lift, for the one rule that reads a load's sign. */
+function planAssistance(context: unknown): (exercise: string) => number | null {
+  const plan = (context as { plan?: unknown } | null)?.plan;
+  const key = (lift: unknown) => resolveExerciseName(String(lift ?? "")).key;
+  const assist = new Map<string, number>();
+  for (const day of Array.isArray(plan) ? plan : [])
+    for (const item of Array.isArray(day?.items) ? day.items : []) {
+      const weight = Number(item?.target_weight);
+      if (weight < 0) assist.set(key(item.exercise), Math.max(-weight, assist.get(key(item.exercise)) ?? 0));
+    }
+  return (exercise) => assist.get(key(exercise)) ?? null;
+}
+
 function conductorPrompt(
   question: string,
   snapshot: ImmutableBrainSnapshot,
@@ -848,7 +862,7 @@ function conductorPrompt(
         : `${conflict} (NOT closeable by citation — a revision that acts on what the act-now finding governs stays clinician-directed whatever you write)`;
     })
     .join("; ");
-  return `You are Cairn's conductor. Reconcile the structured specialist opinions into ONE CaseConferenceDecision JSON object. The literal contract is ${CONFERENCE_PROMPT_SCHEMA}. kind MUST be "case_conference". A resolved_conflicts entry is only counted when its evidence_key is one of the evidence_keys of a specialist whose domain is a party to that conflict, and its resolution says in one line how that evidence settles it — naming a conflict without a real citation leaves it unresolved and the decision is safely demoted, so leave a conflict you cannot honestly close out of the array. ${conflicts.length ? `Conflicts open here: ${resolvable}.` : "No deterministic conflicts were detected, so resolved_conflicts should be empty."} revision is null for advice only, exactly {"type":"plan_update","summary":"...","changes":[...]} for bounded existing-plan changes, {"type":"plan_restructure","summary":"...","days":[...]} for a full split rewrite, or {"type":"nutrition_target","summary":"...","nutrition":{"target_kcal":1200,"protein_g":0,"carbs_g":null,"fat_g":null,"delta_kcal":0},"notes":"..."} for a bounded fueling adjustment. Fill only the keys of the shape you chose. ${predictionLines("expectations", input.measurable)}
+  return `You are Cairn's conductor. Reconcile the structured specialist opinions into ONE CaseConferenceDecision JSON object. The literal contract is ${CONFERENCE_PROMPT_SCHEMA}. kind MUST be "case_conference". A resolved_conflicts entry is only counted when its evidence_key is one of the evidence_keys of a specialist whose domain is a party to that conflict, and its resolution says in one line how that evidence settles it — naming a conflict without a real citation leaves it unresolved and the decision is safely demoted, so leave a conflict you cannot honestly close out of the array. ${conflicts.length ? `Conflicts open here: ${resolvable}.` : "No deterministic conflicts were detected, so resolved_conflicts should be empty."} revision is null for advice only, exactly {"type":"plan_update","summary":"...","changes":[...]} for bounded existing-plan changes, {"type":"plan_restructure","summary":"...","days":[...]} for a full split rewrite, or {"type":"nutrition_target","summary":"...","nutrition":{"target_kcal":1200,"protein_g":0,"carbs_g":null,"fat_g":null,"delta_kcal":0},"notes":"..."} for a bounded fueling adjustment. Fill only the keys of the shape you chose. A negative target_weight is ASSISTANCE (-30 = 30 lb of help, and less help is harder): use one only for a lift whose plan slot already shows a negative load. ${predictionLines("expectations", input.measurable)}
 Never claim a change is live in prose; the server owns proposal creation, safety clamps, autonomy, and natural-boundary application. Never output a debate transcript. Clinical decisions stay clinician-directed: keep any clinical step (a medication, a referral, a clinical test) in its own parallel_actions sentence and out of the revision — the server routes it to the athlete and their doctor, and it never holds the non-clinical changes beside it. ${
     priority.length
       ? `RECONCILE BY THE BLOCK'S PRIORITY ORDER: ${priority.map((track) => TRACK_WORDS[track]).join(" > ")}. When two opinions pull against each other, the earlier goal's next step wins and the later goal's step is protected or deferred, never silently dropped; name the deferral in deferred. `
@@ -1140,7 +1154,9 @@ export async function runCaseConference(
         // and a per-turn leash, so a wedged first turn leaves a fallback agent a turn.
         timeoutMs: leash?.timeoutMs,
         turnTimeoutMs: leash?.turnTimeoutMs,
-        acceptParsed: (parsed) => isSpecialistOpinion(parsed) && parsed.domain === domain,
+        acceptParsed: (parsed) =>
+          isSpecialistOpinion(parsed) &&
+          (parsed.domain === domain || refuseContract("wrong_seat", "domain", parsed.domain, domain)),
         // Forwarded for the protocol turn as well as the final opinion (one schema
         // for the whole loop), which is why it carries the coach_read protocol.
         schema: SPECIALIST_OPINION_SCHEMA,
@@ -1293,10 +1309,11 @@ export async function runCaseConference(
   // read earns the rotation's ONE repair, naming the rule it broke; after that the voice
   // stands without the change. It is remembered here too, so a repair that times out or a
   // fallback agent that is out of quota can never cost the reading already in hand.
+  const assistance = planAssistance(rawContext);
   let partial: ConductorReading | null = null;
   const acceptConductor = (parsed: unknown): boolean => {
-    const reading = readConductorDecision(parsed);
-    if (reading.issue) noteContractRejection(reading.issue);
+    const reading = readConductorDecision(parsed, { assistance });
+    if (reading.issue) noteContractRejection(reading.issue, reading.at);
     if (!reading.decision) return false;
     if (!reading.issue || partial) return true;
     partial = reading;
@@ -1351,7 +1368,7 @@ export async function runCaseConference(
     }
   }
   assertActive();
-  const fresh = readConductorDecision(rawDecision);
+  const fresh = readConductorDecision(rawDecision, { assistance });
   const reading: ConductorReading = fresh.decision ? fresh : ((partial as ConductorReading | null) ?? fresh);
   const degraded = reading.decision == null;
   if (degraded && conductorOutcome.reason === "ok") conductorOutcome.reason = "invalid_decision";
