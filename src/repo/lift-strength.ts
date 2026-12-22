@@ -662,7 +662,7 @@ function seriesOf(lift: Lift, asOf: string, loadedOnly: boolean): Day[] {
       };
       if (load != null && isLightness(excluded) && !awaySession) {
         const asDone = round1(estimateMax(load, set.reps));
-        if (!(done.get(key)?.est! >= asDone))
+        if (!((done.get(key)?.est ?? -1) >= asDone))
           done.set(key, {
             ...day,
             est: asDone,
@@ -1072,19 +1072,27 @@ export function isNewBest(setId: number, opts: { against?: "earlier_days" | "ear
   if (!others.length) return null;
   const before = others.filter((row) => wayOf(row) === way);
   if (!before.length) return false;
-  const easy = new Map<number, boolean>();
-  const isEasy = (session: number): boolean => {
-    let known = easy.get(session);
-    if (known == null) {
-      known =
-        exposureEasing(session, lift.name) != null ||
-        allLight(workingSets(rows.filter((row) => row.session_id === session)));
-      easy.set(session, known);
-    }
-    return known;
-  };
-  const asCounted = (row: SetRow): Effort => (row.rir && isEasy(row.session_id) ? { ...row, rir: 0 } : row);
-  return beats(asCounted(own), before.map(asCounted));
+  // Whether a day was eased is a read of its own, and this runs at every set logged: it is
+  // asked only when the answer could turn the result.
+  const bare = (row: SetRow): Effort => (row.rir ? { ...row, rir: 0 } : row);
+  if (!beats(own, before.map(bare))) return false;
+  if (beats(bare(own), before)) return true;
+  const isEasy = (session: number): boolean =>
+    allLight(workingSets(rows.filter((row) => row.session_id === session))) ||
+    exposureEasing(session, lift.name) != null;
+  const asCounted = (row: SetRow): Effort => (row.rir && isEasy(row.session_id) ? bare(row) : row);
+  // Highest first, and only until no set left could raise the bar.
+  const raw = (set: Effort) => estimateMax(Number(set.weight), set.reps, set.rir);
+  let bar = 0;
+  const counted = [...before]
+    .sort((a, b) => raw(b) - raw(a))
+    .map((row) => {
+      if (raw(row) <= bar) return row;
+      const set = asCounted(row);
+      bar = Math.max(bar, raw(set));
+      return set;
+    });
+  return beats(asCounted(own), counted);
 }
 
 type Effort = { weight: number | null; reps: number; rir: number | null };
