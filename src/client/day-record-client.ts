@@ -142,7 +142,7 @@ type DayRecordDetail = import("../contracts/day-detail.js").DayDetail;
     }
     const body = rows.length
       ? `<ul class="dayrec-rows">${rows.join("")}</ul>`
-      : `<p class="dayrec-empty">Nothing planned. A day to recover.</p>`;
+      : `<p class="dayrec-empty">${record.away ? "Nothing planned while you are away." : "Nothing planned. A day to recover."}</p>`;
     return `<section class="dayrec-sec" aria-label="Planned"><h3 class="lbl dayrec-h">Planned</h3>${body}
       <p class="dayrec-meta">A preview. That morning's read shapes the day from how you arrive.</p></section>`;
   }

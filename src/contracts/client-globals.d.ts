@@ -1389,6 +1389,8 @@ declare global {
   ): string;
   declare function fmtSpeedKmh(kmh: unknown): string;
   declare function prDistLabel(km: unknown): string;
+  declare function fmtPaceUnit(minPerKm: unknown, units?: unknown): string;
+  declare function fmtSpeedUnit(kmh: unknown, units?: unknown): string;
   declare function joinList(items: string[]): string;
   declare function authToken(): string;
   declare function withToken(url: string): string;

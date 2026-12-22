@@ -219,3 +219,16 @@ test("a failed 'Say hello' probe is telemetry, never the agent layer's health", 
   assert.equal(failing.state, "failing", "and a hello that worked does not mask a coaching failure");
   assert.equal(failing.error_class, "timeout");
 });
+
+test("a future trip day is named by the trip; an undated event is on no day", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-22T12:00:00") });
+  seedDemo();
+  repo.addContextEvent({ kind: "trip", title: "Lisbon offsite", start_date: "2026-10-12", end_date: "2026-10-16" });
+  repo.addContextEvent({ kind: "life_event", title: "Business trip habits" });
+  const record = dayRecord("2026-10-13");
+  assert.equal(record.away, "Lisbon offsite");
+  assert.equal(record.line, "Away: Lisbon offsite.");
+  assert.ok(record.caveats.includes("Lisbon offsite"));
+  assert.ok(!record.caveats.includes("Business trip habits"), "an undated event is on no day");
+  assert.equal(dayRecord("2026-10-20").away, undefined);
+});

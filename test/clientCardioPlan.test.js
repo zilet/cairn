@@ -15,9 +15,9 @@ function loadCardioPlan() {
     Object,
     RegExp,
     String,
-    fmtKm: (km) => Number(km).toFixed(1),
   };
   context.window = context;
+  vm.runInNewContext(readFileSync(join(root, "public/js/ui-format.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/cardio-plan-client.js"), "utf8"), context);
   return context.CairnCardioPlan;
 }

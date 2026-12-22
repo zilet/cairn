@@ -86,7 +86,7 @@ import { STAGE_PHRASE, stageKeyOfBlockPhase } from "../../repo/stage-words.js";
 import { localDateISO } from "../../repo/shared.js";
 import { planDayStrengthGroups } from "../../repo/training-read.js";
 import { trainingSymptomsForMovements } from "../../repo/training-symptoms.js";
-import { dayRecord, dayRecordDate } from "../today/day-record.js";
+import { awayTitleOn, dayRecord, dayRecordDate } from "../today/day-record.js";
 import { dayChangesOn } from "./day-changes.js";
 import { isPrepPlanItem, PLAN_ITEM_EFFECT_TIER, planItemEffectTier } from "./plan-item-order.js";
 import { lookAheadWeekAsOf } from "./plan-look-ahead.js";
@@ -1650,7 +1650,10 @@ function headlineOf(
  * a caveat on a Pull day: a bare title with no why is never printed.
  */
 function caveatsOf(date: string): string[] {
-  const events = safe(() => listContextEvents({ activeOnly: true, on: date }) as any[], []);
+  // Only events whose own dates cover the day: an undated one is on no day.
+  const events = safe(() => listContextEvents({ activeOnly: true, on: date }) as any[], []).filter(
+    (e) => e?.start_date || e?.end_date
+  );
   const effect = safe(() => activeContextEffect(date, events), null);
   const out: string[] = [];
   const add = (line: string) => {
@@ -1660,7 +1663,6 @@ function caveatsOf(date: string): string[] {
     const why = text(item.reason).split("; ")[0];
     if (why) add(`${text(item.title)} — ${why}`);
   }
-  // Only a dated draw can shape a day: an undated one is active on every date.
   for (const e of events) {
     const title = text(e?.title);
     if (title && e?.start_date && contextEventReadsAsLabDraw(e)) add(`${title} — a blood draw: keep any training for after it`);
@@ -1719,7 +1721,10 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
   const ctx: DayContext = { today, weeks: new Map(), heavyLower };
   const asOf = dayDetailWeekAsOf(day, today);
   const week = weekFor(ctx, day);
-  const cell = week?.days.find((d) => d.date === day) ?? null;
+  // A day inside a trip is named by the trip: home's usual cross-training is not its story.
+  const away = awayTitleOn(day);
+  const planned = week?.days.find((d) => d.date === day) ?? null;
+  const cell = planned && away ? { ...planned, cross: undefined } : planned;
   const placed = !!week?.days.some((d) => d.date);
   const units = athleteUnits();
   const runUnits = units.distance;
@@ -1768,7 +1773,7 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
     placed,
     focus: focusLine(lift, run, status, cell?.cross?.label),
     ...(status === "rest" && cell?.cross ? { cross: crossDayName(cell.cross.label) } : {}),
-    headline: headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
+    headline: away && status !== "done" ? `Away: ${away}.` : headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
     why:
       status === "rest" && cell?.cross
         ? crossWhy(day, day >= today)

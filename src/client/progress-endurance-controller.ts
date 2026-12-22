@@ -64,7 +64,7 @@ function progressEnduranceModalityLine(row: ProgressEnduranceRecord): string {
   const bits: string[] = [];
   const km = progressEnduranceNumber(row.distance_km);
   const min = progressEnduranceNumber(row.moving_min);
-  if (km > 0) bits.push(`${fmtKm(km)} km`);
+  if (km > 0) bits.push(CairnFmt.distance(km));
   if (min > 0) bits.push(`${Math.round(min)} min`);
   if (row.training_load != null && progressEnduranceNumber(row.training_load) > 0) {
     bits.push(`load ${Math.round(progressEnduranceNumber(row.training_load))}`);
@@ -161,6 +161,8 @@ async function renderProgressEndurance(deps: ProgressEnduranceControllerDeps): P
       deps.api(`/training-agenda?date=${encodeURIComponent(localISO())}`).catch(() => null),
       deps.api("/program-state").catch(() => null),
       deps.api(`/calibration/status?date=${encodeURIComponent(localISO())}`).catch(() => null),
+      // Every distance below is said in the athlete's units, so they are known before the paint.
+      typeof CairnFmt !== "undefined" && typeof api === "function" ? CairnFmt.ready() : null,
     ]);
     stats = results[0];
     prs = results[1] as ProgressEndurancePRRows | null;
@@ -263,11 +265,12 @@ function paintProgressEnduranceBody(
     // A failed /stats fetch reads identically to "never logged anything" once it
     // collapses to a null endurance row — never say that to the athlete. Paint a
     // calm, retryable line instead of the settled empty-history copy.
+    const example = CairnFmt.units().distance === "mi" ? "ran 5 mi easy" : "ran 8 km easy";
     const emptyMessage = statsFailed
       ? "Couldn't load your endurance stats just now - pull to refresh or check back in a moment."
       : goalHtml
-        ? "No runs logged yet - log one on Today (a phrase like \"ran 8 km easy\" is plenty) and your weekly runs build toward this."
-        : "No runs or rides logged yet - log one on Today (a phrase like \"ran 8 km easy\" is plenty) and your mileage, zones, and pace will read here.";
+        ? `No runs logged yet - log one on Today (a phrase like "${example}" is plenty) and your weekly runs build toward this.`
+        : `No runs or rides logged yet - log one on Today (a phrase like "${example}" is plenty) and your mileage, zones, and pace will read here.`;
     body.innerHTML = deps.hero("Endurance", []) + goalHtml + raceBuildHtml + agendaHtml + complianceHtml + calibrationHtml + runPlanHtml + hybridHtml + syncHtml +
       deps.empty(deps.art("activity", "run"), emptyMessage);
     if (syncHtml && typeof wireCardioSync === "function") wireCardioSync(body, () => deps.renderSelf());
@@ -284,7 +287,7 @@ function paintProgressEnduranceBody(
     const movingLine = minutes > 0 ? `${progressEnduranceMovingWords(minutes)} moving this week.` : "";
     const leadRow = distanceRows[0]; // sportRows lead with the run, then the longest-moving sport
     const kmLine = (km: number, sport: unknown) =>
-      km > 0 ? `${fmtKm(km)} km of ${sportWord[String(sport || "")] || "endurance work"} this week.` : "";
+      km > 0 ? `${CairnFmt.distance(km)} of ${sportWord[String(sport || "")] || "endurance work"} this week.` : "";
     const line =
       distanceRows.length > 1
         ? movingLine || kmLine(progressEnduranceNumber(leadRow?.distance_km), leadRow?.sport)
@@ -293,7 +296,7 @@ function paintProgressEnduranceBody(
           : kmLine(progressEnduranceNumber(endRow.week_km), "run") || movingLine;
     const fact =
       endRow.longest_km != null
-        ? `longest ${fmtKm(endRow.longest_km)} km`
+        ? `longest ${CairnFmt.distance(endRow.longest_km)}`
         : endRow.longest_min != null
           ? `longest ${Math.round(progressEnduranceNumber(endRow.longest_min))} min`
           : "";
@@ -320,7 +323,7 @@ function paintProgressEnduranceBody(
 
   if (hasProgressEnduranceRecord(end) && (endRow.longest_km != null || endRow.longest_min != null)) {
     const lbits: string[] = [];
-    if (endRow.longest_km != null) lbits.push(`${fmtKm(endRow.longest_km)} km`);
+    if (endRow.longest_km != null) lbits.push(CairnFmt.distance(endRow.longest_km));
     if (endRow.longest_min != null) lbits.push(`${Math.round(progressEnduranceNumber(endRow.longest_min))} min`);
     const tlabel = endRow.longest_type ? `${escHtml(endRow.longest_type)} · ` : "";
     deep += `<div class="end-line reveal" style="${stagger(1)}"><span class="lbl">Longest this week</span><span class="end-line-v">${tlabel}${lbits.join(" · ")}</span></div>`;
@@ -332,7 +335,7 @@ function paintProgressEnduranceBody(
     deep += `<div class="end-pace reveal" style="${stagger(2)}">
         <span class="lbl">Pace</span>
         <span class="end-pace-read">${escHtml(word.charAt(0).toUpperCase() + word.slice(1))}.</span>
-        ${paceTrend.this_min_per_km != null ? `<span class="end-pace-num numeral">${fmtPaceKm(paceTrend.this_min_per_km)}<span class="end-pace-unit">/km</span></span>` : ""}
+        ${paceTrend.this_min_per_km != null ? `<span class="end-pace-num numeral">${CairnFmt.pace(Number(paceTrend.this_min_per_km) * 60)}<span class="end-pace-unit">${fmtRunUnitSuffix(CairnFmt.units().distance)}</span></span>` : ""}
       </div>`;
   }
 
