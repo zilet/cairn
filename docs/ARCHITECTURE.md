@@ -6772,7 +6772,20 @@ profile.ts). A race only to be finished asks a little less; from 65 a reset come
 FIT is measured against `fitDemandKm`, what those run days can carry, so a three-run half is held to
 37.1 km and not 42.2; the peak itself still climbs to the standard. From 20 km up a long run also
 steps by at most 3 km. An ultra is held at the marathon's figures. `sized_on` names the facts that
-moved a figure. **A week holds only what its runs carry**: a lone easy run beside a
+moved a figure. **Held between builds (2026-12-22)**: for an athlete who STATED that running supports
+the rest (`runningSupportsTheRest`), a week with no race inside its build window is held, not built
+(`src/repo/run-hold.ts`, `maintenanceHoldOn`): no step, no reset, no race pull, the long run at most
+half the week or 10 km. Its level is the middle of the last six closed weeks, so one light week is made
+good, and for six weeks after a race with a volume ramp it is `MAINTENANCE_SHARE_OF_PEAK` (0.6) of the
+pre-race floor. Every brake still outranks it, a cut they chose stands as before, and running that leads
+(`co_primary`, `primary`, or a role only guessed) never comes here. The build opens at the distance's
+window, or up to eight weeks sooner when `raceRunwayWeeks` says the held base needs them
+(`opens_weeks_out`, read at the week it would have opened so it never closes again), and has no reset
+in its first two weeks. `buildInputsForRace` is that plus `rampInputsForRace`: the engine and the
+ladder take it, and held rungs carry `opens_on`. **Two runs a week** give the long run up to 0.67 of
+the week (`longRunShareCap`), and the other run grows past the recovery band when a recurring
+cross-training day stands beside it (`loneEasyRunCapKm`), in the engine and the ladder alike.
+**A week holds only what its runs carry**: a lone easy run beside a
 quality session is the aerobic volume day, capped by `easyRunCapKm` (≤ 35% of the week, ≤ 70% of
 the long run, one 1.15× step past the longest mid-week run of the anchored 28 days, never under the
 old 5–7 km recovery band, which still caps a lone easy run with no quality beside it); on an

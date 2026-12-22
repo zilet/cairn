@@ -306,6 +306,29 @@ const RAW: RawEntry[] = [
     governs: ["repo/run-ramp.ts#LONG_RUN_MAX_MINUTES"],
     source_status: "source_only",
   },
+  {
+    id: "maintenance-dose",
+    claim:
+      "Endurance performance holds for up to 15 weeks on two sessions a week or on 33 to 66 percent less volume, as long as intensity is kept.",
+    source_title:
+      "Maintaining physical performance: the minimal dose of exercise needed to preserve endurance and strength (Spiering)",
+    url: "https://pubmed.ncbi.nlm.nih.gov/33629972",
+    year: 2021,
+    certainty: "moderate",
+    governs: ["repo/run-hold.ts#MAINTENANCE_SHARE_OF_PEAK", "repo/run-hold.ts#MAINTENANCE_LONG_WEEK_SHARE"],
+    source_status: "source_only",
+  },
+  {
+    id: "three-runs-cross-training",
+    claim:
+      "Three runs a week beside two cross-training sessions prepared recreational runners for a marathon in small uncontrolled studies.",
+    source_title: "Furman Institute of Running and Scientific Training (FIRST) programme",
+    url: "https://www.furman.edu/first/services-training-programs/",
+    year: 2007,
+    certainty: "low",
+    governs: ["repo/run-ramp.ts#TWO_RUN_LONG_SHARE_CAP", "repo/run-ramp.ts#THREE_RUN_SHARE_OF_STANDARD"],
+    source_status: "source_only",
+  },
 ];
 
 export const COACHING_EVIDENCE: CoachingEvidenceEntry[] = RAW.map((entry) => ({

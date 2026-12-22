@@ -1880,6 +1880,8 @@ export interface ClientRaceBuildWeek {
   kind: "build" | "down" | "peak" | "taper" | "race";
   km: number;
   long_km: number;
+  /** A held week before the build: the Monday the build opens for this person. */
+  opens_on?: ISODateString | string;
   quality_hint: string;
   strength_hint: string;
   /** The week's one coaching sentence, the athlete's register. */

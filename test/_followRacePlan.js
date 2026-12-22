@@ -54,6 +54,8 @@ export const PEOPLE = {
   twoRuns: { age: 41, role: "supporting", km: 21.1, weeks: 14, target: "finish", days: [[3, "quality"], [0, "long"]], runs: [[2, 5], [6, 9]], pace: 6.1, ride: true, lifts: true },
   marathonHigh: { age: 36, role: "primary", km: 42.2, weeks: 14, target: "sub-3:15", days: FIVE, runs: [[0, 10], [1, 13], [3, 10], [4, 9], [6, 28]], pace: 4.9 },
   halfFarOff: { age: 44, role: "supporting", km: 21.1, weeks: 40, target: "sub-1:55", days: EASY_TWO_LONG, runs: [[1, 5], [3, 5], [6, 10]], pace: 5.9, ride: true, lifts: true },
+  // So little running that the usual 14 weeks cannot reach the half's.
+  halfFarSmall: { age: 46, role: "supporting", km: 21.1, weeks: 26, target: "sub-2:20", days: EASY_TWO_LONG, runs: [[1, 2.5], [3, 2.5], [6, 4]], pace: 6.6, lifts: true },
   fiveK: { age: 31, role: "primary", km: 5, weeks: 8, target: "sub-27", days: EASY_TWO_LONG, runs: [[1, 3], [3, 4], [6, 5]], pace: 6 },
   halfCoPrimary: { age: 40, role: "co_primary", km: 21.1, weeks: 10, target: "sub-2:05", days: EASY_TWO_LONG, runs: [[1, 7], [3, 8], [6, 13]], pace: 6.2 },
   marathonFour: { age: 48, role: "primary", km: 42.2, weeks: 16, target: "sub-4:15", days: FOUR, runs: [[1, 8], [3, 10], [4, 7], [6, 20]], pace: 6.1 },
@@ -155,8 +157,8 @@ export function readWeek(monday) {
 /** The ladder as shown on `monday`: [{week_start, kind, km, long_km}]. */
 export function readLadder(monday) {
   const build = raceBuild(monday);
-  return (build.weeks ?? []).map(({ week_start, kind, km, long_km, phase, focus }) => ({
-    week_start, kind, km, long_km, phase, focus,
+  return (build.weeks ?? []).map(({ week_start, kind, km, long_km, phase, focus, opens_on }) => ({
+    week_start, kind, km, long_km, phase, focus, opens_on,
   }));
 }
 

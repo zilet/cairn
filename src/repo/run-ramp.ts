@@ -148,6 +148,12 @@ export interface RampLevers {
   down_week_every?: number;
   /** How the build is sized to this race and person (race-sizing.ts); not a lesson. */
   sizing?: RaceSizing | null;
+  /**
+   * The week, counted back from the race, on which held running turns into this build
+   * (run-hold.ts); not a lesson. No reset before it or in its first two weeks: there is
+   * nothing yet to rest from. Absent where the running was never held.
+   */
+  opens_weeks_out?: number | null;
 }
 
 /** The engine's own taper length (weeks before race week) and reset cadence. */
@@ -404,6 +410,31 @@ export const HOLD_WEEK_LONG_OF_LONGEST = 0.85;
 export interface RunWeekShape {
   easy_runs: number;
   quality: boolean;
+  /** A two-run week with a recurring day of other endurance beside it: its one easy run may grow. */
+  cross_training?: boolean;
+}
+
+/** The long run's most of a week made of these runs: two runs lean on it harder. */
+export function longRunShareCap(shape: RunWeekShape): number {
+  return Math.round(shape.easy_runs) + (shape.quality ? 1 : 0) === 1 ? TWO_RUN_LONG_SHARE_CAP : LONG_RUN_WEEK_SHARE_CAP;
+}
+
+/**
+ * The most the one easy run of a week may be: the volume run beside a quality session; the
+ * recovery band with none beside it; and, in a two-run week whose other endurance is a day
+ * of cross-training, the volume run again, at most half the long one. The other run of two
+ * is never cut under the longest they already do mid-week.
+ */
+export function loneEasyRunCapKm(
+  weekKm: number,
+  longKm: number,
+  shape: RunWeekShape,
+  demonstratedMidweekKm: number | null | undefined
+): number {
+  if (shape.quality) return easyRunCapKm(weekKm, longKm, demonstratedMidweekKm);
+  const recovery = round1(Math.max(recoveryEasyCapKm(longKm), Math.min(longKm, positive(demonstratedMidweekKm))));
+  if (!shape.cross_training) return recovery;
+  return Math.max(recovery, round1(Math.min(longKm / 2, easyRunCapKm(weekKm, longKm, demonstratedMidweekKm))));
 }
 
 /** The recovery band a lone easy run sits in when it is recovery (no quality beside it). */
@@ -461,14 +492,12 @@ export function deliverableRunWeek(
   const w = Math.max(0, weeklyKm);
   const easyRuns = Math.max(0, Math.round(shape.easy_runs));
   const quality = shape.quality ? (reset ? SHORT_QUALITY_KM : qualityRunKm(w)) : 0;
-  const longCap = Math.max(w * LONG_RUN_WEEK_SHARE_CAP, reset ? w - quality - easyRuns * 3 : 0);
+  const longCap = Math.max(w * longRunShareCap(shape), reset ? w - quality - easyRuns * 3 : 0);
   const long = round1(Math.min(Math.max(0, longKm), longCap));
   let easy = 0;
   if (easyRuns > 0) {
     easy = round1(Math.max(3, (w - long - quality) / easyRuns));
-    if (easyRuns === 1) {
-      easy = Math.min(easy, shape.quality ? easyRunCapKm(w, long, demonstratedMidweekKm) : recoveryEasyCapKm(long));
-    }
+    if (easyRuns === 1) easy = Math.min(easy, loneEasyRunCapKm(w, long, shape, demonstratedMidweekKm));
     easy = round1(Math.min(easy, Math.max(long, 3)));
   }
   return { km: round1(long + quality + easyRuns * easy), long_km: long, quality_km: quality, easy_km: easy };
@@ -713,12 +742,41 @@ export function fitDemandKm(distanceKm: number, sizing?: RaceSizing | null): num
   return round1(standard * THREE_RUN_SHARE_OF_STANDARD);
 }
 
+/** A build opened off held running has nothing to reset in its first weeks. */
+const HOLD_END_RESET_FREE_WEEKS = 2;
+
+/**
+ * How many weeks before the race a build has to open for a week of `baseKm` to reach what
+ * the race and those run days ask, one safe step at a time around the resets. Between
+ * `min` and `max`; `max` when even that is not enough.
+ */
+export function raceRunwayWeeks(
+  distanceKm: number,
+  baseKm: number,
+  levers: RampLevers | null | undefined,
+  span: { min: number; max: number }
+): number {
+  const demand = fitDemandKm(distanceKm, levers?.sizing);
+  if (demand == null || !(baseKm > 0)) return span.min;
+  const room = loweredPeakWeekCapKm(distanceKm, levers) ?? demand;
+  const target = Math.min(demand, room) * (1 - FIT_FITS_TOLERANCE);
+  for (let weeks = span.min; weeks < span.max; weeks++) {
+    const opened = { ...levers, opens_weeks_out: weeks };
+    let steps = 0;
+    for (let w = weeks; w > rampPeakWeeksOut(levers); w--) if (!isRampDownWeek(w, opened)) steps++;
+    if (baseKm * rampBuildStep(levers) ** steps >= target) return weeks;
+  }
+  return span.max;
+}
+
 /**
  * Is the week `weeksOut` from the race a scheduled reset on the ramp's cadence?
  * Counted BACK from the peak week so the cadence is anchored to the race rather
  * than to an arbitrary calendar ordinal, and the peak week itself never resets.
  */
 function isRampDownWeek(weeksOut: number, levers?: RampLevers | null): boolean {
+  const opens = leverNumber(levers?.opens_weeks_out);
+  if (opens != null && weeksOut > opens - HOLD_END_RESET_FREE_WEEKS) return false;
   const stepsFromPeak = weeksOut - rampPeakWeeksOut(levers);
   return stepsFromPeak > 0 && stepsFromPeak % rampDownWeekEvery(levers) === 0;
 }
