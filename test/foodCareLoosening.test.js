@@ -11,7 +11,7 @@ import { buildDayReadPrompt } from "../dist/prompt.js";
 import { answerOf, careQuestions, withoutOwnQuestions } from "../dist/repo/food-care-ask.js";
 import { learnFoodCare, raiseCareFlag } from "../dist/repo/food-care-learn.js";
 import { foodCareFacts, ownCutStarts } from "../dist/repo/food-care.js";
-import { foodCareRule, withFoodCare } from "../dist/repo/food-care-voice.js";
+import { foodCareRule, foodCareTurn, withFoodCare } from "../dist/repo/food-care-voice.js";
 
 const WOMAN = {
   sex: "female",
@@ -420,6 +420,18 @@ test('"that\'s not right" puts back what was just removed', () => {
   loosen("ckd", "yes");
   turn("wait, that's wrong");
   assert.equal(foodCareFacts().ckd, true);
+});
+
+test("the coach is told what the server asks or has done, and an ordinary turn carries nothing", () => {
+  fresh(WOMAN, { allergies: "peanuts" });
+  turn("squats felt good");
+  assert.equal(foodCareTurn(), "");
+  learnFoodCare("I'm not allergic to peanuts anymore", { own: "chat", reply_to: last });
+  assert.match(foodCareTurn(), /should I take peanuts off your allergies\?.*Nothing has changed until they answer/s);
+  const { reply, sent } = withFoodCare("Ok.", "I'm not allergic to peanuts anymore");
+  sent();
+  learnFoodCare("yes", { own: "chat", reply_to: reply });
+  assert.match(foodCareTurn(), /taken peanuts off your allergies.*It is done/s);
 });
 
 const visitNote = (summary, clinical_facts = []) =>

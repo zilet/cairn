@@ -314,6 +314,24 @@ function goneLine(before: readonly string[], care: CurrentFoodCare | null): stri
   return `I'm no longer using the ${list(what)} number from your care team${now.length ? `; ${now.join(", and ")}` : ""}.`;
 }
 
+/** What the server does with this message itself, so the coach's words agree with it; "" when nothing. */
+export function foodCareTurn(): string {
+  try {
+    askAboutDocuments();
+    const question = nextQuestion();
+    const gone = tookOffLine(false);
+    const lines = [
+      gone ? `Already done and said under your reply by Cairn: "${gone}" It is done, so do not say you cannot do it or send them to a settings page.` : null,
+      question
+        ? `Cairn puts this question under your reply itself: "${question.line}" Nothing has changed until they answer. Do not say it has, do not say you cannot change it, do not send them to a settings page, and do not ask it or another question. A short reply is enough.`
+        : null,
+    ].filter(Boolean);
+    return lines.length ? `\n\n(${lines.join("\n")})` : "";
+  } catch {
+    return "";
+  }
+}
+
 /** What they just took off, in one line, so a mistake can be seen and put back in words. */
 function tookOffLine(numbersGone: boolean): string | null {
   const said = (careNews().gone ?? []).flatMap(({ topic, foods, age, ended }) => {
