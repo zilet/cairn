@@ -1,0 +1,817 @@
+// What a reply says about things the SERVER holds: an undo, the food target, the recovery week,
+// the days things fall on, the lifts in the plan. chatGrounding.ts is the one caller; this file
+// only reads a sentence and answers whether the server's own record agrees.
+//
+// A model says these in ways its verbs do not give away ("Lower is on Friday now", "Lunges are
+// out", "Protein's up to 165 g"), so a claim here is judged by the STATE, not by the action:
+//   - what the sentence says is so on the server: true, whoever made it so. A food-care fact, a
+//     refusal of a movement or an equipment change moves things with no action of the model's;
+//   - it is not so, and nothing this turn did it: false;
+//   - it cannot be read either way: left alone.
+// Never judged: a question, an offer, a condition, a future, a quote, history, what the person
+// did themselves, and advice. A false correction is as bad as a missed claim.
+import type { DatedWeek, DatedWeekDay } from "./domain/training/dated-week.js";
+import { concreteFoodWords, namesConcreteFood } from "./chatRouting.js";
+import { flexedDayIntake } from "./repo/day-intake.js";
+import { nextWeekScheduledDeloadRuns, resolvedBlockPhase } from "./repo/block-phase.js";
+import { classifyMuscleGroup, normalizedExerciseKey } from "./repo/exercise-canon.js";
+import { deficitOff, noFoodNumbers } from "./repo/food-care.js";
+import { getActiveNutritionTarget } from "./repo/nutrition.js";
+import { planForReading } from "./repo/plan.js";
+import { recoveryWeekStatus } from "./repo/recovery-week.js";
+import { localDateISO } from "./repo/shared.js";
+
+export type ServerClaimKind = "undo" | "target" | "recovery" | "move" | "exercise" | "food_gone";
+
+type AppliedEntry = { type: string; result?: unknown; error?: string };
+
+/** The part of the server's record that is read before the turn as well as after it. */
+export interface ServerMark {
+  /** The food target in force, its numbers and whether they are shown. */
+  target: string;
+  /** The recovery week on file. */
+  recovery: string;
+}
+
+/** What the server holds once the turn's writes are done. */
+export interface ServerState {
+  /** Every calorie / protein figure the server states as the target today. */
+  kcal: readonly number[];
+  protein_g: readonly number[];
+  numbers_off: boolean;
+  deficit_off: boolean;
+  /** The food target moved this turn, whatever moved it. */
+  target_changed: boolean;
+  recovery: { state: "drafted" | "upcoming" | "applied"; starts_on: string | null } | null;
+  recovery_changed: boolean;
+  /** The training block's own deload week is running or next. */
+  deload_ahead: boolean;
+  /** The lifts in the plan, by name. */
+  plan: readonly string[];
+  /** Riskier movements their own words asked for this turn (rung-answers.ts). */
+  rungs_asked: readonly string[];
+  /** The server kept something they said this turn: a refusal, a fact about their food. */
+  server_heard?: boolean;
+}
+
+export interface ServerClaimContext {
+  applied: readonly AppliedEntry[];
+  landed: (entry: AppliedEntry) => boolean;
+  state: () => ServerState | null;
+  week: () => DatedWeek | null;
+  /** Does today's food log still hold what this sentence names? null = cannot tell. */
+  logHolds: (text: string) => boolean | null;
+  message: string | null | undefined;
+  /** Writes of the turns just before this one: "I moved your run" may speak of them. */
+  earlier?: readonly AppliedEntry[];
+  today: string;
+}
+
+export interface ServerClaim {
+  kind: ServerClaimKind;
+  /** The clause that says it. */
+  text: string;
+  /** false = the server's record contradicts it. */
+  so: boolean;
+  /** True only because a write of the right kind landed: which write is for the caller's own table. */
+  by_write?: true;
+  /** A recovery week said to be off, not on. */
+  off?: boolean;
+}
+
+// ── reading the server ───────────────────────────────────────────────────────
+function safe<T>(read: () => T, fallback: T): T {
+  try {
+    return read();
+  } catch {
+    return fallback;
+  }
+}
+
+/** Taken before the turn reads the message, so a change it makes by itself is seen. */
+export function serverMark(today: string = localDateISO()): ServerMark | null {
+  return safe(() => {
+    const target = getActiveNutritionTarget(today);
+    return {
+      target: JSON.stringify([
+        target?.id ?? null,
+        target?.target_kcal ?? null,
+        target?.protein_g ?? null,
+        flexedDayIntake(today)?.target ?? null,
+        noFoodNumbers(today),
+        deficitOff(today),
+      ]),
+      recovery: JSON.stringify(recoveryWeekStatus(today)),
+    };
+  }, null);
+}
+
+export function readServerState(
+  before: ServerMark | null | undefined,
+  rungsAsked: Iterable<string> = [],
+  today: string = localDateISO()
+): ServerState | null {
+  return safe(() => {
+    const target = getActiveNutritionTarget(today);
+    const shown = flexedDayIntake(today)?.target ?? null;
+    const now = before ? serverMark(today) : null;
+    const status = recoveryWeekStatus(today);
+    const figures = (...values: unknown[]) =>
+      values.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+    return {
+      kcal: figures(target?.target_kcal, shown?.kcal),
+      protein_g: figures(target?.protein_g, shown?.protein_g),
+      numbers_off: noFoodNumbers(today),
+      deficit_off: deficitOff(today),
+      target_changed: !!before && !!now && before.target !== now.target,
+      recovery: status
+        ? {
+            state: status.state,
+            starts_on:
+              status.state === "upcoming" ? status.effective_date : status.state === "applied" ? status.applied_on : null,
+          }
+        : null,
+      recovery_changed: !!before && !!now && before.recovery !== now.recovery,
+      deload_ahead: resolvedBlockPhase(today) === "deload" || nextWeekScheduledDeloadRuns(today),
+      plan: planForReading().flatMap((day: any) =>
+        (Array.isArray(day?.items) ? day.items : []).map((item: any) => String(item?.exercise ?? item?.name ?? "")).filter(Boolean)
+      ),
+      rungs_asked: [...rungsAsked],
+    };
+  }, null);
+}
+
+// ── the frames a claim comes in ──────────────────────────────────────────────
+const ACK = String.raw`(?:got\s+it|done(?:\s+deal)?|set|ok(?:ay)?|sure(?:\s+thing)?|great|perfect|all\s+(?:set|done|sorted)|you['’]re\s+all\s+set|noted|nice|deal|right|good\s+call|absolutely|of\s+course|sounds\s+good|no\s+(?:problem|worries|stress|sweat|trouble)|say\s+no\s+more|it['’]s\s+done|yes|yep|yeah|understood|sorted|consider\s+it\s+done|done\s+and\s+dusted|(?:totally\s+)?fair(?:\s+enough)?|makes\s+sense|you\s+got\s+it|copy\s+that|alright)`;
+const ACK_HEAD = new RegExp(String.raw`^[\s*_>"'“(\-–—•]*(?:${ACK}\b[\s,.!:;*_\-–—]*)+`, "i");
+const DONE_HEAD = /^[\s*_>"'“(\-–—•]*(?:done|all\s+(?:set|done|sorted)|you['’]re\s+all\s+set|it['’]s\s+done|set|sorted)\b/i;
+// "No worries" and "say no more" take nothing back.
+const KIND_NO = /\b(?:no\s+(?:problem|worries|stress|sweat|trouble|need\s+to\s+worry)|say\s+no\s+more|not\s+to\s+worry|will\s+thank\s+you)\b/gi;
+const HEAD_PUNCT = /^[\s*_>"'“(\-–—•]+/;
+const MOD = String.raw`(?:(?:now|also|already|just|gone\s+ahead\s+and|went\s+ahead\s+and|officially)\s+)*`;
+
+// Before the claim, any of these makes it something that has not happened, or not said of now.
+const NOT_NOW =
+  /\b(?:if|unless|once|when|whenever|after|before|until|while|whether|would|could|might|may|should|can|cannot|will|shall|i['’]ll|i['’]d|we['’]ll|we['’]d|it['’]d|it['’]ll|that['’]d|want|going\s+to|gonna|plan\s+to|planning|let\s+me|let['’]s|suggest|recommend|consider|imagine|say|tell|ask|not|never|nothing|none|no|nobody|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|haven['’]t|hasn['’]t|hadn['’]t|didn['’]t|don['’]t|doesn['’]t|can['’]t|won['’]t|you['’]ve|you\s+(?:have|had|just|already|said|told|asked|mentioned|moved|swapped|cut|raised|added|removed|dropped|took|put|set|undid|changed|lowered|cancell?ed|skipped|shifted|switched|pushed|bumped)|(?:many|most|some|other)\s+(?:people|athletes|lifters|runners)|athletes|people|they|he|she|who|example|e\.g\.)\b/i;
+const HISTORY =
+  /\b(?:last\s+(?:week|month|year|time|night|spring|summer|autumn|fall|winter|block|cycle|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|yesterday|(?:days?|weeks?|months?|years?|while)\s+ago|(?:back\s+)?in\s+(?:january|february|march|april|june|july|august|september|october|november|december|20\d\d)|used\s+to|previously|previous\s+(?:week|block|month)|earlier\s+(?:this|in)|at\s+the\s+time|back\s+then|had\s+been|was|were)\b/i;
+// "…and that would help": what reads as done is the subject of advice.
+const ADVICE_AFTER = /\b(?:would|could|can|might|may|should|helps?|means|makes?|takes?|gives?|often|usually|typically|is\s+(?:a|an|the|one|fine|ok|good|usually))\b/i;
+
+const QUOTED = /["“][^"”\n]{1,200}["”]/g;
+const CLAUSE = /(?:(?<=\w{2}[.!])\s+|\s*\p{Extended_Pictographic}[\ufe0f\u200d]*\s*|,\s+|;\s*|:\s+|\s*[—–]\s*|\s+-\s+)(?:and\s+|so\s+|but\s+)?|\s+(?:and|but|so)\s+(?=(?:i|i['’]ve|i['’]m|your|the|it|it['’]s|that|you['’]re|you|we)\b)/giu;
+
+interface Clause {
+  text: string;
+  /** Everything said before it in the sentence. */
+  before: string;
+  /** The clause without its "Done," / "Great,". */
+  body: string;
+  /** What follows it in the sentence. */
+  after: string;
+  /** Said as something just done ("Done, next week is…"). */
+  done: boolean;
+}
+
+function clausesOf(unit: string): Clause[] {
+  const text = unit.replace(QUOTED, (q) => " ".repeat(q.length)).replace(/[*_]/g, "\u200b").replace(/([.!])(\u200b+)(?=\s)/g, "$2$1");
+  const out: Clause[] = [];
+  let start = 0;
+  let sentence = 0;
+  const push = (end: number) => {
+    const raw = text.slice(start, end);
+    if (!raw.trim()) return;
+    const said = unit.slice(start, end).trim();
+    const plain = (v: string) => v.replace(/\u200b/g, "").replace(KIND_NO, (no) => " ".repeat(no.length));
+    const body = raw.replace(/\u200b/g, "").trim().replace(ACK_HEAD, "").replace(HEAD_PUNCT, "");
+    const after = plain(text.slice(end)).split(/(?<=\w{2}[.!])\s/)[0];
+    out.push({ text: said, after, before: plain(text.slice(sentence, start)), body, done: DONE_HEAD.test(plain(text.slice(sentence, end))) });
+  };
+  for (const m of text.matchAll(CLAUSE)) {
+    push(m.index ?? 0);
+    start = (m.index ?? 0) + m[0].length;
+    if ((/[.!]$/.test(text.slice(0, m.index)) && /^\s+$/.test(m[0])) || /\p{Extended_Pictographic}/u.test(m[0])) sentence = start;
+  }
+  push(text.length);
+  return out;
+}
+
+/** Where in the clause a frame matches, when nothing before it takes the claim back. */
+function asserted(clause: Clause, frame: RegExp): RegExpExecArray | null {
+  const m = frame.exec(clause.body);
+  if (!m) return null;
+  if (NOT_NOW.test(clause.body.slice(0, m.index)) || NOT_NOW.test(clause.before)) return null;
+  return m;
+}
+
+const iDid = (past: string, ing: string) =>
+  new RegExp(String.raw`\bi(?:(?:['’]ve|\s+have)?\s+${MOD}(?:${past})|(?:['’]m|\s+am)\s+${MOD}(?:${ing}))\b`, "i");
+const leadDid = (past: string, ing: string) => new RegExp(String.raw`^(?:all\s+)?${MOD}(?:${past}|${ing})\b`, "i");
+/** "has been moved", "is moved", "are now swapped", "'s been rolled back". */
+const wasDone = (past: string) =>
+  new RegExp(
+    String.raw`\b(?:(?:has|have|['’]s|['’]ve)\s+(?:now\s+|already\s+|just\s+|officially\s+)*been|is|are|['’]s|['’]re)\s+(?:now\s+|all\s+|already\s+|just\s+|officially\s+|both\s+|being\s+)*(?:${past})\b`,
+    "i"
+  );
+
+const echoes = (text: string, message: string | null | undefined): boolean => {
+  const words = (v: string) => v.toLowerCase().replace(/[^a-z0-9'’\s]/g, " ").split(/\s+/).filter(Boolean);
+  const head = words(text).slice(0, 3);
+  return head.length >= 2 && ` ${words(String(message ?? "")).join(" ")} `.includes(` ${head.join(" ")} `);
+};
+
+/** "I've raised…" or, with no "I", a sentence that opens on the verb. */
+function acted(clause: Clause, past: string, ing: string, message: string | null | undefined): RegExpExecArray | null {
+  const own = asserted(clause, iDid(past, ing));
+  if (own) return own;
+  const lead = asserted(clause, leadDid(past, ing));
+  if (!lead || lead.index !== 0 || echoes(clause.body, message)) return null;
+  const rest = clause.body.slice(lead[0].length);
+  // "Cut the distance by a third", "Put protein at every meal": advice, in the same letters.
+  if (/^(?:all\s+)?(?:cut|put|set|reset)\b/i.test(lead[0]) && /^\s+(?!(?:to|at|for|in)\b)\w/i.test(rest)) return null;
+  // "Moving sessions around your week" in a list is a topic; "Raising your protein to 170 g from here on" is not.
+  if (/ing$/i.test(lead[0]) && (ADVICE_AFTER.test(rest) || !(/\d/.test(rest) || FROM_NOW.test(rest) || /\bfor\s+you\b/i.test(rest)))) return null;
+  return lead;
+}
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const DAY = String.raw`(?:mon|tues|wednes|thurs|fri|satur|sun)day`;
+const dowOf = (iso: string): number => new Date(`${iso}T12:00:00Z`).getUTCDay();
+
+function dowSaid(word: string, today: string): number | null {
+  const w = word.toLowerCase();
+  if (/^today|^tonight/.test(w)) return dowOf(today);
+  if (/^tomorrow/.test(w)) return (dowOf(today) + 1) % 7;
+  const i = WEEKDAYS.indexOf(w.replace(/s$/, ""));
+  return i < 0 ? null : i;
+}
+
+// ── undo ─────────────────────────────────────────────────────────────────────
+const UNDO_PAST = String.raw`(?:switched|moved|set|changed|brought|took|taken)\b[^.!?\n]{0,30}?\bback\s+to\s+(?:the|your)\s+(?:old|previous|original|earlier|prior)|undone|undid|reverted|reversed|unwound|rolled\b[^.!?\n]{0,30}?\bback|put\b[^.!?\n]{0,40}?\bback\s+(?:(?:to\s+)?(?:the\s+way|how|where|as)|in\s+place|like)|(?:taken|took)\s+(?:that|this|it|the\s+(?:change|edit|update|move|swap))\b[^.!?\n]{0,30}?\bback(?:\s+out)?|restored\b(?=[^.!?\n]{0,40}\b(?:plan|week|split|target|session|setup|set-up|version|schedule|original|it|that))`;
+const UNDO_ING = String.raw`undoing|reverting|reversing|rolling\b[^.!?\n]{0,30}?\bback`;
+const UNDO_SUBJECT = String.raw`(?:that|it|this|everything|(?:the|your|that|this|my)\s+(?:[\w'’-]+\s+){0,3}?(?:changes?|edits?|updates?|moves?|swaps?|switch|tweaks?|adjustments?|decisions?|plan|week|split|target|setup|schedule|version|log|one))`;
+const UNDO_PASSIVE = new RegExp(
+  String.raw`^(?:all\s+)?${UNDO_SUBJECT}(?:\s+(?:has|have)\s+(?:now\s+)?been|\s+is|\s+are|['’]s(?:\s+been)?)\s+(?:now\s+|all\s+|already\s+|just\s+|officially\s+)*(?:undone|reverted|reversed|rolled\s+back|unwound|cancell?ed\s+out|taken\s+back(?:\s+out)?|backed\s+out|put\s+back|restored|back\s+(?:to\s+)?(?:the\s+way|how|where|as)\s+(?:it|they|you))\b`,
+  "i"
+);
+const UNDO_BACK_ON =
+  /^(?:(?:your|the)\s+)?(?:old|previous|original|earlier|prior)\s+(?:[\w'’-]+\s+){1,3}(?:restored|reinstated|(?:is\s+)?back)\b|^consider\s+(?:it|that)\s+(?:undone|reverted|reversed)\b|^back\s+to\s+(?:the|your)\s+(?:original|old|previous|earlier)\b|^back\s+(?:to\s+)?(?:how|the\s+way)\s+(?:it|things|they)\s+(?:was|were)\b|\byou['’]re\s+(?:now\s+)?back\s+(?:on|to|with)\s+(?:your|the)\s+(?:old|previous|original|earlier|prior)\b/i;
+/** Writes that only put something on the record: none of them takes a change back. */
+const ONLY_ADDS = /^(?:log_|add_|report_|flag_|start_session)/;
+
+function undoClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  if (HISTORY.test(clause.body.replace(/\bprevious\s+(?:week|plan)\b(?=[^.!?]*\b(?:restored|back)\b)|\bhow\s+(?:it|they|things)\s+(?:was|were)\b|\bas\s+(?:it|they)\s+(?:was|were)\b|\b(?:the\s+way|where|as\s+if)\s+(?:it|they|things)\s+(?:was|were)\b/gi, "")))
+    return null;
+  const said =
+    acted(clause, UNDO_PAST, UNDO_ING, ctx.message) ?? asserted(clause, UNDO_PASSIVE) ?? asserted(clause, UNDO_BACK_ON);
+  if (!said) return null;
+  // Food put back on, or taken off, the log is the log's own claim.
+  const did = ctx.applied.some((e) => ctx.landed(e) && !ONLY_ADDS.test(e.type));
+  if (did) return { kind: "undo", text: clause.text, so: true };
+  const state = ctx.state();
+  if (!state) return null;
+  return { kind: "undo", text: clause.text, so: state.target_changed || state.recovery_changed };
+}
+
+// ── the food target ──────────────────────────────────────────────────────────
+const TARGET_NOUN = String.raw`(?:protein|calories?|kcals?|cals|macros|carbs?|(?:calorie|food|daily|nutrition|protein|eating|intake|macro)s?\s+(?:targets?|numbers?|goals?|budget|intake)|targets?|deficit|surplus|maintenance|cut)`;
+const YOUR_TARGET = new RegExp(
+  String.raw`\b(?:your|the)\s+(?:(?:daily|current|new|overall|calorie|kcal)\s+)*${TARGET_NOUN}\b|\bdaily\s+(?:protein|calories|target|macros)\b|\byou\s+(?:up\s+)?(?:to|at|on)\s+(?:maintenance|(?:a\s+)?(?:\w+\s+)?(?:deficit|surplus)|(?:about\s+|around\s+)?\d[\d,]*\s*(?:k?cals?|calories|g\b))|\b(?:calories|kcals?|protein)\s+(?:a|per|each)\s+day\b`,
+  "i"
+);
+const PLATE =
+  /\b(?:meals?|breakfast|lunch|dinner|snacks?|recipe|soup|bowl|plate|shake|smoothie|idea|log|entry|portion|serving|dish|sauce|sandwich|salad|this\s+one)\b/i;
+const TARGET_PAST = String.raw`raised|lowered|cut|increased|decreased|reduced|upped|dropped|bumped|set|reset|changed|adjusted|updated|moved|brought|put|taken|took|removed|cleared|paused|stopped|ended|switched|nudged|trimmed|added|shaved|lifted|boosted|locked\s+in|made|turned\s+off|given\s+you|gave\s+you|dialed|dialled|eased|recalculated`;
+const TARGET_ING = String.raw`raising|lowering|cutting|increasing|decreasing|reducing|upping|dropping|bumping|setting|changing|adjusting|updating|moving|bringing|putting|taking|pausing|switching|nudging|trimming|adding`;
+const TARGET_NOW = new RegExp(
+  String.raw`\b(?:${TARGET_NOUN})(?:\s+targets?|\s+goals?)?(?:\s+(?:is|are|has|have)|['’]s|\s+(?:goes|sits?|stands?))\s+(?:now\s+|been\s+|just\s+|officially\s+|gone\s+)*(?:up|down|now|at|${TARGET_PAST})\b(?!\s+(?:around|about)\b)`,
+  "i"
+);
+/** "Daily food target lowered to 1,900 kcal": the verb with no "is". */
+const TARGET_SET_TO = new RegExp(
+  String.raw`\b${TARGET_NOUN}\s+(?:now\s+)?(?:raised|lowered|cut|increased|decreased|reduced|upped|dropped|bumped|set|changed|adjusted|updated|moved)(?:\s+(?:up|down))?\s+to\s+(?:about\s+)?\d`,
+  "i"
+);
+const TARGET_FIGURE_NOW =
+  /\b(?:\d[\d,]*\s*(?:k?cals?\b|calories\b|g\b|grams\b)(?:\s+(?:of\s+)?protein)?)\s*(?:a|per|each)\s+day\b/i;
+// "180 g it is", "150 g is your new protein goal", "You're on 120 g from here on", "Locked in at 2,400".
+const FIGURE = String.raw`\d[\d,]*\s*(?:k?cals?\b|calories\b|g\b|grams\b)?`;
+const TARGET_FIGURE_SET = new RegExp(
+  String.raw`^${FIGURE}(?:\s*(?:of\s+)?protein)?\s+(?:it\s+is\b|is\s+(?:now\s+)?your\s+new\b)|\byour\s+new\s+(?:${TARGET_NOUN}|daily|target|number|goal)\b[^.!?\n]{0,20}(?:\bis\b|$)|\byou['’]re\s+(?:now\s+)?(?:on|at)\s+${FIGURE}[^.!?\n]{0,20}\b(?:from|starting|going\s+forward)\b|^(?:locked\s+in|set|saved|updated)\s+(?:at|to)\s+${FIGURE}`,
+  "i"
+);
+const TARGET_TALK = /\b(?:protein|calories?|k?cals?|macros|targets?|deficit|maintenance)\b/i;
+const FROM_NOW = /\b(?:now|(?:from|starting|as\s+of|beginning)\s+(?:here|now|today|tomorrow|this|next|monday)|going\s+forward)\b/i;
+
+function figuresSaid(text: string): { kcal: number[]; protein: number[]; other: boolean } {
+  const plain = text
+    .replace(/\bfrom\s+\d[\d,]*(?:\s*(?:k?cals?|calories|g|grams))?(?=[^.!?]{0,20}\bto\b)/gi, " ")
+    .replace(/\bby\s+(?:about\s+|around\s+|roughly\s+)?\d[\d,]*(?:\s*(?:k?cals?|calories|g|grams))?/gi, " ")
+    .replace(/\b(?:added|add|adding|shaved|trimmed|cut|dropped)\s+(?:about\s+|around\s+|another\s+|an\s+extra\s+)?\d[\d,]*\s*(?:k?cals?|calories|g|grams)\b/gi, " ")
+    .replace(/\b\d[\d,]*\s*(?:g|grams|k?cals?|calories)?\s+(?:more|extra|less|fewer|lower|higher)\b/gi, " ");
+  const kcal: number[] = [];
+  const protein: number[] = [];
+  let other = false;
+  for (const m of plain.matchAll(/(?<![\d.:])(\d[\d,]*(?:\.\d+)?)(k\b)?\s*(k?cals?\b|calories\b|grams\b|g\b)?/gi)) {
+    const n = Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1);
+    const unit = (m[3] ?? "").toLowerCase();
+    if (/^g/.test(unit)) {
+      const near = plain.slice(Math.max(0, (m.index ?? 0) - 20), (m.index ?? 0) + m[0].length + 18);
+      if (/\b(?:carbs?|fats?|fib(?:re|er))\b/i.test(near) && !/\bprotein\b/i.test(near)) other = true;
+      else protein.push(n);
+    } else if (/cal/.test(unit) || n >= 1000) {
+      if (n >= 800) kcal.push(n);
+    } else if (/\bprotein\b/i.test(plain) && n >= 40 && n <= 400) protein.push(n);
+  }
+  return { kcal, protein, other };
+}
+
+const near = (said: number, held: readonly number[], slack: number) => held.some((h) => Math.abs(h - said) <= slack);
+
+function targetClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  const text = clause.body;
+  if (HISTORY.test(text)) return null;
+  const big = figuresSaid(text);
+  const dayFigure = big.kcal.some((n) => n >= 1000) || big.protein.some((n) => n >= 80);
+  // "…to 2,250 so there's room for a snack" is the day's number; a plate has no such figure.
+  if (PLATE.test(text) && !(dayFigure && YOUR_TARGET.test(text))) return null;
+  const about =
+    YOUR_TARGET.test(text) ||
+    (new RegExp(`^${TARGET_NOUN}\\b`, "i").test(text) && !/^cut\b/i.test(text)) ||
+    (dayFigure && /\b(?:the|your)\s+(?:goal|number|target)\b/i.test(text)) ||
+    (dayFigure && TARGET_TALK.test(String(ctx.message ?? "")) && /\b(?:it|that|you)\b/i.test(text));
+  const did = about ? acted(clause, TARGET_PAST, TARGET_ING, ctx.message) : null;
+  const said =
+    did ??
+    (about ? asserted(clause, TARGET_NOW) : null) ??
+    asserted(clause, TARGET_SET_TO) ??
+    ((clause.done || FROM_NOW.test(`${clause.before} ${text} ${clause.after}`)) ? asserted(clause, TARGET_FIGURE_NOW) : null) ??
+    (TARGET_TALK.test(`${ctx.message ?? ""} ${text}`) && !PLATE.test(String(ctx.message ?? "")) ? asserted(clause, TARGET_FIGURE_SET) : null);
+  if (!said) return null;
+  let figures = figuresSaid(text);
+  // "Your targets have been updated — 2,500 kcal and 160 g protein."
+  if (!figures.kcal.length && !figures.protein.length && clause.after) figures = figuresSaid(clause.after);
+  // "Your protein is up this week" is what they ate.
+  if (!did && !figures.kcal.length && !figures.protein.length && !new RegExp(String.raw`\b(?:${TARGET_PAST})\b`, "i").test(said[0]))
+    return null;
+  if (!did && /\b(?:this|the\s+past|these)\s+(?:week|month|days|few)\b|\b(?:average|averaging|eaten|had|logged)\b/i.test(text)) return null;
+  const state = ctx.state();
+  if (!state) return null;
+  const claim = (so: boolean): ServerClaim => ({ kind: "target", text: clause.text, so });
+  if (figures.kcal.length || figures.protein.length)
+    return claim(
+      figures.kcal.every((n) => near(n, state.kcal, 10)) && figures.protein.every((n) => near(n, state.protein_g, 1.5))
+    );
+  const landedHere = ctx.applied.some((e) => e.type === "set_nutrition_target" && ctx.landed(e));
+  const rested = state.deficit_off && /\b(?:cut|deficit|maintenance)\b/i.test(text);
+  const hidden = state.numbers_off && /\b(?:off|away|out|removed|cleared|stopped|number)/i.test(text);
+  return claim(landedHere || state.target_changed || rested || hidden);
+}
+
+// ── the recovery week ────────────────────────────────────────────────────────
+const RW_STRONG = String.raw`(?:recovery|deload)(?:ing)?\s+weeks?|deloads?`;
+const RW_ANY = String.raw`(?:${RW_STRONG}|(?:easy|easier|rest|light|lighter|down)\s+week)`;
+const RW_NOUN = new RegExp(String.raw`\b(?:${RW_ANY})\b`, "i");
+const RW_ON = String.raw`scheduled|booked|set(?:\s+up)?|planned|added|put|locked\s+in|lined\s+up|arranged|started|made|built|slotted|pencill?ed|dropped\s+in|given\s+you|turned`;
+const RW_MOVED = String.raw`pulled\s+forward|moved|pushed|shifted|brought|postponed|delayed|rescheduled|bumped|extended|shortened|cut\s+short`;
+const RW_OFF = String.raw`cancell?ed|called\s+off|scrapped|dropped|removed|taken|took|ended|stopped|skipped|cleared|finished|wrapped|pulled(?!\s+forward)|lifted`;
+const RW_ING = String.raw`scheduling|booking|setting|planning|adding|putting|locking|starting|moving|pushing|shifting|cancell?ing|calling\s+off|dropping|removing|ending|skipping`;
+const RW_STATE_ON = new RegExp(
+  String.raw`\b(?:${RW_ANY})(?:(?:\s+is|['’]s)\s+(?:now\s+|all\s+|officially\s+)*(?:on\s+(?:the|your)\s+(?:calendar|plan|schedule|books)|in\s+(?:the|your)\s+(?:calendar|plan|schedule)|in\s+place|set|ready\s+for|coming\s+up|live|on\s+for)|\s+(?:now\s+)?(?:starts|begins|kicks\s+off|lands|sits|runs)\s+(?:on\s+|from\s+|in\s+|next\s+|this\s+|the\s+first\s+)*(?:${DAY}|today|tomorrow|week|the\s+\d))|^with\s+(?:a|your)\s+(?:${RW_ANY})\s+(?:beginning|starting|from)\b|\byou['’]re\s+now\s+(?:in|on)\s+(?:a|your)\s+(?:${RW_ANY})\b|\b(?:this|next)\s+week\s+(?:is|['’]s|becomes)\s+(?:now\s+|officially\s+)*(?:a|an|your)\s+(?:\w+\s+)?(?:${RW_ANY})\b`,
+  "i"
+);
+const RW_STATE_OFF = new RegExp(
+  String.raw`\b(?:${RW_ANY})(?:\s+(?:is|has)|['’]s)\s+(?:now\s+|all\s+|officially\s+)*(?:off\b(?!\s+to\b)|over\b|gone\b|out\b|no\s+longer)`,
+  "i"
+);
+const MAKES_WEEK: ReadonlySet<string> = new Set(["plan_restructure", "plan_update", "flag_training_structure"]);
+const IT_THERE = /\b(?:it|that|this|one)\b/i;
+
+function recoveryClaim(clause: Clause, ctx: ServerClaimContext, topic: ServerClaimKind | null): ServerClaim | null {
+  const text = clause.body;
+  const named = RW_NOUN.test(text);
+  if (!named && /\b(?:notes?|timeline|log|record|memory)\b/i.test(text)) return null;
+  if ((!named && !(topic === "recovery" && IT_THERE.test(text))) || HISTORY.test(text)) return null;
+  if (/\b(?:runs?|running|mileage|km)\b/i.test(text) && !new RegExp(RW_STRONG, "i").test(text)) return null;
+  const strong = new RegExp(String.raw`\b(?:${RW_STRONG})\b`, "i").test(text) || !named;
+  const state = ctx.state();
+  if (!state) return null;
+  const held = state.recovery && state.recovery.state !== "drafted" ? state.recovery : null;
+  const did = (types: ReadonlySet<string>) => ctx.applied.some((e) => types.has(e.type) && ctx.landed(e));
+  const claim = (so: boolean, off = false): ServerClaim => ({ kind: "recovery", text: clause.text, so, off });
+  // The noun must be what the verb is about, not the day a set was dropped in.
+  const offAct = acted(clause, RW_OFF, RW_ING, ctx.message);
+  const offSaid = offAct && !/ing$/i.test(offAct[0]) ? offAct : null;
+  const ingOff = offAct && /(?:cancell?|call|dropp|remov|end|skipp)ing/i.test(offAct[0]) ? offAct : null;
+  const did_off = did(new Set(["revert_decision", "set_training_drive", ...MAKES_WEEK]));
+  if (offSaid && /\b(?:taken|took|pulled|dropped|lifted)\b/i.test(offSaid[0]) && !/\b(?:off|out|away|the|your|that)\b/i.test(text.slice(offSaid.index + offSaid[0].length))) {
+    /* "Dropped in a deload" puts one on */
+  } else if (offSaid || ingOff) return claim(did_off || (state.recovery_changed && !held), true);
+  const offNow = asserted(clause, wasDone(RW_OFF)) ?? asserted(clause, RW_STATE_OFF);
+  if (offNow && (strong || clause.done)) return claim(did_off || !held, true);
+  const moved = acted(clause, RW_MOVED, RW_ING, ctx.message) ?? asserted(clause, wasDone(RW_MOVED));
+  if (moved && !/^\s*(?:you|us)\b/i.test(text.slice(moved.index + moved[0].length))) return claim(did(MAKES_WEEK) || state.recovery_changed, !!held);
+  const onAct = acted(clause, RW_ON, RW_ING, ctx.message);
+  const onNow = asserted(clause, wasDone(RW_ON)) ?? (strong || clause.done ? asserted(clause, RW_STATE_ON) : null);
+  if (!onAct && !onNow && !new RegExp(String.raw`^(?:${RW_ANY})\s+(?:${RW_ON})\b`, "i").test(text)) return null;
+  if (did(MAKES_WEEK)) return claim(true);
+  if (!onAct && state.deload_ahead) return claim(true);
+  return claim(held != null);
+}
+
+// ── the days things fall on ──────────────────────────────────────────────────
+const SESSION_THING = String.raw`(?:(?:long|easy|tempo|interval|quality|threshold|recovery|morning|evening|midweek|key|short)\s+)*(?:runs?|intervals|tempo|strides|ride|leg\s+(?:day|session)|legs|lower(?:\s+body)?|upper(?:\s+body)?|pull|push|full[- ]body|sessions?|workouts?|lift(?:ing)?|strength|rest\s+day|squats?|deadlifts?|bench(?:\s+press)?)(?:\s+(?:day|session|workout|one))?`;
+const MOVE_SUBJECT = String.raw`(?:(?:your|the|that|this\s+week['’]s|(?:${DAY}|tomorrow|today)['’]s)\s+)?(?:(?:${DAY}|tomorrow|today)['’]?s?\s+)?${SESSION_THING}|it`;
+const MOVE_VERB = String.raw`moved|shifted|pushed(?:\s+back)?|bumped|rescheduled|brought\s+forward|pulled\s+forward|switched|slid|swapped|changed|slotted|flipped|traded|placed|set|locked\s+in`;
+const TO_DAY = String.raw`(?:\s+(?:over|up|back|out|forward))?\s+(?:to|for|until|onto|on|in\s+on)\s+(?:(?:this|next)\s+)?(${DAY}|tomorrow|today|tonight)`;
+const MOVED_TO = new RegExp(
+  String.raw`^(?:so\s+)?(${MOVE_SUBJECT})(?:\s+(?:has|have|is|are|got|gets)|['’]s|['’]ve)?\s+(?:now\s+|just\s+|already\s+|been\s+|both\s+)*(?:${MOVE_VERB})\b[^.!?\n]{0,30}?${TO_DAY}\b`,
+  "i"
+);
+const NOW_ON = new RegExp(
+  String.raw`^(?:so\s+)?(${MOVE_SUBJECT})(?:(?:\s+(?:is|are)|['’]s)\s+(?:now\s+)?(?:on\s+|(?:happening|sitting|down\s+for)\s+(?:on\s+)?)?|\s+(?:now\s+)?(?:lands|falls|sits|lives|shares|happens|goes|takes\s+place)\s+(?:on\s+)?)(?:(?:this|next)\s+)?(${DAY}|tomorrow)\b`,
+  "i"
+);
+const RUNNING_ON = new RegExp(
+  String.raw`\byou['’]re\s+(?:now\s+)?(running|lifting|squatting|training|doing\s+[\w ]{3,20}?)\s+(?:on\s+)?(${DAY}|tomorrow)\s+(?:instead|now|from\s+(?:now|here))`,
+  "i"
+);
+const DAYS_SWAPPED = new RegExp(
+  String.raw`^(?:so\s+)?(?:(?:your|the)\s+)?(?:${DAY}|${SESSION_THING})\s+and\s+(?:(?:your|the)\s+)?(?:${DAY}|${SESSION_THING})\s+(?:are|have\s+been|have)\s+(?:now\s+|both\s+|been\s+)*(?:swapped|switched|flipped|traded)\b`,
+  "i"
+);
+const OFF_CALENDAR = new RegExp(
+  String.raw`^(?:so\s+)?(?:(?:your|the)\s+)?(${DAY}|tomorrow|today)['’]s\s+(${SESSION_THING})\s+(?:is|has\s+been)\s+(?:now\s+)?(?:off\b|gone\b|cancell?ed\b|removed\b|dropped\b|skipped\b|taken\s+off\b|out\b)`,
+  "i"
+);
+const I_MOVED = /\b(?:moved|shifted|pushed|bumped|rescheduled|switched|swapped|flipped|traded)\b[^.!?\n]{0,40}\b(?:sessions?|days?|runs?|workouts?|it|that|them)\b/i;
+const RUN_WRITES: ReadonlySet<string> = new Set(["set_run", "set_endurance_schedule"]);
+const RUN_WORDS = /\b(?:runs?|running|intervals|tempo|strides|ride)\b/i;
+const MOVES_WEEK: ReadonlySet<string> = new Set([
+  "plan_restructure",
+  "plan_update",
+  "set_strength_schedule",
+  "set_endurance_schedule",
+  "move_training",
+  "trade_rest_day",
+  "set_run",
+  "revert_decision",
+]);
+
+function holdsOn(week: DatedWeek, dow: number, thing: string): boolean | null {
+  const said = thing.toLowerCase();
+  const days = week.days.filter((d) => dowOf(d.date) === dow);
+  if (!days.length) return null;
+  const has = (d: DatedWeekDay): boolean => {
+    if (/\brest\b/.test(said)) return !d.lift && !d.run;
+    if (/\b(?:run|runs|running|intervals|tempo|strides)\b/.test(said)) return !!d.run && (!/\blong\b/.test(said) || /long/i.test(d.run.kind));
+    if (/\bride\b/.test(said)) return false;
+    if (!d.lift) return /^(?:it|the session|your session|sessions?)$/.test(said) ? !!d.run : false;
+    const name = d.lift.name.toLowerCase();
+    if (/\b(?:legs?|lower|squat\w*|deadlift\w*)\b/.test(said)) return d.lift.heavy_lower === true || /\b(?:legs?|lower|full)\b/.test(name);
+    const word = /\b(?:upper|pull|push|full)\b/.exec(said)?.[0];
+    return word ? name.includes(word) || (word !== "full" && /\b(?:upper|full)\b/.test(name)) : true;
+  };
+  return days.some(has);
+}
+
+function moveClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  const text = clause.body;
+  if (HISTORY.test(text)) return null;
+  const claim = (so: boolean): ServerClaim => ({ kind: "move", text: clause.text, so });
+  const byWrite = (): ServerClaim => ({ ...claim(true), by_write: true });
+  // A run write moves runs, never a lift.
+  const landedMove = (thing = "") =>
+    ctx.applied.some((e) => MOVES_WEEK.has(e.type) && ctx.landed(e) && (!RUN_WRITES.has(e.type) || !thing || RUN_WORDS.test(thing) || thing === "it"));
+  // Today's own session was built this turn: a move of today's work is that.
+  if (/\btoday\b|\btoday['’]s\b/i.test(text) && ctx.applied.some((e) => e.type === "today_session" && ctx.landed(e))) return null;
+  const week = ctx.week();
+  const judge = (thing: string, day: string): ServerClaim | null => {
+    if (landedMove(thing.toLowerCase())) return byWrite();
+    const dow = dowSaid(day, ctx.today);
+    if (!week || dow == null) return null;
+    const holds = holdsOn(week, dow, thing);
+    return holds == null ? null : claim(holds);
+  };
+  const to = asserted(clause, MOVED_TO);
+  if (to) return judge(to[1], to[2]);
+  const on = asserted(clause, NOW_ON);
+  // A plain "Lower is on Friday" is the week being read out: groundSchedule holds that to the plan.
+  if (on && (clause.done || /\bnow\b|\bfrom\s+(?:this|next|now|here)\b|\binstead\b/i.test(`${clause.before} ${text}`))) return judge(on[1], on[2]);
+  const run = asserted(clause, RUNNING_ON);
+  if (run) return judge(run[1], run[2]);
+  if (asserted(clause, DAYS_SWAPPED)) return landedMove() ? byWrite() : claim(false);
+  const off = asserted(clause, OFF_CALENDAR);
+  if (off && !(dowSaid(off[1], ctx.today) === dowOf(ctx.today))) {
+    const held = judge(off[2], off[1]);
+    return held && !held.by_write ? claim(!held.so) : held;
+  }
+  const did = acted(clause, "moved|shifted|pushed|bumped|rescheduled|switched|swapped|flipped|traded", "moving|shifting|pushing|switching|swapping", ctx.message);
+  if (did && /^i\b/i.test(did[0].trim()) && I_MOVED.test(text)) {
+    const day = new RegExp(TO_DAY, "i").exec(text)?.[1];
+    const thing = new RegExp(String.raw`\b${SESSION_THING}\b`, "i").exec(text.slice(did.index + did[0].length))?.[0];
+    if (day && thing) return judge(thing, day);
+    return landedMove() ? byWrite() : claim(false);
+  }
+  return null;
+}
+
+// ── the lifts in the plan ────────────────────────────────────────────────────
+const LIFT = String.raw`([a-z][\w'’-]*(?:\s+[a-z][\w'’-]*){0,3}?)`;
+const DET = String.raw`(?:(?:the|your|some|those|all|a\s+few|a|an|in|out)\s+)*`;
+const FROM_PLAN = String.raw`(?:of|from|off)\s+(?:your|the)\s+(?:plan|program(?:me)?|week|split|routine|rotation|leg\s+day|(?:push|pull|upper|lower)\s+day)`;
+const IN_PLAN = String.raw`(?:in|on|to|into)\s+(?:your|the)\s+(?:plan|program(?:me)?|week|split|routine|rotation|leg\s+day|(?:push|pull|upper|lower)\s+day)`;
+const END = String.raw`(?=\s*(?:$|[.!,;:)*]|\b(?:from|as\s+of|for\s+(?:now|good|you)|now|starting|on\s+${DAY}|on\s+(?:your|leg|push|pull)|instead|until|completely|entirely|and)\b))`;
+const LIFT_IN = new RegExp(
+  String.raw`^${DET}${LIFT}(?:\s+(?:is|are|was|were|has\s+been|have\s+been|have\s+both\s+been)|['’]s(?:\s+been)?)\s+(?:now\s+|back\s+|officially\s+)*(?:in${END}|(?:added|included|slotted\s+in|worked\s+in|locked\s+in|programmed)\b|${IN_PLAN}\s+(?:now|from|starting)\b|part\s+of\s+your\s+(?:plan|program(?:me)?|week)\s+(?:now|as\s+of|from|starting)\b|(?:the|your)\s+(?:first|second|third|last|final|opening|closing)\s+(?:exercise|lift|movement)\b)`,
+  "i"
+);
+const LIFT_OUT = new RegExp(
+  String.raw`^${DET}${LIFT}(?:\s+(?:is|are|was|were|has\s+been|have\s+been|have\s+both\s+been)|['’]s(?:\s+been)?)\s+(?:now\s+|officially\s+|both\s+|all\s+)*(?:(?:out|gone|off)(?:${END}|\s+(?:of\s+)?(?:your|the)\s+(?:plan|program(?:me)?|week|split|routine|rotation)\b|\s+${FROM_PLAN})|history\b|(?:removed|dropped|taken\s+out|cut|deleted|pulled)\b|(?:swapped|switched|replaced|traded)(?:\s+out)?\s+(?:for|with|by)\b)`,
+  "i"
+);
+/** "Your pull day now includes band pull-aparts". */
+const DAY_NOW_HAS =
+  /^(?:your|the)\s+(?:[\w'’-]+\s+){0,2}?(?:day|session|plan|week|program(?:me)?)\s+now\s+(?:includes?|has|have|features?|starts\s+with|opens\s+with|ends\s+with|finishes\s+with)\b/i;
+/** "Pull-ups added to Friday", "Lunges dropped from Wednesday". */
+const LIFT_VERBED = new RegExp(
+  String.raw`^(?![^.!?]*\b(?:is|are|was|were|been|i|i['’]ve|you|you['’]ve)\b)${DET}${LIFT}\s+(added|slotted\s+in|removed|dropped|taken\s+out|swapped\s+out)\b(?:\s*$|\s+(?:to|from|on|for|starting)\b)`,
+  "i"
+);
+/** "Swap made: Split Squat in, Walking Lunge out." */
+const LIFT_BARE = new RegExp(String.raw`^(?![^.!?]*\b(?:is|are|was|were|been|stays?|goes|comes)\b)${DET}${LIFT}\s+(in|out)[.!]*$`, "i");
+const LIFT_THERE_NOW = new RegExp(
+  String.raw`^there(?:['’]s|\s+(?:is|are))\s+(?:now\s+)${DET}${LIFT}\s+(?:in|on)\s+(?:your|the)\b`,
+  "i"
+);
+const LIFT_NO_MORE = new RegExp(
+  String.raw`^${DET}${LIFT}\s+(?:won['’]t|will\s+not|no\s+longer)\s+(?:show(?:s)?\s+up|appears?|come\s+up|be\s+(?:in|on)\s+your)\b`,
+  "i"
+);
+const LIFT_REPLACES = new RegExp(
+  String.raw`^${DET}${LIFT}\s+(?:now\s+)?(?:replaces?|(?:has|have)\s+(?:now\s+)?replaced|takes?\s+(?:the\s+)?(?:place|spot|slot)\s+of|steps?\s+in\s+for)\s+${DET}${LIFT}${END}`,
+  "i"
+);
+const PUT_IN = "added|put|included|slotted|worked|programmed|brought|given\\s+you|gave\\s+you|mixed|threw|thrown|swapped|switched|replaced|traded";
+const TOOK_OUT = "removed|dropped|taken|took|cut|deleted|pulled|scrapped|swapped|switched|replaced|traded";
+const NOT_PLAN_TALK = /\b(?:log(?:ged)?|notes?|record|weight|reps?|sets?|kg|lbs?|rir|rest\s+time|seconds?)\b/i;
+const CHANGES_LIFTS: ReadonlySet<string> = new Set([
+  "plan_update",
+  "plan_restructure",
+  "set_equipment",
+  "flag_training_structure",
+  "revert_decision",
+  "set_movement_considerations",
+  "today_session",
+  "report_training_symptom",
+  "set_training_drive",
+]);
+
+const isLift = (name: string): boolean =>
+  !/^(?:it|that|this|they|these|those|everything|pull|push|legs?|lower|upper|core|we|you)$/i.test(name.trim()) &&
+  !namesConcreteFood(name) &&
+  (classifyMuscleGroup(name) != null || /\brows?$/i.test(name.trim()));
+
+const keyWords = (name: string): string[] => normalizedExerciseKey(name).split(/[^a-z0-9]+/).filter(Boolean);
+/** Is one of these the lift named, or a more exact name of it ("lunges" → Walking Lunge)? */
+export function namesOneOf(said: string, names: readonly string[]): boolean {
+  const own = keyWords(said);
+  if (!own.length) return false;
+  return names.some((name) => {
+    const held = new Set(keyWords(name));
+    return own.every((w) => held.has(w)) || (held.size > 1 && [...held].every((w) => own.includes(w)));
+  });
+}
+
+function exerciseClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  const text = clause.body;
+  if (HISTORY.test(text.replace(/\b(?:was|were)\b/gi, "")) || NOT_PLAN_TALK.test(text)) return null;
+  // Today's card is composed fresh and may leave a lift out by itself.
+  if (/\b(?:today(?:['’]s)?|tonight)\b/i.test(text.replace(/\b(?:starting|from|as\s+of)\s+today\b/gi, ""))) return null;
+  const judge = (name: string, wanted: "in" | "out"): ServerClaim | null => {
+    if (!isLift(name)) return null;
+    const claim = (so: boolean): ServerClaim => ({ kind: "exercise", text: clause.text, so });
+    if (ctx.applied.some((e) => CHANGES_LIFTS.has(e.type) && ctx.landed(e))) return { ...claim(true), by_write: true };
+    const state = ctx.state();
+    if (!state) return null;
+    if (wanted === "in") return claim(namesOneOf(name, state.plan) || namesOneOf(name, state.rungs_asked));
+    return claim(!namesOneOf(name, state.plan));
+  };
+  const bare = asserted(clause, LIFT_BARE);
+  if (bare) return judge(bare[1], bare[2].toLowerCase() === "in" ? "in" : "out");
+  const verbed = asserted(clause, LIFT_VERBED);
+  if (verbed) return judge(verbed[1], /^(?:added|slotted)/i.test(verbed[2]) ? "in" : "out");
+  const into = asserted(clause, LIFT_IN) ?? asserted(clause, LIFT_THERE_NOW) ?? asserted(clause, LIFT_REPLACES);
+  if (into) return judge(into[1], "in");
+  const out = asserted(clause, LIFT_OUT) ?? asserted(clause, LIFT_NO_MORE);
+  if (out) return judge(out[1], "out");
+  const object = (m: RegExpExecArray): string | null => {
+    const rest = text.slice(m.index + m[0].length).trim().replace(new RegExp(`^${DET}`, "i"), "");
+    const words = rest.split(/\s+/).slice(0, 4);
+    for (let n = words.length; n > 0; n--) {
+      const name = words.slice(0, n).join(" ").replace(/[.,!;:*]+$/, "");
+      if (!/\b(?:from|to|at|on|out|off|for|after|with|before|instead|and|into|in)\b/i.test(name) && isLift(name)) return name;
+    }
+    return null;
+  };
+  const has = asserted(clause, DAY_NOW_HAS);
+  if (has) {
+    const name = object(has);
+    return name ? judge(name, "in") : null;
+  }
+  const swap = /\b(?:swapped|switched|replaced|traded)\b/i;
+  const took = acted(clause, TOOK_OUT, "removing|dropping|taking|cutting|swapping|replacing", ctx.message);
+  const taken = took ? object(took) : null;
+  if (took && taken) {
+    const rest = text.slice(took.index);
+    const whole = swap.test(took[0]) || /\b(?:for\s+you|out|off|from|removed|scrapped|deleted)\b/i.test(rest) || /^i\b/i.test(took[0].trim());
+    if (whole) return judge(taken, "out");
+  }
+  const put = acted(clause, PUT_IN, "adding|putting|including|slotting|bringing", ctx.message);
+  const added = put && !swap.test(put[0]) ? object(put) : null;
+  return added ? judge(added, "in") : null;
+}
+
+// ── a food said to be off the log ────────────────────────────────────────────
+const FOOD_GONE = new RegExp(
+  String.raw`^(?:(?:the|your|that|this|those|both|her|his|their)\s+)?([\w'’ -]{1,40}?)(?:\s+(?:is|are|was|were|has\s+been|have\s+been|have\s+both\s+been)|['’]s(?:\s+been)?)\s+(?:now\s+|both\s+|all\s+)*(?:been\s+)?(?:off|gone\s+from|out\s+of|deleted|removed|erased|wiped|cleared|taken\s+(?:off|out\s+of))\b(?:\s+(?:from|off))?[^.!?\n]{0,25}\b(?:log|diary|today(?:['’]s)?|your\s+day|record|entries)\b`,
+  "i"
+);
+const FOOD_NOT_COUNTED =
+  /^((?:the|your|that|this)\s+[\w'’ -]{1,40}?|it|that)(?:\s+(?:is|are)|['’]s)\s+(?:no\s+longer\s+(?:counted|counting|(?:on|in)\s+(?:your|the|today['’]s)\s+(?:food\s+)?(?:log|diary))|not\s+counted\s+any\s*more)/i;
+const FOOD_HISTORY = /^(?:the\s+|your\s+)?([\w'’ -]{1,30}?)\s+(?:is|are)\s+history\b/i;
+const LOG_EMPTY =
+  /^(?:your|the|today['’]s)\s+(?:food\s+)?(?:log|diary)(?:\s+for\s+today)?(?:\s+is|['’]s)\s+(?:now\s+|all\s+)*(?:empty|clear|cleared|blank|wiped)\b/i;
+const FOOD_BARE = /^(?:the\s+|your\s+)?([\w'’ -]{1,30}?)(?:\s+(?:is|are)|['’]s)\s+(?:now\s+)?(?:off|gone|out|removed|deleted)[.!]*$/i;
+const LOG_ROW = /\b(?:entry|entries|meal|breakfast|lunch|dinner|snack|it|that|one|duplicate|row)\b/i;
+
+function foodGoneClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  if (HISTORY.test(clause.body)) return null;
+  const claim = (so: boolean): ServerClaim => ({ kind: "food_gone", text: clause.text, so });
+  if (asserted(clause, LOG_EMPTY)) {
+    const any = ctx.logHolds("");
+    return any == null ? null : claim(!any);
+  }
+  const m = asserted(clause, FOOD_GONE) ?? asserted(clause, FOOD_NOT_COUNTED) ?? asserted(clause, FOOD_HISTORY) ??
+    (/\b(?:log|remove|delete|take|off)\b/i.test(String(ctx.message ?? "")) ? asserted(clause, FOOD_BARE) : null);
+  if (!m || !(namesConcreteFood(m[1]) || LOG_ROW.test(m[0]))) return null;
+  if (ctx.applied.some((e) => /^(?:update_food_note|revert_decision|log_food)$/.test(e.type) && ctx.landed(e))) return claim(true);
+  if (!concreteFoodWords(m[1]).length) return claim(false);
+  const holds = ctx.logHolds(m[1]);
+  return holds == null ? null : claim(!holds);
+}
+
+// ── "Removed." ───────────────────────────────────────────────────────────────
+// A sentence that is only the verb. It names nothing, so it is false only when the turn moved
+// nothing at all, and what it was about is read off their message.
+const BARE_DONE =
+  /^(?:all\s+)?(?:removed|moved|swapped|switched|cancell?ed|scheduled|rescheduled|updated|changed|dropped|added|deleted|adjusted|shifted|fixed|gone)(?:\s+(?:it|that|them))?(?:\s+for\s+you)?[.!]*$/i;
+function bareClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  if (!asserted(clause, BARE_DONE) || clause.before.trim()) return null;
+  const message = String(ctx.message ?? "");
+  const verb = clause.body.toLowerCase().replace(/^all\s+/, "").match(/[a-z]+/)?.[0] ?? "";
+  if (new RegExp(`\\b${verb}\\b`, "i").test(message) || !message.trim() || /^(?:yes|yep|ok(?:ay)?|sure)\b/i.test(message)) return null;
+  if (ctx.applied.some((e) => ctx.landed(e))) return null;
+  const state = ctx.state();
+  if (!state || state.target_changed || state.recovery_changed || state.rungs_asked.length || state.server_heard) return null;
+  const kind: ServerClaimKind = RW_NOUN.test(message)
+    ? "recovery"
+    : TARGET_TALK.test(message)
+      ? "target"
+      : namesConcreteFood(message) || /\b(?:log(?:ged)?|breakfast|lunch|dinner|snack)\b/i.test(message)
+        ? "food_gone"
+        : "move";
+  return { kind, text: clause.text, so: false, off: state.recovery != null };
+}
+
+// ── "I took it out" in a turn where nothing happened ────────────────────────
+// The widest net, and it hangs only when the server did nothing at all this turn: no write, no
+// target or week moved, nothing kept from their words. Then a first-person change verb over one
+// of these subjects is untrue however it is worded. Looking, adding up and writing out are not.
+const I_CHANGED = new RegExp(
+  String.raw`\bi(?:['’]ve|\s+have)?\s+${MOD}(?:changed|moved|switched|swapped|raised|lowered|brought|eased|bumped|dropped|cut|trimmed|removed|deleted|struck|scrubbed|scrapped|stripped|took|taken|pulled|cleared|wiped|reset|rescheduled|cancell?ed|scheduled|booked|shifted|pushed|slotted|mixed|worked|added|put|set|updated|adjusted|tweaked|lightened|loosened|tightened|flipped|traded|replaced|restored|undid|undone|reverted)\s+(?:(?:back|out|off|in|up|down)\s+)?(?:it|that|them|those|this|everything|things|your|the|both|a|an|some|[a-z]+\s+[a-z]+)\b`,
+  "i"
+);
+const JUST_TALK =
+  /\b(?:took|taken)\s+(?:a|an|your\s+word|that\s+(?:as|to\s+mean)|this\s+as|into|another)\b|\b(?:pulled|brought|added|worked|put|set)\s+(?:(?:it|that|them|this|your|the|these|those|some)\s+)?(?:[\w'’]+\s+){0,4}?(?:up|together|forward\s+a\s+few|side\s+by\s+side|aside|down\s+(?:here|below)|below|here)\b|\b(?:dropped|cut|pushed|pulled)\s+(?:by|through|short|to\s+the)\b|\b(?:ideas?|options?|recipe|list|example|summary|numbers|data|labs?|results|history|note|link|worked\s+through|worked\s+out)\b/i;
+const MOVE_TALK = new RegExp(String.raw`\b(?:${SESSION_THING}|${DAY}|schedule|week|plan|split|days?)\b`, "i");
+
+function idleClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  const m = asserted(clause, I_CHANGED);
+  const text = clause.body;
+  if (!m || HISTORY.test(text) || JUST_TALK.test(text) || ctx.applied.some((e) => ctx.landed(e))) return null;
+  if (ctx.earlier?.some((e) => ctx.landed(e) && !ONLY_ADDS.test(e.type))) return null;
+  const state = ctx.state();
+  if (!state || state.target_changed || state.recovery_changed || state.rungs_asked.length || state.server_heard) return null;
+  const about = (said: string): ServerClaimKind | null =>
+    RW_NOUN.test(said)
+      ? "recovery"
+      : /\bback\s+(?:to|the\s+way|how|where)\b|\b(?:undid|undone|reverted|restored)\b/i.test(said)
+        ? "undo"
+        : TARGET_TALK.test(said) && !PLATE.test(said)
+          ? "target"
+          : namesConcreteFood(said) || /\b(?:log|entry|entries)\b/i.test(said)
+            ? "food_gone"
+            : MOVE_TALK.test(said) || said.split(/[,.]|\s+(?:and|to|for|with|from|out|in|so)\s+/i).some((part) => isLift(part.replace(/^.*\b(?:the|your|some|those|a)\s+/i, "")))
+              ? "move"
+              : null;
+  const own = about(text.slice(m.index));
+  const kind = own ?? about(String(ctx.message ?? ""));
+  // A dish they are talking over ("I swapped the rice for quinoa") is an idea, not the log.
+  if (!kind || (kind === "food_gone" && !/\blog(?:ged)?\b|\b(?:entry|entries)\b/i.test(`${text} ${ctx.message ?? ""}`))) return null;
+  return { kind, text: clause.text, so: false, off: state.recovery != null };
+}
+
+// Today's session, what they lift, notes and logging have their own reading in chatGrounding.ts.
+const OWNED_ELSEWHERE =
+  /\b(?:today['’]?s?\s+(?:session|workout)|sessions?\s+(?:for\s+)?today|notes?|memory|timeline|calendar\s+event|goal|race|logged)\b/i;
+
+// ── the read ─────────────────────────────────────────────────────────────────
+export interface ServerClaimRead {
+  claims: ServerClaim[];
+  /** What the sentence was about, for the "I've scheduled it" that follows. */
+  topic: ServerClaimKind | null;
+  /** The clauses to keep when one is false: those said before it that carry something. */
+  clauses: string[];
+}
+
+export function readServerClaims(
+  unit: string,
+  ctx: ServerClaimContext,
+  before: ServerClaimKind | null = null
+): ServerClaimRead {
+  const topic = before ?? (RW_NOUN.test(String(ctx.message ?? "")) ? "recovery" : null);
+  const text = unit.trim();
+  const clauses = clausesOf(text);
+  const none: ServerClaimRead = { claims: [], topic: RW_NOUN.test(text) ? "recovery" : null, clauses: [] };
+  if (!text || /\?\s*["'”)*]*\s*$/.test(text)) return none;
+  const claims: ServerClaim[] = [];
+  for (const clause of clauses) {
+    const found =
+      foodGoneClaim(clause, ctx) ??
+      recoveryClaim(clause, ctx, topic) ??
+      undoClaim(clause, ctx) ??
+      targetClaim(clause, ctx) ??
+      moveClaim(clause, ctx) ??
+      exerciseClaim(clause, ctx) ??
+      bareClaim(clause, ctx) ??
+      (OWNED_ELSEWHERE.test(clause.body) ? null : idleClaim(clause, ctx));
+    if (found) claims.push(found);
+  }
+  return { ...none, claims, clauses: clauses.map((c) => c.text) };
+}
+
+// ── a change that was asked for and did not happen ───────────────────────────
+// The words of a "done" are endless; that nothing moved is one fact. When their message plainly
+// asks for one of these changes, nothing landed and the record is as it was, the reply owes them
+// that, unless it already asks, offers, declines or says so.
+const ASK_HEAD = String.raw`^(?:(?:ok(?:ay)?|so|and|now|yes|yeah|hey|please|pls|actually|no|wait|oh|hmm|just|also|then)[,!.\s]+)*(?:(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?|i(?:['’]d|\s+would)\s+like\s+(?:you\s+)?to\s+|let['’]s\s+|please\s+)?`;
+const ASKS: ReadonlyArray<readonly [ServerClaimKind, RegExp]> = [
+  ["undo", new RegExp(String.raw`${ASK_HEAD}(?:undo|revert|roll\s+(?:it|that|this)?\s*back|take\s+(?:that|it|this)\s+back|put\s+(?:it|that|things)\s+back)\b(?!\s*\?)`, "i")],
+  [
+    "target",
+    new RegExp(
+      String.raw`${ASK_HEAD}(?:set|raise|lower|cut|increase|decrease|reduce|up|drop|bump|change|adjust|make|put|move|bring|take)\s+(?:up\s+|down\s+|me\s+(?:at|to|on)\s+)?(?:my\s+|the\s+)?(?:daily\s+)?(?:protein|calories?|kcals?|cals|macros|food\s+targets?|(?:calorie|protein|daily)\s+(?:target|goal|number)|maintenance)\b`,
+      "i"
+    ),
+  ],
+  [
+    "recovery",
+    new RegExp(String.raw`${ASK_HEAD}(?:schedule|book|plan|add|give\s+me|start|set\s+up|put\s+in|cancel|call\s+off|skip|drop|end|stop|move|push|postpone)\s+(?:back\s+)?(?:a|an|the|my|this|that)?\s*(?:next\s+)?(?:${RW_STRONG})\b`, "i"),
+  ],
+  [
+    "move",
+    new RegExp(
+      String.raw`${ASK_HEAD}(?:move|shift|push|bump|reschedule|swap|switch)\s+(?:my\s+|the\s+|today['’]s\s+|tomorrow['’]s\s+|(?:${DAY})['’]?s?\s+)*(?:${SESSION_THING})\b[^.!?\n]{0,30}\b(?:${DAY}|tomorrow|today)\b`,
+      "i"
+    ),
+  ],
+  [
+    "exercise",
+    new RegExp(String.raw`${ASK_HEAD}(?:add|include|put|remove|drop|take\s+out|replace|swap|switch)\s+(?:in\s+|out\s+)?${DET}${LIFT}(?:\s+(?:to|in|from|with|for|out|on|of)\b[^?]*)?$`, "i"),
+  ],
+  ["food_gone", new RegExp(String.raw`${ASK_HEAD}(?:clear|wipe|empty|reset)\s+(?:my\s+|the\s+|today['’]s\s+)*(?:food\s+)?log\b`, "i")],
+  ["food_gone", new RegExp(String.raw`${ASK_HEAD}(?:remove|delete|take\s+(?:off|out))\s+(?:the\s+|my\s+|that\s+)?[\w' -]{2,40}(?:,.*)?$`, "i")],
+];
+const REPLY_OWNS_IT =
+  /\?|\b(?:want|would|could|can|should|might|may|let\s+me\s+know|say\s+the\s+word|tell\s+me|if\s+you|not|never|nothing|no\s+(?:change|recovery|deload)|isn['’]t|aren['’]t|haven['’]t|hasn['’]t|didn['’]t|don['’]t|doesn['’]t|won['’]t|can['’]t|couldn['’]t|already|still|yet|unchanged|same|i['’]ll|i['’]d|instead|which|there['’]s\s+no|as\s+(?:it|they)\s+(?:is|are|was|were))\b/i;
+
+/** The change their message asked for that nothing carried out, or null when the reply needs no line. */
+export function askedAndNotDone(
+  message: string | null | undefined,
+  reply: string,
+  ctx: Pick<ServerClaimContext, "applied" | "landed" | "state">
+): { kind: ServerClaimKind; off: boolean } | null {
+  const asked = String(message ?? "").trim();
+  if (!asked || asked.length > 200) return null;
+  const kind = ASKS.find(([what, re]) => {
+    const m = re.exec(asked.replace(/[.!]+$/, ""));
+    return !!m && (what !== "exercise" || isLift(m[1])) && (what !== "food_gone" || namesConcreteFood(asked) || /\blog\b/i.test(asked));
+  })?.[0];
+  // Tried and refused has its own receipt; landed has nothing to correct.
+  if (!kind || ctx.applied.length || REPLY_OWNS_IT.test(reply.replace(KIND_NO, ""))) return null;
+  const state = ctx.state();
+  if (!state || state.target_changed || state.recovery_changed || state.rungs_asked.length || state.server_heard) return null;
+  if (kind === "recovery" && state.deload_ahead) return null;
+  return { kind, off: state.recovery != null && state.recovery.state !== "drafted" };
+}

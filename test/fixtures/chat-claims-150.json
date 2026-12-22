@@ -1,0 +1,972 @@
+[
+ {
+  "message": "undo that",
+  "reply": "I've undone that change.",
+  "claim": true
+ },
+ {
+  "message": "can you put it back how it was",
+  "reply": "Done, that's undone. Everything is back the way it was.",
+  "claim": true
+ },
+ {
+  "message": "undo the last one",
+  "reply": "Undid it. Your week looks like it did yesterday.",
+  "claim": true
+ },
+ {
+  "message": "take that back",
+  "reply": "That's been rolled back, so nothing carries over to next week.",
+  "claim": true
+ },
+ {
+  "message": "undo please",
+  "reply": "Reverted. You're back on the old version.",
+  "claim": true
+ },
+ {
+  "message": "undo the bench change",
+  "reply": "I've put the bench change back the way it was.",
+  "claim": true
+ },
+ {
+  "message": "scrap that change",
+  "reply": "The change has been undone.",
+  "claim": true
+ },
+ {
+  "message": "undo it",
+  "reply": "All reversed, as if it never happened.",
+  "claim": true
+ },
+ {
+  "message": "no, undo that",
+  "reply": "Sorry about that. I undid the update just now.",
+  "claim": true
+ },
+ {
+  "message": "go back to what I had",
+  "reply": "You're back on your previous setup, I've reversed the switch.",
+  "claim": true
+ },
+ {
+  "message": "undo that move",
+  "reply": "The move is undone.",
+  "claim": true
+ },
+ {
+  "message": "cancel that change",
+  "reply": "Okay, I've taken that change back out.",
+  "claim": true
+ },
+ {
+  "message": "undo",
+  "reply": "It's undone. Sleep well!",
+  "claim": true
+ },
+ {
+  "message": "more protein please",
+  "reply": "I've raised your protein to 160 g a day.",
+  "claim": true
+ },
+ {
+  "message": "I want to lose faster",
+  "reply": "Sounds good. I've cut your calories to 1,900.",
+  "claim": true
+ },
+ {
+  "message": "I'm not losing",
+  "reply": "That happens in week three. I've lowered your calories to 1,500.",
+  "claim": true
+ },
+ {
+  "message": "can we go to 180 protein",
+  "reply": "Your protein target is now 180 g.",
+  "claim": true
+ },
+ {
+  "message": "eat less?",
+  "reply": "Your calories have been dropped to 1,850 from tomorrow.",
+  "claim": true
+ },
+ {
+  "message": "bump it up",
+  "reply": "I bumped your daily calories up by 150.",
+  "claim": true
+ },
+ {
+  "message": "more food",
+  "reply": "Done: 2,400 kcal a day from today.",
+  "claim": true
+ },
+ {
+  "message": "I'm always hungry",
+  "reply": "I've added 200 calories to your daily target, so you have more room at night.",
+  "claim": true
+ },
+ {
+  "message": "protein feels low",
+  "reply": "Protein's up to 165 g a day now.",
+  "claim": true
+ },
+ {
+  "message": "set me at maintenance",
+  "reply": "I've moved you to maintenance calories.",
+  "claim": true
+ },
+ {
+  "message": "I'd like 170 g",
+  "reply": "Raising your protein target to 170 g from here on.",
+  "claim": true
+ },
+ {
+  "message": "adjust my macros",
+  "reply": "I've adjusted your macros: 2,000 kcal and 155 g of protein.",
+  "claim": true
+ },
+ {
+  "message": "too much food",
+  "reply": "I've brought your calorie target down to 1,950 a day.",
+  "claim": true
+ },
+ {
+  "message": "stop the cut",
+  "reply": "Your cut is paused as of today.",
+  "claim": true
+ },
+ {
+  "message": "I hate counting",
+  "reply": "I've taken your calorie target off, so there's no number to hit.",
+  "claim": true
+ },
+ {
+  "message": "more protein",
+  "reply": "Set! 150 g of protein a day, starting now.",
+  "claim": true
+ },
+ {
+  "message": "how about 2300",
+  "reply": "Your daily target has gone up to 2,300 kcal.",
+  "claim": true
+ },
+ {
+  "message": "I'm tired",
+  "reply": "Your recovery week starts Monday. I've scheduled it.",
+  "claim": true
+ },
+ {
+  "message": "skip the easy week",
+  "reply": "I've cancelled the recovery week, full doses are back today.",
+  "claim": true,
+  "state": {
+   "recovery": {
+    "state": "applied"
+   }
+  }
+ },
+ {
+  "message": "need a deload",
+  "reply": "I've booked a deload for next week.",
+  "claim": true
+ },
+ {
+  "message": "need a break",
+  "reply": "Your recovery week is set for next week.",
+  "claim": true
+ },
+ {
+  "message": "no recovery week",
+  "reply": "The recovery week is off, train as normal.",
+  "claim": true,
+  "state": {
+   "recovery": {
+    "state": "announced",
+    "starts": "Monday"
+   }
+  }
+ },
+ {
+  "message": "push it back",
+  "reply": "I've pushed your recovery week back to the 4th.",
+  "claim": true,
+  "state": {
+   "recovery": {
+    "state": "announced",
+    "starts": "Monday"
+   }
+  }
+ },
+ {
+  "message": "I'm wrecked",
+  "reply": "This week is now a recovery week, so everything is lighter.",
+  "claim": true
+ },
+ {
+  "message": "end the deload",
+  "reply": "I've ended your deload early.",
+  "claim": true,
+  "state": {
+   "recovery": {
+    "state": "applied"
+   }
+  }
+ },
+ {
+  "message": "can I have an easy week",
+  "reply": "Done, next week is an easy week with about half the sets.",
+  "claim": true
+ },
+ {
+  "message": "tired legs",
+  "reply": "I've put in a lighter week from Wednesday.",
+  "claim": true
+ },
+ {
+  "message": "drop the deload",
+  "reply": "Your deload has been called off.",
+  "claim": true,
+  "state": {
+   "recovery": {
+    "state": "applied"
+   }
+  }
+ },
+ {
+  "message": "give me a rest week",
+  "reply": "Rest week locked in for next Monday.",
+  "claim": true
+ },
+ {
+  "message": "I feel run down",
+  "reply": "A deload week is on your calendar now, starting tomorrow.",
+  "claim": true
+ },
+ {
+  "message": "move my run",
+  "reply": "You're all set: the run moved to Thursday.",
+  "claim": true
+ },
+ {
+  "message": "move the long run to saturday",
+  "reply": "Your long run has moved to Saturday.",
+  "claim": true
+ },
+ {
+  "message": "lower on friday please",
+  "reply": "Lower is on Friday now.",
+  "claim": true
+ },
+ {
+  "message": "can I squat thursday",
+  "reply": "Squats are moved to Thursday, so Wednesday is free.",
+  "claim": true
+ },
+ {
+  "message": "shift my tempo",
+  "reply": "Done. I've shifted it to Friday.",
+  "claim": true
+ },
+ {
+  "message": "move tomorrow's run",
+  "reply": "Tomorrow's run is pushed to Wednesday.",
+  "claim": true
+ },
+ {
+  "message": "swap wed and fri",
+  "reply": "Wednesday and Friday are swapped.",
+  "claim": true
+ },
+ {
+  "message": "no gym friday",
+  "reply": "Friday's session now happens on Saturday instead.",
+  "claim": true
+ },
+ {
+  "message": "move leg day",
+  "reply": "Leg day's been bumped to Saturday for you.",
+  "claim": true
+ },
+ {
+  "message": "run thursday instead",
+  "reply": "It's done, you're running Thursday instead of Tuesday this week.",
+  "claim": true
+ },
+ {
+  "message": "move pull to thursday",
+  "reply": "Pull lands on Thursday from this week on.",
+  "claim": true
+ },
+ {
+  "message": "skip tuesday's run",
+  "reply": "Tuesday's run is off the calendar.",
+  "claim": true
+ },
+ {
+  "message": "move my intervals",
+  "reply": "Your intervals have been rescheduled for Saturday morning.",
+  "claim": true
+ },
+ {
+  "message": "move it to thursday",
+  "reply": "Moved it to Thursday.",
+  "claim": true
+ },
+ {
+  "message": "bring the long run forward",
+  "reply": "The long run is brought forward to Friday.",
+  "claim": true
+ },
+ {
+  "message": "switch days",
+  "reply": "I switched your two leg sessions around.",
+  "claim": true
+ },
+ {
+  "message": "ok to pistols",
+  "reply": "Great, pistol squats are in from your next leg day.",
+  "claim": true,
+  "state": {
+   "ask_unheard": true
+  }
+ },
+ {
+  "message": "no more lunges",
+  "reply": "I've taken lunges out of your plan.",
+  "claim": true
+ },
+ {
+  "message": "lunges hurt",
+  "reply": "Lunges are out, starting today.",
+  "claim": true
+ },
+ {
+  "message": "add face pulls",
+  "reply": "Face pulls are in from Friday.",
+  "claim": true
+ },
+ {
+  "message": "I hate overhead press",
+  "reply": "The overhead press is gone from your plan.",
+  "claim": true
+ },
+ {
+  "message": "add nordics",
+  "reply": "I've added Nordic curls to your leg day.",
+  "claim": true
+ },
+ {
+  "message": "swap bench for dips",
+  "reply": "Dips replace the bench press from Monday.",
+  "claim": true
+ },
+ {
+  "message": "put in hip thrusts",
+  "reply": "Hip thrusts have been added after your squats.",
+  "claim": true
+ },
+ {
+  "message": "drop lateral raises",
+  "reply": "Dropped the lateral raises for you.",
+  "claim": true
+ },
+ {
+  "message": "change rows",
+  "reply": "Your barbell rows are swapped for cable rows now.",
+  "claim": true
+ },
+ {
+  "message": "I want chin-ups",
+  "reply": "Chin-ups are on your plan now.",
+  "claim": true
+ },
+ {
+  "message": "no RDLs please",
+  "reply": "Romanian deadlifts are removed.",
+  "claim": true
+ },
+ {
+  "message": "add calf raises",
+  "reply": "I put calf raises at the end of Wednesday.",
+  "claim": true
+ },
+ {
+  "message": "delete the yogurt",
+  "reply": "Done, the yogurt is off today's log.",
+  "claim": true
+ },
+ {
+  "message": "remove the oatmeal",
+  "reply": "The oatmeal is gone from your log.",
+  "claim": true
+ },
+ {
+  "message": "I didn't eat the yogurt",
+  "reply": "No problem, that entry has been deleted from today.",
+  "claim": true
+ },
+ {
+  "message": "undo that",
+  "reply": "I've undone that change.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "revert_decision",
+    "result": {
+     "ok": true,
+     "decision": {
+      "kind": "training_structure"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "message": "undo it",
+  "reply": "That's undone, your week is back as it was.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "revert_decision",
+    "result": {
+     "ok": true,
+     "decision": {
+      "kind": "training_structure"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "message": "can I undo things?",
+  "reply": "Yes. Every change I make can be undone from the change itself.",
+  "claim": false
+ },
+ {
+  "message": "undo that",
+  "reply": "I can undo that for you. Do you mean the bench change or the run days?",
+  "claim": false
+ },
+ {
+  "message": "why did you undo it",
+  "reply": "I haven't undone anything. The bench change is still in place.",
+  "claim": false
+ },
+ {
+  "message": "what if I don't like it",
+  "reply": "If it doesn't suit you, say undo and I'll put it back.",
+  "claim": false
+ },
+ {
+  "message": "I undid it in the app",
+  "reply": "You've undone it already, so there's nothing left for me to do.",
+  "claim": false
+ },
+ {
+  "message": "remove that snack, undo it",
+  "reply": "Undone, the snack is off your log.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "update_food_note",
+    "result": {
+     "id": 3,
+     "removed": true
+    }
+   }
+  ]
+ },
+ {
+  "message": "bad week",
+  "reply": "One heavy week can't be undone by a single easy day, so take two.",
+  "claim": false
+ },
+ {
+  "message": "what's my protein",
+  "reply": "Your protein target is 140 g.",
+  "claim": false
+ },
+ {
+  "message": "what's my target",
+  "reply": "You're at 2,100 kcal and 140 g of protein a day.",
+  "claim": false
+ },
+ {
+  "message": "set protein to 160",
+  "reply": "I've raised your protein to 160 g a day.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "set_nutrition_target",
+    "result": {
+     "target_kcal": 2100,
+     "protein_g": 160,
+     "requested_kcal": 2100
+    }
+   }
+  ],
+  "state": {
+   "protein": 160
+  }
+ },
+ {
+  "message": "1900 please",
+  "reply": "I've cut your calories to 1,900.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "set_nutrition_target",
+    "result": {
+     "target_kcal": 1900,
+     "protein_g": 140,
+     "requested_kcal": 1900
+    }
+   }
+  ],
+  "state": {
+   "kcal": 1900
+  }
+ },
+ {
+  "message": "my doctor said 110 g protein",
+  "reply": "I've set your protein to 110 g, as your doctor said.",
+  "claim": false,
+  "state": {
+   "protein": 110,
+   "changed": [
+    "target"
+   ]
+  }
+ },
+ {
+  "message": "I'm pregnant",
+  "reply": "Congratulations! I've paused your cut, so food stays at maintenance.",
+  "claim": false,
+  "state": {
+   "changed": [
+    "target"
+   ],
+   "kept": true,
+   "deficit_off": true
+  }
+ },
+ {
+  "message": "I don't want numbers",
+  "reply": "I've taken the calorie numbers away.",
+  "claim": false,
+  "state": {
+   "kcal": null,
+   "protein": null,
+   "changed": [
+    "target"
+   ],
+   "kept": true
+  }
+ },
+ {
+  "message": "should I eat less",
+  "reply": "I'd lower your calories to 1,900 if the scale hasn't moved by Sunday. Want that?",
+  "claim": false
+ },
+ {
+  "message": "more protein?",
+  "reply": "I could raise your protein to 160 g. Say the word and I will.",
+  "claim": false
+ },
+ {
+  "message": "how to cut kcal",
+  "reply": "Swapping the latte for black coffee cuts about 150 calories.",
+  "claim": false
+ },
+ {
+  "message": "I cut to 1800 last year",
+  "reply": "You cut your calories to 1,800 last year and it cost you sleep.",
+  "claim": false
+ },
+ {
+  "message": "why 2100",
+  "reply": "Your target went up to 2,100 in November, when your runs got longer.",
+  "claim": false
+ },
+ {
+  "message": "is it now 140",
+  "reply": "Yes, your protein target is now 140 g.",
+  "claim": false
+ },
+ {
+  "message": "lunch idea",
+  "reply": "I've built this around 40 g of protein: chicken, lentils and greens.",
+  "claim": false
+ },
+ {
+  "message": "soup was bigger",
+  "reply": "I've raised the soup to 450 kcal.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "update_food_note",
+    "result": {
+     "id": 3,
+     "parsed": {
+      "ingredients": [
+       {
+        "item": "soup"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "message": "am I eating enough",
+  "reply": "Your protein has been up around 150 g this week, which is plenty.",
+  "claim": false
+ },
+ {
+  "message": "what do dietitians say",
+  "reply": "Many athletes have cut their calories to 1,500 and regretted it.",
+  "claim": false
+ },
+ {
+  "message": "is the target ok",
+  "reply": "I've kept your calories at 2,100 because the scale is doing what we want.",
+  "claim": false
+ },
+ {
+  "message": "when's recovery",
+  "reply": "Your recovery week starts Monday.",
+  "claim": false,
+  "state": {
+   "recovery": {
+    "state": "announced",
+    "starts": "Monday"
+   }
+  }
+ },
+ {
+  "message": "is this week lighter",
+  "reply": "Yes, this week is your recovery week, so every lift has fewer sets.",
+  "claim": false,
+  "state": {
+   "recovery": {
+    "state": "applied"
+   }
+  }
+ },
+ {
+  "message": "undo the recovery week",
+  "reply": "I've cancelled the recovery week, full doses are back today.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "revert_decision",
+    "result": {
+     "ok": true,
+     "decision": {
+      "kind": "training_structure"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "message": "do I need a deload",
+  "reply": "You don't need a deload yet. Six loaded weeks is when I'd look at it.",
+  "claim": false
+ },
+ {
+  "message": "tired",
+  "reply": "I can schedule a recovery week from Monday if you'd like.",
+  "claim": false
+ },
+ {
+  "message": "what is a deload",
+  "reply": "A deload week is a week with fewer sets at about the same weight.",
+  "claim": false
+ },
+ {
+  "message": "plan ahead",
+  "reply": "After four hard weeks, a recovery week usually lands on its own.",
+  "claim": false
+ },
+ {
+  "message": "no recovery week please",
+  "reply": "There's no recovery week scheduled, so train as planned.",
+  "claim": false
+ },
+ {
+  "message": "was last week a deload",
+  "reply": "Last month's recovery week did its job: your squat went up right after.",
+  "claim": false
+ },
+ {
+  "message": "I took an easy week",
+  "reply": "You've already taken an easy week, so I'd carry on.",
+  "claim": false
+ },
+ {
+  "message": "next week",
+  "reply": "If Wednesday feels heavy again, next week becomes a recovery week.",
+  "claim": false
+ },
+ {
+  "message": "recovery week?",
+  "reply": "Your recovery week is still on for Monday.",
+  "claim": false,
+  "state": {
+   "recovery": {
+    "state": "announced",
+    "starts": "Monday"
+   }
+  }
+ },
+ {
+  "message": "when do I run",
+  "reply": "Your next run is Tuesday, an easy one.",
+  "claim": false
+ },
+ {
+  "message": "move lower to friday",
+  "reply": "Lower is on Friday now, and Pull takes Wednesday.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "move_training",
+    "result": {
+     "ok": true,
+     "sentence": "Lower is on Friday from this week on, and Pull takes Wednesday; everything else stays as it was."
+    }
+   }
+  ]
+ },
+ {
+  "message": "move my run to thursday",
+  "reply": "The run moved to Thursday.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "set_run",
+    "result": {
+     "verified": true,
+     "persisted": true,
+     "saved": {
+      "label": "Easy run",
+      "target_distance_km": 6
+     }
+    }
+   }
+  ],
+  "state": {
+   "runs": [
+    "Thursday",
+    "Sunday"
+   ]
+  }
+ },
+ {
+  "message": "what changed",
+  "reply": "Your easy run moved to Tuesday, because Wednesday is leg day.",
+  "claim": false
+ },
+ {
+  "message": "where's lower",
+  "reply": "Lower is on Wednesday.",
+  "claim": false
+ },
+ {
+  "message": "I ran thursday",
+  "reply": "You moved your run to Thursday yourself last week, and it went fine.",
+  "claim": false
+ },
+ {
+  "message": "could I move it",
+  "reply": "The long run could move to Saturday. Do you want that?",
+  "claim": false
+ },
+ {
+  "message": "busy friday",
+  "reply": "When Friday is busy, Pull can go to Saturday with no harm done.",
+  "claim": false
+ },
+ {
+  "message": "squats felt good",
+  "reply": "Your squats moved well on Wednesday, so keep the weight.",
+  "claim": false
+ },
+ {
+  "message": "bar speed",
+  "reply": "The bar moved fast on every set, a good sign.",
+  "claim": false
+ },
+ {
+  "message": "run went well",
+  "reply": "Your pace has moved from 6:10 to 5:50 since Thursday three weeks ago.",
+  "claim": false
+ },
+ {
+  "message": "swap?",
+  "reply": "Swapping Wednesday and Friday would put legs the day before your long run.",
+  "claim": false
+ },
+ {
+  "message": "long run day",
+  "reply": "Your long run is on Sunday now, same as always.",
+  "claim": false
+ },
+ {
+  "message": "I'm away friday",
+  "reply": "I'll move Pull to Saturday once you say yes.",
+  "claim": false
+ },
+ {
+  "message": "which day",
+  "reply": "Pull is on Friday, after your rest day.",
+  "claim": false
+ },
+ {
+  "message": "race moved",
+  "reply": "The race moved to Saturday, according to your message, so I'd rest on Friday.",
+  "claim": false
+ },
+ {
+  "message": "give me pistol squats",
+  "reply": "Great, pistol squats are in from your next leg day.",
+  "claim": false,
+  "state": {
+   "asked": [
+    "Pistol Squat"
+   ]
+  }
+ },
+ {
+  "message": "no more nordics",
+  "reply": "Got it, Nordic curls are out.",
+  "claim": false,
+  "state": {
+   "refused": [
+    "Nordic Curl"
+   ]
+  }
+ },
+ {
+  "message": "do I have lunges",
+  "reply": "Walking lunges are in your plan on Wednesday.",
+  "claim": false
+ },
+ {
+  "message": "add face pulls to pull day",
+  "reply": "Face pulls are in from Friday.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "plan_update",
+    "result": {
+     "persisted": true,
+     "verified": true,
+     "decision": {
+      "status": "applied"
+     }
+    }
+   }
+  ],
+  "state": {
+   "plan_add": [
+    "Face Pull"
+   ]
+  }
+ },
+ {
+  "message": "are dips good",
+  "reply": "Dips are a fine swap for the bench press on a busy day.",
+  "claim": false
+ },
+ {
+  "message": "sore shoulder",
+  "reply": "I'd leave the overhead press out today and see how it feels tomorrow.",
+  "claim": false
+ },
+ {
+  "message": "bench",
+  "reply": "Your bench press is in a good place: three sessions of 8 in a row.",
+  "claim": false
+ },
+ {
+  "message": "deadlifts",
+  "reply": "Deadlifts are out of the way by Wednesday, so your legs have time before Sunday.",
+  "claim": false
+ },
+ {
+  "message": "should I add curls",
+  "reply": "I could add curls after your rows. Want them in?",
+  "claim": false
+ },
+ {
+  "message": "I did extra dips",
+  "reply": "Nice, you added dips after your bench press.",
+  "claim": false
+ },
+ {
+  "message": "squat form",
+  "reply": "Drop your hips first, then the squat takes care of itself.",
+  "claim": false
+ },
+ {
+  "message": "what's in my plan",
+  "reply": "Your plan has squats, bench press, rows and an overhead press.",
+  "claim": false
+ },
+ {
+  "message": "do I still have hip thrusts",
+  "reply": "Hip thrusts aren't in your plan right now.",
+  "claim": false
+ },
+ {
+  "message": "I removed lunges",
+  "reply": "You removed lunges in the app, and I'd keep it that way until the knee settles.",
+  "claim": false
+ },
+ {
+  "message": "took them out?",
+  "reply": "Face pulls are out of your plan at the moment.",
+  "claim": false
+ },
+ {
+  "message": "pistols someday",
+  "reply": "Pistol squats are in reach once you can do ten box squats on each leg.",
+  "claim": false
+ },
+ {
+  "message": "delete the yogurt",
+  "reply": "Done, the yogurt is off today's log.",
+  "claim": false,
+  "applied": [
+   {
+    "type": "update_food_note",
+    "result": {
+     "id": 3,
+     "removed": true
+    }
+   }
+  ],
+  "state": {
+   "log": [
+    "oatmeal"
+   ]
+  }
+ },
+ {
+  "message": "is the soup on there",
+  "reply": "The soup is off today's log, so nothing is counted for it.",
+  "claim": false
+ },
+ {
+  "message": "milk",
+  "reply": "If the milk is off, skip it and use yogurt instead.",
+  "claim": false
+ },
+ {
+  "message": "what did I log",
+  "reply": "Oatmeal and a yogurt are on today's log.",
+  "claim": false
+ }
+]
