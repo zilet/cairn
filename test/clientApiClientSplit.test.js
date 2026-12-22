@@ -45,6 +45,7 @@ const OUTBOX_MEMBERS = [
   "retry",
   "discard",
   "withdraw",
+  "acknowledgeSets",
   "itemSummary",
   "sessionGroupId",
   "runSessionMutation",

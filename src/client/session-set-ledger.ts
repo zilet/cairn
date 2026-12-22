@@ -58,6 +58,9 @@ declare const CairnSessionSetLedger: SessionSetLedgerApi;
 {
   const MAX_ENTRIES = 400;
   const entries = new Map<string, SessionSetLedgerEntry>();
+  const deleted = new Set<string>();
+  // Outbox ids of sets a read already carried (`client_key`): drawn from the read, never beside it.
+  const landed = new Set<string>();
   const record = (value: unknown): Record<string, unknown> =>
     value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   const sameName = (a: unknown, b: unknown): boolean => String(a || "").toLowerCase() === String(b || "").toLowerCase();
@@ -69,7 +72,8 @@ declare const CairnSessionSetLedger: SessionSetLedgerApi;
     const row = record(set);
     const id = idOf(row.id);
     const date = String(row.date || "");
-    if (!/^\d+$/.test(id) || !date || !row.exercise || row.ok === false || row.error) return;
+    if (row.at) deleted.delete(id); // a kept entry handed back: its delete failed
+    if (deleted.has(id) || !/^\d+$/.test(id) || !date || !row.exercise || row.ok === false || row.error) return;
     entries.set(id, {
       id,
       date,
@@ -91,6 +95,7 @@ declare const CairnSessionSetLedger: SessionSetLedgerApi;
   function forget(id: unknown): SessionSetLedgerEntry | undefined {
     const entry = entries.get(idOf(id));
     entries.delete(idOf(id));
+    deleted.add(idOf(id)); // a late answer to its own POST must not bring it back
     return entry;
   }
 
@@ -125,15 +130,18 @@ declare const CairnSessionSetLedger: SessionSetLedgerApi;
     return { id: numericId(id), session_id, exercise, set_number, weight, reps, rir, duration_sec };
   }
 
+  type Queue = { list?(): SessionSetLedgerOutboxItem[]; acknowledgeSets?(ids: string[]): Promise<void> };
+  const queue = (): Queue | undefined => (globalThis as { CairnOutbox?: Queue }).CairnOutbox;
+  const queued = (): SessionSetLedgerOutboxItem[] => queue()?.list?.() || [];
+
   // claimNext / drain replay rows with no `state` (the queued default), explicit
   // `pending`, and `sending`. `needs_attention` stays in the review sheet; `prepared`
   // is a prepare barrier.
   function undeliveredSets(date: string): SessionSetLedgerOutboxItem[] {
-    const runtime = globalThis as { CairnOutbox?: { list?: () => SessionSetLedgerOutboxItem[] } };
-    const items = typeof runtime.CairnOutbox?.list === "function" ? runtime.CairnOutbox.list() : [];
-    return items.filter((item) => {
+    return queued().filter((item) => {
       if (item.kind !== "set" || !(item.state == null || item.state === "pending" || item.state === "sending"))
         return false;
+      if (landed.has(String(item.id))) return false;
       return String(item.session_date || bodyOf(item.body).date || "") === date;
     });
   }
@@ -148,13 +156,36 @@ declare const CairnSessionSetLedger: SessionSetLedgerApi;
     return cards.find((el) => sameName(el.dataset.card, exercise));
   }
 
+  /** Sets the read already has leave the queue: matched by key, so two alike logged on purpose both stay. */
+  function noteLanded(session: unknown): void {
+    const sets = record(session).sets;
+    for (const set of Array.isArray(sets) ? sets : []) if (record(set).client_key) landed.add(idOf(record(set).client_key));
+    const held = queued().map((item) => String(item.id)).filter((id) => landed.has(id));
+    if (held.length) void queue()?.acknowledgeSets?.(held);
+  }
+
+  /** A skip (or its undo) still waiting in the queue holds through a reload, like a set does. */
+  function withQueuedSkips<T>(session: T, date: string): T {
+    const waiting = queued().filter((item) => /^(skip|restore)$/.test(String(item.kind)) && item.session_date === date);
+    if (!waiting.length || !session || typeof session !== "object") return session;
+    let skips = (record(session).skips || []) as unknown[];
+    for (const { kind, body } of waiting) {
+      const name = bodyOf(body).exercise;
+      skips = skips.filter((skip) => !sameName(skip, name));
+      if (kind === "skip") skips.push(name);
+    }
+    return { ...session, skips };
+  }
+
   /**
    * The session a screen is about to be built from, with every set this page saw saved
    * that the read does not carry yet — and a card kept for a lift whose only sets still
    * wait in the outbox (an off-plan lift has no card until the server lists it).
    */
-  function merge<T>(session: T, state: SessionSetLedgerState): T {
+  function merge<T>(drawn: T, state: SessionSetLedgerState): T {
     const date = state.logDate;
+    const session = withQueuedSkips(drawn, date);
+    noteLanded(session);
     for (const item of undeliveredSets(date)) {
       const body = bodyOf(item.body);
       if (!body.exercise) continue;
@@ -227,7 +258,7 @@ declare const CairnSessionSetLedger: SessionSetLedgerApi;
     undeliveredSets,
     bodyOf,
     cardFor,
-    reset: () => entries.clear(),
+    reset: () => [entries, deleted, landed].forEach((kept) => kept.clear()),
   };
   Object.assign(globalThis, { CairnSessionSetLedger: CAIRN_SESSION_SET_LEDGER });
 }

@@ -7,7 +7,7 @@ import { getCoachingFocus, markTodaySeen, shouldMarkTodayAgendaSeen, todayAgenda
 import { getProfile } from "../person/index.js";
 import {
   getLastSet,
-  getSessionByDate,
+  getSessionForScreen,
   getWeeklyStats,
   listExercises,
   planDayProgression,
@@ -119,7 +119,7 @@ export function todayAggregate(dateQuery?: unknown): TodayAggregate {
   // the sentence never appears here then vanishes on the client's background
   // /plan revalidation. See repo/day-read.ts getPlanWithPurpose.
   const plan = getPlanWithPurpose(date);
-  const session = getSessionByDate(date);
+  const session = getSessionForScreen(date);
   const selectedDay = selectedPlanDayForDate(date);
   const progressionDay =
     selectedDay && Number.isFinite(Number(selectedDay.day_number)) ? Number(selectedDay.day_number) : null;

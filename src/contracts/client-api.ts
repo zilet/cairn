@@ -1362,6 +1362,8 @@ export interface ClientLoggedSet {
   duration_sec?: number | null;
   est_1rm?: number | null;
   created_at?: string;
+  /** The idempotency key it was sent under (the outbox item's id), on the day's own session read. */
+  client_key?: string;
   [key: string]: unknown;
 }
 

@@ -116,6 +116,7 @@ export function sessionWorkflows(h) {
 
     await open(cdp, base);
     await wait(cdp, "a reload with no signal shows every set again", `[${q(one)}, ${q(two)}].map(window.__sess.chips).join() === "2,1"`);
+    ok(await evaluate(cdp, `!window.__sess.card(${q(three)})`), "and the skipped lift stays skipped");
     ok((await read(base)).session == null, "nothing reached the server yet", q(before));
 
     if (recompose) await recompose(base);
@@ -252,6 +253,40 @@ export function sessionWorkflows(h) {
   // Every smoke run plays each scenario once, the two weeks shared out between them;
   // SMOKE_SESSION_WEEKS=both plays all of them in both.
   const both = process.env.SMOKE_SESSION_WEEKS === "both";
+  /** A set the server saved while its answer never reached the page, which is then reloaded. */
+  async function heldAnswer(cdp, server, { recovery }) {
+    const { base } = server;
+    await ready(server, recovery);
+    await open(cdp, base);
+    const [one, two] = await evaluate(cdp, "window.__sess.lifts()");
+    const count = (n) => apiJsonUntil(base, `/sessions?date=${date}`, (s) => s?.sets?.length === n);
+    await evaluate(cdp, `window.__sess.log(${q(one)}, 41, 7)`);
+    await wait(cdp, "the first set is saved", "window.__sess.queue().length === 0");
+    await sleep(500);
+    await cdp.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/sets", requestStage: "Response" }] });
+    await evaluate(cdp, `window.__sess.log(${q(one)}, 41, 7)`); // the same numbers again, on purpose
+    await count(2);
+    ok(same(await evaluate(cdp, "window.__sess.queue()"), [["set", "sending"]]), "the server has it, the page does not know");
+    await open(cdp, base);
+    await wait(cdp, "both sets are drawn, neither twice", `window.__sess.chips(${q(one)}) === 2 && window.__sess.queue().length === 0`, 5000);
+    // Its × is the real one, and the answer arriving late does not bring the set back.
+    await evaluate(cdp, `(window.__sess.card(${q(one)}).querySelectorAll("[data-del]")[1].click(), true)`);
+    await count(1);
+    await cdp.command("Fetch.disable");
+    await h.settle(cdp);
+    ok((await evaluate(cdp, `window.__sess.chips(${q(one)})`)) === 1, "a removed set stays removed");
+
+    // A set the server never got before its page went: sent by the next page at once.
+    await cdp.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/sets", requestStage: "Request" }] });
+    await evaluate(cdp, `window.__sess.log(${q(two)}, 42, 9)`);
+    await wait(cdp, "it is on its way", `window.__sess.queue().join() === "set,sending"`);
+    await open(cdp, base);
+    await wait(cdp, "the next page draws it once", `window.__sess.chips(${q(two)}) === 1`);
+    await cdp.command("Fetch.disable");
+    await wait(cdp, "and sends it at once", `window.__sess.queue().length === 0 && window.__sess.chips(${q(two)}) === 1`, 5000);
+    ok(same(setsOf(await count(2)), [`${one} 41x7`, `${two} 42x9`].sort()), "each set once on the server");
+  }
+
   // A request refused while the page is offline is the point of the test, not a failure.
   const guarded = (run, allow = /$^/) => async (cdp, base, extra) => {
     const { failures, off } = collectFailures(cdp, base);
@@ -267,6 +302,7 @@ export function sessionWorkflows(h) {
   const scenarios = [
     ["offline", false, (cdp, server, x) => offlineSession(cdp, server, x), away],
     ["offline and recomposed", true, (cdp, server, x) => offlineSession(cdp, server, { ...x, recompose: recomposeDay }), away],
+    ["answer held", false, heldAnswer, /ERR_ABORTED/],
     ["double taps", true, doubleTaps],
     ["on two devices", false, twoDevices],
     ["opened and left", true, openTypeLeave],

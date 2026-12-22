@@ -138,6 +138,7 @@ test("every current durable outbox mutation route is tracked", () => {
     ["POST", "/daily-session/discard"],
     ["POST", "/training-symptoms/observation"],
     ["POST", "/activities"],
+    ["POST", "/checkins"],
     ["POST", "/bodyweight"],
     ["POST", "/food-notes"],
   ];
@@ -376,4 +377,17 @@ test("a response older than seven days survives boot and requests without re-app
     db.prepare("SELECT 1 FROM idempotency_keys WHERE key = 'old-response-lost'").get(),
     "the durable ledger row remains stored"
   );
+});
+
+test("the day's session read names the key each lately sent set came under, and nothing else does", () => {
+  const key = "phone-1";
+  const body = { exercise: "Bench Press", weight: 100, reps: 5, date: DATE };
+  run(makeReq({ key }), makeRes(), (_req, res) => res.json(repo.logSetByName(body)));
+  run(makeReq({}), makeRes(), (_req, res) => res.json(repo.logSetByName(body)));
+  const [sent, plain] = repo.getSessionForScreen(DATE).sets;
+  assert.equal(sent.client_key, key);
+  assert.equal("client_key" in plain, false);
+  assert.equal(repo.getSessionByDate(DATE).sets.some((set) => "client_key" in set), false);
+  db.prepare("UPDATE idempotency_keys SET created_at = '2020-01-01T00:00:00.000Z'").run();
+  assert.equal(repo.getSessionForScreen(DATE).sets.some((set) => "client_key" in set), false);
 });

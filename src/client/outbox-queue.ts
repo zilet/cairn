@@ -72,7 +72,7 @@ type OutboxController = {
   drain(send: (item: OutboxItem) => Promise<OutboxSendResult>): Promise<OutboxDrainResult>;
 };
 type OutboxQueueApi = {
-  createOutbox(opts: { storage: OutboxStore; now?: () => number; key?: string; max?: number }): OutboxController;
+  createOutbox(opts: { storage: OutboxStore; now?: () => number; key?: string; max?: number; owner?: string }): OutboxController;
   KEY: string;
   SEND_CLAIM_MS: number;
 };
@@ -119,7 +119,7 @@ declare const CairnOutboxQueue: OutboxQueueApi;
     storage: OutboxStore;
     now?: () => number;
     key?: string;
-    max?: number;
+    max?: number; owner?: string;
   }): OutboxController {
     const storage = opts.storage;
     const now = opts.now || (() => Date.now());
@@ -179,7 +179,7 @@ declare const CairnOutboxQueue: OutboxQueueApi;
       let candidate = "";
       do {
         claimSeq = (claimSeq + 1) % 1_000_000;
-        candidate = `claim:${now().toString(36)}:${claimSeq.toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
+        candidate = `${opts.owner || "claim"}:${now().toString(36)}:${claimSeq.toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
       } while (existing.has(candidate));
       return candidate;
     }

@@ -259,6 +259,36 @@ test("a set tapped while the one before it is on the wire goes out as soon as th
   assert.equal(context.CairnOutbox.count(), 0);
 });
 
+test("a set the server has is drawn from the read alone and leaves the queue; a twin on purpose stays", async () => {
+  const { context } = phone({ online: false });
+  vm.runInNewContext(readFileSync(join(root, "public/js/session-set-ledger.js"), "utf8"), context);
+  const ledger = context.CairnSessionSetLedger;
+  context.swrSet(`today:session:${DATE}`, { id: 44, date: DATE, sets: [], daily_session: { id: 81, items: [] } });
+  const body = { date: DATE, exercise: "Bench", weight: 70, reps: 8 };
+  const set = () => context.runSessionMutation({ date: DATE, kind: "set", path: "/sets", body }, () => Promise.reject(new TypeError("lost")));
+  const first = await set();
+  await set();
+  assert.equal(ledger.undeliveredSets(DATE).length, 2);
+  ledger.merge({ id: 44, date: DATE, sets: [{ id: 501, exercise: "Bench", weight: 70, reps: 8, client_key: first.item.id }] }, { logDate: DATE });
+  assert.equal(ledger.undeliveredSets(DATE).length, 1, "at once, before the queue has caught up");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(context.CairnOutbox.count(), 1);
+  ledger.forget(501);
+  ledger.remember({ id: 501, date: DATE, exercise: "Bench" });
+  assert.equal(ledger.saved(DATE).length, 0, "a late answer does not bring back a removed set");
+});
+
+test("a queued skip holds on the session drawn after a reload, and its undo lifts it", async () => {
+  const { context } = phone({ online: false });
+  vm.runInNewContext(readFileSync(join(root, "public/js/session-set-ledger.js"), "utf8"), context);
+  const skip = (kind) => context.runSessionMutation({ date: DATE, kind, path: "/sessions/skip", body: { date: DATE, exercise: "Bench" } }, () => Promise.reject(new TypeError("lost")));
+  const skips = () => plain(context.CairnSessionSetLedger.merge({ id: 44, sets: [], skips: ["Row"] }, { logDate: DATE }).skips);
+  await skip("skip");
+  assert.deepEqual(skips(), ["Row", "Bench"]);
+  await skip("restore");
+  assert.deepEqual(skips(), ["Row"]);
+});
+
 test("a finish tapped before its session reached the server goes last, to that day's session", async () => {
   const store = storage();
   await phone({ store }).card.draw(null, true);

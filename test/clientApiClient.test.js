@@ -1964,3 +1964,58 @@ test("openResourceLink opens the tab inside the tap, then points it at a minted 
   await context.openResourceLink("/api/export/db", "download");
   assert.deepEqual(downloads, ["/api/export?sig=S", "/api/export/db"]);
 });
+
+test("a row left sending by a page that is gone goes out at once; a live page's never does", async () => {
+  const date = "2026-06-30";
+  const held = new Set();
+  const locks = {
+    request: async (name, work) => {
+      held.add(name);
+      try { return await work(); } finally { held.delete(name); }
+    },
+    query: async () => ({ held: [...held].map((name) => ({ name })) }),
+  };
+  const run = async (options, gone) => {
+    held.clear();
+    const sharedStorage = new Map();
+    const first = loadApiClient({ sharedStorage, ...options });
+    void first.context.runSessionMutation({ date, kind: "set", path: "/sets", body: { date, exercise: "Bench" } }, () => new Promise(() => {}));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const [row] = first.context.CairnOutbox.list();
+    assert.equal(row.state, "sending");
+    if (gone) held.clear();
+    const second = loadApiClient({ sharedStorage, ...options });
+    await second.context.flushOutbox();
+    return { row, second };
+  };
+  const live = await run({ locks }, false);
+  assert.equal(live.second.calls.length, 0);
+  assert.equal(live.second.context.CairnOutbox.count(), 1);
+  const gone = await run({ locks }, true);
+  assert.equal(gone.second.calls[0].init.headers["X-Idempotency-Key"], gone.row.id, "under its own key");
+  assert.equal(gone.second.context.CairnOutbox.count(), 0);
+});
+
+test("without Web Locks a reloaded tab knows its own earlier page and sends that page's row at once", async () => {
+  const date = "2026-06-30";
+  const sharedStorage = new Map();
+  const tab = () => {
+    const kept = new Map();
+    return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  };
+  const page = (sessionStorage) => {
+    const loaded = loadApiClient({ sharedStorage });
+    loaded.context.sessionStorage = sessionStorage;
+    return loaded;
+  };
+  const here = tab();
+  void page(here).context.runSessionMutation({ date, kind: "set", path: "/sets", body: { date, exercise: "Bench" } }, () => new Promise(() => {}));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const elsewhere = page(tab());
+  await elsewhere.context.flushOutbox();
+  assert.equal(elsewhere.calls.length, 0, "another tab leaves it alone");
+  const reloaded = page(here);
+  await reloaded.context.flushOutbox();
+  assert.equal(reloaded.calls.length, 1);
+  assert.equal(reloaded.context.CairnOutbox.count(), 0);
+});
