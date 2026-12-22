@@ -1084,11 +1084,15 @@ function renderWhatWorksForYou(ctx: any): string {
   return `\nWHAT WORKS FOR YOU (DATA.what_works_for_you): outcomes Cairn has already checked against this user — what it expected, what actually happened, and how confident that pattern is. Lean on it before any generic default; it is observed evidence about THIS person, and like everything else here a suggestion, never a gate.\n`;
 }
 
-export function renderReactionModel(ctx: any): string {
+// `whole` is lean chat's: every pattern, with how often it was seen and when last, because
+// the JSON that also said so is not in its DATA.
+export function renderReactionModel(ctx: any, whole = false): string {
   const rm = ctx?.reaction_model;
   const pats = rm && Array.isArray(rm.patterns) ? rm.patterns : [];
-  const lines = pats.slice(0, 5)
-    .map((p: any) => `  - [${p.confidence}] ${String(p.statement || "").trim()}`)
+  const seen = (p: any) =>
+    whole && p.evidence_n != null ? ` (from ${p.evidence_n}${p.last_observed ? `, last ${p.last_observed}` : ""})` : "";
+  const lines = (whole ? pats : pats.slice(0, 5))
+    .map((p: any) => `  - [${p.confidence}] ${String(p.statement || "").trim()}${seen(p)}`)
     .filter((l: string) => l.trim().length > 10);
   // The checked-outcome pointer stands on its own: a user with no reaction patterns
   // yet can still have several closed decisions behind them.

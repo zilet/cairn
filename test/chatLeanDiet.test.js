@@ -171,3 +171,17 @@ test("the full context keeps its own wording", () => {
   assert.doesNotMatch(full, /OTHER RECENT ACTIVITIES/);
   assert.match(full, /"recent_activities":\[/);
 });
+
+test("every pattern learned about them is a line: its words, how sure, from how much, how lately", () => {
+  seedRealShapedChat();
+  const model = repo.getCoachContext().reaction_model;
+  assert.equal(model.patterns.length, 6);
+  const { state, data } = coachPrompt();
+  assert.ok(!Object.hasOwn(data, "reaction_model"));
+  assert.ok(state.includes(model.narrative));
+  for (const p of model.patterns)
+    assert.ok(
+      state.includes(`[${p.confidence}] ${p.statement} (from ${p.evidence_n}, last ${p.last_observed})`),
+      p.statement
+    );
+});
