@@ -8630,12 +8630,25 @@ also list the last two days' meals with their ids, so yesterday's dinner is amen
 again. If an agent says it logged a plain food message and sent no action, `recoverUnloggedFood`
 (`chatTurns.ts`) files the food before the reply is checked.
 
+**A food taken off the log has an Undo, and a guess never deletes.** "Delete the plum" is
+`update_food_note` with `remove: true`, honoured only when their words ask for it (`foodEntryRemoval`,
+`chatTurns.ts`). `removeFoodEntry` (`src/domain/nutrition/food-removal.ts`) deletes the row and keeps it whole
+as the `food_note` rollback of an observe-tier `food_log_edit` decision, in one savepoint: no Undo, no removal.
+The turn's receipt carries the Undo, "put the plum back" reaches it as `revert_decision`, and
+`restoreFoodNote` writes the row back under its own id with every column as it was (a pending estimate is
+queued again). The kind is not a coaching change, so the changes feed, the team's week and the learned timeline
+skip it. When the words fit two entries (`ambiguousFoodRemoval`), neither goes, and `groundReply` puts the
+question ("Which one should I take off: … or …?") in place of any "done"; the answer is read against the entries
+that question named.
+
 **A stated blood draw** ("I had blood drawn today") is read deterministically (`statedBloodDraw`,
-`src/repo/blood-draw-words.ts`: theirs, past, a nameable day) and stored as an already-finished life event
+`src/repo/blood-draw-words.ts`: theirs, past, a day or a named stretch) and stored as an already-finished life event
 with `meta.blood_draw`, so it claims no part of a day. `awaitedBloodResults` (`src/repo/blood-draw.ts`)
 answers until bloodwork dated on or after the draw arrives, or 21 days pass; meanwhile the next checkup, the
 Blood row, the timeline and evidence-wanted say results are awaited and offer no blood recheck due within
 45 days. Deleting the event ends the wait.
+"Last week" or "the other day" is a stretch with `meta.approximate`: every surface says "around" its middle, and
+bloodwork from any day of the stretch on covers it. "Last year" stores nothing.
 
 **The clock** is the turn's stored zone, else the device's last known one (`recordedClientTimeZone`); with
 neither, `renderNow` tells the model the time is the server's. `APP_MAP` (`src/prompt/chat.ts`) is the one map

@@ -120,6 +120,7 @@ import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { enqueueAgentJob } from "./agentJobs.js";
 import { diagnosticErrorName, recordAsyncFailure } from "./diagnostics.js";
 import { asksForFirstLiftingPlan, asksToClearLiftingDays, liftingStatementInContext, type LiftingStatement } from "./repo/lifting-words.js";
+import { ambiguousFoodRemoval, removeFoodEntry, whichFoodQuestion } from "./domain/nutrition/food-removal.js";
 import { rememberStatedBloodDraw } from "./repo/blood-draw.js";
 import { statedBloodDraw } from "./repo/blood-draw-words.js";
 import { contextEventReadsAsLabDraw } from "./repo/context-effect.js";
@@ -1093,7 +1094,7 @@ export function hasExplicitDecisionRevertIntent(
       )
     )
       return true;
-    if (/^(?:put|roll)\s+(?:it|this|that|the\s+.{1,80})\s+back\b/.test(command)) return true;
+    if (/^(?:put|roll|bring|add)\s+(?:it|this|that|(?:the|my)\s+.{1,80})\s+back\b/.test(command)) return true;
 
     // Cancel/stop are intentionally object-bound. "Stop" in a health or workout
     // conversation is otherwise far too broad. A pronoun is accepted only when
@@ -3436,18 +3437,30 @@ function foodAmendment(id: number, a: { ingredients?: unknown; remove_items?: un
 const TAKES_FOOD_BACK =
   /\b(?:delete|remove|erase|scrap|undo|drop|get\s+rid\s+of|duplicate\w*|twice|by\s+mistake|take\b.{0,40}\b(?:off|out)|(?:never|did\s*n['’]?t|did\s+not)\s+(?:actually\s+)?(?:had?|have|ate|eat|drink|drank))\b|^\s*(?:yes|yep|yeah|sure|ok(?:ay)?|go\s+ahead|please\s+do|do\s+it)\b/i;
 
+const ASKED_WHICH_FOOD = /\bwhich\b[^?]*\b(?:take|taken|off|remov\w*|delet\w*|go|gone|mean)\b[^?]*\?/i;
+
 // The whole entry comes off when they asked for that and the action says so, or leaves
 // nothing in it. Null when this is an ordinary amendment.
 function foodEntryRemoval(
   note: any,
-  a: { remove?: unknown; kcal?: unknown },
+  a: { remove?: unknown; remove_items?: unknown; kcal?: unknown },
   rows: unknown[] | null,
-  message: string | null | undefined
+  message: string | null | undefined,
+  prior: () => string
 ): Record<string, unknown> | null {
   if (!note) return null;
-  const asked = TAKES_FOOD_BACK.test(String(message ?? ""));
+  // "The lunch one" answers the coach's own "which one should I take off?".
+  const said = prior();
+  const question = ASKED_WHICH_FOOD.test(said) ? said : null;
+  const asked = question != null || TAKES_FOOD_BACK.test(String(message ?? ""));
+
   const emptied = rows ? rows.length === 0 : a.kcal != null && Number(a.kcal) === 0;
-  if (a.remove !== true && !(asked && emptied)) return null;
+  if (a.remove !== true && !(asked && emptied)) {
+    // One item off a meal, when two meals carry it and the words name neither.
+    if (!Array.isArray(a.remove_items) || !a.remove_items.length || !/\b(?:delete|remove|erase)\b/i.test(String(message ?? ""))) return null;
+    const fits = ambiguousFoodRemoval(Number(note.id), message, question);
+    return fits ? { error: "not removed: more than one entry fits, ask which", id: note.id, which: whichFoodQuestion(fits) } : null;
+  }
   if (!asked) return { error: "not removed: they did not ask for the entry to go", id: note.id };
   const items = (Array.isArray(note.parsed?.ingredients) ? note.parsed.ingredients : []).map((row: any) =>
     String(row?.item ?? "").toLowerCase()
@@ -3457,10 +3470,9 @@ function foodEntryRemoval(
   if (!emptied && hit.length && hit.length < items.length) {
     return { error: "not removed: they named one item of this meal, use remove_items", id: note.id };
   }
-  const gone = repo.deleteFoodNote(Number(note.id));
-  return gone.deleted
-    ? { id: note.id, date: note.date, meal: note.meal, removed: true }
-    : { error: "not found", id: note.id };
+  const which = ambiguousFoodRemoval(Number(note.id), message, question);
+  if (which) return { error: "not removed: more than one entry fits, ask which", id: note.id, which: whichFoodQuestion(which) };
+  return removeFoodEntry(Number(note.id), message) ?? { error: "not found", id: note.id };
 }
 
 // ---------- the per-turn action gates ----------
@@ -4055,7 +4067,13 @@ export function applyChatActions(
         case "update_food_note": {
           const existingNote = repo.getFoodNote(Number(a.id)) as any;
           const rows = foodAmendment(Number(a.id), a);
-          const removal = foodEntryRemoval(existingNote, a, rows, message);
+          const removal = foodEntryRemoval(
+            existingNote,
+            a,
+            rows,
+            message,
+            () => (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).message ?? ""
+          );
           if (removal) {
             applied.push({ type: a.type, result: removal });
             break;

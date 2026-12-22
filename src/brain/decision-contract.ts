@@ -31,6 +31,9 @@ export const BRAIN_DECISION_KINDS = [
   // kind, not `garmin_reconcile`: that one names inbound activity ids the Today
   // agenda offers an Undo for, and a batch of outbound writes is neither.
   "garmin_backfill",
+  // A food entry the athlete took off their own log in chat (src/domain/nutrition/food-removal.ts):
+  // recorded so it has an Undo, never a coaching change.
+  "food_log_edit",
 ] as const;
 export type BrainDecisionKind = (typeof BRAIN_DECISION_KINDS)[number];
 

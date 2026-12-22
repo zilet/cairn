@@ -154,6 +154,7 @@ import {
 } from "../../repo/plan-annotation-release.js";
 import { revertGarminReconcile } from "../../repo/activities.js";
 import { revertTrainingStance } from "../training/training-drive.js";
+import { revertFoodRemoval } from "../nutrition/food-removal.js";
 import { revertStatedRunWeek } from "../training/stated-input.js";
 import { revertChatTodaySession } from "../training/chat-today-session.js";
 import { revertBuildLevers } from "../../repo/build-levers.js";
@@ -4730,6 +4731,9 @@ export function revertDecision(
         // The session the athlete asked chat for today. Ownership-guarded inside: a newer
         // session or a started one stands, and the Undo refuses.
         revertChatTodaySession(rollback.payload);
+      } else if (rollback?.kind === "food_note" && rollback.payload?.version === 1) {
+        // A food entry the athlete took off the log: the row goes back exactly as it was.
+        revertFoodRemoval(rollback.payload);
       } else if (rollback?.kind === "build_levers" && rollback.payload?.version === 1) {
         // A finished race's lessons for the next build. Ownership-guarded inside: only
         // the levers this decision still holds go back, and what they replaced returns.

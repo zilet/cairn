@@ -344,6 +344,15 @@ const FOOD_ING = String.raw`logging|recording|saving|tracking|adding|updating|ch
 const FOOD_NOUN =
   /\b(?:meals?|breakfast|lunch|dinner|snacks?|food|plate|bowl|shake|smoothie|coffee|drink|serving|portion|entry|ingredients?|macros|food\s+log)\b/i;
 const FOOD_CLAIM = verbForms(FOOD_PAST, FOOD_ING);
+const FOOD_REMOVED_CLAIM = verbForms(
+  String.raw`removed|deleted|erased|(?:took|taken)(?=[^.!?\n]{0,40}\b(?:off|out)\b)`,
+  "removing|deleting|erasing"
+);
+// The food itself is the object here ("Removed the plum."), so the opener needs no log noun.
+FOOD_REMOVED_CLAIM.lead = new RegExp(
+  `${LEAD}(?:removed|deleted|erased|(?:took|taken)(?=[^.!?\\n]{0,40}\\b(?:off|out)\\b))\\b${NOT_LABEL}`,
+  "i"
+);
 
 // ── "it's on your log" ────────────────────────────────────────────────────────
 // Any sentence that says a food was PUT on the log, whatever the verb, the word order or the
@@ -361,7 +370,7 @@ const FOOD_DESTINATION = new RegExp(
   "i"
 );
 const ON_THE_LOG = new RegExp(
-  String.raw`(?:\b(?:is|are)|['’](?:s|re))\s+(?:now\s+|already\s+|all\s+|both\s+)*(?:(?:in|on)\s+(?:your\s+|the\s+|today['’]?s\s+)?(?:food\s+)?(?:log|diary)\b|(?:in|down)\s+(?:as|for|under)\s+(?:(?:a|an|your|the|today['’]?s)\s+)?(?:[a-z-]+\s+)?${MEAL_WORD}\b)`,
+  String.raw`(?:\b(?:is|are)|['’](?:s|re))\s+(?:now\s+|already\s+|all\s+|both\s+|back\s+)*(?:(?:in|on)\s+(?:your\s+|the\s+|today['’]?s\s+)?(?:food\s+)?(?:log|diary)\b|(?:in|down)\s+(?:as|for|under)\s+(?:(?:a|an|your|the|today['’]?s)\s+)?(?:[a-z-]+\s+)?${MEAL_WORD}\b)`,
   "i"
 );
 const SAYS_I_DID = /\b(?:i|we)(?:['’](?:ve|m|re)|\s+(?:have|am|are))?(?:\s+(?:now|also|already|just|gone\s+ahead\s+and|went\s+ahead\s+and|got))*\s*$/i;
@@ -466,6 +475,13 @@ const holdsFood = (logged: string, food: string) => logged.includes(food.replace
 const singular = (word: string) => word.replace(/(?:ies)$/, "y").replace(/(?<=[^s])s$/, "");
 
 // Is the food (or, with no food named, the meal) this sentence speaks of on that day's log?
+// This turn's own Undo put a removed entry back.
+function foodPutBack(applied: readonly AppliedEntry[]): boolean {
+  return applied.some(
+    (entry) => entry.type === "revert_decision" && landed(entry) && (entry.result as any)?.decision?.kind === "food_log_edit"
+  );
+}
+
 function dayHoldsFood(text: string, message: string | null | undefined, day: any): boolean {
   const entries: any[] = Array.isArray(day?.entries) ? day.entries : [];
   if (!entries.length) return false;
@@ -752,7 +768,13 @@ export function classifySentence(sentence: string, message?: string | null): Sta
 
   const aboutRecord = NOTES_NOUN.test(text) || RECORD_DEST.test(text) || aboutBodyweight(text);
   const foodRecord = foodRecordClaim(text, message) && !(namesOtherDay(text) && !messageLogsFood(message));
-  if (foodRecord || (FOOD_NOUN.test(text) && claimAt(text, FOOD_CLAIM, message))) classes.push("food");
+  if (
+    foodRecord ||
+    (FOOD_NOUN.test(text) && claimAt(text, FOOD_CLAIM, message)) ||
+    // "Took the chicken off.": the food is its own noun.
+    (namesConcreteFood(text) && !NOT_THE_FOOD_LOG.test(text) && claimAt(text, FOOD_REMOVED_CLAIM, message))
+  )
+    classes.push("food");
   // A built session on ANOTHER day ("I've built tomorrow's session as a lower day") is a
   // plan claim, held to a landed plan change like any other.
   let otherDayBuilt = false;
@@ -959,7 +981,9 @@ function subjectGrounded(sentence: string, applied: readonly AppliedEntry[]): bo
 function landed(entry: AppliedEntry): boolean {
   if (entry.error) return false;
   const result = entry.result;
-  return !(result && typeof result === "object" && (result as Record<string, unknown>).ok === false);
+  if (!result || typeof result !== "object") return true;
+  const { ok, error } = result as Record<string, unknown>;
+  return ok !== false && !(typeof error === "string" && error);
 }
 
 // ── whether they lift ────────────────────────────────────────────────────────
@@ -1055,7 +1079,7 @@ function classGrounded(
     case "timeline":
       return any(TIMELINE_TYPES);
     case "food":
-      return any(FOOD_TYPES);
+      return any(FOOD_TYPES) || foodPutBack(applied);
     case "log":
       return any(CAPTURE_TYPES) || (liftingFactLanded(applied) !== null && SAVED_THAT.test(text));
     case "memory":
@@ -1883,6 +1907,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   let liftingCorrected = false;
   let foodRead: any;
   const foodGrounded = (text: string) => {
+    if (foodPutBack(applied)) return true;
     if (applied.some((entry) => (FOOD_TYPES.has(entry.type) || FOOD_SIDE_TYPES.has(entry.type)) && landed(entry))) return true;
     // An entry from earlier answers "did you log it?", "it's already in" and a sentence that
     // describes the log to someone who was not logging food; it never makes a fresh "logged" true.
@@ -2024,6 +2049,17 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
         .replace(/\n{3,}/g, RECEIPT_JOIN)
         .trim()
     : reply;
+  // A removal that fits two entries: nothing was removed, and the reply asks which one.
+  const which = applied.map((entry) => (entry.result as any)?.which).find((ask) => typeof ask === "string");
+  if (which) {
+    const said = notes.some((note) => note.kind === "claim" && note.class === "food");
+    if (said || !/\?/.test(out)) {
+      notes.push({ kind: "claim", class: "food", sentence: which });
+      const honest = said ? FOOD_CLAIM_UNGROUNDED_VARIANTS.find((line) => out.includes(line)) : undefined;
+      out = honest ? out.replace(honest, which) : out ? `${out}${RECEIPT_JOIN}${which}` : which;
+      changed = true;
+    }
+  }
   if (missedFoods.size) {
     const line = pickDayVariant(FOOD_NOT_LOGGED_VARIANTS, today, "chat-ground-food-missed")([...missedFoods].join(" or the "));
     notes.push({ kind: "claim", class: "food", sentence: line });

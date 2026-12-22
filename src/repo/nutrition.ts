@@ -2294,6 +2294,36 @@ export function getFoodNote(id: number) {
   return hydrate(db.prepare(`SELECT * FROM food_notes WHERE id = ?`).get(id));
 }
 
+/** Every note on one local day, oldest first. */
+export function listFoodNotesOn(date: string) {
+  return (db.prepare(`SELECT * FROM food_notes WHERE date = ? ORDER BY id`).all(date) as any[]).map(hydrate);
+}
+
+/** One row exactly as stored, for an Undo to write back (restoreFoodNote). */
+export type FoodNoteSnapshot = Record<string, string | number | null>;
+
+export function foodNoteSnapshot(id: number): FoodNoteSnapshot | null {
+  const row = db.prepare(`SELECT * FROM food_notes WHERE id = ?`).get(id) as FoodNoteSnapshot | undefined;
+  return row ? { ...row } : null;
+}
+
+/**
+ * Write a removed note back under its own id, every column as it was. An estimate that was
+ * still pending is queued again. False when the id is taken or the snapshot is not a note.
+ */
+export function restoreFoodNote(row: FoodNoteSnapshot): boolean {
+  const known = new Set((db.prepare(`PRAGMA table_info(food_notes)`).all() as any[]).map((column) => String(column.name)));
+  const columns = Object.keys(row).filter((column) => known.has(column));
+  const id = Number(row.id);
+  if (!(id > 0) || !columns.includes("date") || getFoodNote(id)) return false;
+  db.prepare(
+    `INSERT INTO food_notes (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+  ).run(...columns.map((column) => row[column]));
+  const pending = row.enrichment_status === "pending";
+  scheduleFoodNoteEffects(getFoodNote(id), pending ? (row.image_path && !row.raw_output ? "food_photo" : "food") : null);
+  return true;
+}
+
 export function deleteFoodNote(id: number) {
   const row = getFoodNote(id);
   if (!row) return { deleted: false, id };

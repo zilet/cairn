@@ -598,7 +598,7 @@ export function chatChangeReceipts(
     } catch {
       decision = null;
     }
-    if (!decision || !isBrainChangeKind(decision.kind)) continue;
+    if (!decision || !(isBrainChangeKind(decision.kind) || decision.kind === "food_log_edit")) continue;
     const receipt = brainChangeReceipt(decision, today);
     if (!receipt) continue;
     // "undone" only for this turn's own Undo — a row something else cancelled is not news here.

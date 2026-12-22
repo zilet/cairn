@@ -279,7 +279,8 @@ export function landedBrainDecisions(windowDays = 7, asOf = localDateISO()): Lan
   const out: LandedBrainDecision[] = [];
   for (const d of listBrainDecisions({ status: "applied", limit: 100 })) {
     const id = Number(d.id);
-    if (!Number.isFinite(id)) continue;
+    // An entry they took off their own food log moved nothing in the week.
+    if (!Number.isFinite(id) || d.kind === "food_log_edit") continue;
     const landed = String(d.effective_date ?? "").slice(0, 10) || stampDay(d.applied_at) || stampDay(d.created_at);
     if (!landed || landed < floor || landed > asOf) continue;
     out.push({
@@ -825,7 +826,9 @@ export type BrainRollbackKind =
   // A finished race's lessons for the next build (src/repo/build-levers.ts).
   | "build_levers"
   // The session the athlete asked chat for today (src/domain/training/chat-today-session.ts).
-  | "daily_session";
+  | "daily_session"
+  // A food entry the athlete took off the log (src/domain/nutrition/food-removal.ts).
+  | "food_note";
 
 const BRAIN_ROLLBACK_KINDS: readonly BrainRollbackKind[] = [
   "training_plan",
@@ -838,6 +841,7 @@ const BRAIN_ROLLBACK_KINDS: readonly BrainRollbackKind[] = [
   "endurance_schedule",
   "build_levers",
   "daily_session",
+  "food_note",
 ];
 
 export function saveBrainRollback(decisionId: number, kind: BrainRollbackKind, payload: unknown): boolean {
@@ -906,7 +910,7 @@ export const ROLLBACK_EVIDENCE_WEIGHT = 0.9;
 
 // Rollback shapes that undo the athlete's OWN statement (a push stance, a stated run
 // week) — never a change the brain made, so never evidence about the brain's calls.
-const STATED_ROLLBACK_KINDS: ReadonlySet<string> = new Set(["training_stance", "endurance_schedule", "daily_session"]);
+const STATED_ROLLBACK_KINDS: ReadonlySet<string> = new Set(["training_stance", "endurance_schedule", "daily_session", "food_note"]);
 
 // Is this reverted row the athlete taking back their own word rather than undoing a
 // brain change? An observe-tier row records what they said (nothing was decided for
