@@ -34,7 +34,10 @@ import {
 import { applyWeeklyDose, cardWorkMinutes } from "./composition-dose.js";
 import { weeklyDoseSoftLine } from "./weekly-dose-ledger.js";
 import { nextLoadStep } from "./progression.js";
+import { easedOnTheirs, easeWithin, holdToLimit, loadLimitFor } from "./load-ceiling.js";
 import { easedLoad } from "./load-grid.js";
+import type { LoadLimit } from "./load-limit-words.js";
+import { NO_LIGHTER_WEIGHT_EASE } from "./progression-voice.js";
 import { stressBudgetItemNotes } from "./stress-budget.js";
 import { standingEveSetCap, standingEveTrimKeys } from "./composition-eve.js";
 import { type SetQualityLifts, setQualityNoteFor } from "./composition-set-quality.js";
@@ -357,7 +360,10 @@ export function stressReducedItemDose(
   const prep = isPrepCompositionItem({ exercise: item.exercise, muscle_group: group });
   return {
     sets: sets == null ? null : Math.max(1, Math.min(sets, REDUCED_ITEM_SET_CAP)),
-    target_weight: timed && seconds != null ? weight : easedLoad(weight, REDUCED_INTENSITY_FACTOR, item.exercise, group),
+    target_weight:
+      timed && seconds != null
+        ? weight
+        : easedOnTheirs(item.exercise, weight, easedLoad(weight, REDUCED_INTENSITY_FACTOR, item.exercise, group), date),
     target_seconds:
       timed && seconds != null ? Math.max(1, Math.round(seconds * REDUCED_INTENSITY_FACTOR)) : seconds,
     note:
@@ -1336,6 +1342,11 @@ export function normalizeComposedSession(
   const candidates = new Map(envelope.candidates.map((candidate) => [candidate.exercise.toLowerCase(), candidate]));
   const day = dayEquipment(envelope);
   const climbsWithoutLoad = climbsByRung(day.capability);
+  // How heavy the weights here go (load-ceiling.ts), for whatever ends up on the card.
+  const limitFor = (exercise: unknown): LoadLimit | null =>
+    day.capability.limits
+      ? loadLimitFor(String(exercise ?? ""), day.capability, findExercise(String(exercise ?? ""))?.equipment ?? null)
+      : null;
   const ownPlan = opts.planSnapshot === true || opts.planSourced === true;
   // Slots a stand-in serves, by the planned lift and by the stand-in itself: the decision's
   // own first, and one found here for a lift the decision never saw (another plan day).
@@ -1632,6 +1643,7 @@ export function normalizeComposedSession(
     ) {
       changed = true;
     }
+    const beforeEasing = finite(next.target_weight);
     if (applyRecoveryCycleTarget(next, envelope)) changed = true;
     Object.assign(next, trustedCandidateMetadata(candidate));
     // After trustedCandidateMetadata, never before: a stand-in has no candidate of
@@ -1797,6 +1809,21 @@ export function normalizeComposedSession(
         compositionNoteFor(HOLD_TARGET_NOTES, envelope.date, "hold", next.exercise)
       );
     }
+    // After every step, floor and ease above: a weight that is here to pick up.
+    const limit = limitFor(next.exercise);
+    const asked = finite(next.target_weight);
+    if (limit && asked != null && asked > 0) {
+      const full = holdToLimit(limit, beforeEasing);
+      const there =
+        full != null && asked < full ? (easeWithin(limit, full, asked) ?? full) : holdToLimit(limit, asked);
+      if (there !== asked) {
+        next.target_weight = there;
+        changed = true;
+      }
+      // Easier, with nothing lighter to pick up: the reps are what comes down.
+      if (full != null && there === full && asked < full * 0.95)
+        next.note = adaptationNote(next.note, compositionNoteFor(NO_LIGHTER_WEIGHT_EASE, envelope.date, "no_lighter", next.exercise));
+    }
     if (reconcileLoadReason(next)) changed = true;
     capped.push(next);
   }
@@ -1916,9 +1943,15 @@ export function normalizeComposedSession(
         envelope.date
       ) &&
       (reachHostsUsed === 0 || !reachPatterns.has(reachPattern(item)));
-    const hostLoad = isHost
+    const limit = limitFor(item.exercise);
+    let hostLoad = isHost
       ? reachHostLoad(String(item.exercise ?? ""), candidates.get(String(item.exercise ?? "").toLowerCase()))
       : null;
+    if (limit && hostLoad?.kind === "loaded") {
+      // No heavier weight to look at: the reach is reps on the last set, as at bodyweight.
+      const heavier = nextLoadStep(hostLoad.weight, itemMuscleGroup(item));
+      if (holdToLimit(limit, heavier) !== heavier) hostLoad = { kind: "unloaded" };
+    }
     // An agent's single is held to the same verdict as the server's reach: never above a
     // lift the engine is holding, deloading, re-grounding or rotating.
     const nestedAllowed = reachCandidateAllows(candidates.get(String(item.exercise ?? "").toLowerCase()));
@@ -1932,7 +1965,7 @@ export function normalizeComposedSession(
       capped.length + topSetsInserted + 1 <= cap
     ) {
       const top = agentTopSetItemFor(item, nestedTop, envelope.date);
-      if (top) {
+      if (top && holdToLimit(limit, finite(top.target_weight)) === finite(top.target_weight)) {
         withTopSets.push(top);
         remainingSets = Math.max(0, remainingSets - 1);
         insertedTopSet = true;
@@ -1950,6 +1983,7 @@ export function normalizeComposedSession(
     if (topSetsAllowed && remainingSets >= 1 && capped.length + topSetsInserted + 1 <= cap) {
       const candidate = candidates.get(String(item.exercise ?? "").toLowerCase());
       let top = topSetItemFor(item, candidate, envelope.date);
+      if (top && holdToLimit(limit, finite(top.target_weight)) !== finite(top.target_weight)) top = null;
       if (!top && reachOpen && isHost && hostLoad) {
         if (hostLoad.kind === "unloaded") {
           if (applyReachAmrap(item, envelope.date)) {

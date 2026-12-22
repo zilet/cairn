@@ -904,7 +904,7 @@ function latestPerformanceContradictedByLog(date: string): boolean {
 function dayOnHand(request: unknown, date: string): DayOnHand | undefined {
   if (parseEquipmentCapability(request).recognized) return undefined;
   const capability = equipmentOn(date);
-  if (!capability.recognized || !capability.restricted) return undefined;
+  if (!capability.recognized || !(capability.restricted || capability.limits)) return undefined;
   const rungs: NonNullable<DayOnHand["rungs"]> = {};
   if (climbsByRung(capability))
     for (const pattern of LADDER_PATTERNS) {
@@ -1224,7 +1224,7 @@ export function gatherDailyDecisionSnapshot(
       ? safe(() => sameDayAthleteRequest(requestDayNumber, d), null)
       : null;
   const onHand = safe(() => dayOnHand(opts.equipment, d), undefined);
-  const restricted = !!onHand || parseEquipmentCapability(opts.equipment).restricted;
+  const restricted = onHand?.capability.restricted === true || parseEquipmentCapability(opts.equipment).restricted;
   // What the log says about carrying the planned sets (volume-tolerance.ts), read only on
   // a lifting day that carries a PRECAUTIONARY trim for it to answer — today that is the
   // learned plan-complexity ease alone (a new precautionary trim must widen this gate).
@@ -2253,7 +2253,7 @@ export function buildDailySessionDecision(
       hard.push({ code: "equipment_limited", detail: `Only what ${snapshot.request.equipment} allows` });
       fire(precedence, "equipment_limited");
     }
-  } else if (snapshot.on_hand) {
+  } else if (snapshot.on_hand?.capability.restricted) {
     const { capability } = snapshot.on_hand;
     hard.push({
       code: "equipment_limited",

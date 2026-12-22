@@ -16,6 +16,7 @@ import {
   recentWorkingSeconds,
   recentWorkingWeight,
 } from "./exercises.js";
+import { holdToLimit, standingLoadLimit } from "./load-ceiling.js";
 import { relatedLiftStart } from "./related-lift.js";
 import { enteringVariantStart } from "./variant-start.js";
 import { ladderRungInForce } from "./bodyweight-progress.js";
@@ -904,6 +905,12 @@ export function timedTargetWithinLog(exercise: string, requestedSeconds: number)
     .applied;
 }
 
+// The one hold on every load the server writes into the plan (load-ceiling.ts): never
+// heavier than what they said they have. Their own hand in the editor is never held.
+function theirWeight(exercise: string, weight: number | null): number | null {
+  return weight != null && weight > 0 ? holdToLimit(standingLoadLimit(exercise), weight) : weight;
+}
+
 type AgentPrescriptionKind = "add" | "update" | "swap";
 
 // The single load trust-boundary for agent-originated strength-plan writes. ADD,
@@ -998,6 +1005,19 @@ function canonicalizeAgentPrescriptionLoad(
     current.target_seconds,
     CLAMP_SECONDS_FLOOR
   );
+  if (out.target_weight != null) {
+    const there = theirWeight(exercise.name, out.target_weight);
+    if (there !== out.target_weight) {
+      adjustments.push({
+        exercise: exercise.name,
+        field: "target_weight",
+        requested: requested.target_weight ?? out.target_weight,
+        applied: there,
+        reason: "held to the weights they said they have",
+      });
+      out.target_weight = there;
+    }
+  }
   return { ...out, adjustments };
 }
 
@@ -1779,13 +1799,14 @@ function groundIncomingMovement(ex: {
   muscle_group?: string | null;
 }): { target_weight: number | null; target_seconds: number | null; grounding: SwapGrounding } {
   const none = { target_weight: null, target_seconds: null, grounding: null };
+  const loggedLoad = (): number | null => theirWeight(ex.name, recentWorkingWeight(ex.name));
   if (constraintLimitsLoad(ex.constraint_note)) return none;
   if (ex.mode === "timed") {
     const ownSeconds = recentWorkingSeconds(ex.name);
     if (ownSeconds == null) return none;
     const seconds = Math.round(ownSeconds);
     // A loaded carry/hold carries its own logged load with the time (never a sibling's).
-    const ownLoad = recentWorkingWeight(ex.name);
+    const ownLoad = loggedLoad();
     return {
       target_weight: ownLoad,
       target_seconds: seconds,
@@ -1795,14 +1816,16 @@ function groundIncomingMovement(ex: {
   // A bodyweight rung for someone with nothing to load it with starts as itself: a gym
   // history or a sibling lift must not put a number on it (bodyweight-progress.ts).
   if (ladderRungInForce(ex.name)) return none;
-  const ownWeight = recentWorkingWeight(ex.name);
+  const ownWeight = loggedLoad();
   // TIER 2b, THE UNIT (variant-start.ts). No history of its own (or only a stale one with a
   // learned ratio on record): a sibling variant's current working load across the unit's
   // ratio, a caution factor under it, rounded down to the lift's step — STORED, unlike the
   // related-lift idea below, because the slot is stamped untested by the write (nothing
   // judges it until lifted) and the engine's plan-ahead rule re-grounds a high guess down
   // to what the log shows. No ratio: the tiers below answer exactly as before.
-  const unitStart = enteringVariantStart(ex.name, ex.muscle_group ?? null, ownWeight);
+  const unitIdea = enteringVariantStart(ex.name, ex.muscle_group ?? null, ownWeight);
+  const unitWeight = unitIdea ? theirWeight(ex.name, unitIdea.weight) : null;
+  const unitStart = unitIdea && unitWeight != null ? { ...unitIdea, weight: unitWeight } : null;
   if (unitStart)
     return {
       target_weight: unitStart.weight,
@@ -1826,7 +1849,9 @@ function groundIncomingMovement(ex: {
   // note. The number itself reaches the athlete through the live prescription
   // instead — see the no-history branch of repsPrescription — where the first
   // logged set replaces it outright.
-  const related = relatedLiftStart(ex.name);
+  const relatedIdea = relatedLiftStart(ex.name);
+  const relatedWeight = relatedIdea ? theirWeight(ex.name, relatedIdea.weight) : null;
+  const related = relatedIdea && relatedWeight != null ? { ...relatedIdea, weight: relatedWeight } : null;
   if (related)
     return {
       target_weight: null,
@@ -1975,6 +2000,7 @@ function applyPlanSwap(
     if (targetSeconds != null) targetSeconds = safeLoad.target_seconds ?? null;
     clamps.push(...safeLoad.adjustments);
   }
+  targetWeight = theirWeight(toEx.name, targetWeight);
   const suppliedPrescription = targetWeight != null || targetSeconds != null;
   // Tiers 2 and 3, and they run on EVERY swap — a proposal that happened to carry
   // no number is not evidence the athlete has never done this movement.
@@ -2208,7 +2234,14 @@ export function savePlanDay(
   } = {}
 ) {
   const dayType = resolvePlanDayType(opts.day_type);
-  const list = strengthItemsOnly(items);
+  // What the server writes stays within the weights they have; what they typed, or an Undo
+  // puts back, is theirs.
+  const theirs = opts.by === "person" || opts.restoreStamps === true;
+  const list = strengthItemsOnly(items).map((it) => {
+    if (theirs || it.target_weight == null || !it.exercise) return it;
+    const target_weight = theirWeight(String(it.exercise), it.target_weight);
+    return target_weight === it.target_weight ? it : { ...it, target_weight };
+  });
   // A day rewritten under a live race adaptation: a rebuilt day (or a restructure that
   // rewrites what the adaptation stands on) supersedes it (plan-adaptations.ts).
   const adaptationGuard = planDayRewriteGuard(day_number);

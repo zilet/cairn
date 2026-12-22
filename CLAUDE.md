@@ -624,7 +624,9 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   cannot be done here gets a same-pattern stand-in or is named on the card, never dropped in silence.
   With no external load at all, a harder rung is the next step (`bodyweight-ladder.ts`,
   `bodyweight-progress.ts`); gym lifters never reach it. A `needs_yes` rung is a question in every
-  lead mode, and `steadiness.ts` keeps unsteady rungs from 65+, unknown age, falls or low bone density. Details in `docs/ARCHITECTURE.md`
+  lead mode, and `steadiness.ts` keeps unsteady rungs from 65+, unknown age, falls or low bone density.
+  How heavy their weights go ("dumbbells up to 25 lb") is one answer, `load-ceiling.ts`: every new
+  place that writes or eases a load asks it; a logged set never does. Details in `docs/ARCHITECTURE.md`
   "Equipment as a filter, and the bodyweight ladder".
 - **RIR is optional, and its absence is not weakness** — with no RIR logged, capping the prescribed
   rep range on every working set IS the strength signal (`program-state.ts`/`progression-voice.ts`).

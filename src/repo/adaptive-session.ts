@@ -16,6 +16,7 @@ import { getAgentJob } from "./chat.js";
 import { isKnownBodyweightMovement, normalizedExerciseKey, resolveExerciseName } from "./exercise-canon.js";
 import { exerciseInputFor } from "./exercise-input.js";
 import { findExercise, findOrCreateExercise, recentWorkingSeconds, recentWorkingWeight } from "./exercises.js";
+import { holdToLimit, loadLimitOn } from "./load-ceiling.js";
 import { getPlan, getPlanDay } from "./plan.js";
 import { adaptationWordsAreOver } from "./plan-adaptations.js";
 import { selectedPlanDayForDate } from "./plan-selection.js";
@@ -553,7 +554,8 @@ export function safeAgentWeight(exercise: string, requested: unknown): number | 
   // (sets/reps/cues) but let the athlete choose the first load in the logger.
   if (baseline == null || baseline === 0) return null;
   const maxStep = Math.max(10, Math.abs(baseline) * 0.1);
-  return Math.min(value, baseline + maxStep);
+  // Never past the weights they have (load-ceiling.ts).
+  return holdToLimit(loadLimitOn(exercise), Math.min(value, baseline + maxStep));
 }
 
 export function safeAgentSeconds(exercise: string, requested: unknown): number | null {

@@ -103,6 +103,8 @@ import {
   coarseLoadStep,
   isIsolationLift,
   movedRepRange,
+  repRangeAtTopWeight,
+  repRangeMoveRefused,
   repRangeMoveSpent,
 } from "./lift-response.js";
 export { painAreaLoadsExercise } from "./pain-relevance.js";
@@ -163,6 +165,7 @@ import {
 } from "./unit-plateau.js";
 import { liftCallStands, unitOfLift } from "./capability-consumers.js";
 import { USER_VETO_SQL } from "./brain-decisions.js";
+import { easedOnTheirs, easeWithin, heavierThan, holdToLimit, standingLoadLimit, stepWithin } from "./load-ceiling.js";
 import { easedLoad, isIsolationGroup, loadIncrement, STEP_CEIL_COMPOUND, STEP_CEIL_ISOLATION } from "./load-grid.js";
 import { supportWorkRead } from "./support-work.js";
 // Run-plan / DEXA / test-week digest producers. Imported for their types + a lazy
@@ -225,6 +228,12 @@ const SECONDS_STEP_MAX = 20; // …never larger than 20s in one step (a long hol
 // step while the seconds reset lower. Never both at once. A prescription already past
 // the ceiling is its own ceiling.
 const LOADED_HOLD_CEILING_SEC = 60;
+// …and the longest one runs when they have no heavier weight to step to.
+const TOP_WEIGHT_HOLD_SEC = 120;
+// Between fixed weights: the fewest reps the next one up has to hold before it is taken.
+const JUMP_MIN_REPS = 6;
+// A floor past this came from having no more weight, not from the plan.
+const HIGH_REP_FLOOR = 12;
 const LOADED_HOLD_RESET_FRAC = 2 / 3; // 60s → 40s after a load step
 const DELOAD_FRAC = 0.1; // a deload backs the load off ~10%
 // Reps genuinely in hand. At RIR ≥ 2 the set was finished with room to spare; at
@@ -2347,7 +2356,10 @@ function repsPrescription(
   // realer load, so Math.max picks the right "from" in both regimes.
   const repLow = plan?.rep_low ?? cur?.rep_low ?? undefined;
   const repHigh = plan?.rep_high ?? cur?.rep_high ?? undefined;
-  const planWeight = plan?.weight ?? null;
+  // How heavy the weights they have go, when they said (load-ceiling.ts). A plan target or an
+  // older set past that is a load they cannot pick up, so nothing below starts from it.
+  const limit = standingLoadLimit(name, date);
+  const planWeight = holdToLimit(limit, plan?.weight ?? null);
   // What the log supports at the plan's own rep floor. The heaviest recent top set
   // says nothing about reps — a calf raise done at 90 × 8 used to catch the plan up
   // to 90 × 15 — and an agent restructure can write a squat target the athlete's
@@ -2379,7 +2391,7 @@ function repsPrescription(
   const underPrescription = workingWeightUnderPrescription(name, authorship, { repLow });
   const loggedWorking =
     planWeight == null ? (underPrescription ?? recentWorkingWeight(name, 3, undefined, repLow)) : underPrescription;
-  const recentWorking = unreachable(loggedWorking) ? achievable : loggedWorking;
+  const recentWorking = holdToLimit(limit, unreachable(loggedWorking) ? achievable : loggedWorking);
   // Sign is the encoding, not the name. A lift called "Assisted Pull-Up" with a
   // purely positive history is weighted work; the name must not freeze it as assist.
   const assistHistory = (planWeight != null && planWeight < 0) || (recentWorking != null && recentWorking < 0);
@@ -2397,7 +2409,7 @@ function repsPrescription(
         : recentWorking != null
           ? recentWorking
           : last?.weight != null
-            ? Number(last.weight)
+            ? holdToLimit(limit, Number(last.weight))
             : null;
   // The plan target is BEHIND what they're actually lifting → the prescription also
   // RE-GROUNDS the plan: the displayed "current" reflects reality, and applying lands
@@ -2492,7 +2504,9 @@ function repsPrescription(
   // would become the floor every future step is measured from; see related-lift.ts).
   // A load-limiting note is the authority and skips this entirely, and one logged
   // set retires it for good.
-  const relatedStart = !last && baseWeight == null && !loadConstrained ? relatedLiftStart(name) : null;
+  const relatedIdea = !last && baseWeight == null && !loadConstrained ? relatedLiftStart(name) : null;
+  const relatedWeight = relatedIdea ? holdToLimit(limit, relatedIdea.weight) : null;
+  const relatedStart = relatedIdea && relatedWeight != null ? { ...relatedIdea, weight: relatedWeight } : null;
 
   const status = state?.status ?? "new";
   const lastRir = last?.rir ?? null;
@@ -2661,6 +2675,20 @@ function repsPrescription(
     if ((brakeCtx?.cut?.() ?? NO_CUT_PRESSURE).deep) return ordinary;
     return surplusStep(from, group, last, repCeiling, ordinary, phaseStepScale);
   };
+  // THE HEAVIEST THEY HAVE. The reps they own say how many the next weight up would hold;
+  // with none in reach, the load has no step left and the reps carry the lift (below). A
+  // flat load is then the equipment's doing, never a stall.
+  const repsAt = (load: number): number =>
+    baseWeight != null && topReps != null ? 30 * ((baseWeight * (1 + topReps / 30)) / load - 1) : 0;
+  const stepFor = (step: number): number | null =>
+    stepWithin(limit, baseWeight ?? 0, step, (load) => repLow != null && repsAt(load) >= repLow);
+  const topWeight = limit != null && baseWeight != null && baseWeight > 0 && stepFor(loadStepFrom(baseWeight)) == null;
+  // …and once the range is as high as it goes, a bigger jump at fewer reps, when there is one.
+  const bigJump =
+    limit?.loads && baseWeight != null && heavierThan(limit, baseWeight)
+      ? (limit.loads.find((load) => load > (baseWeight as number) + 0.5 && repsAt(load) >= JUMP_MIN_REPS) ?? null)
+      : null;
+  let jumpRange: { rep_low: number; rep_high: number } | null = null;
   // How much this lift's estimated single deserves to be trusted, and whether an
   // apparent slip is worth pausing over rather than deloading. Read at most once
   // per lift per pass, and ONLY from the two branches below that consult it.
@@ -2670,7 +2698,7 @@ function repsPrescription(
   // PEAK WEEK's top-set protocol, when the phase asks for one and this lift is a main
   // lift the plan actually loads (the same reading the calibration ledger uses to pick
   // which lifts are worth re-testing). A slipping lift is not tested; it is rebuilt.
-  const peakProtocol =
+  const peakTopSet =
     policy?.top_set_protocol &&
     !loadConstrained &&
     status !== "regressing" &&
@@ -2687,6 +2715,8 @@ function repsPrescription(
           date
         )
       : null;
+  // A heavy single needs a heavier weight than the working sets have.
+  const peakProtocol = peakTopSet && holdToLimit(limit, peakTopSet.weight) === peakTopSet.weight ? peakTopSet : null;
   let topSet: TopSetProtocol | undefined;
   // A repeat deload rewrites the rep window instead of cutting load again (below), and
   // a coarse-stepped isolation lift moves it UP at the held load (the rep-range move).
@@ -2782,6 +2812,7 @@ function repsPrescription(
     }
   } else if (
     status === "plateaued" &&
+    !topWeight &&
     !(
       // A "plateau" is a claim about the ATHLETE, but when the log shows them
       // OUT-DOING the card — heavier than the plan asked, more working sets than it
@@ -2884,7 +2915,37 @@ function repsPrescription(
       why = say(voice.NO_HISTORY_PLANNED_HOLD, "no_history_planned_hold");
     }
   } else if (
+    topWeight &&
+    allSetsAtTop &&
+    current &&
+    !planBehind &&
+    !planAhead &&
+    doseEligibility.eligible &&
+    !policy?.holds_load
+  ) {
+    // THE RANGE IS OWNED AT THE HEAVIEST WEIGHT THERE IS. The reps climb into a higher range,
+    // as often as they earn it; from its top, a much heavier weight at fewer reps when they
+    // have one; else the same lift made harder. A harder movement is the plateau ladder's.
+    const higher = repRangeMoveRefused(name, date) ? null : repRangeAtTopWeight(repLow as number, repHigh as number);
+    action = "hold";
+    nextWeight = baseWeight;
+    if (higher) {
+      waveRepLow = higher.rep_low;
+      waveRepHigh = higher.rep_high;
+      escalated = "rep_range";
+      rangeMoveEarned = true;
+      why = say(voice.TOP_WEIGHT_REP_RANGE, "top_weight_rep_range");
+    } else if (bigJump != null) {
+      action = "overload";
+      nextWeight = bigJump;
+      why = say(voice.TOP_WEIGHT_NEXT_ONE, "top_weight_next_one");
+    } else {
+      why = say(voice.TOP_WEIGHT_DEEPEN, "top_weight_deepen");
+      topSetEarnedHold = { weight: baseWeight };
+    }
+  } else if (
     !loadConstrained &&
+    !topWeight &&
     state?.status === "maintaining" &&
     (brakeCtx?.tenureWeeks ?? 0) >= INTRODUCE_TENURE_WEEKS &&
     varyCandidates.length > 0 &&
@@ -2912,8 +2973,9 @@ function repsPrescription(
     action = "overload";
     repStep = true;
     nextWeight = baseWeight;
-    why =
-      policy && policy.rep_saturation > 0
+    why = topWeight
+      ? say(voice.TOP_WEIGHT_REP_STAGE, "top_weight_rep_stage")(repHigh as number)
+      : policy && policy.rep_saturation > 0
         ? say(voice.ACCUMULATION_REP_STAGE, "accumulation_rep_stage")(repCeiling as number)
         : sayCredit(voice.REP_STAGE_OVERLOAD, voice.REP_STAGE_OVERLOAD_REPS, "rep_stage_overload")(
             repHigh as number
@@ -3136,7 +3198,7 @@ function repsPrescription(
     const atOrPastCeiling = hasRange
       ? allSetsAtTop || (topReps != null && topReps > (repCeiling as number))
       : false;
-    if (atOrPastCeiling && (action === "hold" || repStep) && mayPromoteLoad) {
+    if (atOrPastCeiling && !topWeight && (action === "hold" || repStep) && mayPromoteLoad) {
       action = "overload";
       repStep = false;
       if (baseWeight < 0) {
@@ -3278,7 +3340,9 @@ function repsPrescription(
     (response.latest_verdict === "met" || response.latest_verdict === "exceeded") &&
     hasRange &&
     allSetsAtTop &&
-    // A bodyweight lift has no load to step — its capped range is answered above.
+    // A bodyweight lift has no load to step, nor one at the heaviest there is — its capped
+    // range is answered above.
+    !topWeight &&
     (baseWeight != null || assistRetired)
   ) {
     // One full comparable met/exceeded is enough under push: take the step from
@@ -3314,6 +3378,7 @@ function repsPrescription(
     hasRange &&
     baseWeight != null &&
     baseWeight !== 0 &&
+    !topWeight &&
     last != null &&
     mayPromoteLoad
   ) {
@@ -3416,7 +3481,26 @@ function repsPrescription(
     (allSetsAtTop && !pushEarnedTopSet) ||
     (!hasRange && openEarned && doseEligibility.reason === "full_comparable");
   let cutHeld = false;
-  if (loadStepUp) {
+  // …and the weight it lands on is one they have (load-ceiling.ts).
+  if (loadStepUp && limit && baseWeight != null && baseWeight > 0) {
+    const there = nextWeight === bigJump ? bigJump : stepFor(nextWeight as number);
+    if (there == null) {
+      action = "hold";
+      nextWeight = baseWeight;
+      earnedBy = undefined;
+      why = regroundHoldWhy() ?? say(voice.TOP_WEIGHT_HOLD, "top_weight_hold");
+    } else {
+      nextWeight = there;
+      // A jump between fixed weights, or a range that climbed because there was no more
+      // weight, brings the reps down with it. An ordinary step keeps its range.
+      const reps = Math.floor(repsAt(there));
+      if (hasRange && reps < (repLow as number) && (limit.loads || (repLow as number) > HIGH_REP_FLOOR)) {
+        const high = Math.max(JUMP_MIN_REPS + 2, reps);
+        jumpRange = { rep_low: Math.max(JUMP_MIN_REPS - 1, high - 5), rep_high: high };
+      }
+    }
+  }
+  if (loadStepUp && action === "overload") {
     const failedAttempt = failedAttemptAtBase();
     const cutVeto = !fullDoubleProgression && cutVetoesPromotion(cutPressure, liftCut);
     if (failedAttempt || cutVeto) {
@@ -3593,6 +3677,29 @@ function repsPrescription(
     }
   }
 
+  // The last word on what they have to load it with, after every brake. An ease lands on a
+  // lighter weight they own; with none, the weight stays and the card says how to go easier.
+  if (limit && nextWeight != null && nextWeight > 0) {
+    if (action === "deload" && baseWeight != null && nextWeight < baseWeight) {
+      const eased = easeWithin(limit, baseWeight, nextWeight);
+      if (eased == null) {
+        action = "hold";
+        nextWeight = baseWeight;
+        waveRepLow = undefined;
+        waveRepHigh = undefined;
+        escalated = undefined;
+        why = painProtected
+          ? voice.liftVoice(voice.PAIN_RED_HOLD, voiceDate, "pain_red_hold", name)
+          : say(voice.NO_LIGHTER_WEIGHT_EASE, "no_lighter_weight_ease");
+        painProtected = false;
+      } else nextWeight = eased;
+    } else nextWeight = holdToLimit(limit, nextWeight);
+  }
+  if (jumpRange && action === "overload" && nextWeight != null && baseWeight != null && nextWeight > baseWeight) {
+    waveRepLow = jumpRange.rep_low;
+    waveRepHigh = jumpRange.rep_high;
+  }
+
   // Assisted load (negative weight) never crosses sign in one step —
   // bodyweight (null) is the furthest it may travel, matching assistStepNext.
   // The name is not a sign: a purely positive history on an "Assisted …" lift
@@ -3635,7 +3742,7 @@ function repsPrescription(
         sets: topSet.backoff?.sets ?? sets,
         rep_low: repLow ?? undefined,
         rep_high: repHigh ?? undefined,
-        weight: topSet.backoff?.weight ?? nextWeight,
+        weight: holdToLimit(limit, topSet.backoff?.weight ?? nextWeight),
       }
     : {
         sets,
@@ -3658,7 +3765,7 @@ function repsPrescription(
   // The displayed "current" reflects REALITY when the plan was behind, so the card
   // reads "50 → 52.5", never "27 → …" off a number the athlete left behind weeks ago.
   const displayCurrent: PrescriptionTarget | null = cur
-    ? planBehind || planAhead
+    ? planBehind || planAhead || (cur.weight != null && planWeight !== plan?.weight)
       ? { ...cur, weight: baseWeight }
       : cur
     : baseWeight != null
@@ -3673,7 +3780,8 @@ function repsPrescription(
     current: displayCurrent,
     delta_text,
     why,
-    reground: planBehind || planAhead || undefined,
+    // A target past what they have is corrected like any other the log cannot follow.
+    reground: planBehind || planAhead || (plan?.weight != null && planWeight != null && planWeight < plan.weight - 0.5) || undefined,
     // Only claim the starting idea while the suggestion IS still that number — a
     // brake that resets the load back to the plan has taken the idea away with it.
     starting_idea: (startingIdea && nextWeight != null) || undefined,
@@ -3754,7 +3862,11 @@ function timedPrescription(
   const status = state?.status ?? "new";
   const doseEligibility = linkedDoseEligibility(last?.session_id, name);
   const lastSets = last ? latestTimedSets(name, last.session_id) : [];
-  const { load, planned: loadPlanned } = timedWorkingLoad(plan, lastSets);
+  const timedLoad = timedWorkingLoad(plan, lastSets);
+  const loadPlanned = timedLoad.planned;
+  // Never a load past the weights they have (load-ceiling.ts).
+  const limit = standingLoadLimit(name, date);
+  const load = holdToLimit(limit, timedLoad.load);
   let nextLoad: number | null = load;
   let loadStepped = false;
   // A loaded carry/hold reads ONLY the sets at (or heavier than) its load — a lighter
@@ -3822,16 +3934,34 @@ function timedPrescription(
         // The cut's veto never reaches this step: it is only ever earned by EVERY set
         // owning the seconds ceiling at the load (full progression — the reps path's
         // `fullDoubleProgression`), which stands under every cut shape. Nor a seconds step.
-        nextLoad =
+        const stepped =
           load > 0
-            ? clampedOverload(load, group, brakeCtx?.personalModifier)
+            ? stepWithin(
+                limit,
+                load,
+                clampedOverload(load, group, brakeCtx?.personalModifier),
+                // Time gives back what a bigger jump asks for, up to about a half more weight.
+                (next) => next <= load * 1.5
+              )
             : assistStepNext(load, group, brakeCtx?.personalModifier, 1);
-        nextSeconds = Math.max(10, Math.round(ceiling * LOADED_HOLD_RESET_FRAC));
-        loadStepped = true;
-        why = say(voice.TIMED_LOAD_STEP, "timed_load_step")(
-          nextLoad == null ? "bodyweight" : nextLoad < 0 ? `${Math.abs(nextLoad)} lb assist` : `${nextLoad} lb`,
-          nextSeconds
-        );
+        if (load > 0 && stepped == null) {
+          // The heaviest they have: time keeps carrying it for a while, then the way it is done.
+          const more = Math.min(step, TOP_WEIGHT_HOLD_SEC - base);
+          action = more > 0 ? "overload" : "hold";
+          nextSeconds = base + Math.max(0, more);
+          why =
+            more > 0
+              ? say(voice.TIMED_TOP_WEIGHT, "timed_top_weight")(nextSeconds)
+              : say(voice.TIMED_TOP_WEIGHT_OWNED, "timed_top_weight_owned");
+        } else {
+          nextLoad = stepped;
+          nextSeconds = Math.max(10, Math.round(ceiling * LOADED_HOLD_RESET_FRAC));
+          loadStepped = true;
+          why = say(voice.TIMED_LOAD_STEP, "timed_load_step")(
+            nextLoad == null ? "bodyweight" : nextLoad < 0 ? `${Math.abs(nextLoad)} lb assist` : `${nextLoad} lb`,
+            nextSeconds
+          );
+        }
       } else {
         action = "hold";
         nextSeconds = base;
@@ -4560,7 +4690,12 @@ function applyFuelProtection(
       reduced.seconds = Math.max(10, Math.round(Number(base.seconds) * 0.8));
     if (prescription.mode === "reps" && Number.isFinite(Number(base.weight)) && Number(base.weight) > 0)
       // Onto the lift's own load grid (load-grid.ts), never a half-pound no bar loads.
-      reduced.weight = easedLoad(base.weight, 0.9, prescription.exercise, storedGroupOf(prescription.exercise));
+      reduced.weight = easedOnTheirs(
+        prescription.exercise,
+        base.weight,
+        easedLoad(base.weight, 0.9, prescription.exercise, storedGroupOf(prescription.exercise)),
+        voiceDate
+      );
   }
   return {
     ...prescription,

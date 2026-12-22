@@ -9,14 +9,17 @@ import { isoDaysAgo } from "../lib/dates.js";
 import {
   type EquipmentCapability,
   exerciseNeeds,
+  EXTERNAL_LOADS,
   parseEquipmentCapability,
   type SessionEquipment,
   standingCapability,
   withLoggedEquipment,
 } from "./equipment-capability.js";
 import { type Equipment, parseEquipment } from "./exercise-variations.js";
+import type { LimitedImplement, LoadLimits } from "./load-limit-words.js";
 import { getProfile } from "./profile.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
+import { athleteUnits } from "./settings.js";
 import { localDateISO } from "./shared.js";
 import { bumpTrainingDataVersion } from "./training-cache.js";
 import { tripWindowEnd } from "./underfueling.js";
@@ -40,38 +43,51 @@ export function equipmentStatedOn(): string | null {
   return (getProfile() as any)?.equipment_stated_on ?? null;
 }
 
-// The implements recent sets were really done with. Only a lift that takes ONE thing says
-// anything: a "bench press" could be three.
+interface LoggedLift {
+  name: string;
+  equipment: string | null;
+  date: string;
+  weight: number | null;
+}
+
+// What was lifted since the words were said. Only a lift that takes ONE thing says anything
+// about what they have: a "bench press" could be three.
+function liftedSince(
+  asOf: string,
+  statedOn: string | null,
+  back: number
+): Array<{ implement: SessionEquipment[]; lift: LoggedLift }> {
+  const window = isoDaysAgo(asOf, back);
+  const rows = db
+    .prepare(
+      `SELECT e.name AS name, e.equipment AS equipment, s.date AS date, MAX(ls.weight) AS weight
+         FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id JOIN exercises e ON e.id = ls.exercise_id
+        WHERE s.date >= ? AND s.date <= ?
+        GROUP BY e.id, s.date`
+    )
+    .all(window, asOf) as unknown as LoggedLift[];
+  // What they say now outranks what they lifted before saying it. The day itself is left
+  // out: its session may have come first. With no day on record the words are at least as
+  // old as this rule, so the last two weeks they trained show what they still use; a
+  // break from training is measured from its last session and takes nothing away.
+  const latest = rows.reduce((max, row) => (row.date > max ? row.date : max), window);
+  const counts = (on: string) => (statedOn ? on > statedOn : on > isoDaysAgo(latest, UNDATED_STATEMENT_DAYS));
+  return rows.flatMap((lift) => {
+    if (!counts(lift.date)) return [];
+    const needs = exerciseNeeds(lift.name, lift.equipment);
+    return needs?.length === 1 ? [{ implement: needs[0], lift }] : [];
+  });
+}
+
+// The implements recent sets were really done with.
 function loggedEquipment(asOf: string, statedOn: string | null): SessionEquipment[] {
-  const window = isoDaysAgo(asOf, LOGGED_EQUIPMENT_DAYS);
   const days = new Map<SessionEquipment, Set<string>>();
   try {
-    const rows = db
-      .prepare(
-        `SELECT DISTINCT e.name AS name, e.equipment AS equipment, s.date AS date
-           FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id JOIN exercises e ON e.id = ls.exercise_id
-          WHERE s.date >= ? AND s.date <= ?`
-      )
-      .all(window, asOf) as Array<{
-      name: string;
-      equipment: string | null;
-      date: string;
-    }>;
-    // What they say now outranks what they lifted before saying it. The day itself is left
-    // out: its session may have come first. With no day on record the words are at least as
-    // old as this rule, so the last two weeks they trained show what they still use; a
-    // break from training is measured from its last session and takes nothing away.
-    const latest = rows.reduce((max, row) => (row.date > max ? row.date : max), window);
-    const counts = (on: string) => (statedOn ? on > statedOn : on > isoDaysAgo(latest, UNDATED_STATEMENT_DAYS));
-    for (const row of rows) {
-      if (!counts(row.date)) continue;
-      const needs = exerciseNeeds(row.name, row.equipment);
-      if (needs?.length !== 1) continue;
-      for (const implement of needs[0]) {
-        if (!days.has(implement)) days.set(implement, new Set());
-        days.get(implement)!.add(row.date);
+    for (const { implement, lift } of liftedSince(asOf, statedOn, LOGGED_EQUIPMENT_DAYS))
+      for (const one of implement) {
+        if (!days.has(one)) days.set(one, new Set());
+        days.get(one)!.add(lift.date);
       }
-    }
   } catch {
     return [];
   }
@@ -79,15 +95,57 @@ function loggedEquipment(asOf: string, statedOn: string | null): SessionEquipmen
 }
 
 /**
+ * Their words, a bare "up to 20" read in their own unit. The unit is looked up only for words
+ * with a number in them: every other read of the equipment stays off the settings row.
+ */
+export function theirCapability(words: string | null | undefined): EquipmentCapability {
+  return parseEquipmentCapability(words, /\d/.test(words ?? "") ? athleteUnits().weight : "lb");
+}
+
+/** Past this many times what they said, one set may be a slip of the thumb: it takes a second day. */
+const IMPLAUSIBLE_JUMP = 2;
+/** A weight once lifted is still theirs months later. */
+const LOGGED_LOAD_DAYS = 365;
+
+// "Up to 25 lb", and then a set of 35: they have more than they said, so the limit follows.
+function withLoggedLoads(capability: EquipmentCapability, asOf: string, statedOn: string | null): EquipmentCapability {
+  const limits = capability.limits;
+  if (!limits) return capability;
+  const heavier: Partial<Record<LimitedImplement, number[]>> = {};
+  try {
+    for (const { implement, lift } of liftedSince(asOf, statedOn, LOGGED_LOAD_DAYS)) {
+      const [loaded, other] = implement.filter((one) => EXTERNAL_LOADS.includes(one)) as LimitedImplement[];
+      const limit = loaded && !other ? limits[loaded] : undefined;
+      if (limit && lift.weight != null && lift.weight > limit.max + 0.5) (heavier[loaded] ??= []).push(lift.weight);
+    }
+  } catch {
+    return capability;
+  }
+  const raised: LoadLimits = { ...limits };
+  for (const [implement, weights] of Object.entries(heavier) as Array<[LimitedImplement, number[]]>) {
+    const said = limits[implement]!;
+    const far = weights.filter((weight) => weight > said.max * IMPLAUSIBLE_JUMP).sort((a, b) => b - a);
+    const theirs = [...weights.filter((weight) => weight <= said.max * IMPLAUSIBLE_JUMP), ...far.slice(1)];
+    if (!theirs.length) continue;
+    const max = Math.max(...theirs);
+    raised[implement] = said.loads
+      ? { max, loads: [...new Set([...said.loads, ...theirs])].sort((a, b) => a - b) }
+      : { max };
+  }
+  return { ...capability, limits: raised };
+}
+
+/**
  * What they have at home or at their gym, trips aside: the standing statement, plus what an
  * open list left out and the log has shown SINCE it was said. "None" and "only ..." wording
- * always win.
+ * always win on WHAT they have; how heavy it goes follows a heavier set under any wording.
  */
 export function standingEquipment(asOf: string = localDateISO()): EquipmentCapability {
   return requestMemo(
     `standingEquipment|${asOf}`,
     () => {
-      const stated = standingCapability(parseEquipmentCapability(statedText()));
+      const said = standingCapability(theirCapability(statedText()));
+      const stated = said.limits ? withLoggedLoads(said, asOf, equipmentStatedOn()) : said;
       if (stated.statement !== "partial" || stated.strict) return stated;
       return withLoggedEquipment(stated, loggedEquipment(asOf, equipmentStatedOn()));
     },
@@ -120,7 +178,7 @@ function tripEquipment(date: string): EquipmentCapability | null {
       const text = [row.title, row.detail].filter(Boolean).join(". ");
       // An event they made by saying what they have speaks of it, whatever the words.
       if (!TRIP_SPEAKS_OF_EQUIPMENT.test(text) && !String(row.meta_json ?? "").includes('"equipment":true')) continue;
-      const capability = parseEquipmentCapability(text);
+      const capability = theirCapability(text);
       if (capability.recognized) return standingCapability(capability);
     }
   } catch {

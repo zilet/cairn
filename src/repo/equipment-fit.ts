@@ -20,8 +20,8 @@ import {
   exerciseFit,
   exerciseNeeds,
   hasImplement,
-  parseEquipmentCapability,
 } from "./equipment-capability.js";
+import { equipmentOn, theirCapability } from "./equipment.js";
 import { classifyMuscleGroup, normalizedExerciseKey, resolveExerciseName } from "./exercise-canon.js";
 import { classifyPattern, rankedEquipment, suggestAlternatives } from "./exercise-variations.js";
 
@@ -62,10 +62,16 @@ export interface FitOptions {
  * decision recorded as on hand (a trip, or the standing profile). `strict` for a request.
  */
 export function dayEquipment(day: {
+  date?: string;
   request?: { equipment?: string | null } | null;
   on_hand?: { capability: EquipmentCapability } | null;
 }): { capability: EquipmentCapability; strict: boolean } {
-  const asked = parseEquipmentCapability(day.request?.equipment);
+  const asked = theirCapability(day.request?.equipment);
+  // "Just the dumbbells today" are the dumbbells they have, however heavy those go.
+  if (asked.recognized && asked.statement !== "gym") {
+    const theirs = equipmentOn(day.date).limits;
+    if (theirs) return { capability: { ...asked, limits: { ...theirs, ...asked.limits } }, strict: true };
+  }
   if (asked.recognized || !day.on_hand) return { capability: asked, strict: true };
   return { capability: day.on_hand.capability, strict: false };
 }

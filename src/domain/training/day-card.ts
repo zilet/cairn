@@ -12,6 +12,7 @@ import {
   buildAdaptiveDailySessionCandidate,
   getActiveDailySession,
 } from "../../repo/adaptive-session.js";
+import { easedOnTheirs } from "../../repo/load-ceiling.js";
 import { easedLoad } from "../../repo/load-grid.js";
 import { getPlan } from "../../repo/plan.js";
 import { adaptBasePlanDayForRecovery, recoveryCycleAt } from "../../repo/recovery-cycles.js";
@@ -89,7 +90,12 @@ export function recoveryDayCard(date: string, items: readonly DayCardItem[]): Da
       target_weight:
         item.target_weight == null || (item.mode === "timed" && item.target_seconds != null)
           ? item.target_weight
-          : easedLoad(item.target_weight, DELOAD_CAP_FACTOR, item.exercise, item.muscle_group ?? null),
+          : easedOnTheirs(
+              item.exercise,
+              item.target_weight,
+              easedLoad(item.target_weight, DELOAD_CAP_FACTOR, item.exercise, item.muscle_group ?? null),
+              date
+            ),
     })),
     eased_line: recoverySessionLine(date),
   };

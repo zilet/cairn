@@ -106,6 +106,29 @@ export function movedRepRange(repLow: number, repHigh: number): { rep_low: numbe
 /** The highest rep_high a COMPOUND lift's rep-range move may write. */
 export const COMPOUND_REP_RANGE_CEILING = 15;
 
+/** How wide a range runs once the reps carry a lift. */
+export const TOP_WEIGHT_RANGE = 8;
+
+/**
+ * The next range for a lift already at the heaviest weight there is (load-ceiling.ts). Any
+ * lift, any number of times, to the same ceiling: sets of up to about 25 taken near failure
+ * still build muscle, and there is no load to add instead. The floor trails well under the
+ * top, so a tired third set is not read as a load out of reach.
+ */
+export function repRangeAtTopWeight(repLow: number, repHigh: number): { rep_low: number; rep_high: number } | null {
+  const high = Math.min(REP_RANGE_CEILING, Math.trunc(repHigh) + REP_RANGE_MOVE);
+  return high > repHigh ? { rep_low: Math.max(Math.trunc(repLow), high - TOP_WEIGHT_RANGE), rep_high: high } : null;
+}
+
+/** They undid or refused the last range move on this lift: it is not offered again. */
+export function repRangeMoveRefused(exerciseName: string, asOf: string = localDateISO()): boolean {
+  try {
+    return lastAppliedRepRangeMove(exerciseName, asOf)?.vetoed === true;
+  } catch {
+    return true;
+  }
+}
+
 /** The range one rep-range move writes for this lift, or null past its ceiling. */
 export function movedRepRangeFor(
   repLow: number,

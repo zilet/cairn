@@ -9169,6 +9169,21 @@ unstated day produces the same bytes as before (`test/equipmentGymGolden.test.js
 and hold gates still outrank the stand-in. Variations, plateau candidates and lift alternatives
 read the same capability.
 
+**How heavy it goes.** "Dumbbells up to 25 lb" or "one 16 kg kettlebell" is read by
+`src/repo/load-limit-words.ts` into `capability.limits`: a `max` per implement and, for fixed
+weights, the `loads` that exist (stored lb; per hand for dumbbells; a barbell is the plates, plus
+the bar only when they name its weight). Unclear words give no limit. `src/repo/load-ceiling.ts` is
+the ONE answer for a lift (`standingLoadLimit`, `loadLimitOn(date)`), read by every place the server
+writes a load: progression, plan writes (`theirWeight`, `plan.ts`; never a person's own edit or an
+Undo), the composed card, agent items and every ease (`easedOnTheirs`). It never touches a log, and
+a heavier set logged on a later day raises it (over twice as heavy takes a second day). At the
+heaviest weight the range climbs to 25 reps, then a bigger jump between fixed weights is taken once
+it would hold about six reps, then the same lift is done slower; program state makes no plateau or
+decline claim there. Stating it lowers plan slots past it in the same decision
+(`plan-load-fit.ts`), and the Undo restores each slot nobody changed since. A new limit for the same
+implement replaces the old one (`joinedStatement`). Nothing stated: every function returns its input.
+`test/loadCeiling*.test.js`.
+
 **The ladder.** `src/repo/bodyweight-ladder.ts` holds the rungs per movement pattern with what each
 needs, its range and its step-back floor (8 reps for general rungs, 5 for strength rungs). It is
 coaching convention; no body publishes an official ladder. Nothing on it pulls on furniture.
