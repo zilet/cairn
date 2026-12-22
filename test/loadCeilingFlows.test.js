@@ -89,7 +89,7 @@ test("a range that climbed for want of weight comes back down when there is more
 test("reaching the ceiling from heavier weights is no decline, and falling reps there still are", () => {
   repo.savePlanDay(1, "A", null, [item("Incline DB Press", 60)], { by: "person" });
   for (const d of [40, 36, 32]) log("Incline DB Press", 60, [10, 10, 10], ago(d));
-  say("I have dumbbells up to 25 lb and a bench");
+  say("I train at home now with dumbbells up to 25 lb and a bench");
   settled();
   for (const d of [24, 20, 16, 12, 8]) log("Incline DB Press", 25, [25, 25, 25], ago(d));
   const steady = planDayProgression(1)[0];

@@ -9,11 +9,8 @@
 // ============================================================================
 import {
   type EquipmentCapability,
-  type ExerciseNeeds,
   exerciseNeeds,
-  EXTERNAL_LOADS,
-  hasImplement,
-  type SessionEquipment,
+  loadImplements,
 } from "./equipment-capability.js";
 import { equipmentOn, standingEquipment } from "./equipment.js";
 import { findExercise } from "./exercises.js";
@@ -24,21 +21,6 @@ const SAME_WEIGHT_LB = 0.5;
 /** The lightest weight there is stands in for a prescription at least this close under it. */
 const LIGHTEST_STANDS_IN = 0.8;
 
-const external = (set: readonly SessionEquipment[]): SessionEquipment[] =>
-  set.filter((implement) => EXTERNAL_LOADS.includes(implement));
-
-/** The implements this lift's weight could come from, of the ones they have. */
-function loadedWith(needs: ExerciseNeeds | null, capability: EquipmentCapability): SessionEquipment[] {
-  const have = (implements_: readonly SessionEquipment[]) =>
-    implements_.filter((implement) => hasImplement(capability, implement) === "yes");
-  const own = needs?.filter((set) => external(set).length) ?? [];
-  if (own.length) return [...new Set(have(own.flatMap(external)))];
-  // A band's number is its own. A lunge or a pull-up takes whatever weight there is, and a
-  // lift nothing is known about is loaded with one of the things they have.
-  if (needs?.some((set) => set.includes("bands")) && !needs.some((set) => !set.length)) return [];
-  return have(EXTERNAL_LOADS);
-}
-
 /** How heavy this lift can go with what they have; null when nothing they said caps it. */
 export function loadLimitFor(
   exercise: string,
@@ -46,7 +28,7 @@ export function loadLimitFor(
   storedEquipment?: string | null
 ): LoadLimit | null {
   if (!capability.limits || /\bbackpack\b/i.test(exercise)) return null;
-  const candidates = loadedWith(exerciseNeeds(exercise, storedEquipment), capability);
+  const candidates = loadImplements(exerciseNeeds(exercise, storedEquipment), capability);
   if (!candidates.length) return null;
   const limits = candidates.map((implement) => capability.limits?.[implement as LimitedImplement]);
   if (limits.some((limit) => !limit)) return null;
