@@ -1658,6 +1658,17 @@ were done. A week still ahead now has one answer, whoever asks:
 - `weeklyRunPlan(week)` resolves this itself through `race-ladder-hook.ts` (the engine cannot import the
   race build). `opts.projection: null` reads the log alone. The guard is registered with the request memo.
 
+**The return rule** (`returnToCapacity`, `run-ramp.ts`, one for the engine and the ladder). After eased
+weeks, whatever eased them, a week either resumes or steps, never both. A week that comes back toward the
+demonstrated floor from under 95% of it holds there (inside the ACWR ceiling), its long run no longer than
+the longest one run well (`returnLongKm`), and the week after steps as usual. A scheduled reset is not an
+eased week: it is read at the level it paused.
+
+A rung the engine laid out with no quality run says "Easy running" in `focus_short` and `quality_hint`
+instead of the phase's session; its stage word stays. This week is assumed to close on its **owed** runs
+(`owedRuns`): an optional run nobody has taken is not counted into next week, so next week can sit a little
+lower until it is run. The rungs themselves still hold the whole week.
+
 A run this morning's read rested stays in the week's figure on the race page and Horizon, with "one run
 sits out" beside it (`runsSitOutWords`). Contract: `test/weekStillAhead.test.js`.
 
@@ -6909,7 +6920,7 @@ new profile fields, and `{available:false, reason}` for everyone else. `raceBuil
   `demonstratedLongKm` — the longest run of 28 days that `harmEvidenceOnDay` clears — which a
   projected down rung holds rather than steps under. It passes the same demonstrated read to
   `raceRamp` (`demonstratedWeekKm`), and a projected pre-taper rung after a lighter one resumes
-  toward the floor through `capacityResumeKm` — the engine's rule, so the ladder never plans its
+  toward the floor and holds there through `returnToCapacity` — the engine's rule, so the ladder never plans its
   peak under a week already run well. A build or peak rung bigger than every closed week on record
   (`best_week_km`) and every rung before it carries `new_high`, said in words (`newHighWords`: the
   peak row reads "A new weekly high"), never a number; a peak within 5% of the biggest week RUN (this

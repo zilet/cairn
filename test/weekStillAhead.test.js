@@ -18,6 +18,7 @@ import {
 } from "../dist/repo/run-progression.js";
 import { losingFasterThanLeanSafe } from "../dist/repo/cut-quality.js";
 import { violatesReadingGrammar } from "../dist/repo/day-read.js";
+import { returnLongKm, returnToCapacity } from "../dist/repo/run-ramp.js";
 import { weekSetToClose } from "../dist/repo/week-ahead-projection.js";
 import { scheduleRecoveryCycle } from "../dist/repo/recovery-cycles.js";
 import { db, repo } from "./_seed.js";
@@ -312,4 +313,128 @@ test("while weight comes off fast no week is the biggest yet; everyone else is u
     fast[0].rationale.join(" | ")
   );
   for (const line of lines) assert.equal(violatesReadingGrammar(line), null, line);
+});
+
+// ---- the return rule (2026-12-22): after eased weeks a week resumes or steps, never both ----
+
+const lowReadiness = (monday) => {
+  for (let back = 1; back >= -6; back--)
+    repo.upsertGarminDailyMetric({ date: shift(monday, -back), training_readiness: 22 });
+};
+const EASED_WEEKS = [3, 4];
+const FLAG =
+  "INSERT INTO health_directives (source, domain, marker, directive, status, uncertain) VALUES ('health_review', 'training', 'Ferritin', 'Hold endurance volume until iron recovers', 'active', 0)";
+const cut = (week) => week.runs.map((r) => ({ ...r, km: round1(r.km * 0.65) }));
+/** What eased the fortnight: seen by the engine, or only by the log. */
+const CAUSES = {
+  "a health flag": {
+    before: (i) => (i === EASED_WEEKS[0] ? db.exec(FLAG) : i === 5 ? db.exec("DELETE FROM health_directives") : null),
+  },
+  "low recovery": { before: (i, monday) => EASED_WEEKS.includes(i) && lowReadiness(monday) },
+  "a sore spot": { live: (week, i) => (EASED_WEEKS.includes(i) ? cut(week) : null) },
+  "an illness": {
+    before: (i, monday) =>
+      i === EASED_WEEKS[0] &&
+      repo.addContextEvent({ kind: "life_event", title: "Flu", start_date: monday, end_date: shift(monday, 9) }),
+    live: (week, i) => (EASED_WEEKS.includes(i) ? cut(week) : null),
+  },
+};
+
+for (const [cause, during] of Object.entries(CAUSES)) {
+  test(`after a fortnight eased by ${cause}, the live week comes back to the level run well and no further`, () => {
+    for (const name of ["halfFour", "marathonFive", "marathonFour"]) {
+      const weeks = follow(PEOPLE[name], { weeks: 8, ladders: [4], ...during });
+      db.exec("DELETE FROM health_directives");
+      const best = Math.max(
+        ...weeks.slice(0, 3).map((w) => w.km),
+        PEOPLE[name].runs.reduce((s, [, km]) => s + km, 0)
+      );
+      const longest = Math.max(...weeks.slice(0, 3).map((w) => w.long), ...PEOPLE[name].runs.map(([, km]) => km));
+      const at = `${name}: ${weeks.map((w) => `${w.km}/${w.long}`).join(" ")}`;
+      const ran = weeks[4].km * (during.live ? 0.65 : 1);
+      assert.ok(ran < best * 0.95, `eased, ${at}`);
+      assert.ok(weeks[5].km <= best + 0.05, at);
+      assert.ok(weeks[5].long <= longest + 0.05, at);
+      assert.ok(Math.max(weeks[6].km, weeks[7].km) > weeks[5].km, `then it steps again, ${at}`);
+      if (during.live) continue;
+      // Eased in the plan itself, the ladder shown during it draws the same return.
+      const rung = weeks[4].ladder[1];
+      assert.ok(
+        rung.km <= best + 0.15 && rung.long_km <= longest + 0.05,
+        `the ladder: ${rung.km}/${rung.long_km}, ${at}`
+      );
+    }
+  });
+}
+
+test("wherever in a build the low fortnight falls, the week after never passes the best week run well", () => {
+  for (const name of ["marathonFour", "marathonFive", "halfHigh"]) {
+    const usual = PEOPLE[name].runs.reduce((sum, [, km]) => sum + km, 0);
+    for (let from = 2; from <= 9; from++) {
+      const weeks = follow(PEOPLE[name], {
+        weeks: from + 3,
+        ladders: false,
+        before: (i, monday) => (i === from || i === from + 1) && lowReadiness(monday),
+      });
+      const best = Math.max(usual, ...weeks.slice(0, from).map((w) => w.km));
+      const at = `${name} from week ${from}, best ${best}: ${weeks.map((w) => `${w.km}/${w.long}`).join(" ")}`;
+      const longest = Math.max(...PEOPLE[name].runs.map(([, km]) => km), ...weeks.slice(0, from).map((w) => w.long));
+      assert.ok(weeks[from + 2].km <= best + 0.15, at);
+      assert.ok(weeks[from + 2].long <= longest + 0.05, at);
+    }
+  }
+});
+
+test("a week run a little short of the last one is not an eased week: it still steps", () => {
+  const prior = [30, 30, 30, 29];
+  assert.deepEqual(returnToCapacity(29, 30, prior, 5), { km: 30, returns: false });
+  assert.deepEqual(returnToCapacity(24, 30, [30, 30, 30, 24], 5), { km: 30, returns: true });
+  // A long month off holds the return at what the four weeks support, and it still holds there.
+  const back = returnToCapacity(12, 30, [30, 14, 12, 12], 5);
+  assert.ok(back.returns && back.km > 12 && back.km < 30, JSON.stringify(back));
+  assert.equal(returnLongKm(16.1, 14, 18), 14);
+  assert.equal(returnLongKm(16.1, null, 15), 15);
+});
+
+test("a rung the engine laid out with no quality run says easy running, to the page and to the coach", () => {
+  seedPerson(PEOPLE.halfFour);
+  clockAt(shift(MONDAY, 1));
+  assert.doesNotMatch(raceBuild().weeks[1].quality_hint, /Easy running only/);
+  db.exec(FLAG);
+  const { weeks } = raceBuild();
+  for (const rung of weeks.slice(1, 3)) {
+    const quality = weeklyRunPlan(rung.week_start).runs.some((r) => r.kind_label === "quality");
+    assert.equal(/Easy running only/.test(rung.quality_hint), !quality, rung.week_start);
+    if (!quality) assert.equal(rung.focus_short, "Easy running");
+  }
+  assert.ok(weeks.slice(1, 3).some((rung) => rung.focus_short === "Easy running"));
+  assert.equal(getCoachContext().race_build.weeks[1].quality_hint, weeks[1].quality_hint);
+  // Past the weeks the engine laid out, a rung speaks by its phase as before.
+  assert.doesNotMatch(weeks[4].quality_hint, /Easy running only/);
+  db.exec("DELETE FROM health_directives");
+});
+
+test("an optional run nobody has taken is not assumed done", () => {
+  const days = [
+    [2, "easy"],
+    [4, "easy"],
+    [5, "easy"],
+    [0, "long"],
+  ];
+  const withOptional = (optional) => {
+    seedPerson({ ...PEOPLE.halfFour, days: null });
+    repo.setProfile({
+      endurance_schedule: {
+        days: days.map(([dow, kind]) => ({ dow, kind, ...(optional && dow === 5 ? { optional: true } : {}) })),
+        source: "athlete",
+        updated_at: MONDAY,
+      },
+    });
+    clockAt(shift(MONDAY, 1));
+    return { next: kmOf(weeklyRunPlan(NEXT)), rung: raceBuild().weeks[1].km };
+  };
+  const all = withOptional(false);
+  const spare = withOptional(true);
+  assert.ok(spare.next < all.next, `${spare.next} vs ${all.next}`);
+  assert.equal(spare.rung, spare.next, "the ladder's rung is still the engine's own next week");
 });

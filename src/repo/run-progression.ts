@@ -68,6 +68,8 @@ import { applyPersonalResponseModifier, personalResponseModifierFor } from "./re
 import {
   acwrCeilingKm,
   capacityResumeKm,
+  returnLongKm,
+  returnToCapacity,
   capWeekToPeakKm,
   DOWN_WEEK_FRACTION,
   easyRunCapKm,
@@ -2543,6 +2545,8 @@ function weeklyRunPlanRead(
   // last month (capacityResumeKm), so the resumed week never reads as a spike. Not in
   // the taper (it steps down from what was run), not off an empty week, and not when
   // the closed week itself carried harm evidence: capacity is never pushed through harm.
+  // The return rule (returnToCapacity): a week that comes back to that floor holds there.
+  let returning = false;
   if (maintenanceHold) {
     // Held running has a level of its own: the middle of its last weeks, so one light week
     // is made good, one outlier is not kept up, and a build's old peak is not climbed back to.
@@ -2569,15 +2573,17 @@ function weeklyRunPlanRead(
     shownCapacity?.floor_km != null &&
     shownCapacity.floor_km > anchorKm + 0.05
   ) {
-    const resumed = capacityResumeKm(
+    const back = returnToCapacity(
       anchorKm,
       shownCapacity.floor_km,
       [3, 2, 1, 0].map((b) => weekKmBack(volumeAnchor, b)),
       ENDURANCE_CHRONIC_FLOOR_KM
     );
+    const resumed = back.km;
     const closedWeekHarm = resumed > anchorKm + 0.05 ? closedWeekRunHarm(volumeAnchor) : null;
     if (resumed > anchorKm + 0.05 && closedWeekHarm == null) {
       anchorKm = resumed;
+      returning = back.returns;
       ramp = rampAt(anchorKm);
       const resetLine = rationale.indexOf(RESET_RESUME_LINE);
       if (resetLine >= 0) rationale.splice(resetLine, 1);
@@ -2670,6 +2676,9 @@ function weeklyRunPlanRead(
     holdSays = closedWeekKm > 0;
     factor = 1.0;
     if (!holdSays) rationale.push("Rebuilding the base back gently — steady, not a jump.");
+  } else if (returning) {
+    // Back at the level already run well (said above); the next step is next week's.
+    factor = 1.0;
   } else if (detrainingSag && !runCut) {
     factor = 1.0;
     rationale.push("Rebuilding the base back gently — steady, not a jump.");
@@ -3327,6 +3336,12 @@ function weeklyRunPlanRead(
     longKm = round1(Math.min(longKm, heldLongCeilingKm));
   }
 
+  if (returning && !taper && !downWeek) {
+    longKm = returnLongKm(longKm, shownCapacity?.long_km, prevLong);
+    // …nor does it grow past that distance to take what the easy days cannot carry.
+    const shownLong = returnLongKm(Number.POSITIVE_INFINITY, shownCapacity?.long_km, prevLong);
+    if (Number.isFinite(shownLong)) heldLongCeilingKm = Math.min(heldLongCeilingKm ?? shownLong, shownLong);
+  }
   if (rung) longKm = rungEased ? Math.min(longKm, rung.long_km) : rung.long_km;
   if (fastLossLongKm != null) longKm = round1(Math.min(longKm, Math.max(fastLossLongKm, weeklyKm * 0.25)));
 
