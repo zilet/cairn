@@ -1,7 +1,9 @@
 // Recovery: sleep, HRV and resting heart rate, the last week's middle night against the
 // athlete's own usual month (getRecoverySummary's recent and 30-day medians, its coverage
 // floors and its trust classification), judged by the ONE meaningful-change band
-// (recoveryTrendBars). A stale reading is absent (sensor-freshness.ts), and the 0-100
+// (recoveryTrendBars). Where the athlete has an established usual range, HRV and resting
+// heart rate are read as the week's average against THAT range, the same average and range
+// the health directives use and Today prints (ownRangeWeeks). A stale reading is absent (sensor-freshness.ts), and the 0-100
 // readiness number is never read here.
 import type {
   WeekReadStandingDirection,
@@ -9,8 +11,10 @@ import type {
   WeekReadStandingRow,
 } from "../../../contracts/week-read.js";
 import { getRecoverySummary } from "../../../repo/coach.js";
+import { type OwnRangeWeek, ownRangeWeeks } from "../../../repo/propagation.js";
 import { recoveryTrendBars } from "../../../repo/recovery-trend.js";
 import { sensorIsCurrent, type SensorSignal } from "../../../repo/sensor-freshness.js";
+import { localDateISO } from "../../../repo/shared.js";
 import { cap, joinWords, sleepWords, standingLine, standingRow } from "./words.js";
 
 interface Measure {
@@ -62,12 +66,32 @@ const MEASURES: Measure[] = [
   },
 ];
 
+const INSIDE_RANGE = "inside your usual range";
+
+/** The week's average against the athlete's own range; a drift inside the range is said as one. */
+function ownRangeMove(
+  m: Measure,
+  week: OwnRangeWeek,
+  drift: { up: boolean; words: string } | null
+): { direction: WeekReadStandingDirection; move: string } {
+  if (week.side === "inside")
+    return { direction: "holding", move: drift ? `${drift.words}, still ${INSIDE_RANGE}` : INSIDE_RANGE };
+  const above = week.side === "above";
+  return {
+    direction: above === m.higherIsBetter ? "better" : "worse",
+    move: drift?.up === above ? drift.words : `${above ? "above" : "below"} your usual range`,
+  };
+}
+
 export function recoveryRow(today: string): WeekReadStandingRow | null {
   const rs: any = getRecoverySummary(14, undefined, today);
   if (!rs?.has_data) return null;
   const bars = recoveryTrendBars(rs.baseline, rs.dispersion);
+  // The established range is today's; a past week keeps its own comparison.
+  const own = today === localDateISO() ? ownRangeWeeks() : null;
   const lines: WeekReadStandingLine[] = [];
   const level: string[] = [];
+  const inside: string[] = [];
   const moved: string[] = [];
   const plain: string[] = [];
   for (const m of MEASURES) {
@@ -89,7 +113,14 @@ export function recoveryRow(today: string): WeekReadStandingRow | null {
         move = `${m.amount(Math.abs(d))} ${up ? m.up : m.down} your usual`;
       }
     }
-    const now = m.now(recent);
+    const week = m.key === "sleep" ? null : (own?.[m.key] ?? null);
+    if (week)
+      ({ direction, move } = ownRangeMove(
+        m,
+        week,
+        direction !== "holding" && move ? { up: Number(delta) > 0, words: move } : null
+      ));
+    const now = m.now(week?.value ?? recent);
     lines.push(
       standingLine("health", {
         id: `recovery:${m.key}`,
@@ -97,17 +128,26 @@ export function recoveryRow(today: string): WeekReadStandingRow | null {
         now_text: now,
         direction,
         move_words: move,
-        note: direction ? "the last week against your usual month" : "a few more nights will let this compare",
+        note: week
+          ? `the last week's average against your usual ${week.range[0]}–${week.range[1]}`
+          : direction
+            ? "the last week against your usual month"
+            : "a few more nights will let this compare",
       })
     );
     const name = m.key === "hrv" ? "HRV" : m.label.toLowerCase();
-    if (direction === "holding") level.push(name);
+    if (move === INSIDE_RANGE) inside.push(name);
+    else if (direction === "holding" && !week) level.push(name);
     else if (move) moved.push(`${name} ${move}`);
     else plain.push(`${name} ${now}`);
   }
   if (!lines.length) return null;
   // "HRV and sleep level with your usual, resting heart rate 3 bpm lower than your usual."
-  const parts = [...moved, ...(level.length ? [`${joinWords(level)} level with your usual`] : [])];
+  const parts = [
+    ...moved,
+    ...(inside.length ? [`${joinWords(inside)} ${INSIDE_RANGE}`] : []),
+    ...(level.length ? [`${joinWords(level)} level with your usual`] : []),
+  ];
   const said = parts.length ? parts : plain;
   const words = `${cap(said.join(", "))}.`;
   return standingRow("health", {

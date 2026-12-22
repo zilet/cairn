@@ -52,6 +52,7 @@ import { canonicalMarker } from "./marker-canon.js";
 import { isSupersededMarker } from "./doctor-loop-derived.js";
 import { maybeRequestMealRefreshForDirectives } from "./meal-directive-trigger.js";
 import { getProfile, listWeight } from "./profile.js";
+import { establishedOwnRanges } from "./baseline-bands.js";
 import { bodyFatEstimate, profileSex } from "./body-fat-estimate.js";
 import { addDaysISO, daysSinceInstant, localDateDaysAgo, localDateISO } from "./shared.js";
 import { brainDecisionFingerprint, recordDecision } from "./brain-decisions.js";
@@ -199,6 +200,43 @@ function markerZone(m: any, profile?: ZoneProfile | null): OptimalZone | null {
   return { ...z, optimal: [Number(own[0]), Number(own[1])] };
 }
 
+// The athlete's own range for a wearable series: the one Cairn has from their own nights
+// (the "usual" Today prints) first, so the directive can never argue with Today, then the
+// watch's own balanced band while Cairn's is still thin. Null = only the population zone.
+function ownWearableBand(
+  label: string,
+  own: ReturnType<typeof establishedOwnRanges>,
+  asOf: string
+): { band: [number, number]; source: "nights" | "watch" } | null {
+  const nights = label === "HRV" ? own.hrv : label === "Resting HR" ? own.rhr : null;
+  if (nights) return { band: nights, source: "nights" };
+  const watch = label === "HRV" ? garminHrvPersonalBand(asOf) : null;
+  return watch ? { band: watch, source: "watch" } : null;
+}
+
+export interface OwnRangeWeek {
+  value: number;
+  range: [number, number];
+  side: "below" | "inside" | "above";
+}
+
+/**
+ * Last week's average HRV and resting heart rate against the athlete's own established
+ * range: the same average and the same range the directives are judged on, for the
+ * surfaces that say it in words. Null where the week or the range is too thin.
+ */
+export function ownRangeWeeks(): Record<"hrv" | "rhr", OwnRangeWeek | null> {
+  const markers = wearableFitnessMarkers();
+  const week = (label: string): OwnRangeWeek | null => {
+    const m = markers.find((row) => row.name === label);
+    if (!m?.trend_window || m.personal_band_source !== "nights") return null;
+    const value = Number(m.trend_window.value);
+    const range = m.personal_optimal as [number, number];
+    return { value, range, side: value < range[0] ? "below" : value > range[1] ? "above" : "inside" };
+  };
+  return { hrv: week("HRV"), rhr: week("Resting HR") };
+}
+
 function wearableFitnessMarkers(days = 120): any[] {
   const since = localDateDaysAgo(Math.max(1, days - 1));
   const today = localDateISO();
@@ -209,6 +247,7 @@ function wearableFitnessMarkers(days = 120): any[] {
     { label: "Resting HR", gCol: "resting_hr", oCol: "resting_hr", unit: "bpm", lo: 25, hi: 120 },
     { label: "HRV", gCol: "hrv_ms", oCol: "hrv_ms", unit: "ms", lo: 5, hi: 300 },
   ];
+  const own = establishedOwnRanges();
   const out: any[] = [];
   for (const spec of specs) {
     // One reading per day: prefer Garmin's value, else the source-agnostic one.
@@ -258,11 +297,13 @@ function wearableFitnessMarkers(days = 120): any[] {
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const last = points[points.length - 1];
     const before = points.length > 1 ? points[points.length - 2] : null;
-    const personal = spec.label === "HRV" ? garminHrvPersonalBand(today) : null;
+    const personal = ownWearableBand(spec.label, own, today);
     // HRV / resting HR: the week's average a directive reads (never one night). Null
     // when the week holds too few readings — then no directive speaks for this marker.
-    const trendWindow = WEARABLE_TREND_ZONES.has(spec.label) ? wearableTrendWindow(points, today) : null;
-    const zone = markerZone({ name: spec.label, personal_optimal: personal });
+    const week = WEARABLE_TREND_ZONES.has(spec.label) ? wearableTrendWindow(points, today) : null;
+    // Against the printed whole-number range, the average is read as printed too.
+    const trendWindow = week && personal?.source === "nights" ? { ...week, value: Math.round(week.value) } : week;
+    const zone = markerZone({ name: spec.label, personal_optimal: personal?.band });
     const slope = lsqSlopePerDay(points);
     const n = points.length;
     // The watch is not a subscription to the truth — it comes off, and syncs stop.
@@ -330,7 +371,7 @@ function wearableFitnessMarkers(days = 120): any[] {
       group: grp.key,
       group_label: grp.label,
       source: "wearable", // provenance hint — these are device-derived, not a lab draw
-      ...(personal ? { personal_optimal: personal } : {}),
+      ...(personal ? { personal_optimal: personal.band, personal_band_source: personal.source } : {}),
       ...(WEARABLE_TREND_ZONES.has(spec.label) ? { trend_window: trendWindow } : {}),
       latest: { value: last.value, flag: null, date: last.date, doc_id: null, kind: "wearable" },
       prev: before ? { value: before.value, date: before.date } : null,
@@ -830,6 +871,8 @@ function deriveSignature(
     // The week's average a wearable recovery directive reads — a backfilled earlier
     // night moves it without moving the latest reading.
     ...(m?.trend_window !== undefined ? { w: m.trend_window?.value ?? null } : {}),
+    // The own range that average is judged against moves on its own as nights arrive.
+    ...(m?.personal_optimal ? { own: m.personal_optimal, by: m.personal_band_source } : {}),
   }));
   return brainDecisionFingerprint({
     // The engine's own feedback semantics. Bumped when what a Done/Dismiss MEANS changes,

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { localDaysAgo, repo, resetTables } from "./_seed.js";
 import { ingestHealthMetrics } from "../dist/routes/health-metrics.js";
 import { projectCoachContext } from "../dist/prompt/context-projection.js";
+import { recoveryRow } from "../dist/domain/training/standing/recovery.js";
 import { renderConnectedBrain } from "../dist/prompt/shared.js";
 
 beforeEach(() => {
@@ -152,4 +153,64 @@ test("the trend window is the mean of the week's readings and needs three nights
   ];
   assert.deepEqual(repo.wearableTrendWindow(pts, asOf), { value: 44.8, nights: 5, from: "2031-09-18", to: "2031-09-24" });
   assert.equal(repo.wearableTrendWindow(pts.slice(-2), asOf), null);
+});
+
+// Thirty nights with no band of the watch's own: the last seven, then the usual ones before.
+const usualNights = (field, week, usual) => {
+  const older = Array.from({ length: 23 }, (_, i) => usual[i % usual.length]);
+  [...week, ...older].forEach((v, i) => repo.upsertGarminDailyMetric({ date: localDaysAgo(i), [field]: v, raw: {} }));
+};
+const usualOnToday = (key) => {
+  const dim = repo.getRecoveryBaselineRead().dimensions.find((d) => d.key === key);
+  return `${Math.round(dim.p25)}–${Math.round(dim.p75)}`;
+};
+const standingLine = (key) => recoveryRow(localDaysAgo(0)).lines.find((l) => l.id === `recovery:${key}`);
+
+test("no watch band, but an established range of the athlete's own: a week inside it raises nothing", () => {
+  // Every night is under the population zone, and usual for this athlete.
+  usualNights("hrv_ms", [31, 34, 30, 33, 32, 35, 31], [28, 31, 34, 37, 32, 30, 35]);
+  repo.deriveDirectives();
+  assert.equal(active("HRV").length, 0);
+  const line = standingLine("hrv");
+  assert.equal(line.direction, "holding");
+  assert.match(line.move_words, /inside your usual range/);
+  assert.equal(line.note, `the last week's average against your usual ${usualOnToday("hrv")}`);
+});
+
+test("a week averaging under that range is the own-range trend everywhere, whatever last night read", () => {
+  // Last night is back inside the range; the week's average is not.
+  usualNights("hrv_ms", [32, 24, 23, 25, 24, 22, 24], [30, 33, 36, 31, 34, 37, 32]);
+  repo.deriveDirectives();
+  const [d] = active("HRV");
+  assert.ok(d);
+  assert.equal(Number(d.trigger_value), 25);
+  assert.equal(Boolean(d.uncertain), true);
+  assert.match(d.directive, /below your own usual range across the last week/);
+  assert.match(d.rationale, /your own recent nights/);
+  assert.doesNotMatch(`${d.directive} ${d.rationale}`, /watch|population/);
+  const line = standingLine("hrv");
+  assert.equal(line.now_text, "25 ms");
+  assert.match(line.move_words, /below your usual/);
+  assert.equal(line.direction, "worse");
+  const today = repo.getRecoveryBaselineRead().dimensions.find((x) => x.key === "hrv");
+  assert.equal(today.current, 32);
+  assert.equal(today.phrase, "in your usual range", "Today says last night, against the same range");
+});
+
+test("resting HR is judged against the athlete's own range once there is one", () => {
+  // Above the population range on every morning, and usual for this athlete.
+  usualNights("resting_hr", [66, 67, 65, 66, 67, 66, 65], [64, 66, 68, 65, 67, 66, 69]);
+  repo.deriveDirectives();
+  assert.equal(active("Resting HR").length, 0);
+  assert.match(standingLine("rhr").move_words, /inside your usual range/);
+});
+
+test("a week of resting HR above the own range says so, though the population range would not", () => {
+  usualNights("resting_hr", [56, 57, 55, 56, 58, 57, 56], [47, 49, 48, 50, 46, 48, 49]);
+  repo.deriveDirectives();
+  const d = active("Resting HR").find((x) => x.domain === "training");
+  assert.ok(d);
+  assert.match(d.directive, /above your own usual range across the last week/);
+  assert.doesNotMatch(`${d.directive} ${d.rationale}`, /population/);
+  assert.equal(standingLine("rhr").direction, "worse");
 });

@@ -104,17 +104,17 @@ export const SIGNAL_VOICE = {
   hrv_below: {
     concept: /\bvariability\b/i,
     variants: [
-      "Your heart-rate variability is running below your own norm, which usually means fatigue is still there.",
-      "Your variability has dipped under where it usually sits for you — worth easing rather than pushing.",
-      "Heart-rate variability is under your own norm right now, so today deserves a lighter touch.",
+      "Your heart-rate variability has run below your own norm this past week, which usually means fatigue is still there.",
+      "Over the last week your variability has dipped under where it usually sits for you — worth easing rather than pushing.",
+      "Heart-rate variability has sat under your own norm this week, so today deserves a lighter touch.",
     ],
   },
   hrv_steady: {
     concept: /\bvariability\b/i,
     variants: [
-      "Your heart-rate variability is steady against your own norm.",
-      "Variability is sitting where it usually does for you.",
-      "There is nothing unusual in your heart-rate variability today.",
+      "Your heart-rate variability has been steady against your own norm this past week.",
+      "Variability has sat where it usually does for you this week.",
+      "There is nothing unusual in your heart-rate variability this past week.",
     ],
   },
   // ONE verified reading off the norm, which is not yet a finding. These belong to a
@@ -180,17 +180,17 @@ export const SIGNAL_VOICE = {
   resting_hr_up: {
     concept: /\bheart rate\b/i,
     variants: [
-      "Your resting heart rate is running above your own norm, which often means recovery is not finished.",
-      "Resting heart rate is up on your usual, which is a fair reason to take today gently.",
-      "Your resting heart rate is sitting higher than it normally does for you.",
+      "Your resting heart rate has run above your own norm this past week, which often means recovery is not finished.",
+      "Resting heart rate is up on your usual over the last week, which is a fair reason to take today gently.",
+      "Your resting heart rate has sat higher this week than it normally does for you.",
     ],
   },
   resting_hr_steady: {
     concept: /\bheart rate\b/i,
     variants: [
-      "Your resting heart rate is steady against your own norm.",
-      "Resting heart rate is sitting where it usually does for you.",
-      "There is nothing unusual in your resting heart rate today.",
+      "Your resting heart rate has been steady against your own norm this past week.",
+      "Resting heart rate has sat where it usually does for you this week.",
+      "There is nothing unusual in your resting heart rate this past week.",
     ],
   },
   felt_energy_low: {

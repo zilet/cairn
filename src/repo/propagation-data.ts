@@ -573,8 +573,9 @@ export interface MarkerMapping {
 // HRV and resting HR from a watch are noisy night to night. A directive about them is a
 // standing card on the athlete's board and a line in every coach prompt, so it must be
 // about something that lasts: the average of the nights in the last WEEK, read against
-// the athlete's OWN band when the watch has learned one (Garmin's balanced HRV range —
-// `personal_optimal` on the marker), the population zone only as a softer fallback. A
+// the athlete's OWN range (`personal_optimal` on the marker: the one Cairn has from their
+// own nights, else Garmin's balanced HRV band), the population zone only when neither
+// exists. A
 // single short night is the day read's job (the last-night brake, own baseline), never a
 // directive's. Too few nights in the week → no trend → no directive at all.
 export const WEARABLE_TREND_ZONES: ReadonlySet<string> = new Set(["HRV", "Resting HR"]);
@@ -1067,9 +1068,11 @@ export const MARKER_MAPPINGS: MarkerMapping[] = [
   { zone: "Resting HR", derive: (ctx) => {
     if (ctx.side !== "high") return [];
     const kind = recoveryReadingKind(ctx);
-    const training: MappingDirective = kind === "single"
+    const training: MappingDirective = kind === "own_trend"
+      ? { key: "rhr-level", domain: "training", directive: "Your resting heart rate has averaged above your own usual range across the last week — a trend over several mornings, not one. That can mean recovery is trailing the load, or a run of short nights or stress; easy aerobic volume and good sleep are what tend to bring it back.", rationale: "Judged against the range your own recent nights usually sit in. A sustained rise above it can reflect accumulated training or life stress; it is context for reading the day, not a verdict on it.", citation: "Cardiorespiratory fitness literature", uncertain: true, intent: "lever" }
+      : kind === "single"
       ? { key: "rhr-level", domain: "training", directive: "One resting heart rate reading sits above the optimal range — a single reading can just mean a poor night, a stressful day or building fatigue, so it says little until the week's readings agree. Easy aerobic volume and good sleep are what bring a resting HR down over time.", rationale: "A lower resting HR generally reflects better aerobic fitness and parasympathetic tone; one elevated reading is a point, not a pattern.", citation: "Cardiorespiratory fitness literature", uncertain: true, intent: "lever" }
-      : { key: "rhr-level", domain: "training", directive: "Read your resting heart rate against how you usually run first. It has averaged above a broad population range across the last week — a trend over several mornings, not one — and many fit people sit comfortably near there; easy aerobic volume and good sleep are what bring it down over time.", rationale: "A lower resting HR generally reflects better aerobic fitness and parasympathetic tone; a persistently elevated one can flag accumulated fatigue. Judged against a population range, since the watch supplies no personal one.", citation: "Cardiorespiratory fitness literature", uncertain: true, intent: "lever" };
+      : { key: "rhr-level", domain: "training", directive: "Read your resting heart rate against how you usually run first. It has averaged above a broad population range across the last week — a trend over several mornings, not one — and many fit people sit comfortably near there; easy aerobic volume and good sleep are what bring it down over time.", rationale: "A lower resting HR generally reflects better aerobic fitness and parasympathetic tone; a persistently elevated one can flag accumulated fatigue. Judged against a population range, since there aren't enough recent nights for one of your own yet.", citation: "Cardiorespiratory fitness literature", uncertain: true, intent: "lever" };
     return [
       training,
       { key: "rhr-watch", domain: "watch", directive: "If resting HR stays elevated for more than a week alongside poor sleep or stalled training, that pattern is worth reading as fatigue — and a sustained unexplained rise is worth mentioning to your doctor.", rationale: "A sustained resting-HR rise that isn't training-explained is worth clinical context.", citation: null, uncertain: true, intent: "lever" },
@@ -1079,10 +1082,10 @@ export const MARKER_MAPPINGS: MarkerMapping[] = [
     if (ctx.side !== "low") return [];
     const kind = recoveryReadingKind(ctx);
     if (kind === "own_trend") return [
-      { key: "hrv-level", domain: "training", directive: "Your HRV has averaged below your own usual range across the last week — a trend over several nights, not one. That usually means recovery is trailing the load; good sleep and some space between the hardest sessions tend to bring it back.", rationale: "Judged against the balanced range your watch learned from your own nights. A sustained dip below it often reflects accumulated training or life stress; it is context for reading the day, not a verdict on it.", citation: "Heart-rate-variability training-readiness literature", uncertain: true, intent: "lever" },
+      { key: "hrv-level", domain: "training", directive: "Your HRV has averaged below your own usual range across the last week — a trend over several nights, not one. That usually means recovery is trailing the load; good sleep and some space between the hardest sessions tend to bring it back.", rationale: `Judged against ${ctx.marker?.personal_band_source === "nights" ? "the range your own recent nights usually sit in" : "the balanced range your watch learned from your own nights"}. A sustained dip below it often reflects accumulated training or life stress; it is context for reading the day, not a verdict on it.`, citation: "Heart-rate-variability training-readiness literature", uncertain: true, intent: "lever" },
     ];
     if (kind === "population_trend") return [
-      { key: "hrv-level", domain: "training", directive: "HRV is read against your own usual first, and your watch hasn't learned your range yet. Until it does, last week's average sits under a broad population range, where many healthy athletes also sit, so read this loosely — worth watching alongside sleep and how training feels.", rationale: "HRV is highly individual; without a personal baseline a population range is only an orienting read. A sustained dip can reflect accumulated training or life stress.", citation: "Heart-rate-variability training-readiness literature", uncertain: true, intent: "lever" },
+      { key: "hrv-level", domain: "training", directive: "HRV is read against your own usual first, and there aren't enough recent nights to know your range yet. Until there are, last week's average sits under a broad population range, where many healthy athletes also sit, so read this loosely — worth watching alongside sleep and how training feels.", rationale: "HRV is highly individual; without a personal baseline a population range is only an orienting read. A sustained dip can reflect accumulated training or life stress.", citation: "Heart-rate-variability training-readiness literature", uncertain: true, intent: "lever" },
     ];
     return [
       { key: "hrv-level", domain: "training", directive: "One HRV reading sits under a broad population range — a single measurement says little on its own; what matters is how your readings run across a week against your own usual range.", rationale: "HRV is highly individual and varies night to night; a single reading is a point, not a pattern.", citation: "Heart-rate-variability training-readiness literature", uncertain: true, intent: "lever" },
