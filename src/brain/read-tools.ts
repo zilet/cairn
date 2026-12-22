@@ -31,8 +31,16 @@ export const COACH_READ_TOOL_NAMES = [
   "read_today_session",
   // What the team itself has said and done: the one read behind "what does the team think".
   "read_team_standing",
+  // The chat's own past, for a chat turn only (CHAT_ONLY_READS).
+  "read_chat_history",
 ] as const;
 export type CoachReadToolName = (typeof COACH_READ_TOOL_NAMES)[number];
+
+/**
+ * Reads only a chat turn is offered and may make: what a person said in conversation goes
+ * back into that conversation, never into a background job's or a specialist's prompt.
+ */
+export const CHAT_ONLY_READS: ReadonlySet<CoachReadToolName> = new Set(["read_chat_history"]);
 
 export interface CoachReadTool {
   name: CoachReadToolName;
@@ -222,6 +230,17 @@ export const COACH_READ_TOOL_CATALOG: Readonly<Record<CoachReadToolName, CoachRe
     max_days: 7,
     max_response_bytes: 49_152,
   },
+  read_chat_history: {
+    name: "read_chat_history",
+    description:
+      'What you and the athlete said before the messages shown, in this conversation and in older ones, as exchanges (their message, your answer) with local dates. `query`: a few telling words ("knee", "race shoes"), or null to read what was talked about between `from_date` and `to_date`. `around_message_id` opens one message at length (a message cut short gives its number). found:false means the chat holds nothing like it. It records what was said, not what is true now.',
+    effect: "read",
+    launches_agent: false,
+    exposes_sensitive_raw_data: false,
+    max_rows: 12,
+    max_days: null,
+    max_response_bytes: 12_288,
+  },
 });
 
 export type ExerciseHistoryArgs = {
@@ -245,6 +264,13 @@ export type DecisionHistoryArgs = {
 export type CurrentPlanDetailArgs = { scope: "training"; day_number: number } | { scope: "meal"; day: string };
 export type ActivityDetailArgs = { activity_id: number };
 export type TodaySessionArgs = { date: string | null };
+export type ChatHistoryArgs = {
+  query: string | null;
+  from_date: string | null;
+  to_date: string | null;
+  around_message_id: number | null;
+  limit: number;
+};
 /** The no-argument reads: each is the current picture of one domain, bounded by its own budget. */
 type EmptyArgs = Record<string, never>;
 
@@ -264,7 +290,8 @@ export type CoachReadToolRequest =
   | { tool: "read_strength_progress"; args: EmptyArgs }
   | { tool: "read_goal_progress"; args: EmptyArgs }
   | { tool: "read_team_standing"; args: EmptyArgs }
-  | { tool: "read_today_session"; args: TodaySessionArgs };
+  | { tool: "read_today_session"; args: TodaySessionArgs }
+  | { tool: "read_chat_history"; args: ChatHistoryArgs };
 
 export interface CoachReadToolResult {
   tool: CoachReadToolName;
@@ -368,6 +395,18 @@ export function normalizeCoachReadToolRequest(value: unknown): CoachReadToolRequ
     case "read_today_session": {
       const date = optionalDate(args.date);
       return date === undefined ? null : { tool, args: { date } };
+    }
+    case "read_chat_history": {
+      if (args.query != null && typeof args.query !== "string") return null;
+      const query = cleanOptionalText(args.query, 160);
+      const fromDate = optionalDate(args.from_date);
+      const toDate = optionalDate(args.to_date);
+      const around =
+        args.around_message_id == null ? null : boundedInteger(args.around_message_id, 1, Number.MAX_SAFE_INTEGER);
+      const limit = args.limit == null ? 6 : boundedInteger(args.limit, 1, 12);
+      if (fromDate === undefined || toDate === undefined || !limit) return null;
+      if ((fromDate && toDate && fromDate > toDate) || (args.around_message_id != null && !around)) return null;
+      return { tool, args: { query, from_date: fromDate, to_date: toDate, around_message_id: around, limit } };
     }
   }
 }

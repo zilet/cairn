@@ -64,6 +64,10 @@ in ~5 ms and every rotated agent "process failed". `buildAgentLaunch` keeps smal
 and delivers oversized ones via stdin / `--prompt-file`. Never raise the inline cap
 to "whatever fit last time".
 
+**The coach sees a budgeted slice of the thread, not all of it.** `chatHistoryWindow` (`src/chatWindow.ts`) cuts
+it; `read_chat_history` reads the rest. Never shrink the window without that way back, and keep both in the
+prompt's tail: the prefix is cached byte for byte. Details: `docs/ARCHITECTURE.md` "Headless token streaming".
+
 **Schema changes are two-step.** For a brand-new table, add a `CREATE TABLE IF NOT EXISTS` in
 `src/db.ts` and you're done. For a **column on an existing table** do BOTH: (1) add it to that table's
 create block in `db.ts` so fresh DBs get it, and (2) append an entry with the next integer `version`

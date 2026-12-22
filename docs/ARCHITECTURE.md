@@ -4636,8 +4636,8 @@ once a prompt-loop turn's reads are spent or dropped, `chatReadPromptSuffix` swa
 no-reads form (`chatLeanNoReadsRule`: never without it being absent from DATA and the blocks in this
 prompt), so a forced plain-reply pass never loses it. The core is the `chat_core` projection site (see "The
 prompt-boundary context projection"); `settings.chat_context: "full"` (migration 132, `set_settings` /
-`PUT /api/settings`) restores the whole snapshot, the old wording and the prompt loop, byte for byte, as
-the runtime switch back. `scripts/chat-read-eval.mjs --agent <name> [--db <path>] [--run]` measures both
+`PUT /api/settings`) restores the whole snapshot, the old wording and the prompt loop as
+the runtime switch back (its conversation window and read list are the lean prompt's). `scripts/chat-read-eval.mjs --agent <name> [--db <path>] [--run]` measures both
 on a copy of a DB (never the original) — prompt bytes per question, and with `--run` the transport, the
 reads, the wall time and the reply.
 
@@ -5158,6 +5158,31 @@ and says to put it to them again, every action of a bare yes is held (`STALE_OFF
 claims it is done, or leaves them without the question, gives way to `staleOfferReply`, which repeats the
 question. The reply keeps the first message's id (`meta.restates`), so the next yes, a plain "yes" included,
 is read against what was first offered. A care flag's reply context (`learnFoodCare`) is deliberately unbounded: it only ever protects.
+
+**What the coach is shown of the conversation is budgeted, never "the last N"** (`chatHistoryWindow`,
+`src/chatWindow.ts`), so a thread that stays open for years costs a turn what a new one does. In a coach or
+deep prompt (lean or `"full"`), at most `CHAT_HISTORY_MAX_CHARS` (9,000) characters:
+- the last four messages and the last real exchange, however old, the coach's newest reply up to 4,000
+  characters so "swap the third one" has its list;
+- the current burst of talk (back to the first idle gap over 3 hours; the 16-hour hop is consent's alone)
+  within 6,000 characters, 2,000 a message, newest first with no holes;
+- when the burst fits whole, up to eight more messages of talk from the last 36 hours, shortened.
+
+An exchange that only filed something leaves first (`chatReceiptOnly`: the capture lane saved it and neither
+side asked anything; its facts are in the logs), beyond the last four messages and the six newest in the
+burst. A cut message says its number; when anything is left out the prompt says so and forbids guessing. It
+travels in the tail, so the cached prefix never moves. The capture lane keeps its last six messages at 400
+characters. An offer that is shown may still be too old to act on: that stays the consent gate's question.
+
+**What is left out can be looked up**: `read_chat_history` (`src/repo/chat-lookup.ts`), a coach read like the
+others on both transports, over the live conversation and the archived ones. By words (accents, case and
+plurals folded; most of the words first, then the newest), by local dates (what was only logged is left out
+and counted), or around one message number, opened at length. It answers in exchanges, at most 12 and 12 KB,
+each with its local time and a line saying this is what was said then, not what is true now; nothing found
+says so, with the day the chat begins. It sees only what came before the message being answered
+(`chat_before_id`), and that id is also what makes it a chat turn's read: no job, conference or MCP client
+is offered it or may call it (`CHAT_ONLY_READS`), nor is the capture lane. It returns chat text only, never
+an image path or stored meta, and the call ledger keeps no words. It is a plain scan with no index.
 
 The **reply-marked chat contract** (`buildChatPrompt` + `CHAT_REPLY_SENTINEL`/`CHAT_ACTION_SENTINEL`
 + `parseChatReply`) is what makes streaming clean: the model writes a `===CAIRN_REPLY===` line, then

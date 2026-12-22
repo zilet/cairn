@@ -63,7 +63,14 @@ import type { CoachReadToolRequest, CoachReadToolResult } from "./brain/read-too
 import type { CoachReadToolExecutionContext } from "./brain/read-tool-runtime.js";
 import { chatHistoryTimeLabel, localDateISO, mealLabelForTime, nowContext, parseDbTime, clipProse } from "./repo/shared.js";
 import { runWithTimeZone } from "./tz.js";
-import { chatBurstBefore, withinChatBurst } from "./chatWindow.js";
+import {
+  CHAT_HISTORY_SCAN_ROWS,
+  chatBurstBefore,
+  chatHistoryWindow,
+  withinChatBurst,
+  type ChatHistory,
+  type ChatLine,
+} from "./chatWindow.js";
 import {
   availabilityHolds,
   availabilityReason,
@@ -521,15 +528,13 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
   // queued earlier in this same drain can't leak forward into an earlier turn's
   // prompt. buildChatPrompt slots turn.message into its own ATHLETE'S MESSAGE line.
   const beforeId = turn.user_message_id ?? Number.MAX_SAFE_INTEGER;
-  // Stamp each prior turn with a short relative time label ("this morning" reads
-  // as "8:12 AM", a past day as "yesterday 9:40 PM") so the agent can tell a stale
-  // thread from a fresh one — otherwise the history is timestamp-less and it
-  // re-asks about things already covered hours ago.
-  const history = repo.listChatMessagesBefore(beforeId, 20).map((m: any) => ({
-    role: m.role,
-    content: m.content + (m.meta?.image ? " [photo attached]" : ""),
-    at: chatHistoryTimeLabel(m.created_at),
-  }));
+  // Each message carries a short relative time label ("8:12 AM", "yesterday 9:40 PM") so
+  // the agent can tell a stale thread from a fresh one, and the window is budgeted, so a
+  // thread that stays open for years costs what a new one does (src/chatWindow.ts).
+  const history = chatHistoryWindow(
+    repo.listChatWindowRows(beforeId, CHAT_HISTORY_SCAN_ROWS),
+    chatMessageStamp(turn.user_message_id)
+  );
   const controller = new AbortController();
   controllers.set(id, controller);
 
@@ -2285,7 +2290,7 @@ export function newChatReadState(): ChatReadState {
   return { rounds: 0, calls: 0, bytes: 0, completed: [], log: [] };
 }
 
-function chatReadContract(maxCalls: number): string {
+function chatReadContract(maxCalls: number, chat: boolean): string {
   return `\n\n=== OPTIONAL: LOOK SOMETHING UP FIRST ===
 The DATA above is your authoritative baseline. Use a read ONLY when a specific unanswered question about the athlete's own history would materially change your reply. Do not fish — reply directly when DATA already answers it.
 To look something up, return ONLY this JSON object this turn — no reply marker, no prose, nothing else:
@@ -2293,7 +2298,7 @@ To look something up, return ONLY this JSON object this turn — no reply marker
 The server runs the reads and calls you again with the verified results; THEN write your normal reply using the OUTPUT CONTRACT above (the reply marker, then prose). Otherwise, just reply now.
 At most ${maxCalls} reads across at most ${COACH_READ_MAX_ROUNDS} rounds. Never request SQL, files, exports, settings, secrets, writes, or another agent/job.
 Available reads (the server validates every name and argument against this catalog):
-${JSON.stringify(coachReadToolList())}`;
+${JSON.stringify(coachReadToolList({ chat }))}`;
 }
 
 function chatReadResultsBlock(completed: CompletedCoachRead[], callsRemaining: number): string {
@@ -2308,10 +2313,16 @@ Reads remaining: ${callsRemaining}. Now write your normal reply using the OUTPUT
 // "full" is the original contract over the full DATA block, word for word; "lean" is the
 // look-it-up contract over the lean core (src/chat-reads.ts). The lean prompt carries its
 // never-claim-missing rule only in that contract, so an exhausted lean turn keeps the
-// rule in its no-reads form (the full prompt has its own guardrail).
-export function chatReadPromptSuffix(state: ChatReadState, exhausted: boolean, mode: ChatContextMode = "full"): string {
+// rule in its no-reads form (the full prompt has its own guardrail). The capture lane, which
+// only files what it is told, is not offered the chat's own past.
+export function chatReadPromptSuffix(
+  state: ChatReadState,
+  exhausted: boolean,
+  mode: ChatContextMode = "full",
+  lane: ChatLane | null = null
+): string {
   if (exhausted) return mode === "lean" ? chatLeanNoReadsRule() : "";
-  const contract = mode === "lean" ? chatLeanPromptLoopContract(CHAT_READ_MAX_CALLS) : chatReadContract(CHAT_READ_MAX_CALLS);
+  const contract = mode === "lean" ? chatLeanPromptLoopContract(CHAT_READ_MAX_CALLS) : chatReadContract(CHAT_READ_MAX_CALLS, lane !== "capture");
   if (!state.completed.length) return contract;
   return `${contract}${chatReadResultsBlock(state.completed, CHAT_READ_MAX_CALLS - state.calls)}`;
 }
@@ -2386,6 +2397,8 @@ export async function runChatReadRound(
   ctx: {
     runId: string;
     signal: AbortSignal;
+    /** The message this turn answers: read_chat_history sees only what came before it. */
+    chatBeforeId?: number;
     execute?: (
       request: CoachReadToolRequest,
       context: CoachReadToolExecutionContext
@@ -2398,7 +2411,11 @@ export async function runChatReadRound(
   for (const request of query.requests) {
     if (ctx.signal.aborted) throw new Error("canceled");
     const started = performance.now();
-    const result = await execute(request, { run_id: ctx.runId, op: "chat" });
+    const result = await execute(request, {
+      run_id: ctx.runId,
+      op: "chat",
+      ...(ctx.chatBeforeId ? { chat_before_id: ctx.chatBeforeId } : {}),
+    });
     state.calls++;
     const item = { request, result };
     const itemBytes = Buffer.byteLength(JSON.stringify(item), "utf8");
@@ -2495,7 +2512,7 @@ export interface ChatWebOutcome {
 export async function runChatCompletion(
   id: number,
   turn: any,
-  history: { role: string; content: string; at?: string }[],
+  history: ChatHistory | ChatLine[],
   signal: AbortSignal,
   deps: ChatCompletionDeps = {}
 ): Promise<{
@@ -2534,6 +2551,8 @@ export async function runChatCompletion(
   const resolveReadTransport =
     deps.resolveReadTransport ?? ((name: string) => resolveCoachReadTransport(name, definitions));
   const readRunId = crypto.randomUUID();
+  const chatBeforeId = Number(turn.user_message_id) || Number.MAX_SAFE_INTEGER;
+  const talk: ChatHistory = Array.isArray(history) ? { coach: history, capture: history, older: false } : history;
   const readState = newChatReadState();
   let readExhausted = false;
   const readPhase = (text: string): void => emit(id, { type: "progress", text });
@@ -2808,7 +2827,7 @@ export async function runChatCompletion(
     // athlete's own history on a question about the outside world.
     if (webTurn) return chatWebTurnReadNote();
     const mode: ChatContextMode = leanReadsOn(lane) ? "lean" : "full";
-    return chatReadPromptSuffix(readState, readExhausted, mode);
+    return chatReadPromptSuffix(readState, readExhausted, mode, lane);
   };
   // Whether a completed run is a coach-read protocol turn. On a web turn the prompt offers
   // no reads, so a coach_read request is never run: it is re-asked once for a plain reply,
@@ -2845,6 +2864,7 @@ export async function runChatCompletion(
         // its timeout: the first TTL covers both, and the permit re-arms it (below).
         ttlMs: 2 * timeoutMs + LISTENER_TTL_MARGIN_MS,
         budget: NATIVE_COACH_READ_BUDGET,
+        chatBeforeId,
       });
     } catch (e) {
       if (signal.aborted) throw e;
@@ -2937,8 +2957,10 @@ export async function runChatCompletion(
       const key = JSON.stringify(web);
       let parts = partsByWeb.get(key);
       if (!parts) {
-        parts = buildChatPromptParts(history, turn.message || "(no text — see the attached photo)", turn.image_path || undefined, {
+        const lines = lane === "capture" ? talk.capture : talk.coach;
+        parts = buildChatPromptParts(lines, turn.message || "(no text — see the attached photo)", turn.image_path || undefined, {
           ...(lane ? { lane } : {}),
+          olderMessages: talk.older,
           ...(linkedPages.length ? { linkedPages } : {}),
           datedWeek: readTurnWeek,
           context: contextMode,
@@ -3110,6 +3132,7 @@ export async function runChatCompletion(
               const outcome = await runChatReadRound(readState, readTurn.query, {
                 runId: readRunId,
                 signal,
+                chatBeforeId,
                 execute: executeCoachRead,
               });
               attempt.read_calls = readState.calls - callsBefore;
@@ -3321,6 +3344,7 @@ export async function runChatCompletion(
             const outcome = await runChatReadRound(readState, readTurn.query, {
               runId: readRunId,
               signal,
+              chatBeforeId,
               execute: executeCoachRead,
             });
             attempt.read_calls = readState.calls - callsBefore;

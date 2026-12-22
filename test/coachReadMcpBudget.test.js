@@ -125,7 +125,7 @@ test("the MCP adapter registers every catalog read, the new ones included, as re
         registered.push({ name, schema, annotations });
       },
     },
-    ctx,
+    { ...ctx, chat_before_id: 1 },
     createCoachReadGate()
   );
   assert.deepEqual(registered.map((r) => r.name).sort(), [...COACH_READ_TOOL_NAMES].sort());

@@ -43,6 +43,7 @@ function lookItUpGuidance(where: "above" | "below"): string {
   return `DATA ${where} is the core you always have: who they are, today, and this week (plus the ids your actions name). Everything older or deeper — past sessions and how a lift has moved, trends, labs and findings, body composition, fuel and recovery history and baselines, this week's run rationale, the decision ledger — is one coach read away.
 - When the question turns on a specific the core does not hold (a past session, a trend, a lab value, a number), LOOK IT UP before you answer. Answer from what the read returned.
 - ${NEVER_CLAIM_MISSING} without having read for it first.
+- What was said before the messages shown, in this conversation or an older one, is read_chat_history: a few telling words, dates, or a message number. Read it before you say you don't remember; when it finds nothing, say so. It tells what was said then: what is true now is in DATA and the other reads.
 - Do not read for what the core or the blocks ${where} already answer — today's activities, today's food, this week's days are already here.`;
 }
 
@@ -82,7 +83,7 @@ To look something up, return ONLY this JSON object this turn — no reply marker
 Several reads may go in one request. The server runs them and calls you again with the verified results; THEN write your normal reply using the OUTPUT CONTRACT above (the reply marker, then prose). When the core already answers, just reply now.
 At most ${maxCalls} reads across at most ${COACH_READ_MAX_ROUNDS} rounds. Never request SQL, files, exports, settings, secrets, writes, or another agent/job.
 Available reads (the server validates every name and argument against this catalog):
-${JSON.stringify(coachReadToolList())}`;
+${JSON.stringify(coachReadToolList({ chat: true }))}`;
 }
 
 /**
@@ -94,7 +95,7 @@ ${JSON.stringify(coachReadToolList())}`;
  * the turn's volatile blocks are the same every turn.
  */
 export function chatNativeReadContract(maxCalls = CHAT_NATIVE_READ_MAX_CALLS): string {
-  const tools = coachReadToolList()
+  const tools = coachReadToolList({ chat: true })
     .map((tool) => tool.name)
     .join(", ");
   return `\n\n=== COACH READS: YOUR TOOLS ===

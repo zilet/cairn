@@ -23,7 +23,12 @@ import {
   executeCoachReadTool,
   type CoachReadToolExecutionContext,
 } from "./brain/read-tool-runtime.js";
-import { COACH_READ_TOOL_CATALOG, type CoachReadToolName, type CoachReadToolResult } from "./brain/read-tools.js";
+import {
+  CHAT_ONLY_READS,
+  COACH_READ_TOOL_CATALOG,
+  type CoachReadToolName,
+  type CoachReadToolResult,
+} from "./brain/read-tools.js";
 import { log } from "./log.js";
 import { COACH_READ_ORDINARY_MAX_BYTES, COACH_READ_ORDINARY_MAX_CALLS } from "./runChosen.js";
 import { telemetryErrorName } from "./telemetry-privacy.js";
@@ -63,6 +68,13 @@ const SCHEMAS: Record<CoachReadToolName, any> = {
   read_goal_progress: {},
   read_team_standing: {},
   read_today_session: { date: nullableDate },
+  read_chat_history: {
+    query: z.string().max(400).nullable().optional(),
+    from_date: nullableDate,
+    to_date: nullableDate,
+    around_message_id: z.number().int().min(1).nullable().optional(),
+    limit: z.number().int().min(1).max(12).nullable().optional(),
+  },
 };
 
 // Every tool here only reads, and only Cairn's own store.
@@ -212,6 +224,7 @@ export function registerCoachReadTools(
   gate?: CoachReadGate
 ): void {
   for (const name of Object.keys(COACH_READ_TOOL_CATALOG) as CoachReadToolName[]) {
+    if (CHAT_ONLY_READS.has(name) && !context.chat_before_id) continue;
     const tool = COACH_READ_TOOL_CATALOG[name];
     server.tool(name, tool.description, SCHEMAS[name], READ_ONLY_ANNOTATIONS, async (args: any) =>
       gate
@@ -266,6 +279,8 @@ export async function startCoachReadMcpListener(opts: {
   ttlMs?: number;
   signal?: AbortSignal;
   budget?: Partial<CoachReadMcpBudget>;
+  /** The message this chat turn answers (CoachReadToolExecutionContext). */
+  chatBeforeId?: number;
 }): Promise<CoachReadMcpListener> {
   const token = crypto.randomBytes(24).toString("base64url");
   const gate = createCoachReadGate(opts.budget);
@@ -279,6 +294,7 @@ export async function startCoachReadMcpListener(opts: {
       {
         run_id: String(opts.run_id).slice(0, 120),
         op: opts.op ?? "coach_read_mcp",
+        ...(opts.chatBeforeId ? { chat_before_id: opts.chatBeforeId } : {}),
       },
       gate
     );

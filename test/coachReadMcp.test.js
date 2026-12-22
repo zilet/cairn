@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COACH_READ_TOOL_NAMES } from "../dist/brain/read-tools.js";
+import { CHAT_ONLY_READS, COACH_READ_TOOL_NAMES } from "../dist/brain/read-tools.js";
 import { coachReadMcpConfigArgs, registerCoachReadTools, startCoachReadMcpListener } from "../dist/coachReadMcp.js";
 
 test("capability MCP registers exactly the closed read catalog", () => {
@@ -10,8 +10,11 @@ test("capability MCP registers exactly the closed read catalog", () => {
       names.push(name);
     },
   };
-  registerCoachReadTools(fake, { run_id: "test" });
+  registerCoachReadTools(fake, { run_id: "test", chat_before_id: 1 });
   assert.deepEqual(names.sort(), [...COACH_READ_TOOL_NAMES].sort());
+  const outsideChat = [];
+  registerCoachReadTools({ tool: (name) => outsideChat.push(name) }, { run_id: "test" });
+  assert.deepEqual(outsideChat.sort(), COACH_READ_TOOL_NAMES.filter((name) => !CHAT_ONLY_READS.has(name)).sort());
   assert.ok(names.every((name) => /^read_/.test(name)));
   assert.ok(!names.some((name) => /set|update|delete|log|apply|sync|draft|generate|agent/i.test(name)));
 });

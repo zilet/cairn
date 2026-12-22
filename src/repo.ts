@@ -38,6 +38,7 @@ export * from "./repo/underfueling-snapshot.js"; // fully hydrated, memoized pro
 export * from "./repo/dietary-constraints.js";
 export * from "./repo/fueling.js"; // one-tap fueling follow-through after an applied target change
 export * from "./repo/chat.js";
+export * from "./repo/chat-lookup.js";
 export * from "./repo/settings.js";
 export * from "./repo/apple-health.js";
 export * from "./repo/art-ledger.js";

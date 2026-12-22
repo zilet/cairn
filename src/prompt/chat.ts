@@ -310,6 +310,8 @@ export interface BuildChatPromptOptions {
   lifting?: "none" | "none_with_plan" | "lifts" | "confirm" | null;
   /** The offer their yes answers, too old to act on (chatTurns.ts chatStaleOffer); omitted, nothing is rendered. */
   staleOffer?: { said: string; at: string } | null;
+  /** The conversation has earlier messages that `history` leaves out (src/chatWindow.ts). */
+  olderMessages?: boolean;
   /** How this attempt stands toward the web (ChatWebPromptMode); omitted, an ordinary turn with no web wording. */
   web?: ChatWebPromptMode;
 }
@@ -713,6 +715,9 @@ export function buildChatPromptParts(
   const convo = historyRows
     .map((m) => `${m.at ? `[${m.at}] ` : ""}${m.role === "user" ? "User" : "Coach"}: ${String(m.content ?? "").slice(0, lane === "capture" ? 400 : 4_000)}`)
     .join("\n");
+  const conversation = convo
+    ? `${options.olderMessages && lane !== "capture" ? "(Some earlier messages are not shown. Never guess at what was said in them.)\n" : ""}${convo}`
+    : "(new conversation)";
   // The receipt card's "never restate the numbers" rule is the log_food guidance's own.
   const photoBlock = imagePath ? `
 ATTACHED PHOTO — the user attached a photo with this message, saved locally at this ABSOLUTE path:
@@ -732,7 +737,7 @@ Open and LOOK at that image file directly before answering.
   const webBlock = renderChatWebBlock(ctx, options.web);
   const webContract = lane === "capture" ? "" : chatWebEscalationContract(options.web);
   const sizes = (data: string): ChatPromptParts["sizes"] => ({
-    history: Buffer.byteLength(convo, "utf8"),
+    history: Buffer.byteLength(conversation, "utf8"),
     data: Buffer.byteLength(data, "utf8"),
     photo: imagePath ? 1 : 0,
   });
@@ -757,7 +762,7 @@ ACTION SHAPES:
 ${renderChatActionSchema(CAPTURE_ACTION_TYPES)}
 ${photoBlock}${renderNow(ctx)}${renderAwaitedBloodDraw()}
 RECENT CONVERSATION (bounded):
-${convo || "(new conversation)"}
+${conversation}
 
 USER'S MESSAGE: ${message}${foodCareTurn()}
 
@@ -783,7 +788,7 @@ ${captureData}`,
   const stateBlocks = `${renderSignalState(ctx)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
   const dataJson = localizeStampsJson(promptData(data, lean ? "chat_core" : "chat", { aboutFood: aboutFood(message) }));
   const closing = `CONVERSATION SO FAR:
-${convo || "(new conversation)"}
+${conversation}
 
 USER'S MESSAGE: ${message}${foodCareTurn()}
 
