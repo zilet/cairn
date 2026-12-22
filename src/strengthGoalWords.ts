@@ -15,40 +15,43 @@ export interface StrengthGoalWords {
 // "Target" is left out: the target on a bench is as often the plan's load for the day.
 const GOAL = String.raw`(?:goals?|objectives?)\b`;
 const NAME = String.raw`((?:[\w'&/,-]+\s+){0,8}?)`;
-const DROP = String.raw`(?:drop|remove|delete|cancel|clear|scrap|ditch|retire|archive|forget(?:\s+about)?|get\s+rid\s+of|take\s+(?:off|away|out|down)|give\s+up(?:\s+on)?|let\s+go\s+of|stop\s+(?:tracking|chasing|following|counting|working\s+(?:on|towards?)))`;
-const DROPPING = String.raw`(?:i'm|i\s+am)\s+(?:dropping|ditching|scrapping|removing|giving\s+up(?:\s+on)?|letting\s+go\s+of|done\s+with)`;
+// "Kill my row goal" and "end my row goal" count only as the order itself: "I'm going to kill
+// my row goal" is a day of lifting, and "by the end my row goal…" is a time.
+const ORDER = String.raw`(?<=^\W*(?:(?:hey|hi|coach|please|just|ok(?:ay)?|so|and|also|now|actually|(?:can|could|would|will)\s+(?:you|we))[\s,]+)*)`;
+// "Un-drop my row goal" and "undo the drop of my row goal" are the way back.
+const DROP = String.raw`(?<!\bun[-\s]|\bundo\s+(?:the|that|my)\s+)(?:${ORDER}(?:kill|end)(?!\s+of)|(?<=\b(?:want|like)\s+to\s+)end|nix|abandon|drop|remove|delete|cancel|clear|scrap|ditch|retire|archive|forget(?:\s+about)?|get\s+rid\s+of|take\s+(?:off|away|out|down)|give\s+up(?:\s+on)?|let\s+go\s+of|stop\s+(?:tracking|chasing|following|counting|working\s+(?:on|towards?)))`;
+const DROPPING = String.raw`(?:i'm|i\s+am)\s+(?:dropping|ditching|scrapping|removing|abandoning|giving\s+up(?:\s+on)?|letting\s+go\s+of|done\s+with)`;
 
 const DROP_GOAL = new RegExp(String.raw`(?:\b${DROP}|\b${DROPPING})\s+${NAME}${GOAL}`);
+const TAKE_OFF = new RegExp(String.raw`\btake\s+${NAME}${GOAL}\s+(?:off|away|out)\b(?!\s+(?:hold|pause))`);
 const NOT_WANTED = new RegExp(
   String.raw`\b(?:(?:don't|do\s+not|no\s+longer)\s+(?:really\s+|even\s+)?(?:want|need|care\s+about)|no\s+more)\s+${NAME}${GOAL}`
 );
 const GOAL_CAN_GO = new RegExp(
-  String.raw`\b(?:my|the|that)\s+${NAME}${GOAL}[\s,:;-]*(?:(?:can|has\s+to|needs\s+to)\s+go\b(?!\s+(?:up|down|higher|lower|to))|(?:drop|remove|delete|scrap|ditch|forget)\s+it\b)`
+  String.raw`\b(?:my|the|that)\s+${NAME}${GOAL}[\s,:;-]*(?:(?:can|has\s+to|needs\s+to)\s+go\b(?!\s+(?:up|down|higher|lower|to))|(?:drop|remove|delete|scrap|ditch|forget)\s+it\b(?!\s+(?:to|by|down)\b))`
 );
 const REPLACE_GOAL = new RegExp(
   String.raw`\b(?:replace|swap|switch|trade|change)\s+(?:out\s+)?${NAME}${GOAL}\s+(?:out\s+)?(?:with|for|to)\s+(.+)`
 );
-const GOAL_FROM_TO =
-  /\b(?:switch|change|move|swap)\s+(?:my|the)\s+(?:strength\s+|lift(?:ing)?\s+)?goal\s+from\s+(.+?)\s+to\s+(.+)/;
 /** What a replaced goal becomes: another lift or a race. A number alone is a new target on the same one. */
 export const LIFT_WORD =
   /\b(?:bench|squats?|deadlifts?|press(?:es)?|rows?|curls?|pull\w*|chin\w*|push\w*|dips?|lunges?|thrust\w*|raises?|fl(?:y|ies|yes)|extensions?|shrugs?|snatch|cleans?|jerks?|rdls?|ohp|carr(?:y|ies)|swings?)\b/;
 const RACE_WORD = /\b(?:run|running|race|marathon|triathlon|\d+k)\b/;
-const INSTEAD_OF_GOAL = new RegExp(String.raw`\b(?:want|set|give|make|go)\b.+\binstead\s+of\s+${NAME}${GOAL}`);
 // "Keep the squat goal but drop the row": the goal was named a clause earlier.
 const DROP_THE_ONE =
   /^\s*(?:just\s+|please\s+)?(?:drop|remove|delete|scrap|ditch)\s+((?:the|my)\s+(?:[\w'-]+\s+){0,3}[\w'-]+)\s*[.!]?\s*$/;
-// "My row goal isn't realistic, drop it."
-const DROP_IT = /^\s*(?:so\s+)?(?:just\s+|please\s+)?(?:drop|remove|delete|scrap|ditch)\s+it\s*[.!]?\s*$/;
+// "My row goal isn't realistic, drop it." "Row goal: drop it." "Just drop it, the row goal."
+const DROP_IT = /^\s*(?:so\s+)?(?:just\s+|please\s+)?(?:drop|remove|delete|scrap|ditch|kill|nix|end)\s+it\s*[.!]?\s*$/;
 const MY_GOAL = new RegExp(String.raw`\b(?:my|the|that)\s+${NAME}${GOAL}`);
+const JUST_THE_GOAL = new RegExp(String.raw`^\s*${NAME}${GOAL}\s*[.!]?\s*$`);
 
 const RESTORE_GOAL = [
   new RegExp(
     String.raw`\b(?:bring|put|get|give|want|like|have|add|take)\s+(?:me\s+)?${NAME}${GOAL}\s+back\b(?!\s+(?:to|on|up|down|under|into|at)\b)`
   ),
   new RegExp(String.raw`\b(?:bring|put|get|take|add)\s+back\s+${NAME}${GOAL}`),
-  new RegExp(String.raw`\b(?:restore|reinstate|undrop|un-?archive|reactivate|revive|resume)\s+${NAME}${GOAL}`),
-  new RegExp(String.raw`\bundo\s+(?:dropping|removing|the\s+drop\s+of)\s+${NAME}${GOAL}`),
+  new RegExp(String.raw`\b(?:restore|reinstate|un[-\s]?drop|un-?archive|reactivate|revive|resume)\s+${NAME}${GOAL}`),
+  new RegExp(String.raw`\bundo\s+(?:dropping|removing|(?:the|that|my)\s+drop\s+of)\s+${NAME}${GOAL}`),
 ];
 
 const NEGATED = /\b(?:don't|do\s+not|didn't|did\s+not|never|not|won't|wouldn't|can't|cannot|rather\s+not)\b[^,;]*$/;
@@ -126,23 +129,17 @@ export function strengthGoalDropWords(message: unknown): StrengthGoalWords | nul
     const gone =
       go && !HEDGED.test(sentence.slice(0, go.index)) ? namedAt(go, sentence.slice(0, go.index + go[0].length)) : null;
     if (gone) return gone;
-    const instead = INSTEAD_OF_GOAL.exec(sentence);
-    if (instead && !HEDGED.test(sentence.slice(0, instead.index))) {
-      const read = strengthGoalPhrase(instead[1]);
-      if (read) return read;
-    }
     let hedged = false;
     let earlier: StrengthGoalWords | null = null;
-    for (const clause of sentence.split(CLAUSES)) {
-      if (!clause) continue;
-      const swap = GOAL_FROM_TO.exec(clause) ?? REPLACE_GOAL.exec(clause);
-      const match = swap ?? DROP_GOAL.exec(clause) ?? NOT_WANTED.exec(clause);
+    const clauses = sentence.split(CLAUSES).filter((one) => one?.trim());
+    for (const [i, clause] of clauses.entries()) {
+      const swap = REPLACE_GOAL.exec(clause);
+      const match = swap ?? DROP_GOAL.exec(clause) ?? TAKE_OFF.exec(clause) ?? NOT_WANTED.exec(clause);
       hedged ||= HEDGED.test(match ? clause.slice(0, match.index) : clause);
       if (hedged) continue;
       if (swap) {
         const read = NEGATED.test(clause.slice(0, swap.index)) ? null : strengthGoalPhrase(swap[1]);
-        if (read && (LIFT_WORD.test(swap[2]) || RACE_WORD.test(swap[2])))
-          return read.phrase || !/\bfrom\b/.test(swap[0]) ? read : null;
+        if (read && (LIFT_WORD.test(swap[2]) || RACE_WORD.test(swap[2]))) return read;
         continue;
       }
       const read = namedAt(match, clause);
@@ -151,7 +148,10 @@ export function strengthGoalDropWords(message: unknown): StrengthGoalWords | nul
       const one = earlier ? DROP_THE_ONE.exec(clause) : null;
       const named = one ? strengthGoalPhrase(one[1]) : null;
       if (named?.phrase) return named;
-      const mine = MY_GOAL.exec(clause);
+      const alone = JUST_THE_GOAL.exec(clause);
+      if (alone && i > 0 && i === clauses.length - 1 && DROP_IT.test(clauses[i - 1]))
+        return strengthGoalPhrase(alone[1]);
+      const mine = MY_GOAL.exec(clause) ?? alone;
       if (mine) earlier = strengthGoalPhrase(mine[1]) ?? earlier;
     }
   }

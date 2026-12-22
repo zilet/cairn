@@ -13,7 +13,7 @@ import { resolveExerciseName } from "./repo/exercise-canon.js";
 import { dateWords, loadWords } from "./repo/display-words.js";
 import { athleteUnits } from "./repo/settings.js";
 import { localDateISO } from "./repo/shared.js";
-import { LIFT_WORD, strengthGoalPhrase, type StrengthGoalWords } from "./strengthGoalWords.js";
+import { LIFT_WORD, strengthGoalDropWords, strengthGoalPhrase, type StrengthGoalWords } from "./strengthGoalWords.js";
 
 type Change = "drop" | "restore";
 type Applied = { type: string; result?: unknown; error?: string };
@@ -83,8 +83,8 @@ function meant(change: Change, words: StrengthGoalWords): Meant {
   }
   if (goals.size) return { goals: [...goals] };
   // A lift they hold no goal on is answered; a word that names no lift is asked about.
-  const isLift = unknown.some((part) => LIFT_WORD.test(part) || resolveExerciseName(part).exercise_id != null);
-  return { sentence: isLift || !among.length ? noneSentence(change, unknown.join(" and ")) : askWhich(change, among) };
+  const lift = unknown.some((part) => LIFT_WORD.test(part) || resolveExerciseName(part).exercise_id != null);
+  return { sentence: lift || !among.length ? noneSentence(change, unknown.join(" and ")) : askWhich(change, among) };
 }
 
 /**
@@ -177,7 +177,8 @@ export function reconcileStrengthGoalChangeReply(reply: string, applied: readonl
 
 // ---- is the sentence true ---------------------------------------------------------
 
-const GOAL_NAME = String.raw`((?:[\w'’&,/-]+\s+){0,7}?)(?:goals?|objectives?)\b(?!\s+(?:weight|to\b|by\b|pace))`;
+// The goal is what went, never what something else was done for: "dropped two reps for your goal".
+const GOAL_NAME = String.raw`((?:(?!(?:for|toward|towards|on|in|with|since|because|so|while)\b)[\w'’&,/-]+\s+){0,7}?)(?:goals?|objectives?)\b(?!\s+(?:weight|to\b|by\b|pace|work\b|sets?\b|volume|lifts?\b|sessions?\b|training))`;
 const MOD = String.raw`(?:(?:now|also|already|just|officially|gone\s+ahead\s+and|went\s+ahead\s+and)\s+)*`;
 const I_DID = String.raw`(?:\bi(?:['’]ve|\s+have)?\s+${MOD}|^[\s*_>"“(-]*(?:(?:got\s+it|done|ok(?:ay)?|sure|great|all\s+set|noted)\b[\s,.!:-]*)?)`;
 const GONE = String.raw`(?:dropped|removed|cleared|retired|archived|deleted|scrapped|ditched|cancell?ed)`;
@@ -214,6 +215,28 @@ const CLAIMS: ReadonlyArray<readonly [Change, RegExp]> = [
 const NOT_DONE_YET =
   /\b(?:if|unless|once|when|before|can|could|would|should|might|may|will|want\s+me|let\s+me|say|not|never|you)\b|['’](?:ll|d)\b|n['’]t\b/i;
 
+/** "Dropped.", "Okay, both dropped.", "Done, it's gone.": a drop said without its goal. */
+const BARE_DROP = new RegExp(
+  String.raw`^[\s*_]*(?:(?:got\s+it|done|ok(?:ay)?|sure|great|all\s+set)[\s,.!:-]+)?(?:i['’]ve\s+)?(?:(?:it|that|both|they)(?:\s+goals?)?(?:['’](?:s|re)|\s+(?:is|are))?\s+)?(?:now\s+)?(?:gone|${GONE})(?:\s+(?:it|that|them|both)(?:\s+(?:both|goals?))?)?[\s.!*_]*$`,
+  "i"
+);
+const BOTH = /\bboth\b/i;
+
+const LIFT_QUALIFIER =
+  /^(?:barbell|bb|dumbbell|db|kettlebell|kb|cable|machine|smith|trap|bar|back|front|overhead|military|incline|decline|flat|close|wide|grip|seated|standing|weighted|romanian|sumo|bulgarian|split|goblet|pendlay|hammer|preacher|leg|hip|calf|chest|lat|lateral|triceps?|biceps?|up|down)$/;
+/** Nothing but a lift: "curl", "dumbbell curl"; never "bench volume" or "shoulder". */
+const isLift = (part: string) =>
+  resolveExerciseName(part).exercise_id != null ||
+  (LIFT_WORD.test(part) && part.split(/[\s-]+/).every((word) => LIFT_WORD.test(word) || LIFT_QUALIFIER.test(word)));
+
+/** A goal on file, or a lift and nothing else. Any other sentence with "goal" in it is coaching. */
+function namesAGoal({ phrase }: StrengthGoalWords): boolean {
+  if (!phrase) return true;
+  const onFile = [...listActiveStrengthObjectives(), ...listArchivedStrengthObjectives()];
+  const named = (part: string) => strengthGoalsNamed(part, onFile).length > 0;
+  return named(phrase) || parts(phrase).every((part) => named(part) || isLift(part));
+}
+
 interface GoalClaim {
   change: Change;
   words: StrengthGoalWords;
@@ -227,7 +250,9 @@ function strengthGoalClaims(sentence: string): GoalClaim[] {
     const match = pattern.exec(sentence);
     if (!match || NOT_DONE_YET.test(sentence.slice(0, match.index))) return [];
     const words = strengthGoalPhrase(match[1]);
-    return words ? [{ change, words, start: match.index, end: match.index + match[0].length }] : [];
+    return words && namesAGoal(words)
+      ? [{ change, words, start: match.index, end: match.index + match[0].length }]
+      : [];
   });
 }
 
@@ -239,26 +264,24 @@ export function withoutStrengthGoalClaim(sentence: string): string {
   );
 }
 
-/**
- * A sentence as separate pieces when it says a goal went (or came back) AND claims
- * something else beside it, so each part is judged on its own. The pieces joined by a
- * space are the sentence, word for word.
- */
-export function strengthGoalUnits(unit: string, claimsMore: (text: string) => boolean): string[] {
-  const [claim] = strengthGoalClaims(unit);
-  if (!claim) return [unit];
-  const rest = /^[^\s]*/.exec(unit.slice(claim.end))![0].length + claim.end;
-  const after = unit.slice(rest).trimStart();
-  const before = unit.slice(0, claim.start).trimEnd();
-  const out: string[] = [];
-  let mine = unit.trim();
-  if (before && claimsMore(before)) {
-    out.push(before);
-    mine = mine.slice(before.trimStart().length).trimStart();
+/** An unnamed "Dropped." is true when every goal they asked to drop went; null when it is about something else. */
+function bareDrop(unit: string, applied: readonly Applied[], message: unknown): { so: boolean; line: string } | null {
+  const landed = landedGoals(applied, "drop");
+  if (landed.length) {
+    const asked = strengthGoalDropWords(message)?.phrase ?? "";
+    const wanted = strengthGoalsNamed(asked, landed).length ? 1 : parts(asked).length;
+    if (landed.length >= Math.max(wanted, BOTH.test(unit) ? 2 : 1)) return { so: true, line: "" };
+    return { so: false, line: `Only your ${landed.map((goal) => goal.exercise).join(" and ")} goal was dropped.` };
   }
-  if (after && claimsMore(after.replace(/^(?:and|then|also)\s+/i, "")))
-    return [...out, mine.slice(0, mine.length - after.length).trimEnd(), after];
-  return out.length ? [...out, mine] : [unit];
+  // The server already said why: its line is the answer.
+  if (changesOf(applied, "drop").length) return { so: false, line: "" };
+  if (applied.some((entry) => !entry.error)) return null;
+  return {
+    so: false,
+    line: listActiveStrengthObjectives().length
+      ? "No lift goal has been dropped: yours still stand."
+      : noneSentence("drop", ""),
+  };
 }
 
 /** Whether a unit that says a lift goal went (or came back) is so; null when it says neither. */
@@ -267,6 +290,9 @@ export function readStrengthGoalClaim(
   applied: readonly Applied[],
   message: unknown
 ): { so: boolean; line: string } | null {
+  const spoken = applied.some((entry) => entry.type === TYPE.drop || entry.type === TYPE.restore);
+  const inPlay = spoken || /\b(?:lift|strength|goals?)\b/i.test(String(message ?? ""));
+  if (BARE_DROP.test(unit)) return inPlay ? bareDrop(unit, applied, message) : null;
   const claims = strengthGoalClaims(unit);
   if (!claims.length) return null;
   const setNow = new Set(
@@ -274,18 +300,16 @@ export function readStrengthGoalClaim(
       .filter((entry) => entry.type === "set_strength_objective" && !entry.error)
       .map((entry) => goalResult(entry).objective?.id)
   );
-  const spoken = applied.some((entry) => entry.type === TYPE.drop || entry.type === TYPE.restore);
   for (const { change, words } of claims) {
     // "Your goal is gone" with no lift and no lift goal in play is about something else.
-    if (!words.phrase && !spoken && !/\b(?:lift|strength|goal)\b/i.test(String(message ?? ""))) return null;
+    if (!words.phrase && !inPlay) return null;
     const landed = landedGoals(applied, change);
     if (!words.phrase) {
-      if (landed.length) continue;
-      return {
-        so: false,
-        line:
-          change === "drop" ? "No lift goal has been dropped: yours still stand." : "No goal has been brought back.",
-      };
+      if (change === "drop") {
+        const read = bareDrop(unit, applied, message);
+        if (read && !read.so) return read;
+      } else if (!landed.length) return { so: false, line: "No goal has been brought back." };
+      continue;
     }
     const active = listActiveStrengthObjectives();
     const archived = listArchivedStrengthObjectives();

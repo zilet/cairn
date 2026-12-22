@@ -187,12 +187,20 @@ test("only their own clear words open the gate", () => {
     "no more row goal",
     "My row goal can go.",
     "keep the squat goal but drop the row",
-    "I want a squat goal of 300 instead of my row goal",
     "drop all my lifting goals",
     "my row goal isn't realistic, drop it",
-    "switch my goal from row to squat 300",
     "change my row goal to a squat goal of 300",
     "can we drop my row goal?",
+    "kill my row goal",
+    "please nix my row goal",
+    "abandon my row goal",
+    "end my row goal",
+    "I want to end my row goal",
+    "I'd like to end my row goal",
+    "take the row goal off",
+    "take my row goal off the list",
+    "row goal: drop it",
+    "just drop it, the row goal",
   ])
     assert.equal(gate(m), "drop", m);
   for (const m of [
@@ -200,6 +208,9 @@ test("only their own clear words open the gate", () => {
     "Restore my row goal.",
     "I want my row goal back",
     "can you put my row goal back?",
+    "un-drop my row goal",
+    "undrop my row goal",
+    "undo the drop of my row goal",
   ])
     assert.equal(gate(m), "restore", m);
   for (const m of [
@@ -230,6 +241,19 @@ test("only their own clear words open the gate", () => {
     "why did you drop my row goal?",
     "get my row goal back on track",
     "set my squat goal back to 300",
+    "I'm going to kill my row goal today",
+    "in the end my row goal is fine",
+    "by the end my row goal felt easy",
+    "take my row goal down to 180",
+    "take my row goal down a notch",
+    "take the row goal off hold",
+    "row goal: drop it to 180",
+    "my row goal: drop it to 180",
+    "the row goal: drop it by 10",
+    "end of my row goal",
+    "just drop it, the row goal, to 180",
+    "don't drop it, the row goal",
+    "is it time to end my row goal?",
     "yes",
     "",
   ])
@@ -393,6 +417,53 @@ test("a claim with nothing behind it goes, a true one stays word for word", () =
   assert.equal(ground(kept), kept);
   assert.match(ground("Your row goal is back."), /hasn't been brought back|still dropped/i);
   const mixed = ground("I've dropped your row goal, and I've moved your long run to Sunday.");
-  assert.match(mixed, /dropped your row goal/);
-  assert.doesNotMatch(mixed, /moved your long run/);
+  assert.doesNotMatch(mixed, /moved your long run/, "a true goal half never vouches for the other");
+});
+
+test("an ordinary coach sentence that mentions a goal is no claim about one", () => {
+  goal(BENCH);
+  const ground = (reply, message = "how is my week looking?") =>
+    groundReply({ reply, applied: [], ctx: { message, proposedReply: reply } }).reply;
+  for (const said of [
+    "I've dropped the bench volume for your shoulder goal.",
+    "I've dropped the bench volume for your bench goal.",
+    "I've removed bench for your bench goal.",
+    "I've cut nothing, but dropped two reps for your goal.",
+  ])
+    assert.doesNotMatch(ground(said), /active .*goal|nothing to drop|goal still stands|No lift goal/i, said);
+  // It is a claim about the plan, and the plan check still sees it.
+  const plan = "I've removed the bench volume for your shoulder goal.";
+  assert.notEqual(reconcileChatPlanReply(plan, "less bench volume in my plan", [], [], false), plan);
+  assert.match(ground("I've dropped your curl goal."), /no active curl goal/i);
+  assert.match(ground("I've dropped your dumbbell curl goal."), /no active dumbbell curl goal/i);
+  assert.match(ground("I've dropped your bench goal."), /goal still stands/i);
+});
+
+test("a bare 'Dropped.' goes when nothing, or only one of two, was dropped", () => {
+  const row = goal(ROW);
+  goal(SQUAT);
+  for (const said of ["Dropped.", "Okay, dropped.", "Both dropped.", "Done, it's gone."]) {
+    const closed = turn("ugh, my row goal is annoying", [drop()], said).reply;
+    assert.doesNotMatch(closed, /okay, dropped|^dropped\.|both dropped|it's gone/i, said);
+    assert.match(closed, /still stand/i, said);
+    const refused = turn("drop my curl goal", [drop("Barbell Curl")], said).reply;
+    assert.doesNotMatch(refused, /okay, dropped|^dropped\.|both dropped|it's gone/i, said);
+    assert.match(refused, /no active curl goal/i);
+    assert.equal((refused.match(/goal/g) ?? []).length, 1, refused);
+  }
+  for (const said of ["Both dropped.", "Dropped.", "Dropped both goals.", "Both goals are gone."]) {
+    const { reply } = turn("drop my row and curl goals", [drop()], said);
+    assert.match(reply, /^Only your Barbell Row goal was dropped\./, said);
+    repo.restoreStrengthObjective({ id: row.id });
+  }
+  assert.match(turn("drop my row and squat goals", [drop(ROW), drop(SQUAT)], "Both dropped.").reply, /^Both dropped\./);
+  // Someone else's "Dropped." is left alone.
+  const other = groundReply({ reply: "Dropped.", applied: [], ctx: { message: "drop it", proposedReply: "Dropped." } });
+  assert.doesNotMatch(other.reply, /goal/);
+});
+
+test("with no goals at all, no line says theirs still stand", () => {
+  const { reply } = turn("drop my goal", [], "I've dropped your goal.");
+  assert.doesNotMatch(reply, /stand|I've dropped/);
+  assert.match(reply, /no active lift goal/i);
 });
