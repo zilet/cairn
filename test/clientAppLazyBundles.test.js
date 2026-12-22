@@ -482,7 +482,7 @@ test("the idle warm-up executes every lazy bundle one at a time, once", async ()
     "welcome",
     "tidy-suggestions",
   ]);
-  assert.equal(env.scripts.length, 22, "one tag per bundle");
+  assert.equal(env.scripts.length, 23, "one tag per bundle");
 });
 
 test("the idle warm-up stands down on Save-Data", () => {
