@@ -34,7 +34,7 @@ import {
 import { applyWeeklyDose, cardWorkMinutes } from "./composition-dose.js";
 import { weeklyDoseSoftLine } from "./weekly-dose-ledger.js";
 import { nextLoadStep } from "./progression.js";
-import { easedOnTheirs, easeWithin, holdToLimit, loadLimitFor } from "./load-ceiling.js";
+import { easedOnTheirs, easeWithin, holdToLimit, loadLimitFor, storedEquipmentOf } from "./load-ceiling.js";
 import type { EasedLift } from "./lift-comparability.js";
 import { easedLoad } from "./load-grid.js";
 import type { LoadLimit } from "./load-limit-words.js";
@@ -1350,7 +1350,7 @@ export function normalizeComposedSession(
   // How heavy the weights here go (load-ceiling.ts), for whatever ends up on the card.
   const limitFor = (exercise: unknown): LoadLimit | null =>
     day.capability.limits
-      ? loadLimitFor(String(exercise ?? ""), day.capability, findExercise(String(exercise ?? ""))?.equipment ?? null)
+      ? loadLimitFor(String(exercise ?? ""), day.capability, storedEquipmentOf(String(exercise ?? "")))
       : null;
   const ownPlan = opts.planSnapshot === true || opts.planSourced === true;
   // Slots a stand-in serves, by the planned lift and by the stand-in itself: the decision's

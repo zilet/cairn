@@ -2528,8 +2528,19 @@ function repsPrescription(
   const relatedWeight = relatedIdea ? holdToLimit(limit, relatedIdea.weight) : null;
   const relatedStart = relatedIdea && relatedWeight != null ? { ...relatedIdea, weight: relatedWeight } : null;
 
-  const status = statusToActOn(state);
   const lastRir = last?.rir ?? null;
+  // The last card done in full at the load they are at, reps to spare, answers a downward
+  // trend: that is drawn over older work, often at higher reps, and never takes load off it.
+  const doneInFull =
+    state?.status === "regressing" &&
+    repHigh != null &&
+    baseWeight != null &&
+    last?.weight != null &&
+    Number(last.weight) > baseWeight * (1 - DELOAD_FRAC) &&
+    (lastRir == null || Number(lastRir) >= RIR_IN_RESERVE) &&
+    exposureCounts(last.session_id, name) &&
+    cardDoneInFull(latestWorkingSets(name, repLow), sets, repHigh);
+  const status = doneInFull ? "new" : statusToActOn(state);
   // PERIODIZATION. The active block's phase changes what a MAIN lift is asked for;
   // isolation/accessory work keeps plain double progression, and with no block
   // running `policy` is null and every line below behaves exactly as it always did.
@@ -3917,7 +3928,7 @@ function timedPrescription(
     action = "hold";
     nextSeconds = baseSeconds;
     why = say(voice.TIMED_CONSTRAINED_HOLD, "timed_constrained_hold");
-  } else if (status === "regressing") {
+  } else if (status === "regressing" && !solid) {
     action = "deload";
     nextSeconds = baseSeconds != null ? Math.max(10, Math.round(baseSeconds * (1 - DELOAD_FRAC))) : baseSeconds;
     why = say(voice.TIMED_REGRESSING_DELOAD, "timed_regressing_deload");
@@ -4105,6 +4116,11 @@ function secondsDeltaText(current: number | null, next: number | null): string {
 // the athlete's shorthand still names the catalog's row.
 function ex_name(name: string): string {
   return resolveExerciseName(name).exercise_id != null ? resolveExerciseName(name).canonical : name;
+}
+
+/** Every set the card asked for, each at the top of its range. */
+function cardDoneInFull(done: ReadonlyArray<{ reps: number | null }>, sets: number, repHigh: number): boolean {
+  return done.length >= sets && done.every((set) => set.reps != null && set.reps >= repHigh);
 }
 
 // A step back answers the stall or the slide that asked for it: the lift is read as it is,

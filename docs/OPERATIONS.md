@@ -723,6 +723,10 @@ then covered only by the heap cap and the timeout. A runner killed outright (eve
 nothing behind: each file's process notices and takes its own process group down. These are
 CPU-, memory- and IO-bound node processes — there is nothing for a GPU to do.
 
+`test/realSizeStatements.test.js` counts the SQL statements of the heavy reads on nine invented months
+(`test/_realSize.js`): a read that costs one per past day or per set passes every demo-sized check. `TOP=20` prints
+the repeats. The eased-day seasons run short in the suite; `SIM_WEEKS=26` runs the whole half year.
+
 The closing line sums the reporter's counts (`N tests: … pass`), so a harness change can show it
 ran every test it ran before; a file that exits 0 without the reporter's summary fails ("exited 0
 without the reporter's test summary": it quit before its tests finished). Two things keep a file's

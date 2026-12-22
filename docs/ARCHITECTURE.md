@@ -7323,6 +7323,8 @@ Lighter work we asked for is never decline, and an open question is never a brak
 (`src/repo/lift-comparability.ts`) is the one answer to "was this lift eased by us" (an eased card's
 `eased_lifts` stamp, an easy read, a recovery dose, or the lift's own step back when finished; a short one is
 the new level), and `src/repo/recovery-ask.ts` lapses an unanswered recovery ask after seven days, until fresh loaded weeks.
+Readers ask about every exposure of every lift, so that module reads the whole log's eased work once and keeps it; never
+add a statement per question, nor a past day's whole signal state (`test/realSizeStatements.test.js`).
 
 Three server-written changes, each routed through `applyProposalWithAutonomy` with its own premise
 (`SERVER_PREMISES` in `autonomy-service.ts`, or `registerServerPremise` for a module that itself

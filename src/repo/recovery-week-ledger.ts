@@ -103,6 +103,12 @@ export function activeRecoveryWeekLedger(date = localDateISO()): ActiveRecoveryW
   return ledger;
 }
 
+/** The days the last applied recovery week covers (`until` exclusive), whatever day it is. */
+export function recoveryWeekSpan(): { from: string; until: string } | null {
+  const ledger = recoveryWeekLedger();
+  return ledger && { from: ledger.applied_on, until: ledger.until };
+}
+
 // The active interval is deliberately exclusive at `until`, but periodization
 // still needs the applied ledger after that boundary so the completed reset is
 // not immediately forgotten. This is calendar math over the owned stamp and its

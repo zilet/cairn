@@ -226,7 +226,7 @@ function tripEquipment(date: string): EquipmentCapability | null {
 
 /** What they have ON `date`: a trip that says so, else the standing answer. */
 export function equipmentOn(date: string = localDateISO()): EquipmentCapability {
-  return tripEquipment(date) ?? standingEquipment(date);
+  return requestMemo(`equipmentOn|${date}`, () => tripEquipment(date) ?? standingEquipment(date), copyDeep);
 }
 
 // The athlete's available equipment, parsed from the persisted profile.equipment
