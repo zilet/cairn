@@ -101,6 +101,10 @@ export function rereadConferenceFloor(
   proposal: any,
   conflictInputsToday: () => ConferenceConflictInputs | null
 ): BrainDecision | null {
+  // Words the server composed or requoted are not the ones the floor was marked on: they can
+  // keep a floor, never lift one.
+  const truth = proposal?.parsed?.proposal_truth;
+  if (truth?.recomposed || truth?.premise?.rebased) return null;
   const revision = revisionFromProposalPayload(proposal?.parsed);
   const inputs = revision ? conflictInputsToday() : null;
   if (!inputs || !revision) return null;

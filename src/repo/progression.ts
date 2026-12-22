@@ -1459,6 +1459,31 @@ export function latestExposureMissed(name: string, repLow: number | null, onOrBe
   );
 }
 
+/** No set of the lift's latest exposure reached the slot's own rep floor, or its seconds. */
+export function latestExposureFellShort(
+  name: string,
+  what: "reps" | "seconds",
+  target: number | null,
+  onOrBefore: string
+): boolean {
+  const ids = progressionLineageIds(name);
+  if (!ids.length || target == null) return false;
+  const column = what === "reps" ? "reps" : "duration_sec";
+  const inIds = ids.map(() => "?").join(",");
+  const rows = db
+    .prepare(
+      `SELECT ls.session_id AS id, ls.${column} AS done, ls.rir AS rir FROM logged_sets ls
+        WHERE ls.exercise_id IN (${inIds}) AND ls.${column} IS NOT NULL AND ls.session_id = (
+          SELECT s.id FROM logged_sets l JOIN sessions s ON s.id = l.session_id
+           WHERE l.exercise_id IN (${inIds}) AND l.${column} IS NOT NULL AND s.date <= ?
+           ORDER BY s.date DESC, s.id DESC LIMIT 1)`
+    )
+    .all(...ids, ...ids, onOrBefore) as Array<{ id: number; done: number; rir: number | null }>;
+  if (!rows.length || heavierAttemptContext(name, rows[0].id).garminOwned) return false;
+  // A set stopped with plenty left was not a miss.
+  return rows.every((row) => Number(row.done) < target && !(row.rir != null && row.rir >= RIR_IN_RESERVE));
+}
+
 // Pure. One exposure, read against the card: no failed attempt above `load` (a heavier
 // set under the rep floor), worked AT `load` (the session's working load — working-load.ts
 // — for loaded work; no harder set reaching the floor for assisted work), the card's full

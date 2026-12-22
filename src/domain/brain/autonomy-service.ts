@@ -184,6 +184,7 @@ import {
   refreshPremiseFacts,
   stampProposalTruth,
 } from "../../repo/proposal-premise.js";
+import { boundSetRaises } from "../../repo/agent-set-bound.js";
 import { type AskedChange, askedChanges, replacesWhole, sameAsk, sameSlot } from "../../repo/proposal-overlap.js";
 import {
   askAge,
@@ -468,6 +469,7 @@ function holdProposalForReview(
     coordination_key?: string | null;
     coordinated_update?: boolean;
     freshness?: ProposalFreshness | null;
+    asked_by_person?: boolean;
   }
 ): any {
   const reasons = input.reasons.map((reason) => clipProse(reason, 300)).filter(Boolean);
@@ -507,6 +509,9 @@ function holdProposalForReview(
       policy_inputs: input.policy_inputs ?? {},
       clinical,
       clinical_provenance: input.clinical_provenance ?? null,
+      // Theirs to answer, however long it waits. Its own key on purpose: `explicit_user_request`
+      // also lets a sweep land the change, and a held one still needs their yes.
+      ...(input.asked_by_person ? { asked_by_person: true } : {}),
       coordination_key: input.coordination_key ?? null,
       coordinated_update: input.coordinated_update === true,
       evidence_keys: [`plan_proposal:${proposal.id}`, `current_plan:${shape.domain}`],
@@ -1544,25 +1549,35 @@ function holdTodayScopedProposal(proposal: any, shape: ProposalShape, wouldHaveL
 // The one read every gate uses. What it may do to the stored draft on the way, all in place:
 // drop the changes of a bundle whose own slot moved, was already reached or was just missed,
 // and keep the rest; carry a change that asks for no load across one ordinary load step; note
-// a fact that eased. Every open decision that quotes the draft follows in words.
-function readDraftOnPremise(proposal: any, asOf: string): { proposal: any; freshness: ProposalFreshness } {
+// a fact that eased. Every open decision that quotes the draft follows in words. `floor` is what
+// a caller knows of a draft that has no decision to say it yet (its first routing).
+function readDraftOnPremise(
+  proposal: any,
+  asOf: string,
+  opts: { floor?: boolean } = {}
+): { proposal: any; freshness: ProposalFreshness } {
   const freshness = verifyProposalEvidenceFreshness(proposal.parsed, asOf);
   const read = freshness.premise;
   const id = Number(proposal.id);
   if (!read) return { proposal, freshness };
   if (read.status === "changed" && read.keep && foldableDraft(proposal)) {
     const asks = askedChanges(proposal.parsed);
-    // An ask on a floor keeps its own words until someone answers it.
-    if (!asks || openDecisionsForProposal(id).some((decision) => holdOnFloor(decision, proposal)))
-      return { proposal, freshness };
-    rewriteAsk(
-      proposal,
-      read.keep.map((index) => asks[index])
-    );
-    return readDraftOnPremise(getProposal(id), asOf);
+    if (!asks || !rewriteAsk(proposal, read.keep.map((index) => asks[index]), opts)) return { proposal, freshness };
+    return readDraftOnPremise(getProposal(id), asOf, opts);
+  }
+  // A set the team would add is held to the same bounds as one the server would.
+  if ((read.status === "current" || read.status === "rebase") && foldableDraft(proposal) && !askedForByThem(proposal)) {
+    const bounded = boundSetRaises(askedChanges(proposal.parsed) ?? [], asOf);
+    if (bounded && !bounded.length && !onAnyFloor(proposal, opts.floor))
+      return {
+        proposal,
+        freshness: { ...freshness, status: "changed", premise: { ...read, status: "changed", change: "set_bound" } },
+      };
+    if (bounded?.length && rewriteAsk(proposal, bounded, opts)) return readDraftOnPremise(getProposal(id), asOf, opts);
   }
   if (read.facts) refreshPremiseFacts(id, proposalPremise(proposal.parsed)!, read.facts);
-  if (read.status === "rebase")
+  const rebased = read.status === "rebase" && !onAnyFloor(proposal, opts.floor);
+  if (rebased)
     withSqliteSavepoint(`rebase_draft_${id}`, () => {
       const requote = rebaseProposalPremise(id, read);
       if (!requote) return;
@@ -1573,14 +1588,38 @@ function readDraftOnPremise(proposal: any, asOf: string): { proposal: any; fresh
           context: { ...((decision.context ?? {}) as Record<string, any>), rebased: true },
         });
     });
-  return { proposal: read.facts || read.status === "rebase" ? (getProposal(id) ?? proposal) : proposal, freshness };
+  return { proposal: read.facts || rebased ? (getProposal(id) ?? proposal) : proposal, freshness };
 }
+
+// An ask on a floor keeps its own words until someone answers it: the floor is read back from
+// them (clinicianFloorHolds), so a composed or requoted sentence could lose it. Asked inside
+// every writer of a stored draft's words, never left to a caller.
+function onAnyFloor(proposal: any, floor = false): boolean {
+  return (
+    floor ||
+    serverClinicalProvenance(proposal?.parsed?.clinical_provenance) !== null ||
+    openDecisionsForProposal(Number(proposal.id)).some((decision) => holdOnFloor(decision, proposal))
+  );
+}
+
+/** The person asked for this themselves, held or not: it is never folded, bounded or quieted. */
+function theirOwnAsk(decision: ParkedDecision): boolean {
+  return decisionWasTheAthletesRequest(decision) || (decision.context as any)?.asked_by_person === true;
+}
+
+const askedForByThem = (proposal: any): boolean => openDecisionsForProposal(Number(proposal.id)).some(theirOwnAsk);
 
 /**
  * Change what a stored draft asks, and what every open decision about it says. A prediction
  * about a lift the draft no longer touches goes with it: it would judge work nobody did.
+ * False, and nothing written, for a draft on a floor.
  */
-function rewriteAsk(proposal: any, asks: readonly AskedChange[], opts: Parameters<typeof rewriteBundle>[2] = {}): void {
+function rewriteAsk(
+  proposal: any,
+  asks: readonly AskedChange[],
+  opts: Parameters<typeof rewriteBundle>[2] & { floor?: boolean } = {}
+): boolean {
+  if (onAnyFloor(proposal, opts.floor)) return false;
   const id = Number(proposal.id);
   const before = askedChanges(proposal.parsed) ?? [];
   const lifts = (list: readonly AskedChange[]) =>
@@ -1619,6 +1658,7 @@ function rewriteAsk(proposal: any, asks: readonly AskedChange[], opts: Parameter
           db.prepare(`UPDATE brain_expectations SET status = 'canceled' WHERE id = ?`).run(Number(expectation.id));
     }
   });
+  return true;
 }
 
 function openDecisionsForProposal(proposalId: number): ParkedDecision[] {
@@ -1707,7 +1747,7 @@ function settleAgainstStandingAsks(proposal: any, tier: AutonomyTier, input: { f
       seen.add(Number(listed.id));
       if (!foldableDraft(listed)) continue;
       const decision = openDecisionsForProposal(Number(listed.id))[0];
-      if (!decision || decisionWasTheAthletesRequest(decision)) continue;
+      if (!decision || theirOwnAsk(decision)) continue;
       const { proposal: standing, freshness } = readDraftOnPremise(listed, today);
       const change = freshness.premise?.change ?? null;
       const held = holdOnFloor(decision, standing);
@@ -1715,7 +1755,13 @@ function settleAgainstStandingAsks(proposal: any, tier: AutonomyTier, input: { f
       // One on a floor waits for a person whatever moved since, so a newer floored ask still
       // answers it; a stale one takes no copy in.
       if (!current && !(held && input.floor) && !(change === "person_edit" && decision.status === "review")) continue;
-      if (draftAgeDays(standing) > waitingAgeCeilingDays(proposalShape(standing), standing)) continue;
+      // The age ceiling is for what would land by itself. An open question has none: while it is in
+      // front of them, a second copy beside it is the same question twice.
+      if (
+        decision.status !== "review" &&
+        draftAgeDays(standing) > waitingAgeCeilingDays(proposalShape(standing), standing)
+      )
+        continue;
       const theirs = askedChanges(standing.parsed);
       if (!theirs) continue;
       const louder = TIER_LOUDNESS[tier] > (TIER_LOUDNESS[String(decision.autonomy_tier)] ?? 0);
@@ -1808,7 +1854,7 @@ function settleAgainstStandingAsks(proposal: any, tier: AutonomyTier, input: { f
     }
     for (const standing of standsInFor)
       retireDraftWithDeadPremise(getProposal(Number(standing.id)), replacedByNewer(id));
-    if (mine.length !== written.length) rewriteAsk(proposal, mine);
+    if (mine.length !== written.length) rewriteAsk(proposal, mine, { floor: input.floor });
     // Asked before and left unanswered until it aged out: the count goes on, so an idea cannot
     // start a fresh life as a new row every week.
     const left = mine.map((ask) => endedAskLike(ask, ended, today)).filter((entry) => entry?.ended === "unanswered");
@@ -1828,7 +1874,9 @@ function settleAgainstStandingAsks(proposal: any, tier: AutonomyTier, input: { f
 function settleQuietAsk(proposal: any, today: string): void {
   if (askIsQuiet(proposal?.parsed) || !askHasGoneUnanswered(proposal, today)) return;
   const decision = liveReviewHoldsForProposal(Number(proposal.id))[0];
-  if (!decision || holdOnFloor(decision, proposal) || decisionWasTheAthletesRequest(decision)) return;
+  if (!decision || holdOnFloor(decision, proposal) || theirOwnAsk(decision)) return;
+  // Only what the team raised unasked can be a nag.
+  if (!isConferenceDraft(proposal) && !automaticOrphanIntent(proposal)) return;
   stampProposalTruth(Number(proposal.id), { quiet_since: today });
   patchBrainDecision(Number(decision.id), {
     context: {
@@ -1887,7 +1935,7 @@ function recheckStandingAsks(): number {
   for (const listed of listReviewHeldProposals(50) as any[]) {
     try {
       const decision = liveReviewHoldsForProposal(Number(listed.id))[0];
-      if (!proposalPremise(listed.parsed) || !decision || decisionWasTheAthletesRequest(decision)) continue;
+      if (!proposalPremise(listed.parsed) || !decision || theirOwnAsk(decision)) continue;
       if (serverPremise(listed, today) != null) continue;
       if (holdOnFloor(decision, listed)) continue;
       const { proposal, freshness } = readDraftOnPremise(listed, today);
@@ -1963,11 +2011,18 @@ export function applyProposalWithAutonomy(
     serverClinicalProvenance(input.clinical_provenance) ??
     serverClinicalProvenance(proposal.parsed?.clinical_provenance);
   const clinical = input.clinical === true || clinicalProvenance !== null;
+  // A restructure the athlete asked for in their own words (the chat hand-off, or the
+  // same instruction typed into the evolve field). Their ask is an explicit request
+  // whichever caller routed it — the producer that drafted it (evolveProgram) passes no
+  // input here, so the provenance is read off the proposal itself.
+  const athleteAsked = shape.kind === "training_structure" && isAthleteRequestedRestructure(proposal);
+  const explicitRequest = !!input.explicit_user_request || athleteAsked;
+  const floor = clinical || !!input.clamp_refused || !!input.user_locked;
   let proposalFreshness: ProposalFreshness | null = null;
   if (proposalNeedsEvidenceFreshness(shape)) {
     // A number the person named is theirs: only the team's own draft follows the plan's step.
     if (input.explicit_user_request) proposalFreshness = verifyProposalEvidenceFreshness(proposal.parsed, localDateISO());
-    else ({ proposal, freshness: proposalFreshness } = readDraftOnPremise(proposal, localDateISO()));
+    else ({ proposal, freshness: proposalFreshness } = readDraftOnPremise(proposal, localDateISO(), { floor }));
   }
   // A coverage change or a trip version is held to its own premise (serverPremise above).
   // Anything but `fits` — the gap closed, a held week, a trip day gone, or a read failed —
@@ -2042,6 +2097,7 @@ export function applyProposalWithAutonomy(
     }
     const changed = proposalFreshness.changed_components.join(" and ");
     return holdProposalForReview(proposal, shape, {
+      asked_by_person: explicitRequest,
       code: "stale_snapshot",
       reasons: [
         proposalFreshness.status === "changed"
@@ -2079,6 +2135,7 @@ export function applyProposalWithAutonomy(
       if (regenerated.regenerated) return regenerated.result;
     }
     return holdProposalForReview(proposal, shape, {
+      asked_by_person: explicitRequest,
       code: "stale_snapshot",
       reasons: [
         `proposal snapshot is older than ${freshnessDays} days; refresh it against the current plan first`,
@@ -2107,12 +2164,6 @@ export function applyProposalWithAutonomy(
   }
   const domainDemoted = domainIsDemoted(shape.domain);
   const leadMode = getSettings().lead_mode;
-  // A restructure the athlete asked for in their own words (the chat hand-off, or the
-  // same instruction typed into the evolve field). Their ask is an explicit request
-  // whichever caller routed it — the producer that drafted it (evolveProgram) passes no
-  // input here, so the provenance is read off the proposal itself.
-  const athleteAsked = shape.kind === "training_structure" && isAthleteRequestedRestructure(proposal);
-  const explicitRequest = !!input.explicit_user_request || athleteAsked;
   const requestedTier = coverageRequestedTier(proposal, input.requested_tier);
   const policy = decideAutonomyTier({
     kind: shape.kind,
@@ -2132,9 +2183,7 @@ export function applyProposalWithAutonomy(
     clinical,
   });
   if (!explicitRequest) {
-    const settled = settleAgainstStandingAsks(proposal, policy.tier, {
-      floor: clinical || !!input.clamp_refused || !!input.user_locked,
-    });
+    const settled = settleAgainstStandingAsks(proposal, policy.tier, { floor });
     if (settled.done) return settled.done;
     proposal = settled.proposal;
   }
@@ -2156,6 +2205,7 @@ export function applyProposalWithAutonomy(
     // under their weekly floor, instead of the generic refused-floor line.
     const volumeReason = code === "safety_floor" ? volumeFloorHoldReason(proposal) : null;
     return holdProposalForReview(proposal, shape, {
+      asked_by_person: explicitRequest,
       code,
       reasons: volumeReason
         ? [volumeReason]

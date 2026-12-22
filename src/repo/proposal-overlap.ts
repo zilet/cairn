@@ -3,6 +3,7 @@
 // A team that keeps reading the same person keeps having the same good idea, bundled with
 // different neighbours and with another dose. So drafts are compared change by change, per
 // lift, never draft against draft.
+import { getPlan } from "./plan.js";
 import { getSettings } from "./settings.js";
 import { loadWords } from "./display-words.js";
 import { liftKey } from "./person-plan-edits.js";
@@ -42,9 +43,19 @@ function levers({ before, asks }: PremiseItem): Map<Lever, number> {
   return out;
 }
 
-/** The same lift, the same kind of change, the same direction, whatever the dose or the day. */
+/** Does the plan hold this lift on more than one day? Then which day is part of what is asked. */
+function onSeveralDays(exercise: string): boolean {
+  const key = liftKey(exercise);
+  return (
+    (getPlan() as any[]).filter((day) => (day.items ?? []).some((item: any) => liftKey(item?.exercise) === key))
+      .length > 1
+  );
+}
+
+/** The same lift, the same kind of change, the same direction, whatever the dose. */
 export function sameAsk(a: AskedChange, b: AskedChange): boolean {
   if (a.item.op !== b.item.op || liftKey(a.item.exercise) !== liftKey(b.item.exercise)) return false;
+  if (a.item.day_number !== b.item.day_number && onSeveralDays(a.item.exercise)) return false;
   if (!a.item.before !== !b.item.before) return false;
   if (a.item.op !== "set" || !a.item.before) return true;
   const left = levers(a.item);
@@ -94,21 +105,31 @@ const joined = (parts: string[]): string =>
 
 /** One change as a plain clause, from the numbers and nothing else. */
 export function askWords({ item, change }: AskedChange): string {
-  if (item.op === "swap") return `swap ${item.exercise} for ${item.to || "another lift"}`;
-  if (item.op === "remove") return `take ${item.exercise} out`;
-  if (!item.before) return `add ${item.exercise}`;
+  const lift = `${item.exercise}${onSeveralDays(item.exercise) ? ` on day ${item.day_number}` : ""}`;
+  if (item.op === "swap") return `swap ${lift} for ${item.to || "another lift"}`;
+  if (item.op === "remove") return `take ${lift} out`;
+  if (!item.before) return `add ${item.exercise} on day ${item.day_number}`;
   const { asks, before } = item;
   const parts: string[] = [];
-  if (asks.target_weight !== undefined) parts.push(loadWords(asks.target_weight, getSettings().weight_units));
-  if (asks.rep_low != null || asks.rep_high != null) {
-    const low = asks.rep_low ?? before.rep_low;
-    const high = asks.rep_high ?? before.rep_high;
-    parts.push(low != null && high != null && low !== high ? `${low} to ${high} reps` : `${high ?? low} reps`);
-  }
-  if (asks.sets != null) parts.push(asks.sets === 1 ? "1 set" : `${asks.sets} sets`);
-  if (asks.target_seconds != null) parts.push(`${asks.target_seconds} seconds`);
-  if (!parts.length) return `keep ${item.exercise} where it is${change?.note ? ", with a note" : ""}`;
-  return `move ${item.exercise} to ${joined(parts)}`;
+  const moved = (from: string | number | null, to: string) =>
+    parts.push(from == null ? `to ${to}` : `from ${from} to ${to}`);
+  const range = (low: number | null, high: number | null) =>
+    low != null && high != null && low !== high ? `${low}-${high}` : (high ?? low);
+  const units = getSettings().weight_units;
+  if (asks.target_weight !== undefined)
+    moved(
+      before.target_weight == null ? null : loadWords(before.target_weight, units),
+      loadWords(asks.target_weight, units)
+    );
+  if (asks.rep_low != null || asks.rep_high != null)
+    moved(
+      range(before.rep_low, before.rep_high),
+      `${range(asks.rep_low ?? before.rep_low, asks.rep_high ?? before.rep_high)} reps`
+    );
+  if (asks.sets != null) moved(before.sets, asks.sets === 1 ? "1 set" : `${asks.sets} sets`);
+  if (asks.target_seconds != null) moved(before.target_seconds, `${asks.target_seconds} seconds`);
+  if (!parts.length) return `keep ${lift} where it is${change?.note ? ", with a note" : ""}`;
+  return `move ${lift} ${joined(parts)}`;
 }
 
 const sentence = (text: string): string => {

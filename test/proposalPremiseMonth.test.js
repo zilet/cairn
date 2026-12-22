@@ -8,6 +8,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { premiseMonth } from "./_premiseMonth.js";
 
+// Three sets a lift is this person's habit, so no idea of the team's may add a fourth: the one
+// draft that asked for nothing else ends there (agent-set-bound.ts).
+const SET_BOUND = 1;
 const ALIVE_BEFORE = { lead: 12, announce_first: 1, review_everything: 2 };
 
 for (const mode of Object.keys(ALIVE_BEFORE))
@@ -16,6 +19,7 @@ for (const mode of Object.keys(ALIVE_BEFORE))
     if (process.env.SHOW) console.log("SIM", JSON.stringify(month));
     assert.deepEqual(month.lost, {}, JSON.stringify(month));
     if (mode === "review_everything") assert.equal(month.reached, 0, "nothing lands without a yes");
+    assert.ok(month.sets.every((sets) => sets === 3), JSON.stringify(month));
     const alive = month.reached + month.standing;
-    assert.ok(mode === "lead" ? alive === ALIVE_BEFORE.lead : alive > ALIVE_BEFORE[mode] * 2, JSON.stringify(month));
+    assert.ok(mode === "lead" ? alive === ALIVE_BEFORE.lead - SET_BOUND : alive > ALIVE_BEFORE[mode] * 2, JSON.stringify(month));
   });

@@ -8,6 +8,7 @@ export const PREMISE_OUTCOME: Record<PremiseChange, string> = {
   item: "superseded_week_changed",
   fulfilled: "superseded_fulfilled",
   missed: "superseded_missed_session",
+  set_bound: "superseded_set_bound",
   fact: "superseded_week_changed",
   person_edit: "superseded_person_edit",
   pain: "superseded_new_pain",
@@ -30,6 +31,11 @@ export const PREMISE_SET_ASIDE: Record<string, readonly string[]> = {
     "your last session there came in under the plan.",
     "the last time you trained it, the reps were not there yet.",
     "the last session said to stay where you are for now.",
+  ],
+  superseded_set_bound: [
+    "more sets would go past what you usually do.",
+    "your usual number of sets is enough for now.",
+    "it asked for more sets than your training has built up to.",
   ],
   superseded_person_edit: [
     "you changed your plan yourself since.",

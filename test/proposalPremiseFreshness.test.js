@@ -363,6 +363,7 @@ for (const [what, change] of [
 ])
   test(`a missed session on the lift stops ${what}`, () => {
     begin();
+    for (const back of [20, 13]) benchSets([8, 8, 8, 8], addDaysISO(MONTH_START, -back));
     const p = benchDraft(change);
     const routed = announce(p);
     benchSets([4, 3, 2], MONTH_START);
@@ -569,8 +570,8 @@ test("overlapping bundles settle lift by lift, and each still reads as a sentenc
   assert.deepEqual(lifts(first), [BENCH, ROW]);
   assert.deepEqual(lifts(second), ["Lat Pulldown"]);
   const [b, a] = waiting().sort((x, y) => y.id - x.id);
-  assert.equal(b.summary, "Move Lat Pulldown to 8 to 12 reps.");
-  assert.equal(a.summary, "Move Bench Press to 8 to 12 reps; move Barbell Row to 8 to 14 reps.");
+  assert.equal(b.summary, "Move Lat Pulldown from 6-10 to 8-12 reps.");
+  assert.equal(a.summary, "Move Bench Press from 6-10 to 8-12 reps; move Barbell Row from 6-10 to 8-14 reps.");
   for (const d of [a, b]) assert.equal(violatesReadingGrammar(`${d.summary} ${d.rationale}`), null);
 });
 
@@ -591,7 +592,7 @@ test("a newer review takes only the change it disagrees with", () => {
     waiting()
       .map((d) => d.summary)
       .sort(),
-    ["Bench eases", "Move Barbell Row to 120 lb."]
+    ["Bench eases", "Move Barbell Row from 115 lb to 120 lb."]
   );
 });
 
@@ -606,7 +607,7 @@ test("one dead change leaves the bundle; the rest stands", () => {
   assert.deepEqual(land(routed).applied, [routed.decision.id]);
   assert.equal(slot(BENCH).target_weight, 160);
   assert.equal(slot("Lat Pulldown").rep_high, 12);
-  assert.equal(repo.getBrainDecision(routed.decision.id).summary, "Move Lat Pulldown to 8 to 12 reps.");
+  assert.equal(repo.getBrainDecision(routed.decision.id).summary, "Move Lat Pulldown from 6-10 to 8-12 reps.");
 });
 
 test("the team may name an ask its draft stands in for; the server refuses a floor", () => {
@@ -688,7 +689,7 @@ test("a no holds for three weeks at any dose, then the idea may come back", () =
   assert.equal(repo.getProposal(soon.p.id).status, "superseded");
   assert.equal(waiting().length, 0);
   assert.deepEqual(repo.getCoachContext().standing_asks.declined, [
-    { on: MONTH_START, ask: "move Barbell Row to 8 to 12 reps" },
+    { on: MONTH_START, ask: "move Barbell Row from 6-10 to 8-12 reps" },
   ]);
   assert.equal(again(22).routed.declined_before, undefined);
   assert.equal(waiting().length, 1);
@@ -742,7 +743,7 @@ test("the prompts are shown what stands, briefly, and nothing when there is noth
   assert.match(prompt, /STANDING ASKS/);
   const { waiting: list } = repo.getCoachContext().standing_asks;
   assert.deepEqual(list, [
-    { id: p.id, since: MONTH_START, asks: ["move Barbell Row to 8 to 12 reps"], answer: "waiting" },
+    { id: p.id, since: MONTH_START, asks: ["move Barbell Row from 6-10 to 8-12 reps"], answer: "waiting" },
   ]);
   assert.ok(prompt.includes(`"standing_asks":${JSON.stringify({ waiting: list })}`));
 });

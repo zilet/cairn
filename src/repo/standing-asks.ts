@@ -17,6 +17,8 @@ import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
 export const DECLINE_HOLDS_DAYS = 21;
 export const QUIET_AFTER_REPEATS = 3;
 export const QUIET_AFTER_DAYS = 21;
+/** The team repeating itself within one week is not the person ignoring it. */
+export const QUIET_NOT_BEFORE_DAYS = 7;
 
 const union = <T>(a: readonly T[], b: readonly T[]): T[] => [...new Set([...a, ...b])];
 
@@ -85,7 +87,8 @@ export function askAge(proposal: any): AskAge {
 /** Left alone long enough that asking louder is only nagging. */
 export function askHasGoneUnanswered(proposal: any, today = localDateISO()): boolean {
   const { since, repeats } = askAge(proposal);
-  return repeats >= QUIET_AFTER_REPEATS || (daysBetweenISO(today, since) ?? 0) >= QUIET_AFTER_DAYS;
+  const days = daysBetweenISO(today, since) ?? 0;
+  return days >= (repeats >= QUIET_AFTER_REPEATS ? QUIET_NOT_BEFORE_DAYS : QUIET_AFTER_DAYS);
 }
 
 /** Stamped once by the autonomy layer, which knows the floors that never go quiet. */

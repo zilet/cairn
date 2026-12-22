@@ -128,7 +128,7 @@ const lever = (key) => (/Set$/.test(key) ? "sets" : /Long/.test(key) ? "reps" : 
 const sameLever = (a, b) => lever(a) === lever(b);
 
 // Endings that name something that really happened to the lift, the person or the plan.
-const NAMED = /^superseded_(new_pain|illness|person_edit|week_changed|fulfilled|missed_session)$/;
+const NAMED = /^superseded_(new_pain|illness|person_edit|week_changed|fulfilled|missed_session|set_bound)$/;
 
 export function premiseMonth({ mode, days = 28 }) {
   startClock();
@@ -248,6 +248,7 @@ export function premiseMonth({ mode, days = 28 }) {
       count(out.retired, "newer_review_disagreed");
     else count(out.lost, end?.outcome ?? "replaced_without_a_word");
   }
+  out.sets = repo.getPlan().flatMap((d) => d.items.map((i) => i.sets));
   if (process.env.SHOW)
     console.log(
       repo

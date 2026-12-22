@@ -5980,8 +5980,10 @@ read later holds the draft, never "unchanged". `readProposalPremise()` answers a
   becomes the slot's own.
 - `changed`, with a reason: `fulfilled` (the slot reached or passed what was asked; no feed line),
   `item` (it moved otherwise, which includes any move short of a load the change named: a named load is
-  **never** carried along, or two drafts would stack), `missed` (a change that adds load or sets, and the
-  lift's latest exposure failed it: `latestExposureMissed`, the load gate's own `failedHeavierAttempt`),
+  **never** carried along, or two drafts would stack), `missed` (a change that adds work, and the lift's
+  latest exposure fell short: `latestExposureMissed`, the load gate's own `failedHeavierAttempt`, for load
+  and sets; `latestExposureFellShort`, no set at the present rep floor or seconds, for a higher floor or
+  longer holds; more reps at a lighter load is a trade, not more work), `set_bound` (below),
   `fact` (toward restraint), `pain`, `illness`, or `person_edit` (that lift, that day, or the structure; a
   rebuilt week is stopped by any edit).
 
@@ -5992,25 +5994,35 @@ receipt and one line in the changes feed (`PREMISE_SET_ASIDE`, `src/domain/brain
 every lead mode. A person's own edit stops an unattended landing but leaves an ask waiting on them where
 it is. A clinical, locked or floored ask, and an athlete's own request, are never retired this way.
 
+**Sets a team draft adds** pass the bounds the server's own catch-up asks (`boundSetRaises`,
+`src/repo/agent-set-bound.ts`: `VOLUME_BOUNDS` and no added set in an affirmed cut; no logged habit, no
+raise), at every gate that reads the premise. A raise past them is lowered or left out, and a draft that
+asked for nothing else ends as `set_bound`. A lift the draft adds, a rebuilt week and the person's own
+request are not held to it.
+
 A recovery week, a nutrition target and any row stored before this carry no premise: the recovery week
 keeps its own read, the others keep the fingerprint gate below.
 
 **One ask per lift.** `settleAgainstStandingAsks` (`src/domain/brain/autonomy-service.ts`) settles a new
 automatic bundle change by change against the open ones, before it is routed. The same lift, kind and
-direction at any dose or day (`sameAsk`, `src/repo/proposal-overlap.ts`) goes into the standing row, which
-keeps its place and decision and takes the newer numbers. The same slot with another lever or the other
+direction at any dose (`sameAsk`, `src/repo/proposal-overlap.ts`; the same day too, when the plan holds the
+lift on several) goes into the standing row, however long it has waited on the person, which keeps its
+place and decision and takes the newer numbers. The same slot with another lever or the other
 direction means the older draft loses that change and keeps the rest. A change is never folded into a
 quieter tier: there the new draft keeps it. **An ask on a floor is never rewritten**, because the
 clinician floor is read back from its words (`clinicianFloorHolds`): it absorbs only a full copy of
-itself, and gives way whole to a newer ask that is on a floor too. A bundle left empty retires (`folded_into`).
+itself, and gives way whole to a newer ask that is on a floor too. The guard (`onAnyFloor`) sits inside
+the trimming and rebasing writers, and a first routing hands them the floor it was called with;
+`rereadConferenceFloor` never lifts a floor from words the server composed. A bundle left empty retires (`folded_into`).
 Whole weeks and drafts without a premise still replace each other whole (`replacesWhole`).
 
 **No standing nag** (`src/repo/standing-asks.ts`). A change the person declined (set aside, held, undone)
 is not drafted again for `DECLINE_HOLDS_DAYS`, unless what it rested on really changed
-(`premiseMateriallyChanged`; one engine step is no news). After `QUIET_AFTER_REPEATS` repeats or
-`QUIET_AFTER_DAYS` days unanswered, an ask is stamped `quiet_since`: it leaves Today, stays answerable
+(`premiseMateriallyChanged`; one engine step is no news). After `QUIET_AFTER_REPEATS` repeats (never
+before `QUIET_NOT_BEFORE_DAYS` days) or `QUIET_AFTER_DAYS` days unanswered, an ask is stamped `quiet_since`: it leaves Today, stays answerable
 under Ask > Changes, and does not age out while its reasons hold. A redraft of an ask that aged out
-carries its count on. Clinical and safety asks are exempt from both. The evolution prompt and the
+carries its count on. Clinical and safety asks are exempt from both, and what the person asked for
+themselves (`asked_by_person` on a hold) never goes quiet. Today's one card asks the oldest first. The evolution prompt and the
 conference's conductor are shown the open and declined asks (`standing_asks`; the conductor through the
 site `case_conference_asks`) and may return `replaces: [<id>]`; the server still refuses a floor, a louder
 tier or a request of the person's. The older per-lane refusals (recovery week, coverage, volume step,

@@ -22,6 +22,7 @@ import { getStandingEnduranceSchedule, getStrengthSchedule } from "./profile.js"
 import { getProgramState } from "./program-state.js";
 import {
   cutPressureRefusesSetIncrease,
+  latestExposureFellShort,
   latestExposureMissed,
   nextAssistStep,
   nextLoadStep,
@@ -72,7 +73,7 @@ export interface ProposalPremise {
   rebased?: boolean;
 }
 
-export type PremiseChange = "pain" | "illness" | "person_edit" | "item" | "fulfilled" | "missed" | "fact";
+export type PremiseChange = "pain" | "illness" | "person_edit" | "item" | "fulfilled" | "missed" | "set_bound" | "fact";
 
 export interface PremiseRead {
   status: "current" | "rebase" | "changed" | "unverified";
@@ -178,14 +179,35 @@ function readFact(name: PremiseFactName, date: string): string {
   }
 }
 
-// More load (less assistance is more), or more sets, or a lift the day did not have.
-export function raisesWork(item: PremiseItem): boolean {
-  if (item.op !== "set") return false;
-  if (!item.before) return true;
-  const { target_weight, sets } = item.asks;
+type Raise = "add" | "load" | "sets" | "seconds" | "reps";
+
+// More load (less assistance is more), sets or seconds, a higher rep floor, or a lift the day
+// did not have. More reps at a lighter load is a trade: it is how a miss is answered.
+function raises(item: PremiseItem): Raise[] {
+  if (item.op !== "set") return [];
+  const { before, asks } = item;
+  if (!before) return ["add"];
+  const load = asks.target_weight === undefined ? 0 : (asks.target_weight ?? 0) - (before.target_weight ?? 0);
+  const up = (field: ValueField) => asks[field] != null && asks[field]! > (before[field] ?? 0);
+  const out: Raise[] = [];
+  if (load > 0) out.push("load");
+  if (up("sets")) out.push("sets");
+  if (up("target_seconds")) out.push("seconds");
+  if (up("rep_low") && load >= 0) out.push("reps");
+  return out;
+}
+
+export const raisesWork = (item: PremiseItem): boolean => raises(item).length > 0;
+
+// Did the last session of the lift fall short of what the draft would build on?
+function builtOnMiss(item: PremiseItem, date: string): boolean {
+  const how = raises(item);
+  const { exercise, before } = item;
   return (
-    (target_weight !== undefined && (target_weight ?? 0) > (item.before.target_weight ?? 0)) ||
-    (sets != null && sets > (item.before.sets ?? 0))
+    ((how.includes("load") || how.includes("sets")) && latestExposureMissed(exercise, before!.rep_low, date)) ||
+    (how.includes("reps") && latestExposureFellShort(exercise, "reps", before!.rep_low, date)) ||
+    ((how.includes("seconds") || how.includes("sets") || how.includes("load")) &&
+      latestExposureFellShort(exercise, "seconds", before!.target_seconds, date))
   );
 }
 
@@ -449,7 +471,7 @@ function readItem(
     if (!oneStepUp(item.before, now)) return read("moved");
     if (item.asks.target_weight !== undefined) return read("moved", true);
   }
-  if (raisesWork(item) && latestExposureMissed(item.exercise, item.before.rep_low, date)) return read("missed", !same);
+  if (builtOnMiss(item, date)) return read("missed", !same);
   return same ? read("same") : read("step", true);
 }
 

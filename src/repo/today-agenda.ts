@@ -72,7 +72,7 @@ import {
   listProposals,
   listReviewHeldProposals,
 } from "./proposals.js";
-import { askIsQuiet } from "./standing-asks.js";
+import { askAge, askIsQuiet } from "./standing-asks.js";
 import { isProtectiveFuelAsk } from "./protective-fuel-draft.js";
 // The two NEW Era-2 candidate producers, built by sibling agents. They land at
 // integration time; import them now (do not stub). Each returns a fully-formed
@@ -570,14 +570,17 @@ function clinicianHeld(proposal: any): boolean {
 function planDraftCandidate(): TodayAgendaCandidate | null {
   const leadMode = getSettings().lead_mode;
   const reviewHolds = (
-    leadMode === "review_everything" ? listReviewHeldProposals(8) : listAttentionReviewHeldProposals(8)
+    leadMode === "review_everything" ? listReviewHeldProposals(50) : listAttentionReviewHeldProposals(50)
   ) as any[];
   const recentPlans = listProposals(8) as any[];
   const reviewIds = new Set((Array.isArray(reviewHolds) ? reviewHolds : []).map((p) => Number(p?.id)));
   // Genuine review holds are intentionally first and independently bounded. The
   // secondary recent scan is only for bare chat/manual drafts or review posture.
   const plans = [
-    ...(Array.isArray(reviewHolds) ? reviewHolds : []),
+    // The one they have waited on longest is the one asked.
+    ...(Array.isArray(reviewHolds) ? reviewHolds : []).sort(
+      (a, b) => askAge(a).since.localeCompare(askAge(b).since) || Number(a.id) - Number(b.id)
+    ),
     ...(Array.isArray(recentPlans) ? recentPlans.filter((p) => !reviewIds.has(Number(p?.id))) : []),
   ];
   const drafts = plans.filter((p) => {
@@ -624,7 +627,12 @@ function planDraftCandidate(): TodayAgendaCandidate | null {
     tier: "primary",
     priority: 78,
     kicker: "NEEDS YOUR DECISION",
-    title: drafts.length > 1 ? `${drafts.length} plan changes are waiting` : "A plan change is waiting",
+    title:
+      drafts.length > 3
+        ? "Several plan changes are waiting"
+        : drafts.length > 1
+          ? `${drafts.length} plan changes are waiting`
+          : "A plan change is waiting",
     body: clipAgenda(summary || raw || "This one needs your decision before anything changes."),
     // The draft's id rides along so Today can answer the ONE question inline (apply or
     // keep the plan) instead of sending the athlete to a review list.

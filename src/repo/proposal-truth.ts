@@ -927,6 +927,7 @@ const PREMISE_COMPONENT = {
   fulfilled: "plan",
   person_edit: "plan",
   missed: "training",
+  set_bound: "training",
   fact: "context",
   pain: "context",
   illness: "context",
