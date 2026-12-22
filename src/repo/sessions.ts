@@ -1210,7 +1210,8 @@ export function updateSet(
 
 // Most recent logged set for an exercise across all sessions (for prefill).
 // Timed sets have reps NULL but a duration_sec — both count as a real set.
-export function getLastSet(exercise: string) {
+// `before` (YYYY-MM-DD) keeps it to earlier days: a session's own sets are not its "last time".
+export function getLastSet(exercise: string, before?: string) {
   // Alias-aware: the prefill for "Incline DB Press" is the last set logged on the
   // catalog row that spelling resolves to.
   const exerciseId = resolveExerciseName(exercise).exercise_id;
@@ -1221,10 +1222,11 @@ export function getLastSet(exercise: string) {
        FROM logged_sets ls
        JOIN sessions s ON s.id = ls.session_id
        WHERE ls.exercise_id = ? AND (ls.reps IS NOT NULL OR ls.duration_sec IS NOT NULL)
+         AND (? IS NULL OR s.date < ?)
        ORDER BY s.date DESC, ls.id DESC
        LIMIT 1`
     )
-    .get(exerciseId) as any;
+    .get(exerciseId, before ?? null, before ?? null) as any;
   return row ?? null;
 }
 

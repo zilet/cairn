@@ -1326,7 +1326,7 @@ async function renderSession(opts: any = {}): Promise<void> {
   const hadSurface = !!todayView.querySelector(".sess-dest");
   const fresh = !hadSurface || sessionFreshNext || !!opts.fresh;
   sessionFreshNext = false;
-  const prevY = typeof window !== "undefined" ? window.scrollY : 0;
+  if (fresh) CairnTodaySessionFold.begin();
 
   // A bare entry repaints this date's last session at once (see the snapshot above);
   // a soft repaint, or a surface already on screen, never does.
@@ -1337,6 +1337,7 @@ async function renderSession(opts: any = {}): Promise<void> {
       todayView.classList.remove("today-soft");
       todayView.innerHTML = snap;
       CairnSessionSnapshot.markPainted(enteredDate);
+      CairnTodaySessionFold.openAtWork(todayView);
     }
   }
 
@@ -1493,7 +1494,8 @@ async function renderSession(opts: any = {}): Promise<void> {
   }
   // Where the page is NOW, not where it was when the reads began: a scroll made while
   // they were in flight is the athlete's, and the repaint must not pull it back.
-  const paintY = typeof window !== "undefined" ? window.scrollY : prevY;
+  const paintY = window.scrollY;
+  const inView = CairnTodaySessionFold.hold(todayView);
   if (!CairnSessionSnapshot.mayPaint(paintSeq)) return;
   const sessionDrafts = CairnTodaySessionSetActions.captureExDrafts(todayView);
   todayView.innerHTML = CairnSessionSnapshot.shellHtml(surface, {
@@ -1535,6 +1537,8 @@ async function renderSession(opts: any = {}): Promise<void> {
   wireSessionDestination();
   // After wiring, so a restored draft's input event reaches the live last-set line.
   CairnTodaySessionSetActions.restoreExDrafts(todayView, sessionDrafts);
+  // Every set, saved or queued, is on its card now: the finished ones fold (today-session-fold-client.ts).
+  CairnTodaySessionFold.settle(todayView, { fresh });
 
   // Keep a single tab-local bookmark. Validate both the slot and the exercise
   // before returning to it, since changing the plan can reorder the cards.
@@ -1549,8 +1553,7 @@ async function renderSession(opts: any = {}): Promise<void> {
     storage: CairnSessionSnapshot.storage(),
   });
 
-  // A fresh entry places assistive-tech focus on the one session heading. The
-  // visual scroll remains at the top and reduced-motion users get no animation.
+  // A fresh entry places assistive-tech focus on the one session heading, without scrolling to it.
   if (fresh) {
     try {
       (todayView.querySelector(".sess-dayname") as HTMLElement | null)?.focus({ preventScroll: true });
@@ -1580,16 +1583,9 @@ async function renderSession(opts: any = {}): Promise<void> {
       if (primerGuard() && todayView.querySelector(".sess-dest")) CairnSessionSnapshot.save(CairnSessionSnapshot.storage(), enteredDate, todayView.innerHTML, peekCached);
     });
 
-  if (fresh) {
-    try {
-      if (resume) resume.scrollIntoView({ block: "start" });
-      else window.scrollTo(0, 0);
-    } catch {}
-  } else {
-    try {
-      window.scrollTo(0, paintY);
-    } catch {}
-  }
+  // Opening goes to the lift in progress, once; any later paint leaves the page where it is.
+  if (!fresh) window.scrollTo(0, paintY);
+  if (!fresh || !CairnTodaySessionFold.openAtWork(todayView, resume)) CairnTodaySessionFold.keep(todayView, inView);
 }
 
 Object.assign(globalThis, {
