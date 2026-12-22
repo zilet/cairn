@@ -74,9 +74,12 @@
     if (row.lifts?.length && row.move_words) return `<small class="goalrow-words">${escHtml(row.move_words)}</small>`;
     // With no meter and no track the goal and the word ride the muted line instead.
     const bare = row.fill == null && !row.track;
+    const said = (parts: unknown[]): string =>
+      parts.map((p) => String(p ?? "").trim()).filter(Boolean).join(" · ");
+    const goal = String(row.goal ?? "").trim();
     const tail =
-      bare || row.track ? [row.word, bare && row.goal ? `goal ${row.goal}` : ""].filter(Boolean).join(" · ") : "";
-    const line = [row.line, tail].filter(Boolean).join(" · ");
+      bare || row.track ? said([row.word, bare && goal ? `goal ${goal}` : ""]) : "";
+    const line = said([row.line, tail]);
     return line ? `<small>${escHtml(line)}</small>` : "";
   }
 

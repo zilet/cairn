@@ -4,7 +4,7 @@
 // and which are old news restated or a lab lever that says nothing about training.
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { db, resetTables } from "./_seed.js";
+import { db, repo, resetTables } from "./_seed.js";
 import {
   newSafetyGradeSignalSince,
   recoveryWeekMayBeAnnounced,
@@ -210,6 +210,21 @@ test("illness still reopens on its own, tap or no tap", () => {
     addDaysISO(today(), -1)
   );
   assert.equal(newSafetyGradeSignalSince(since()), true, "I'm sick is not a tap");
+});
+
+test("an illness left open stops reopening the refusal once it stops easing training; an injury does not", () => {
+  const refusedAgo = (days) => addDaysISO(today(), -days);
+  const flu = repo.addContextEvent({ kind: "life_event", title: "Flu", start_date: refusedAgo(5) });
+  assert.equal(newSafetyGradeSignalSince(refusedAgo(6)), true, "its last day of easing");
+  repo.updateContextEvent(flu.id, { start_date: refusedAgo(6) });
+  assert.equal(newSafetyGradeSignalSince(refusedAgo(7)), false, "over the day after");
+  repo.updateContextEvent(flu.id, { start_date: refusedAgo(20) });
+  assert.equal(newSafetyGradeSignalSince(refusedAgo(21)), false, "and weeks later");
+  repo.updateContextEvent(flu.id, { end_date: addDaysISO(today(), 1) });
+  assert.equal(newSafetyGradeSignalSince(refusedAgo(21)), true, "a stated end still to come holds");
+  repo.deleteContextEvent(flu.id);
+  repo.addContextEvent({ kind: "injury", title: "Ankle", start_date: refusedAgo(20) });
+  assert.equal(newSafetyGradeSignalSince(refusedAgo(21)), true, "an open injury stays news");
 });
 
 test("recoveryWeekMayBeAnnounced: a lone tap keeps the refusal, a corroborated one lifts it", () => {

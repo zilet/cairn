@@ -70,8 +70,8 @@ type TodaySessionSurfaceOptions = ClientTodaySessionSurfaceOptions;
         kind: "done",
         headline: typeof headline === "string" && headline.trim() ? headline.trim() : "Today's work is in.",
         why: setCount > 0
-          ? `${setCount} set${setCount === 1 ? "" : "s"} logged. Your workout analysis is ready below.`
-          : "Your workout is complete. The analysis is ready below.",
+          ? `${setCount} set${setCount === 1 ? "" : "s"} logged. How it went is below.`
+          : "Your workout is complete. How it went is below.",
         focus: null,
         est_minutes: null,
         signals: { logged_today: { sets: setCount } },

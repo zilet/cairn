@@ -47,6 +47,8 @@ import type {
   GoalReviewText,
 } from "../contracts/goal-reviews.js";
 import type { BuildLeverFacts } from "./build-levers.js";
+import { raceSizingFor } from "./race-sizing.js";
+import { peakLongKm, peakWeeklyKm, type RaceSizing } from "./run-ramp.js";
 import { withoutShadowActivities } from "./activity-shadow.js";
 import { nextMorningClean } from "./brain/read-adherence.js";
 import {
@@ -459,6 +461,13 @@ export function buildRaceFacts(race: RaceRef, today: string = localDateISO()): R
     targetText = null;
   }
 
+  let sizing: RaceSizing | null = null;
+  try {
+    sizing = raceSizingFor({ distance_km: race.distance_km, target: targetText }, raceWeek);
+  } catch {
+    sizing = null;
+  }
+
   const setAside = capacity.set_aside
     .filter((w) => w.week_start >= start && w.week_start <= raceWeek)
     .map((w) => ({ week_start: w.week_start, km: w.km, reason: setAsideReason(w.harm) }));
@@ -503,6 +512,9 @@ export function buildRaceFacts(race: RaceRef, today: string = localDateISO()): R
       longest_run_clean: longestVouched,
       recovery_days: settled ? recoveryDays : null,
       expected_recovery_days: shape?.days ?? 0,
+      // What the build was sized to, read as of race week.
+      engine_week_km: peakWeeklyKm(Number(race.distance_km), sizing),
+      engine_long_km: peakLongKm(Number(race.distance_km), sizing),
     },
   };
   return facts;

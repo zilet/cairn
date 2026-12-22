@@ -113,3 +113,12 @@
 .drill-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--space-6);margin-top:var(--space-8)}
 .drill-foot .linkbtn,.drill-foot .linkbtn-quiet{min-height:44px;display:inline-flex;align-items:center}
 .drill-sheet{padding:var(--space-9) var(--space-8) var(--space-8)}
+.plansheet{list-style:none;margin:0;padding:0}
+.plansheet li+li{border-top:1px solid var(--line)}
+.plansheet-row{display:flex;align-items:center;gap:var(--space-5);width:100%;min-height:56px;padding:var(--space-4) 0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.plansheet-row:active{transform:var(--press)}
+.plansheet-row:focus-visible{outline:2px solid var(--dawn);outline-offset:2px}
+.plansheet-main{flex:1;min-width:0;display:grid;gap:var(--space-1)}
+.plansheet-t{font-size:var(--text-body);font-weight:var(--weight-medium);line-height:var(--leading-snug)}
+.plansheet-d{font-size:var(--text-xs);line-height:var(--leading-normal);color:var(--muted)}
+.plansheet-go{color:var(--muted);font-size:var(--text-lg);line-height:1}

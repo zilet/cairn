@@ -109,13 +109,6 @@ type TodayPlanDayRecoveryMap = Record<number, TodayPlanDayRecovery>;
     return groupBest?.day_number ?? null;
   }
 
-  function nextPlanDayNumber(dayNumber: number | null | undefined, plan: TodayPlanSelectionDay[] | null | undefined): number | null {
-    const ordered = [...(Array.isArray(plan) ? plan : [])].sort((a, b) => a.day_number - b.day_number);
-    if (!ordered.length) return null;
-    const idx = ordered.findIndex((day) => day.day_number === dayNumber);
-    return ordered[idx >= 0 ? (idx + 1) % ordered.length : 0].day_number;
-  }
-
   // The server's pick for a date, remembered in the SWR tiers so an offline or
   // timed-out open still lands on the day the server chose — never on day 1.
   const PLAN_DAY_KEY_PREFIX = "today:plan-day:";
@@ -220,7 +213,6 @@ type TodayPlanDayRecoveryMap = Record<number, TodayPlanDayRecovery>;
   }
 
   const CAIRN_TODAY_PLAN_SELECTION = {
-    nextPlanDayNumber,
     planDayNumberForSession,
     suggestedPlanDayNumber,
     planDayRecoveryFromSelection,

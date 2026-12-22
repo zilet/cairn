@@ -170,6 +170,14 @@ test("a trip holds the ask", () => {
   );
 });
 
+test("an illness holds the ask", () => {
+  holdsSteady(
+    "illness",
+    () => assert.ok(repo.addContextEvent({ kind: "life_event", title: "Head cold", start_date: localDateISO() })?.id),
+    () => db.prepare(`DELETE FROM context_events`).run()
+  );
+});
+
 test("nothing is raised during a held week; the ask comes when it passes", () => {
   repo.setProfile(STRENGTH);
   repo.replacePlan(shortWeek());

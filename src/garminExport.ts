@@ -156,7 +156,12 @@ export function createLiveGarminStrengthApi(makeClient: () => Promise<any> = mak
       // The PUT body mirrors the GET envelope exactly: {activityId, exerciseSets}.
       // Omitting the top-level activityId 400s ("Activity ID should not be Null in
       // the Exercises Object") — verified against a live activity's GET shape.
-      const body = { activityId: Number(activityId), ...payload };
+      // A slot with no `exercises` list 500s with a bare NullPointerException, a REST
+      // slot included, so every slot carries one even when it names nothing.
+      const exerciseSets = existingSlots(payload).map((slot) =>
+        Array.isArray(slot.exercises) ? slot : { ...slot, exercises: [] }
+      );
+      const body = { activityId: Number(activityId), ...payload, exerciseSets };
       await guard(() =>
         withDeadline("write", (async () =>
           rawPut(await client(), `/activity-service/activity/${activityId}/exerciseSets`, body))())

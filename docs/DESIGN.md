@@ -257,7 +257,7 @@ bottom:
   under it `frame.sub` (the other, said once), else `frame.line` on an older read; and a block
   ribbon of one step per block week, behind filled, this week ringed in dawn, with "Race · Apr 5"
   at its end ONLY when `frame.block.ends_at_race` (a race 26 weeks out never ends a six-week block).
-- **Since you started** (`.proof-band`, `proof-band-client.ts`): at most three measured changes,
+- **Since you started** (`.proof-band`, `proof-band-client.ts`): two measured changes,
   each a three-column hairline row — stone dot and the measure's name (its "since" under it), a
   small inline SVG from the server's `series` (a measured line with an end dot, a working load as
   steps, weekly volume as columns with the last in the deep hue; drawn to scale within its own
@@ -279,16 +279,20 @@ bottom:
   **link note** (`.hwk-linknote`): a dawn left rule, a mono kicker naming the two seats ("Fuel and
   Strength, together"), the text, and "Talk it through", which prefills chat with `link.ask`
   (`state.chatPrefill`, never sent for the athlete).
-- **This week's shape** (`.wkshape`, `week-strip-client.ts` variant "shape": seven real buttons,
-  each a stone-coloured bar whose height is the server's relative dose `load.height` — strength
-  below endurance on a day with both; done solid and ticked, a key session still ahead hollow in
-  its deep hue, planned work a past day missed a quiet outline, rest a low stub, today outlined in
-  dawn — labelled "Thu, Oct 8: Pull · Threshold intervals, 5 mi. Big day load", never a number; the
-  column's tag names the lift, or on a run-only day the run, in that day's own stone; a tap PEEKS
-  the day through `CairnDrill` into the fold under the shape). The masthead carries the totals in
-  mono ("1 of 5 lifting days · 16.6 mi planned"); the summary sentence prints only on an older read
-  without `sub` (the server folds it into `sub`); "Day by day" folds the days as the day view's
-  row variant. There is no "Still open": the hollow columns already mark the open key sessions.
+- **This week and next** (`.hwk-week` × `.wkshape`, `week-strip-client.ts` variant "shape": seven real
+  buttons a week, each a stone-coloured bar whose height is the server's relative dose `load.height` —
+  strength below endurance on a day with both; done solid and ticked, everything planned a solid
+  1.5 px hollow outline in its deep hue, a session of their own a low endurance stub, planned work a
+  past day missed a quiet outline, rest a low stub, today outlined in dawn — labelled "Thu, Oct 8:
+  Pull · Threshold intervals, 5 mi. Big day load", never a number; the column's tag names the lift,
+  or on a run-only day the run, in that day's own stone; a tap in either row PEEKS the day through
+  `CairnDrill` into the one fold under both, which holds that kind of day's room while its words
+  load, `data-hwk-room`). The first row's caption carries the totals ("1 of 5 lifting days · 16.6 mi
+  planned"), the second its range and stage word. A trip or dated event is a band (`.wkshape-span`,
+  `--muted` on `--surface2`) over its own columns, square where it runs on past the week, its name
+  in it or, when it is too short, beside it; the columns' labels name it too. "Day by day" folds both
+  weeks as the day view's row variant; "Plan something ›" (`.hwk-plan`) opens the sheet of
+  `.plansheet` rows. With one week the section is "This week's shape", totals on the masthead.
 - **Your road** (`.hjour`, `journey-trail-client.ts`, GET `/api/week` `journey`; directly under the
   hero when there is a journey to draw, last on the page as "Ahead" when there is not): the trail to scale
   in time from where this stretch began (the earliest start a live goal names, at most a year back),
@@ -313,14 +317,9 @@ bottom:
   phone's when the page has not been measured): a label is as wide as its longer line, two on one
   side never overlap, nor sit on "Today" or the start's date, and a label with no room on either
   side is left off rather than squeezed. A label is the mark's tap target, at least 44 px tall; a
-  dot's or a stone's own tap area reaches 44 px too. Month ticks keep ~40 px apart. "Behind you"
-  lists the stones' own sentences, newest first, each a stone in its area's hue, so the list and the
-  trail never disagree; under them, behind a hairline, a short summary of the ground covered: one
-  muted line of how long the road has been walked ("Five and a half months since Jun 6", else "So
-  far") and the cumulative lines (`journey.behind`: "29.4 lb down since Jun 6", "Race estimate 4 min
-  faster…") running on one wrapping row, each after a small dot in its hue (a race's own line gives
-  way to its stone). With no stones the cumulative lines are the list, under how long it has been
-  walked; with nothing moved and no named start there is no "Behind you" at all, never filler. Under it "Every mark ahead"
+  dot's or a stone's own tap area reaches 44 px too. Month ticks keep ~40 px apart. What lies behind
+  is the "Behind you" segment's to list; a trip ahead is a neutral mark (`.is-trip`).
+  Under it "Every mark ahead"
   folds the marks as milestone rows (`.msrow`, five shown and "+N more ›" to the Season) when there
   are two or more (its summary a 44 px target), and "All of the season ›". The walked part draws in ONCE on a cold paint, the
   steps, stones (each once the line has reached it) and marks settle onto it, first light comes up and today rings once; nothing loops. An
@@ -440,8 +439,9 @@ Brief's voice is the page's one focal point; it pins to the top of the scroll an
 condenses to a slim blurred band — see `body[data-tab="today"] header.condensed`).
 
 **Today (Atelier v2).** One focal point, then show-when-needed, in this order: the Brief's voice →
-the state line (NOW) → What's ahead → the Horizon glance line → Fuel today → the overnight digest →
-Body & recovery → the new connection ("Today's run order" below has the Brief's own detail)
+the state line (NOW) or, once trained, "How it went" → Fuel today → Body & recovery → What's ahead (with
+the Horizon glance line) → the changes line → the new connection → Worth a look, the same in every
+state of the day and at every hour ("Today's run order" below has the Brief's own detail)
 (see "Today, the road ahead" below, which supersedes the Around today / Worth a look parts here). The six stones no longer print on Today: they
 live on You (the cairn-stack) and each stone's own detail page. The Brief (`.brief`) is the
 page's voice, not a card: it sits on the ground with a mono kicker, the Young Serif
@@ -507,7 +507,7 @@ so train depends on calendar — with the progression's step in sage only when i
 bar drawn to scale (warm-up → the work, one block per rep → cool-down, each part a zone fill
 `--ddv-z1..5` mixed from stone hues), its parts as rows and three facts (zone, heart-rate band, pace
 band in the athlete's run units); "Worth watching"; and "Why this day". **What's ahead**
-(`.tstrip` in `#todayStripSlot`, Today's ONE week view and a GLANCE, under the Brief's state line and
+(`.tstrip` in `#todayStripSlot`, Today's ONE week view and a GLANCE, under Body & recovery and
 before the Horizon glance line, `today-strip-{client,controller}.ts` in the today-ahead bundle): a
 mast naming only a running recovery week on its right (`.tstrip-block`), no summary or tally line
 (the week's sentence and counts are Horizon's — docs/IA.md "one home per fact"; the stage word
@@ -519,8 +519,7 @@ day) that the tapped day PEEKS into (the day's compact view, then "Open day ›"
 Today, and Close; Back closes it too). Each day is the day view's CHIP variant over the day's
 glance (`CairnDayDetailModel.glanceOfWeekDay`), the same model Program's week ROW variant reads, so a
 lift and a run are said in the same words on both. An open day survives a repaint of
-Today. The slot node rides the Brief's in-place upgrade ALWAYS, painted or not
-(`carryBriefSlots`), so a week read that lands after the swap paints a live strip; on a reload it
+Today. The slot stands outside the Brief, so the Brief's in-place upgrade never touches it; on a reload it
 is held (`CairnTodaySlotHold`, inert) until the strip paints, and a saved first-paint snapshot
 freezes every `[data-wired]` section (`freezeSnapshot`: inert, `aria-busy`) — a snapshot never
 shows a dead control as live.
@@ -531,9 +530,25 @@ train/done read the NOW card (or the bare lift line with its one action), on a r
 lift line alone with the plan day held light in the server's own words (`.brief-strength-held`,
 `strength_line.suggestion_label`: "lighter today", the caveat Train prints — and the kicker then
 drops its minutes, so "Easy day · 25 min" never contradicts "Pull"); the check-in row (rest/easy
-only); What's ahead; the Horizon glance line; the push offer; the quiet day's menu (rest/easy only) and its
-actions; the steer line; then Fuel today (placed just before the provenance line). The sections
-from What's ahead down break on `--today-gap`.
+only); the quiet day's menu (rest/easy only) and its actions; the steer line; what is logged and today's
+run line (`[data-brief-activities]`, which rides the in-place upgrade as the same node); then Fuel
+today. Below the Brief: Body & recovery, What's ahead (the strip, the "Tomorrow: …" line, the Horizon
+glance line, the push offer, life context, the block thread, "Something going on today?"), a new lab
+result in its own place, the changes line, the new connection, Worth a look. Sections break on
+`--today-gap`.
+
+**How it went** (`.tdone` in `#todayDebriefSlot`, `today-debrief-client.ts`). ONE block about what is
+already in, painted with the screen from the finished session row and the held debrief: the lift's
+title (a full-width button to the finished Session, which keeps the per-lift detail, the learning
+line, every new best and the pain notes with their history), one facts line (sets · lifts · minutes ·
+volume), a new best once, the feel row with its edit (or the open form), the run or other activity
+("Logged" when nothing was measured), then quiet actions: Ask about this · Log more · In your
+history › (the sessions history: today has no page under `/app/day`) · See the week in Endurance →. Active pain notes are one "Watching" line at
+its foot, never in the stored frame. No paint waits on the debrief or the pain notes, in any state: a
+run already in shows from the day read (`strength_line.run_in`), and a new best, the run's own line and
+Watching fill rows whose height the first frame held (`data-hold`). A failed pain read says nothing. "Run · logged" is dropped only when the block carries that run.
+A done day prints no lift line under the hero unless the lift is open again. A change to TODAY's
+session stands by the lift as a move notice (`CairnTodayMoveNotice.mountToday`).
 
 **Push on Today** (`today-push-{client,controller}.ts`, lazy today-ahead; `ClientDayRead.push`).
 While push is in force, ONE quiet line under the why (`.tpush-line`: a dawn mono "Push", then
@@ -560,9 +575,9 @@ it is on, what to do now, what the team did, and what is coming. Top to bottom:
   and points forward once, from `DATA.today_path`). "Around today" left today's own Brief (another
   date's Brief keeps the fold): the road ahead is Horizon's, one glance line away.
 - **The Horizon glance line** (`a.tglance`, `today-path-client.ts` + `today-path-controller.ts`, eager;
-  GET `/api/today-path` `frame.glance`) sits in `#todayPathSlot` under What's ahead and rides the
-  Brief's in-place upgrade (`carryBriefSlots`): ONE quiet row, the server's own words ("26 days to
-  Cambridge · Sharpen week") and a "›", opening Horizon on its Week. The Path card (trail,
+  GET `/api/today-path` `frame.glance`) sits in `#todayPathSlot` under What's ahead: ONE quiet row, the server's own words ("26 days to
+  Cambridge · Sharpen week") and a "›", opening Horizon on its Week. A countdown further out than 56
+  days is Horizon's alone and prints nothing here. The Path card (trail,
   threads, lever) and Coming up left Today (docs/IA.md decision 1): the race estimate, the goals and
   the dated road ahead are Horizon's in full.
 - **NOW** (the lift card) keeps Start / Ask / "Not quite right?". Its meta line carries the anchor (or
@@ -573,25 +588,23 @@ it is on, what to do now, what the team did, and what is coming. Top to bottom:
   row: one quiet line (or what is already noted) opening a `CairnUiSheet` (`.ctxsheet`) that lists the
   tags, each with the server's plain sentence of what it changes (`effect`, GET
   `/api/context-tags/vocab`); a row is the same `.tag-chip[data-tag]` toggle as before.
-- **The overnight digest** (`.tdg` in `#todayDigestSlot`; GET `/api/today-digest`) replaces the
-  "Worth a look / Needs your decision / What changed" stack: a mast ("Overnight · 3 lifts
-  moved", "All changes" to the Changes view), at most ONE plain question card (`.tdg-ask`, the
-  agenda's goal/clinical draft answered inline: "Yes, make the change" / "Keep my plan" / "Talk it
-  through"), then at most THREE one-line rows (`.tdg-row`: an arrow in a small circle — dawn wash for
-  up/added — the lift, the before struck through `.tdg-from` and the after `.tdg-to`; only the first
-  row carries its muted reason), the rest counted on the mast link ("+2 more in Changes"), with the
-  decision's server-labelled Undo (on the row for a one-lift change, one `.tdg-undo-row` for a
-  multi-lift change). Drafts a newer review set aside never print on Today; they close the Changes
-  feed. Omitted when empty.
+- **The changes line** (`.tdg` in `#todayDigestSlot`; GET `/api/today-digest` + `/api/brain/changes`): ONE
+  line, `.tdg-line` — "7 changes since last night", one move named under it (a load that came down
+  first), "See all ›" — into Ask › Changes, where each row has its reason and its Undo. Three things
+  never fold into it: a change that waits on the athlete (`.tdg-ask`, the agenda's goal/clinical draft
+  answered inline), a change about health, recovery or food or made to protect the body (its own
+  `.tdg-row.is-titled` with its Undo, looked for in the feed too, past the digest's cap), and a change to
+  today's session (by the lift). While today's lift is open, the notices by it are left out of the count
+  and no change that lands on today is the one named. Omitted when empty.
 - **Body & recovery** (`.tweek`, what was "This week"): Today has ONE week view — the days are What's
   ahead's (above), the week's counts Horizon's; the old Mon–Sun stones strip and the
   lifts/km tallies are gone. What stays: the bodyweight tile `#wtChipMini` (number, trend per week
   and a `.tspark` sparkline over a dotted goal line, one full-width row `.is-one`; its tap opens the
   inline weigh-in, typed in the athlete's weight unit and stored as lb at the write edge,
-  `CairnFmt.toLb`; the trend is the one weight-trend read's `rate_words`) — beside a cardio count only for an athlete who does not run — the recovery gauges (`.tgauge`: Resting HR, HRV,
-  Sleep; the reading and its unit, the athlete's band `.tgauge-band` with the pin, and a mono line
-  "Wed night · usual 41–52" — only the read day's own row is last night, an older one is named by its
-  night, a stale one draws no pin), then the older detail folded under "More about this week" (the
+  `CairnFmt.toLb`; the trend is the one weight-trend read's `rate_words`) — beside a cardio count only for an athlete who does not run — the recovery row (`.tgauges`: Resting HR, HRV,
+  Sleep as three columns; the reading over the athlete's band `.tgauge-band` with the pin and its edges;
+  "Last night" is said once for the row and an older reading names its own night; a missing one says "no
+  reading" with no track; no wearable, no row), then the older detail folded under "More about this week" (the
   compass tiles and the wearable strip).
 - **The new connection** (`.thd-connection` in `#todayHeadingSlot`): ONE `.thd-insight` sentence,
   only when a new connection exists. The goals board that once sat here ("Where you're heading")
@@ -1565,7 +1578,7 @@ in each row.
 | HTML escaping | Done: `escapeOutboxHtml` is gone | `escHtml` |
 | Screen snapshots | `today-screen.ts:162` (HTML), `stand-screen.ts:1243` (JSON) | SWR |
 
-**Components v2 adds** (shipped in v2.0.0; see `docs/ARCHITECTURE-HISTORY.md`): `changes-line`, `changes-feed`,
+**Components v2 adds** (shipped in v2.0.0; see `docs/ARCHITECTURE-HISTORY.md`): `changes-feed`,
 `decision-undo`, `meal-card` (read-only portions in words; an explicit Edit opens the gram rows), `food-composer` (shared by Fuel and chat),
 `fuel-today`, `idea-card`, `pahead` (Program's "The week ahead": today through next Sunday, a row a day, from
 `program-week-{model,client,controller}.ts`), `records-search`, `packet-builder`, `visit-questions`, `race-ladder`,

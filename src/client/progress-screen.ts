@@ -402,7 +402,8 @@ async function renderEnergy() {
 
   const paint = (exp: unknown) => {
     if (token !== pollToken || !view.querySelector("#energyCard")) return;
-    paintEnergyBody(exp);
+    void Promise.resolve(withBundle("energy", () => { if (token === pollToken) paintEnergyBody(exp); }))
+      .catch(() => { if (token === pollToken) tabErrorState("progress"); });
   };
   wireIntakeLog(token, refreshAfterLog(token, "/nutrition/expenditure?window=21", "energy", "progress:energy", paint));
   if (peek) {
@@ -424,9 +425,8 @@ async function renderEnergy() {
 // Train › Intake (today's food, then the days before it) is the lazy fuel bundle's own
 // screen: intake-screen.ts renderIntake, reached through lazy("fuel").
 
-// Energy Balance DOM painting and durable nutrition check-in reconnect live in
-// /js/progress-energy-surface-client.js (eager: its check-in reconnector registers at
-// boot). This screen keeps only the route/SWR shell above.
+// The energy read's painting and its check-in reconnector are the lazy "energy" bundle
+// (progress-energy-surface-client.ts). This screen keeps only the route/SWR shell above.
 
 // ---------- Progress: Program (adaptive program intelligence) ----------
 // The controller owns Program SWR orchestration, conductor state, DOM composition,

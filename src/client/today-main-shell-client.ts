@@ -8,6 +8,8 @@ type TodayMainShellLeadOptions = {
   briefHtml: string;
   conductorHtml: string;
   currentWeight: unknown;
+  /** Body & recovery (weekFoldHtml): it stands under the Brief, above the week ahead. */
+  weekHtml?: string;
 };
 type TodayMainShellCompass = {
   weekRecap?: string | null;
@@ -23,6 +25,8 @@ type TodayMainShellWeekOptions = {
   /** The athlete runs (their distance rides the week strip's header; no cardio count here). */
   runs?: boolean;
   weekCardio?: unknown;
+  /** Recovery readings are known for this person: hold their row's height until it paints. */
+  gauges?: boolean;
 };
 type TodayMainShellDeps = {
   escapeHtml(value: unknown): string;
@@ -38,6 +42,8 @@ type TodayMainShellApi = {
   ): string;
   digestSlotHtml(): string;
   aheadSlotsHtml(): string;
+  knowsRecovery(): boolean;
+  threadEchoesStage(title: unknown, read: unknown): boolean;
   wrapHtml(content: string, options: { railHtml: string }): string;
 };
 
@@ -56,6 +62,18 @@ type TodayMainShellApi = {
       : "";
   }
 
+  // What's ahead: the week's days, tomorrow in one line, the one glance into Horizon, then
+  // the push offer when the coach has one open. The lazy today-ahead bundle fills them
+  // (aria-live off, like fuel); the "Tomorrow: …" line is train-week-tomorrow-client.ts's.
+  function weekAheadHtml(): string {
+    const tomorrow = (globalThis as { CairnTrainWeekTomorrow?: { heldHtml(): string } }).CairnTrainWeekTomorrow;
+    return `<div id="todayStripSlot" class="tstrip-slot" aria-live="off"></div><div class="brief-tomorrow-slot" data-brief-tomorrow>${tomorrow?.heldHtml() ?? ""}</div><div id="todayPathSlot" class="tpath-slot" aria-live="off"></div><div id="todayPushOfferSlot" class="tpush-offer-slot" aria-live="off"></div>`;
+  }
+
+  // ONE order in every state and at every hour: the Brief with the lift (and what is
+  // logged), Fuel today inside it, then Body & recovery, What's ahead, the changes line
+  // (digestSlotHtml) and Worth a look (the rail). A surface the server gave the lead, and a
+  // suggestion the athlete asked for, stand by the lift.
   function leadHtml(options: TodayMainShellLeadOptions, deps: TodayMainShellDeps): string {
     void deps;
     // #coachLinkSlot: one quiet line ahead of the Brief while no AI coach is connected
@@ -64,15 +82,17 @@ type TodayMainShellApi = {
     // it, the welcome's first week while it comes together (first-week-client.ts).
     const firstWeek = (globalThis as { CairnFirstWeek?: FirstWeekApi }).CairnFirstWeek;
     return `${options.isToday ? `<div id="coachLinkSlot" class="clink-slot"></div>${firstWeek?.slotHtml() ?? ""}` : ""}${options.briefHtml}
-    <div id="ctxBanner"><div id="ctxEvents"></div><div id="ctxHealth"></div></div>
-    ${options.conductorHtml ? `<div class="cfocus-slot cfocus-thread-slot" id="cfocusSlot">${options.conductorHtml}</div>` : `<div class="cfocus-slot" id="cfocusSlot"></div>`}
     <div id="attentionLead" class="card-stack"></div>
     <div id="sugSlot" class="sug-slot"></div>
+    ${options.weekHtml || ""}
+    ${options.isToday ? weekAheadHtml() : ""}
+    <div id="ctxBanner"><div id="ctxEvents"></div><div id="ctxHealth"></div></div>
+    ${options.conductorHtml ? `<div class="cfocus-slot cfocus-thread-slot" id="cfocusSlot">${options.conductorHtml}</div>` : `<div class="cfocus-slot" id="cfocusSlot"></div>`}
     ${captureRowHtml(options.isToday)}`;
   }
 
   // BODY & RECOVERY (what was "This week"): Today has ONE week view — the "What's ahead"
-  // strip under the Brief, whose header line carries the week's counts (lifting days,
+  // strip below, whose header line carries the week's counts (lifting days,
   // distance against the run plan, new bests) and the block clock. What stays here is
   // the body's side of the week: the bodyweight with its trend and a sparkline (and,
   // for an athlete who does not run, the week's cardio count), the recovery gauges, and
@@ -95,10 +115,11 @@ type TodayMainShellApi = {
         : "";
     const weight = num(options.currentWeight);
     const unit = CairnFmt.units().weight;
+    const none = weight == null;
     const trendText = options.trendWords || "log a weigh-in";
     const wt = `<button id="wtChipMini" class="tweek-tally tweek-wt" type="button" title="Log bodyweight" data-keep-fold><span class="tweek-n num" data-wtval>${
-      weight != null ? `${esc(CairnFmt.weight(weight, unit, true))}<span class="tweek-u">${unit}</span>` : "—"
-    }</span><small>${weight != null ? esc(trendText) : "weight · tap to log"}</small><span class="tweek-spark" id="tweekSpark" aria-hidden="true"></span></button>`;
+      weight != null ? `${esc(CairnFmt.weight(weight, unit, true))}<span class="tweek-u">${unit}</span>` : ""
+    }</span><small>${none ? "Log a first weigh-in" : esc(trendText)}</small><span class="tweek-spark" id="tweekSpark" aria-hidden="true"></span></button>`;
     return `<section class="tweek" id="todayWeek" aria-label="Body and recovery">
     <div class="tweek-mast"><span class="lbl">Body &amp; recovery</span></div>
     <div class="tweek-tallies${second ? "" : " is-one"}">${wt}${second}</div>
@@ -106,7 +127,7 @@ type TodayMainShellApi = {
       <input id="wtInlineInput" type="number" inputmode="decimal" step="0.1" placeholder="Weight (${unit})" aria-label="Bodyweight in ${unit}" data-unit="${unit}">
       <button id="wtInlineGo" class="logbtn" type="button" aria-label="Log bodyweight">+</button>
     </div>
-    <div id="tweekGauges" class="tweek-gauges-slot"></div>
+    <div id="tweekGauges" class="tweek-gauges-slot"${options.gauges ? " data-reserve" : ""}></div>
     <details class="weekfold tweek-more" id="weekFold">
       <summary class="weekfold-sum"><span class="lbl">More about this week</span>${compass.weekRecap ? `<span class="weekfold-recap">${esc(compass.weekRecap)}</span>` : ""}<span class="weekfold-chev" aria-hidden="true">▾</span></summary>
       <div class="statstrip statstrip-compass">
@@ -144,16 +165,12 @@ type TodayMainShellApi = {
   // fuel). An in-place Brief swap takes the painted node out of the old element and
   // stands it in the new one, where its own controller places it, so nothing
   // repaints or replays its entrance.
-  // The Horizon glance line's slot and "What's ahead" ride the same way, ALWAYS — painted or not.
-  // Each is the node its controller mounted on: carried, it keeps its listeners, an open
-  // day stays open, and a paint still in flight (a cold week read, a held snapshot copy)
-  // lands on screen. Left behind when still empty, the controller painted into a
-  // detached node and the fresh Brief kept an empty, never-wired slot.
+  // So does what is logged today (`[data-brief-activities]`): the SAME node, its rating
+  // form and its listeners. The week and the road ahead stand outside the Brief, so a
+  // swap never touches them.
   function carryBriefSlots(from: Element): (into: Element) => void {
     const activities = from.querySelector("[data-brief-activities]");
     const fuel = from.querySelector("#todayFuelSlot");
-    const path = from.querySelector("#todayPathSlot");
-    const strip = from.querySelector("#todayStripSlot");
     return (into) => {
       const g = globalThis as {
         CairnTodayFuelGlance?: { place?(brief: Element, slot: Element): void };
@@ -162,15 +179,6 @@ type TodayMainShellApi = {
         if (activities) into.querySelector("[data-brief-activities]")?.replaceWith(activities);
         if (fuel) g.CairnTodayFuelGlance?.place?.(into, fuel);
       } catch {}
-      for (const [node, id] of [
-        [path, "#todayPathSlot"],
-        [strip, "#todayStripSlot"],
-      ] as const) {
-        try {
-          const home = into.querySelector(id);
-          if (node && home) home.replaceWith(node);
-        } catch {}
-      }
     };
   }
 
@@ -185,6 +193,20 @@ type TodayMainShellApi = {
     });
   }
 
+  /** The held recovery read carries a reading, so its row is coming: hold its height. */
+  function knowsRecovery(): boolean {
+    const held = peekCached<import("../contracts/client.js").ClientRecoveryBaselineRead>("recovery:baseline")?.data;
+    return !!held?.dimensions?.some((band) => band?.current != null);
+  }
+
+  // The block thread repeating the stage the week's masthead already names ("Recovery
+  // week") says nothing new on Today.
+  function threadEchoesStage(title: unknown, read: unknown): boolean {
+    const overlay = (read as { periodization_context?: { recovery_overlay?: unknown } | null } | null)?.periodization_context
+      ?.recovery_overlay;
+    return !!overlay && /\brecovery week\b/i.test(String(title ?? ""));
+  }
+
   function wrapHtml(content: string, options: { railHtml: string }): string {
     return `<div class="today-wrap"><div class="today-main">${content}</div>${options.railHtml}</div>`;
   }
@@ -196,6 +218,8 @@ type TodayMainShellApi = {
     weekFoldHtml,
     digestSlotHtml,
     aheadSlotsHtml,
+    threadEchoesStage,
+    knowsRecovery,
     wrapHtml,
   };
 

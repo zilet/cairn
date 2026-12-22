@@ -19,8 +19,8 @@
 //   - the SAME holds: coverage's weekHold + protectiveHold (an affirmed cut, cut pressure,
 //     under-fuelling protection, an owed volume restore, a plan adaptation, a recovery week
 //     drafted or upcoming or running, deload or deload-due, the race taper, post-race days, a
-//     trip, a realization week) stop it. Those two functions are private to plan-coverage.ts
-//     and answer null when no coverage gap stands, so a small copy lives here, built from the
+//     trip, an illness, a realization week) stop it. Those two functions are private to
+//     plan-coverage.ts and answer null when no coverage gap stands, so a small copy lives here, built from the
 //     same exported predicates; a test holds it to coverage's own codes;
 //   - fail-closed reads: any read that throws makes the pass `unavailable` and changes
 //     nothing, withdraws nothing;
@@ -87,6 +87,7 @@ import { mondayOf } from "../../lib/dates.js";
 import { harmEvidenceOnDay } from "../../repo/brain/read-adherence.js";
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
 import { resolvedBlockPhase } from "../../repo/block-phase.js";
+import { illnessActiveOn } from "../../repo/context-effect.js";
 import { cutReaffirmation } from "../../repo/cut-target.js";
 import { normalizedExerciseKey, progressionLineageIds, resolveExerciseName } from "../../repo/exercise-canon.js";
 import { injuryAffectsExercise, listContextEvents } from "../../repo/health.js";
@@ -355,6 +356,7 @@ function volumeStepWeekHold(today: string, ctx: VolumeFloorContext): CoverageHol
   if (cutReaffirmation(today).source !== "not_a_cut") return "affirmed_cut";
   if (inRaceRecovery(today)) return "post_race";
   if (tripEventOn(today) != null) return "trip";
+  if (illnessActiveOn(today)) return "illness";
   if (recoveryWeekComing(today)) return "recovery_week";
   return protectiveHold(today);
 }

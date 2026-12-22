@@ -62,6 +62,10 @@ type CairnLazyBundleName = ClientLazyBundleName;
     "changes": "/js/bundle-26-changes.js",
     // The receipt a change prints, in a reply and in the feed.
     "change-receipt": "/js/bundle-27-change-receipt.js",
+    // "+ Add exercise" in the session: opened by its tap (today-compatibility-bridges.ts).
+    "add-exercise": "/js/bundle-28-add-exercise.js",
+    // Train's Energy read: what fills that one view (progress-screen.ts renderEnergy).
+    "energy": "/js/bundle-29-energy.js",
   };
 
   // A lazy bundle's OWN stylesheet (scripts/build-styles.mjs LAZY_STYLE_SHEETS): the last
@@ -112,11 +116,13 @@ type CairnLazyBundleName = ClientLazyBundleName;
     "health-arrival": [],
     "changes": ["change-receipt"],
     "change-receipt": [],
+    "add-exercise": [],
+    "energy": ["train"],
   };
 
   // Warm order after first paint: the homes a tap away first, Settings last.
   // Today's own lower half leads: it is the home every open lands on.
-  const PREFETCH_ORDER: readonly CairnLazyBundleName[] = ["today-ahead", "fuel", "session-ideate", "exercise-detail", "train", "ask", "changes", "horizon", "calendar", "health-arrival", "me-health", "meals", "settings", "agent-login", "welcome"];
+  const PREFETCH_ORDER: readonly CairnLazyBundleName[] = ["today-ahead", "fuel", "session-ideate", "add-exercise", "exercise-detail", "train", "energy", "ask", "changes", "horizon", "calendar", "health-arrival", "me-health", "meals", "settings", "agent-login", "welcome"];
 
   const inflight = new Map<CairnLazyBundleName, Promise<void>>();
   const executed = new Set<CairnLazyBundleName>();

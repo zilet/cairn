@@ -142,7 +142,7 @@ type DayRecordDetail = import("../contracts/day-detail.js").DayDetail;
     }
     const body = rows.length
       ? `<ul class="dayrec-rows">${rows.join("")}</ul>`
-      : `<p class="dayrec-empty">Nothing planned. A day to recover.</p>`;
+      : `<p class="dayrec-empty">${record.away ? "Nothing planned while you are away." : "Nothing planned. A day to recover."}</p>`;
     return `<section class="dayrec-sec" aria-label="Planned"><h3 class="lbl dayrec-h">Planned</h3>${body}
       <p class="dayrec-meta">A preview. That morning's read shapes the day from how you arrive.</p></section>`;
   }
@@ -183,6 +183,11 @@ type DayRecordDetail = import("../contracts/day-detail.js").DayDetail;
     return `${fuelHtml(record)}${readHtml(record)}${weight}${log}`;
   }
 
+  /** A day ahead's one action: Ask, with the date already said. */
+  function planFootHtml(date: string): string {
+    return `<div class="dayrec-foot"><button type="button" class="linkbtn dayrec-log" data-day-plan="${escAttr(date)}">Plan this day ›</button></div>`;
+  }
+
   /** The day from its record alone: a day the detail read does not reach (past next week's end). */
   function dayHtml(record: DayRecord, opts: { backLabel: string }): string {
     const past = record.relation === "past";
@@ -194,7 +199,7 @@ type DayRecordDetail = import("../contracts/day-detail.js").DayDetail;
         <h2 class="dayrec-title" id="dayrecTitle">${escHtml(record.line)}</h2>
         ${caveatsHtml(record)}
       </div>
-      ${past ? `${trainingHtml(record)}${pastExtrasHtml(record)}` : planHtml(record)}
+      ${past ? `${trainingHtml(record)}${pastExtrasHtml(record)}` : `${planHtml(record)}${planFootHtml(record.date)}`}
     </article>`;
   }
 
@@ -210,7 +215,7 @@ type DayRecordDetail = import("../contracts/day-detail.js").DayDetail;
     return `<div class="dayrec dayrec-${past ? "past" : "future"} has-detail" aria-labelledby="dayrecTitle">
       ${topHtml(detail.date, detail.today, opts.backLabel)}
       ${CairnDayDetailView.dayDetailHtml(detail, { titleId: "dayrecTitle" })}
-      ${past && record ? pastExtrasHtml(record) : ""}
+      ${past ? (record ? pastExtrasHtml(record) : "") : planFootHtml(detail.date)}
     </div>`;
   }
 
@@ -257,6 +262,10 @@ type DayRecordDetail = import("../contracts/day-detail.js").DayDetail;
       void openSession(date, { trigger: log, provenance: { entry: "day_record" } }).then((opened) => {
         if (opened) CairnTodayOpenSession.markPastDay(date, fresh);
       });
+    });
+    root.querySelector<HTMLElement>("[data-day-plan]")?.addEventListener("click", (event) => {
+      const date = (event.currentTarget as HTMLElement).dataset.dayPlan || "";
+      if (ISO.test(date)) void CairnPlanAhead.planDay(date);
     });
     // "The coach adapted this day": its Undo is the server's own revert (decision-undo);
     // once it lands the day is read again, so the page shows the day as it now stands.

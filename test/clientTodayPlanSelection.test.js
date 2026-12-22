@@ -56,16 +56,6 @@ test("Today plan selection falls back to movement character when exercise names 
   assert.equal(client.planDayNumberForSession(session, split), 1);
 });
 
-test("Today plan selection wraps to the next ordered day", () => {
-  const client = loadClient();
-  const unsorted = [plan[2], plan[0], plan[1]];
-
-  assert.equal(client.nextPlanDayNumber(1, unsorted), 2);
-  assert.equal(client.nextPlanDayNumber(3, unsorted), 1);
-  assert.equal(client.nextPlanDayNumber(99, unsorted), 1);
-  assert.equal(client.nextPlanDayNumber(null, []), null);
-});
-
 test("Today plan selection uses the server-owned adaptive day unless the athlete picked/logged a day", async () => {
   const client = loadClient();
   const calls = [];

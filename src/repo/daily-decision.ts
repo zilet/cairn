@@ -19,6 +19,7 @@ import { pushStanceHarmFree } from "./push-stance-open.js";
 import { canonicalGroup, classifyMuscleGroup, resolveExerciseName } from "./exercise-canon.js";
 import { findExercise } from "./exercises.js";
 import { flexibleTrainingAgenda } from "./flexible-training-agenda.js";
+import { illnessAmong } from "./context-effect.js";
 import { getInjuryImpacts, listContextEvents } from "./health.js";
 import {
   type AcuteGateReading,
@@ -832,7 +833,6 @@ function effectiveRecoveryReadiness(
   return raw;
 }
 
-const ILLNESS_RE = /\b(ill|sick|flu|cold|fever|covid|infection|unwell)\b/i;
 const TRAIN_INTENT_RE =
   /^(?:(?:i|we)\s+(?:still\s+)?(?:(?:want|choose|plan|intend)\s+to|(?:am|are)\s+going\s+to|will|can)\s+)?(?:train anyway|train|lift|push|do (?:the )?full (?:session|workout)|full (?:session|workout))(?:\s+(?:today|now|anyway))?[.!]?$/i;
 const NEGATED_TRAIN_INTENT_RE =
@@ -1334,7 +1334,7 @@ export function gatherDailyDecisionSnapshot(
         : null,
     constraints: {
       injuries: [...contextInjuries, ...symptomInjuries].slice(0, 16),
-      illness: contextEvents.some((e) => ILLNESS_RE.test(`${e?.title ?? ""} ${e?.detail ?? ""}`)),
+      illness: illnessAmong(d, contextEvents),
       travel: contextEvents.some((e) => e?.kind === "trip"),
     },
     program: {

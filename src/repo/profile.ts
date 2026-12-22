@@ -34,6 +34,7 @@ import { parseMovementConsiderations, serializeMovementConsiderations } from "./
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
 import { keepCompletedRace } from "./race-results.js";
 import { mondayOf } from "../lib/dates.js";
+import { MARATHON_FROM_KM } from "./run-ramp.js";
 
 const WEEK_MS = 7 * 864e5;
 
@@ -562,9 +563,46 @@ export function goalDecisionMark(json: string | null | undefined): number {
   }
 }
 
+/** A marathon build is 16 to 20 weeks by convention (`MARATHON_FROM_KM`, run-ramp.ts). */
+export const MARATHON_BUILD_OPENS_WEEKS = 18;
+
+/** The last weeks (ceil(days/7) to race day) of each phase, by distance: the longer the race, the longer each. */
+function racePhaseWindows(distanceKm: number | null | undefined): { taper: number; sharpen: number; build: number } {
+  const km = Number(distanceKm);
+  if (km > MARATHON_FROM_KM) return { taper: 3, sharpen: 6, build: MARATHON_BUILD_OPENS_WEEKS };
+  return km >= 15 ? { taper: 2, sharpen: 5, build: 14 } : { taper: 2, sharpen: 4, build: 10 };
+}
+
+/** The phase `weeksToRace` out from a race of `distanceKm`: the goal's own, and every projected week's. */
+export function racePhaseForWeeks(
+  weeksToRace: number,
+  distanceKm: number | null | undefined
+): "base" | "build" | "sharpen" | "taper" | "past" {
+  const to = racePhaseWindows(distanceKm);
+  if (weeksToRace < 0) return "past";
+  return weeksToRace <= to.taper
+    ? "taper"
+    : weeksToRace <= to.sharpen
+      ? "sharpen"
+      : weeksToRace <= to.build
+        ? "build"
+        : "base";
+}
+
 /** How many weeks before the day a race's build begins: longer for a long race. */
 export function raceBuildOpensWeeks(distanceKm: number | null | undefined): number {
-  return Number.isFinite(Number(distanceKm)) && Number(distanceKm) >= 15 ? 14 : 10;
+  return racePhaseWindows(distanceKm).build;
+}
+
+/**
+ * The Monday a race's build opens: the first one at most `raceBuildOpensWeeks` before race
+ * day, which is where the goal's phase turns from base to build. Null with no race date.
+ */
+export function raceBuildOpensOn(goal: { date?: string | null; distance_km?: number | null } | null | undefined): string | null {
+  const from = goal?.date ? addDaysISO(goal.date, -7 * raceBuildOpensWeeks(goal.distance_km)) : null;
+  if (!from) return null;
+  const monday = mondayOf(from);
+  return monday === from ? from : addDaysISO(monday, 7);
 }
 
 // Deterministic read of the active endurance goal, with race timing derived for the
@@ -601,13 +639,11 @@ function enduranceGoalRead(asOf: string): ReturnType<typeof getEnduranceGoal> {
   // arrive anywhere. A long race (15 km and up) therefore gets a wider build and a
   // slightly longer sharpen; shorter races keep the original windows, where a 10-week
   // build genuinely is the whole story.
+  // A marathon's are wider again (racePhaseWindows): its taper is two weeks before race week.
+  //   marathon (>23.5 km): past → done; ≤3wk taper; ≤6wk sharpen; ≤18wk build; else base.
   //   long  (≥15 km): past → done; ≤2wk taper; ≤5wk sharpen; ≤14wk build; else base.
   //   short (<15 km): past → done; ≤2wk taper; ≤4wk sharpen; ≤10wk build; else base.
-  const longRace = Number.isFinite(Number(g.distance_km)) && Number(g.distance_km) >= 15;
-  const sharpenTo = longRace ? 5 : 4;
-  const buildTo = raceBuildOpensWeeks(g.distance_km);
-  const phase =
-    days < 0 ? "past" : weeks <= 2 ? "taper" : weeks <= sharpenTo ? "sharpen" : weeks <= buildTo ? "build" : "base";
+  const phase = days < 0 ? "past" : racePhaseForWeeks(weeks, g.distance_km);
   return { ...g, is_race: true, days_to_race: days, weeks_to_race: Math.max(0, weeks), phase };
 }
 

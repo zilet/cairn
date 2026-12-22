@@ -22,12 +22,12 @@
     },
     "public/js/bundle-02-today.js": {
       "measured": {
-        "raw": 624143,
-        "brotli": 128250
+        "raw": 657483,
+        "brotli": 136031
       },
       "budget": {
-        "raw": 655360,
-        "brotli": 135168
+        "raw": 691200,
+        "brotli": 143360
       }
     },
     "public/js/bundle-03-capture.js": {
@@ -195,12 +195,12 @@
     "public/js/bundle-12-calendar.js": {
       "lazy": "calendar",
       "measured": {
-        "raw": 20590,
-        "brotli": 5498
+        "raw": 24246,
+        "brotli": 6570
       },
       "budget": {
-        "raw": 23552,
-        "brotli": 8192
+        "raw": 26624,
+        "brotli": 9216
       }
     },
     "public/js/bundle-13-meals.js": {
@@ -261,12 +261,12 @@
     "public/js/bundle-25-health-arrival.js": {
       "lazy": "health-arrival",
       "measured": {
-        "raw": 12954,
-        "brotli": 3560
+        "raw": 17029,
+        "brotli": 4743
       },
       "budget": {
-        "raw": 15360,
-        "brotli": 6144
+        "raw": 19456,
+        "brotli": 7168
       }
     },
     "public/js/bundle-26-changes.js": {
@@ -289,6 +289,28 @@
       "budget": {
         "raw": 5120,
         "brotli": 3072
+      }
+    },
+    "public/js/bundle-28-add-exercise.js": {
+      "lazy": "add-exercise",
+      "measured": {
+        "raw": 14237,
+        "brotli": 3600
+      },
+      "budget": {
+        "raw": 16384,
+        "brotli": 6144
+      }
+    },
+    "public/js/bundle-29-energy.js": {
+      "lazy": "energy",
+      "measured": {
+        "raw": 16514,
+        "brotli": 4675
+      },
+      "budget": {
+        "raw": 19456,
+        "brotli": 7168
       }
     },
     "public/styles.css": {

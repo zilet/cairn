@@ -91,8 +91,8 @@ test("a recovery week keeps the three sentences", () => {
   assert.equal(plan.rationale.length, 3, plan.rationale.join(" | "));
 });
 
-test("the build opening ends the wait: 10 weeks for a 5K, 14 for a half", () => {
-  for (const [km, opens] of [[5, 10], [10, 10], [21.1, 14], [42.2, 14]]) {
+test("the build opening ends the wait: 10 weeks for a 5K, 14 for a half, 18 for a marathon", () => {
+  for (const [km, opens] of [[5, 10], [10, 10], [21.1, 14], [42.2, 18]]) {
     repo.setProfile({ endurance_goal: null });
     seed();
     repo.setProfile({ endurance_goal: { ...race(30), distance_km: km } });

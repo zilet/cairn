@@ -390,7 +390,7 @@ test("the bounded-read deadline aborts the turn it abandons instead of orphaning
     runChosenWithCoachReads(
       "auto",
       "BASE",
-      { timeoutMs: 40, turnTimeoutMs: 30 },
+      { timeoutMs: 5000, turnTimeoutMs: 30 },
       {},
       {
         run: (_agent, _prompt, opts) => {

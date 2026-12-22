@@ -17,23 +17,14 @@
   };
   type AdjustSheetContext = Parameters<typeof CairnTodayAdjustSheet.openAdjustSheet>[0];
 
-  function tomorrowIso(today: string): string {
-    const d = new Date(`${today}T00:00:00Z`);
-    if (!Number.isFinite(d.getTime())) return "";
-    d.setUTCDate(d.getUTCDate() + 1);
-    return d.toISOString().slice(0, 10);
-  }
-
-  /** All coach moves/changes affecting today or tomorrow, deduped by id. */
+  /** What the coach changed about today's session, deduped by id. */
   function matchingChanges(read: ChangesRead | null | undefined, today: string): ChangeRow[] {
-    const next = tomorrowIso(today);
     const out: ChangeRow[] = [];
     const seen = new Set<number>();
     for (const day of read?.days || []) {
       for (const row of day?.changes || []) {
         if (!row || seen.has(row.id)) continue;
-        const openDay = row.open_day || "";
-        if (!openDay || (openDay !== today && openDay !== next)) continue;
+        if (!row.open_day || row.open_day !== today) continue;
         if (row.state !== "applied" && row.state !== "announced") continue;
         if (!row.new && !row.undo?.available) continue;
         seen.add(row.id);
@@ -41,6 +32,29 @@
       }
     }
     return out;
+  }
+
+  /** At most this many notices by the lift; the changes line counts the rest. */
+  const MAX_TODAY = 2;
+  /** The changes that stand by today's open lift; the changes line leaves these out. */
+  const todayNotices = (read: ChangesRead | null | undefined, today: string): ChangeRow[] =>
+    matchingChanges(read, today).slice(0, MAX_TODAY);
+
+  /**
+   * What the team changed about TODAY's session, by the lift card, with its Undo. Every
+   * other change waits in the changes line. Reads the feed the line reads.
+   */
+  function mountToday(root: ParentNode, deps: MoveNoticeDeps): void {
+    const { key, path } = CairnChangesLineController;
+    const day = deps.state.logDate;
+    const paint = (read: ChangesRead | null | undefined): void => {
+      if (deps.state.logDate === day) syncMoveNotices(root, read, deps);
+    };
+    const warm = peekCached<ChangesRead>(key);
+    if (warm) paint(warm.data);
+    cachedApi(path, { key })
+      .then((read) => paint(read as ChangesRead))
+      .catch(() => {});
   }
 
   function removeDuplicateStripNotes(group: Element, dates: Set<string>): void {
@@ -63,7 +77,7 @@
     card.dataset.sessionChange = String(change.id);
     if (change.open_day) card.dataset.changeDate = change.open_day;
     const heading = doc.createElement("strong");
-    heading.textContent = (change.open_day === today ? "Today · " : "Tomorrow · ") + change.title;
+    heading.textContent = `Today · ${change.title}`;
     card.append(heading);
     if (change.why) {
       const why = doc.createElement("div");
@@ -102,7 +116,7 @@
     const group = root.querySelector("[data-brief-activities]");
     if (!group || !group.isConnected) return;
     const today = deps.state.logDate;
-    const changes = matchingChanges(read, today);
+    const changes = todayNotices(read, today);
 
     const busyIds = new Set<string>();
     for (const prev of Array.from(group.querySelectorAll<HTMLElement>("[data-session-change]"))) {
@@ -124,29 +138,6 @@
       if (anchor) anchor.before(card);
       else group.append(card);
     }
-  }
-
-  function mountChangesLine(root: ParentNode, deps: MoveNoticeDeps): () => void {
-    const anchor = root.querySelector("#cfocusSlot") || root.querySelector("#attentionLead");
-    const parent = anchor?.parentNode;
-    if (!anchor || !parent) return () => {};
-    let slot = root.querySelector("#changesLineSlot");
-    if (!slot) {
-      slot = anchor.ownerDocument.createElement("div");
-      slot.id = "changesLineSlot";
-      slot.className = "changes-line-slot";
-      parent.insertBefore(slot, anchor);
-    }
-    return CairnChangesLineController.mount(slot, {
-      onRead: (read) => syncMoveNotices(root, read, deps),
-      peek: (key) => peekCached(key),
-      load: (path, options) => cachedApi(path, options),
-      reducedMotion: () => reducedMotion(),
-      open: () => {
-        deps.state.planJump = "coach";
-        deps.activateTab("plan");
-      },
-    });
   }
 
   function wireAdjustTrigger(root: Element, getCtx: () => AdjustSheetContext | null): () => void {
@@ -224,7 +215,8 @@
   const CAIRN_TODAY_MOVE_NOTICE = {
     matchingChanges,
     syncMoveNotices,
-    mountChangesLine,
+    todayNotices,
+    mountToday,
     wireAdjustTrigger,
     wireTodayAdjust,
   };

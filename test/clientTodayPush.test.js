@@ -334,3 +334,8 @@ test("the Brief's in-place upgrade repaints the push into the fresh Brief's slot
   w.CairnTodayPushController.repaint(view, { _provisional: true, kind: "train" });
   assert.ok(view.querySelector("#todayPushSlot .tpush-line"), "a placeholder read says nothing about the drive");
 });
+
+test("a push stance with nothing to say about today prints no bare label", () => {
+  const win = load();
+  assert.equal(win.CairnTodayPush.stateHtml(drive({ stance: null, today: null, offer: null }), "train"), "");
+});

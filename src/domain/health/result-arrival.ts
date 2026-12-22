@@ -282,7 +282,7 @@ export function healthResultArrival(
   const rows = db
     .prepare(
       `SELECT d.id, d.kind, CASE WHEN d.kind='imaging' THEN d.parsed_json END AS parsed_json,
-              a.processed_at, a.dismissed_at
+              a.processed_at, a.dismissed_at, d.created_at
        FROM health_documents d
        LEFT JOIN health_document_arrivals a ON d.id = a.document_id
        WHERE COALESCE(d.enrichment_status, 'done') = 'done'
@@ -399,6 +399,8 @@ export function healthResultArrival(
     id: Number(doc.id),
     kind: String(doc.kind || "other"),
     date: doc.doc_date == null ? null : String(doc.doc_date),
+    // When Cairn read it (the upload day for a record from before arrivals), so a surface can fold an old result.
+    processedOn: localDayOfStamp(candidate.processed_at || candidate.created_at) || null,
     title: excerpt(study?.study?.procedure) || healthDocumentKindLabel(doc.kind),
     summary: study ? excerpt(study.report?.impression || study.report?.findings) : excerpt(doc.summary),
     imaging: !!study,

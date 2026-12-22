@@ -90,7 +90,6 @@ const requiredGlobals = {
   installMobileViewportGuards: "function",
   CairnRoutes: "object",
   "CairnRoutes.parseRoute": "function",
-  CairnTodayAddExerciseController: "object",
   CairnTodaySessionController: "object",
   // The eager half of the lazy-bundle contract.
   ensureBundle: "function",
@@ -109,6 +108,8 @@ const lazyBundles = {
   // Ask → Changes, and the receipt it and Ask's replies both print.
   changes: { file: "bundle-26-changes", globals: { renderCoach: "function", CairnChangesFeedController: "object" } },
   "change-receipt": { file: "bundle-27-change-receipt", globals: { CairnChangeReceipt: "object" } },
+  energy: { file: "bundle-29-energy", globals: { CairnProgressEnergy: "object" } },
+  "add-exercise": { file: "bundle-28-add-exercise", globals: { CairnTodayAddExerciseController: "object" } },
   settings: { file: "bundle-11-settings", globals: { renderSettings: "function", CairnSettingsAgents: "object" } },
   calendar: { file: "bundle-12-calendar", globals: { renderDay: "function", CairnDayRecord: "object", CairnDrill: "object" } },
   meals: { file: "bundle-13-meals", globals: { CairnMealRecipeController: "object" } },
@@ -124,6 +125,7 @@ function lazyBundlesFor(route) {
   if (route.tab === "stand" || route.tab === "me") return ["me-health", "body"];
   // Train › Intake (today's food) is the fuel bundle's screen, never Train's.
   if (route.tab === "progress" && route.expectedState?.progressSeg === "intake") return ["fuel"];
+  if (route.tab === "progress" && route.expectedState?.progressSeg === "energy") return ["energy", "train"];
   if (route.tab === "progress") return ["train"];
   if (route.tab === "horizon") return ["horizon"];
   if (route.tab === "chat") return ["ask", "fuel", "change-receipt"];

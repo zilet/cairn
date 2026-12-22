@@ -45,7 +45,7 @@ import { datedPlanDayFocus } from "./plan-day-focus.js";
 import { heavyLowerWeekdaySlots, thisWeekPlanDayMap } from "./plan-selection.js";
 import { weekStrengthPlacement } from "./week-strength-placement.js";
 import { raceWaiting } from "./chosen-run-volume.js";
-import { getEnduranceGoal, isoDow, statedRunDows } from "./profile.js";
+import { getEnduranceGoal, getEnduranceSchedule, isoDow, raceBuildOpensOn, racePhaseForWeeks, statedRunDows } from "./profile.js";
 import { strengthScheduleRead } from "./strength-schedule.js";
 import {
   type CurrentWeekClosed,
@@ -66,24 +66,33 @@ import {
   acwrCeilingKm,
   capacityResumeKm,
   deliverableRunWeek,
+  DEMONSTRATED_CAPACITY_WEEKS,
+  HOLD_WEEK_LONG_OF_LONGEST,
+  resetLongKm,
+  LONG_RUN_BASE_SHARE,
   raceRamp,
   rampTaperWeeks,
+  type RaceSizing,
   type RampLevers,
   RESET_TAKEN_FRACTION,
   type RaceRampCapacity,
   type RaceRampGoal,
 } from "./run-ramp.js";
+import { raceSizingFor } from "./race-sizing.js";
+import { owedRuns } from "./owed-runs.js";
+import { getRunCompliance, optionalRunsWords } from "./sessions.js";
+import { buildInputsForRace, buildOpening, heldRunLevelKm, heldLongRunCapKm, heldResumeKm, openingDateWords } from "./run-hold.js";
 import {
   type BuildLeverKey,
   buildLeverSourceTitle,
   buildLeverWords,
   buildLeversForRace,
   leverMovesBuild,
-  rampLeversForRace,
   type ResolvedBuildLevers,
 } from "./build-levers.js";
 import { weekAsPlanned, weeklyRunPlan, type WeeklyRunPlan } from "./run-progression.js";
 import {
+  buildOpenCapacity,
   capacitySetAsideLine,
   closedWeekRunHarm,
   demonstratedLongKm,
@@ -104,7 +113,7 @@ import {
 } from "./display-words.js";
 import { athleteUnits } from "./settings.js";
 import { STAGE_WEEK_WORD, stageKeyOf } from "./stage-words.js";
-import { planDayStrengthGroups } from "./training-read.js";
+import { LONGEST_RUN_TOLERANCE_KM, planDayStrengthGroups } from "./training-read.js";
 import { registerRaceLadderPeak, type RaceLadderPlanDraft } from "./race-ladder-hook.js";
 import { raceRecoveryLine } from "./race-recovery.js";
 import { activeRecoveryWeek } from "./recovery-week.js";
@@ -176,6 +185,8 @@ export interface RaceBuildWeek {
   kind: RaceWeekKind;
   km: number;
   long_km: number;
+  /** A held week before the build: the Monday the build opens for this person. */
+  opens_on?: string;
   quality_hint: string;
   strength_hint: string;
   /**
@@ -332,7 +343,10 @@ export interface RaceBuild {
   paces: { anchored_on: "target" | "estimate"; race_pace_sec_per_km: number; bands: PaceBand[] } | null;
   this_week: {
     week_start: string;
+    /** What the week owes; an optional run counts once it is run. The ladder's rung is the whole week. */
     km: number;
+    /** "one run optional": said beside `km`, never inside it. Null with none open. */
+    optional_text: string | null;
     long_km: number | null;
     /** Kilometres already run this week (Monday through `as_of`), from the log. */
     logged_km: number;
@@ -546,11 +560,7 @@ function parseTargetClause(clause: string | null | undefined, raw: string | null
 
 /** Same calendar phase getEnduranceGoal derives, for a projected week. */
 export function phaseForWeeks(weeksToRace: number, distanceKm: number): RacePhase {
-  if (weeksToRace < 0) return "past";
-  const longRace = distanceKm >= 15;
-  const sharpenTo = longRace ? 5 : 4;
-  const buildTo = longRace ? 14 : 10;
-  return weeksToRace <= 2 ? "taper" : weeksToRace <= sharpenTo ? "sharpen" : weeksToRace <= buildTo ? "build" : "base";
+  return racePhaseForWeeks(weeksToRace, distanceKm);
 }
 
 // Offsets from RACE pace, seconds per km, by race class. The half is the reference:
@@ -643,6 +653,10 @@ const QUALITY_HINT: Record<RacePhase | "race_week" | "down", string> = {
 // A week before the build opens, under a cut they chose knowing about the race.
 const HELD_WEEK_FOCUS = "Easy running as you chose it; the race build has not started yet.";
 const HELD_WEEK_FOCUS_SHORT = "Easy, as you chose";
+// …and one where running that supports the lifting is held until then (run-hold.ts).
+const HOLD_WEEK_FOCUS_SHORT = "Holding the base";
+const holdWeekFocus = (opensOn: string, early: boolean): string =>
+  `Holding the running you have. The race build opens the week of ${openingDateWords(opensOn)}${early ? ", sooner than usual so the climb has room" : ""}.`;
 
 const WEEK_FOCUS: Record<Exclude<RaceWeekKind, "build"> | Exclude<RacePhase, "past" | "taper">, string> = {
   base: "Mostly easy running to grow the engine, with hills or a short tempo to keep the legs sharp.",
@@ -863,15 +877,31 @@ export function projectRaceBuildWeeks(
     closedWeeksKm?: readonly number[] | null;
     demonstratedWeekKm?: number | null;
     bestWeekKm?: number | null;
+    /**
+     * What stood when the build opened (`buildOpenCapacity`): the one new-high step's base.
+     * 0 while it has not: the walk then takes its own level at the opening rung.
+     */
+    openWeekKm?: number | null;
+    openLongKm?: number | null;
+    /**
+     * No long-run day is stated and the longest recent run was not taken well: the engine
+     * then does not step the long run past that distance (weeklyRunPlan's `stepsPastShown`)
+     * and lets it grow only as the week's ordinary share does. So neither does the ladder.
+     */
+    longStepsHeld?: boolean;
     /** This week's running already carries harm evidence: next week does not resume through it. */
     currentWeekHarmed?: boolean;
     /** Whose goals the lifting serves (race-strength.ts); endurance-led when absent. */
     strengthLead?: RaceStrengthLead;
     /** Their chosen cut is waiting out the race (raceWaiting): no rung climbs before the build opens. */
     holdUntilOpen?: boolean;
+    /** The week that held running keeps until its build opens (heldRunLevelKm, run-hold.ts). */
+    heldLevelKm?: number | null;
+    /** The Monday that level (and the longest run behind it) is read at: the walk's first. */
+    heldFromMonday?: string;
     /**
-     * The finished race's lessons for this build (build-levers.ts `rampLeversForRace`),
-     * the same set weeklyRunPlan hands raceRamp — so every rung is the engine's own.
+     * How the build is sized and the last race's lessons on it (race-sizing.ts
+     * `rampInputsForRace`), with when held running opens (run-hold.ts `buildInputsForRace`), the same set weeklyRunPlan hands raceRamp — so every rung is the engine's own.
      */
     levers?: RampLevers | null;
   }
@@ -898,11 +928,29 @@ export function projectRaceBuildWeeks(
   const shown = {
     week_km: Number(opts?.demonstratedWeekKm) > 0 ? Number(opts?.demonstratedWeekKm) : null,
     long_km: demonstrated || null,
+    open_week_km: opts?.openWeekKm ?? null,
+    open_long_km: opts?.openLongKm ?? null,
   };
   const levers = opts?.levers ?? null;
   const taperWeeks = rampTaperWeeks(levers);
+  const opensOn = raceBuildOpensOn(goal);
+  // When running that supports the lifting turns from held to built, and on which Monday.
+  const opensWeeksOut = opts?.holdUntilOpen ? null : (levers?.opens_weeks_out ?? null);
+  const opening = buildOpening(goal, opts?.holdUntilOpen ? null : levers);
   let guard = 0;
   while (monday <= raceMonday && guard++ < 60) {
+    // A held stretch as long as the capacity window is all the build has to stand on.
+    if (opensWeeksOut != null && out.length >= DEMONSTRATED_CAPACITY_WEEKS && out.at(-1)?.opens_on) {
+      shown.week_km = Math.max(...out.slice(-DEMONSTRATED_CAPACITY_WEEKS).map((w) => w.km));
+      shown.long_km = long;
+    }
+    if (shown.open_week_km === 0 && opensOn && monday >= opensOn) {
+      // The build opens on this rung: what the walk has reached is what it steps off, once.
+      shown.week_km = Math.max(shown.week_km ?? 0, ...out.slice(-DEMONSTRATED_CAPACITY_WEEKS).map((w) => w.km));
+      shown.long_km = Math.max(shown.long_km ?? 0, long);
+      shown.open_week_km = shown.week_km;
+      shown.open_long_km = shown.long_km;
+    }
     let r = raceRamp(goal, monday, anchor, long, null, shown, levers);
     if (!r) break;
     const isLive =
@@ -912,9 +960,15 @@ export function projectRaceBuildWeeks(
     // demonstrated floor, inside the ACWR ceiling of the weeks before it — the same
     // rule weeklyRunPlan anchors a real week with (capacityResumeKm).
     const afterHarm = monday === nextMonday && opts?.currentWeekHarmed === true;
-    const held = !!opts?.holdUntilOpen && phaseForWeeks(r.weeks_to_race, goal.distance_km) === "base";
-    if (!isLive && !afterHarm && !held && !r.taper_week) {
-      const resumed = capacityResumeKm(anchor, shown.week_km, history, ENDURANCE_CHRONIC_FLOOR_KM);
+    const waits = !!opts?.holdUntilOpen && phaseForWeeks(r.weeks_to_race, goal.distance_km) === "base";
+    // Held running keeps its own level (run-hold.ts), the engine's held week rung by rung.
+    const maintained = opensWeeksOut != null && r.weeks_to_race > opensWeeksOut;
+    const held = waits || maintained;
+    if (!isLive && maintained && opts?.heldLevelKm) anchor = Math.min(anchor, opts.heldLevelKm);
+    if (!isLive && !afterHarm && !waits && !r.taper_week) {
+      const resumed = maintained
+        ? heldResumeKm(anchor, opts?.heldLevelKm ?? anchor, history)
+        : capacityResumeKm(anchor, shown.week_km, history, ENDURANCE_CHRONIC_FLOOR_KM);
       if (resumed > anchor) {
         anchor = resumed;
         r = raceRamp(goal, monday, anchor, long, null, shown, levers) ?? r;
@@ -928,7 +982,8 @@ export function projectRaceBuildWeeks(
     // The KIND follows the engine's arrival shape: race week, the final taper week
     // before it, the peak week before that — so a weekend half peaks ~3 weeks before
     // race day and TAPERS the week before race week, instead of peaking into it.
-    // A two-week taper (a lesson from the last race) moves the peak a week earlier.
+    // A two-week taper (a marathon's own, or a lesson from the last race) moves the peak
+    // a week earlier.
     const kind: RaceWeekKind =
       w <= 0 ? "race" : w <= taperWeeks ? "taper" : w === taperWeeks + 1 ? "peak" : r.down_week ? "down" : "build";
     // THIS week is not a projection when the engine has already prescribed it. And
@@ -950,10 +1005,12 @@ export function projectRaceBuildWeeks(
     let longKm = live
       ? (live.long_km ?? r.required_long_km)
       : kind === "down"
-        ? round1(Math.min(r.required_long_km, long))
-        : held
+        ? round1(Math.min(r.required_long_km, resetLongKm(long)))
+        : waits
           ? anchorLongKm
-          : r.required_long_km;
+          : maintained
+            ? round1(heldLongRunCapKm(anchor, long, opts?.heldFromMonday ?? monday))
+            : r.required_long_km;
     // A projected rung is what the engine will PRESCRIBE, not the volume it is asked
     // for: in the athlete's own run week (`capacity`, the engine's fixed run count)
     // each run keeps its cap, and what the caps cannot carry is not on the card
@@ -965,8 +1022,15 @@ export function projectRaceBuildWeeks(
     // the level the rung steps off, exactly as weeklyRunPlan applies it.
     const acwrCeiling = live ? null : acwrCeilingKm(history, ENDURANCE_CHRONIC_FLOOR_KM);
     if (acwrCeiling != null) km = round1(Math.min(km, Math.max(anchor, acwrCeiling)));
-    if (!live && !held && capacity) {
-      const carried = deliverableRunWeek(km, longKm, capacity.shape, shownMidweek || null);
+    if (!live && !held && !r.taper_week && opts?.longStepsHeld) {
+      longKm = round1(
+        kind === "down"
+          ? long * HOLD_WEEK_LONG_OF_LONGEST
+          : Math.min(r.peak_long_km, Math.max(Math.min(long, r.required_long_km), km * LONG_RUN_BASE_SHARE))
+      );
+    }
+    if (!live && !waits && capacity) {
+      const carried = deliverableRunWeek(km, longKm, capacity.shape, shownMidweek || null, kind === "down");
       km = Math.min(km, carried.km);
       longKm = carried.long_km;
       shownMidweek = Math.max(shownMidweek, carried.easy_km, carried.quality_km);
@@ -978,7 +1042,8 @@ export function projectRaceBuildWeeks(
       kind: held ? "build" : kind,
       km,
       long_km: longKm,
-      quality_hint: held
+      ...(held && opening ? { opens_on: opening.opens_on } : {}),
+      quality_hint: waits
         ? HELD_WEEK_FOCUS_SHORT
         : kind === "race"
           ? QUALITY_HINT.race_week
@@ -991,8 +1056,12 @@ export function projectRaceBuildWeeks(
         lead: opts?.strengthLead ?? "endurance_led",
         recovery: monday === currentMonday && safe(() => activeRecoveryWeek(asOf)) != null,
       }).principle,
-      focus: held ? HELD_WEEK_FOCUS : weekFocus(kind, phase),
-      focus_short: held ? HELD_WEEK_FOCUS_SHORT : weekFocusShort(kind, phase),
+      focus: waits
+        ? HELD_WEEK_FOCUS
+        : maintained && opening
+          ? holdWeekFocus(opening.opens_on, opening.weeks_early > 0)
+          : weekFocus(kind, phase),
+      focus_short: waits ? HELD_WEEK_FOCUS_SHORT : maintained ? HOLD_WEEK_FOCUS_SHORT : weekFocusShort(kind, phase),
       new_high: false,
       // Filled by raceBuild once the week's ring is read; the pure walk has no ring.
       with_lifting: "",
@@ -1005,7 +1074,7 @@ export function projectRaceBuildWeeks(
     // already been run well.
     const resumes = kind === "down" && prevRungKm > km && km >= prevRungKm * RESET_TAKEN_FRACTION;
     anchor = resumes ? prevRungKm : km;
-    long = kind === "race" || kind === "taper" ? longKm : Math.max(longKm, demonstrated, kind === "down" ? long : 0);
+    long = maintained || kind === "race" || kind === "taper" ? longKm : Math.max(longKm, demonstrated, kind === "down" ? long : 0);
     prevRungKm = km;
     const next = addDaysISO(monday, 7);
     if (!next) break;
@@ -1053,16 +1122,19 @@ export function newHighWords(week: RaceBuildWeek): void {
 export function markNewHighs(weeks: RaceBuildWeek[], bestWeekKm: number | null | undefined): void {
   let high = Number(bestWeekKm) > 0 ? Number(bestWeekKm) : 0;
   if (!(high > 0)) return;
+  // The biggest week RUN, this week's own rung included; a rung further on is only planned.
+  let run = high;
   for (const week of weeks) {
     if (week.kind !== "build" && week.kind !== "peak") continue;
     // The peak near the biggest week already run — a closed current week included — is
     // said as about that week, never as a new milestone by half a km.
-    if (week.kind === "peak" && Math.abs(week.km - high) <= high * PEAK_HOLDS_HIGH_SHARE) {
+    if (week.kind === "peak" && Math.abs(week.km - run) <= run * PEAK_HOLDS_HIGH_SHARE) {
       week.new_high = false;
       week.holds_high = true;
       newHighWords(week);
       continue;
     }
+    if (week.current) run = Math.max(run, week.km);
     if (week.km > high + 0.05) {
       week.new_high = true;
       high = week.km;
@@ -1398,6 +1470,12 @@ interface ThisWeekContext {
 }
 
 /** This week's running as planned, what the log already holds of it, and the week as run. */
+function owedThisWeek(plan: Pick<WeeklyRunPlan, "runs" | "planned_runs"> | null, asOf: string) {
+  const runs = weekAsPlanned(plan);
+  const logged = runs.some((run) => run.optional) ? (safe(() => getRunCompliance(mondayOf(asOf)).actual_sessions) ?? 0) : 0;
+  return owedRuns(runs, logged);
+}
+
 function thisWeekRead(
   plan: WeeklyRunPlan | null,
   asOf: string,
@@ -1407,7 +1485,8 @@ function thisWeekRead(
 ): RaceBuild["this_week"] {
   if (!plan?.available) return null;
   const runs = weekAsPlanned(plan);
-  const km = round1(runs.reduce((s, r) => s + (r.target_distance_km != null ? Number(r.target_distance_km) : 0), 0));
+  // What the card and its sentences say is planned: the owed runs (owed-runs.ts).
+  const { km, optional_open } = owedThisWeek(plan, asOf);
   const longRun = runs.find((r) => r.kind_label === "long") ?? null;
   const qualityRun = runs.find((r) => r.kind_label === "quality") ?? null;
   const monday = mondayOf(asOf);
@@ -1418,6 +1497,7 @@ function thisWeekRead(
     {
       logged_km: logged,
       planned_km: km > 0 ? km : null,
+      optional_open,
       runs: weekRuns,
       closed: ctx.closed.closed,
       long_done: !!ctx.agenda?.intents?.some((i) => i.kind === "long" && i.status === "completed"),
@@ -1431,6 +1511,7 @@ function thisWeekRead(
   return {
     week_start: plan.week_start,
     km,
+    optional_text: optionalRunsWords(optional_open).replace(/^, /, "") || null,
     long_km: longRun?.target_distance_km != null ? Number(longRun.target_distance_km) : null,
     logged_km: logged,
     quality: qualityRun ? { label: qualityRun.label || plan.quality_focus || "Quality run", pace: qualityPace } : null,
@@ -1537,7 +1618,9 @@ const countWord = (n: number): string => COUNT_WORDS[n] ?? String(n);
 
 export interface WeekRecapInput {
   logged_km: number;
+  /** What the week owed (owed-runs.ts), and how many optional runs are still open beside it. */
   planned_km: number | null;
+  optional_open?: number;
   runs: Pick<RaceWeekRun, "intensity_word">[];
   closed: boolean;
   long_done: boolean;
@@ -1571,18 +1654,19 @@ export function weekRecap(
       : "underway";
   const headline = pickDayVariant(RECAP_HEADLINES[state], date, `race-build:recap:${state}`);
 
+  const optional = optionalRunsWords(input.optional_open ?? 0);
   const vsPlan =
     planned == null
       ? ""
       : input.logged_km >= planned * 1.25
-        ? `, well past the ${kmText(planned)} planned`
+        ? `, well past the ${kmText(planned)} planned${optional}`
         : input.logged_km > planned * 1.05
-          ? `, a little past the ${kmText(planned)} planned`
+          ? `, a little past the ${kmText(planned)} planned${optional}`
           : input.logged_km >= planned * 0.95
-            ? `, right about the ${kmText(planned)} planned`
+            ? `, right about the ${kmText(planned)} planned${optional}`
             : input.closed
-              ? ` of the ${kmText(planned)} planned`
-              : ` so far of the ${kmText(planned)} planned`;
+              ? ` of the ${kmText(planned)} planned${optional}`
+              : ` so far of the ${kmText(planned)} planned${optional}`;
   const hard = input.runs.filter((r) => r.intensity_word === "hard").length;
   const steady = input.runs.filter((r) => r.intensity_word === "steady").length;
   const easy = n - hard - steady;
@@ -1862,7 +1946,7 @@ function raceBuildRead(
   // And a week that holds one names the session it holds, not the phase's usual one.
   const waiting = safe(() => raceWaiting(asOf));
   const currentRung = weeks.find((w) => w.current);
-  if (currentRung && waiting) {
+  if (currentRung && (waiting || currentRung.opens_on)) {
     newHighWords(currentRung);
   } else if (currentRung && plan?.available && runs.length) {
     if (!qualityRun && (currentRung.kind === "build" || currentRung.kind === "peak")) {
@@ -1930,6 +2014,14 @@ function raceBuildRead(
     w.countdown_words =
       w.kind === "race" && !w.current ? "Race week" : (raceCountdown(w.current ? asOf : w.week_start, goal.date)?.words ?? "");
   }
+  const owedWeek = owedThisWeek(plan, asOf);
+  const owedLine = !owedWeek.optional_open
+    ? ""
+    : !owedWeek.km
+      ? "Every run is optional."
+      : owedWeek.optional_open === 1
+        ? "One run is optional."
+        : `${capFirst(countWord(owedWeek.optional_open))} runs are optional.`;
   const whyTemplate = countdown.span
     ? pickDayVariant(WHY_VARIANTS, asOf, "race-build:why")
     : pickDayVariant(WHY_RACE_DAY_VARIANTS, asOf, "race-build:why:race-day");
@@ -1937,13 +2029,15 @@ function raceBuildRead(
     .replace("{span}", countdown.span ?? "")
     .replace(/^\{event\}/, event[0] ? event[0].toUpperCase() + event.slice(1) : event)
     .replace("{event}", event)
-    .replace("{km}", distanceWords(weekKm || review.weeks.at(-1)?.km || 0, units, { whole: true }))
+    .replace("{estimate}", owedLine ? `${owedLine} {estimate}` : "{estimate}")
+    .replace("{km}", distanceWords(owedWeek.km || weekKm || review.weeks.at(-1)?.km || 0, units, { whole: true }))
     .replace("{long}", distanceWords(longKm != null ? longKm : (weeks[0]?.long_km ?? 0), units))
     .replace("{estimate}", estimateSentence(prediction, target, units))
     .trim();
   // The lessons shaping this build — resolved as the ladder and the week resolve them.
-  const levers = safe(() => buildLeversForRace(distance, mondayOf(asOf)).from_levers) ?? [];
-  const leverLine = countdown.span ? buildLeverWhyLine(levers, distance, asOf, units) : "";
+  const sizing = safe(() => raceSizingFor(goal, asOf));
+  const levers = safe(() => buildLeversForRace(distance, mondayOf(asOf), sizing).from_levers) ?? [];
+  const leverLine = countdown.span ? buildLeverWhyLine(levers, distance, asOf, units, sizing) : "";
   const whyWithLessons = waiting
     ? pickDayVariant(WHY_WAITING_VARIANTS, asOf, "race-build:why:waiting")(
         event[0] ? event[0].toUpperCase() + event.slice(1) : event,
@@ -2012,9 +2106,10 @@ export function buildLeverWhyLine(
   levers: ResolvedBuildLevers["from_levers"],
   distanceKm: number,
   asOf: string,
-  units: DistanceUnit = "km"
+  units: DistanceUnit = "km",
+  sizing?: RaceSizing | null
 ): string {
-  const moved = levers.filter((l) => leverMovesBuild(l.key as BuildLeverKey, l.value, distanceKm));
+  const moved = levers.filter((l) => leverMovesBuild(l.key as BuildLeverKey, l.value, distanceKm, sizing));
   if (!moved.length) return "";
   const words = moved.map((l) => buildLeverWords(l.key as BuildLeverKey, l.value, (km) => distanceWords(km, units)));
   const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
@@ -2114,6 +2209,9 @@ export function raceLadderFor(
   const priorCapacity = safe(() => demonstratedRunCapacity(addDaysISO(thisMonday, -1) ?? asOf));
   const thisSunday = addDaysISO(thisMonday, 6);
   const shownCapacity = closed && thisSunday ? (safe(() => demonstratedRunCapacity(thisSunday)) ?? priorCapacity) : priorCapacity;
+  const openCapacity = safe(() =>
+    buildOpenCapacity(goal, (closed && thisSunday ? thisSunday : addDaysISO(thisMonday, -1)) ?? asOf)
+  );
   const currentWeekHarmed = safe(() => closedWeekRunHarm(asOf)) != null;
   // A closed week is stepped off as run — no rule of the ladder's own after a big or a
   // harmed week. What follows it is the engine's: its next week (read once this week is
@@ -2137,11 +2235,18 @@ export function raceLadderFor(
       // current week that passed it is itself the new high, and the peak is then read
       // against it.
       bestWeekKm: priorCapacity?.best_week_km ?? null,
+      openWeekKm: openCapacity?.week_km ?? null,
+      openLongKm: openCapacity?.long_km ?? null,
+      longStepsHeld:
+        !getEnduranceSchedule(asOf)?.days.some((day) => day.kind === "long") &&
+        (priorReview.longest_recent_km ?? 0) > (longWell?.km ?? 0) + LONGEST_RUN_TOLERANCE_KM,
       currentWeekHarmed,
       strengthLead: ladderOpts?.strengthLead,
       holdUntilOpen: !!safe(() => raceWaiting(asOf)),
-      // The same lessons weeklyRunPlan resolves for this week (as of its Monday).
-      levers: rampLeversForRace(goal.distance_km, thisMonday),
+      // The same sizing and lessons weeklyRunPlan resolves for this week (as of its Monday).
+      levers: buildInputsForRace(goal, thisMonday),
+      heldLevelKm: safe(() => heldRunLevelKm(thisMonday)),
+      heldFromMonday: thisMonday,
       // The engine's own run week, when its run count is fixed — so a projected rung is
       // what the engine will prescribe in those runs, not a volume they cannot carry.
       capacity: plan?.goal_feasibility?.capacity
@@ -2152,10 +2257,12 @@ export function raceLadderFor(
         : null,
     }
   );
+  const owedKm = owedThisWeek(plan, asOf).km;
   const current = weeks.find((w) => w.current);
   if (current && closed) {
     current.closed = true;
-    current.planned_km = weekKm > 0 ? weekKm : null;
+    // Read only against the week as run, so an optional run left alone is not a shortfall.
+    current.planned_km = owedKm > 0 ? owedKm : null;
   }
   return {
     weeks,
@@ -2164,7 +2271,7 @@ export function raceLadderFor(
     adapt: {
       closed: !!closed,
       logged_km: closed ? round1(closed.logged_km) : round1(loggedThisWeek),
-      planned_km: weekKm > 0 ? weekKm : null,
+      planned_km: owedKm > 0 ? owedKm : null,
       harmed: currentWeekHarmed,
       next_km: nextKm > 0 ? nextKm : null,
     },

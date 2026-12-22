@@ -5,6 +5,8 @@
 //     cells), read as of today for this week, a later week as of its Monday and a past
 //     week as of its Sunday (dayDetailWeekAsOf — the day page's own rule, so a chip and
 //     the day it opens can never disagree);
+//   - next week: nextPlanWeek (plan-look-ahead.ts), the read behind Train's "Next week", with
+//     Train's own tags for its name; the trips and events over both weeks are week-spans.ts;
 //   - the frame: weekFrameLine (week-stage.ts) — the one stage word, block week,
 //     countdown and push stance;
 //   - the milestones and the goals: Today's path (the race estimate with its time, the
@@ -38,11 +40,13 @@ import type {
   WeekReadGoalTrack,
   WeekReadMilestone,
   WeekReadMilestoneKind,
+  WeekReadNextWeek,
   WeekReadOpen,
   WeekReadProof,
   WeekReadTotals,
   WeightTrendRead,
 } from "../../contracts/week-read.js";
+import { optionalRunsWords } from "../../repo/sessions.js";
 import { WEEK_GOAL_LIFTS_MAX } from "../../contracts/week-read.js";
 import { addDaysISO, daysBetweenISO, isoDate, mondayOf } from "../../lib/dates.js";
 import { round1 } from "../../lib/numbers.js";
@@ -95,7 +99,7 @@ import {
 } from "../../repo/today-path.js";
 import { planDayStrengthGroups } from "../../repo/training-read.js";
 import { activeRecoveryWeek } from "../../repo/recovery-week.js";
-import { weekFrameLine } from "../../repo/week-stage.js";
+import { weekFrameLine, weekStage } from "../../repo/week-stage.js";
 import { WEIGHT_HOLDING_LB_WK, weightTrendRead } from "../../repo/weight-trend.js";
 import { workingLoadHistory } from "../../repo/working-load-history.js";
 import type { TodayPath } from "../../contracts/today-path.js";
@@ -116,8 +120,10 @@ import {
   type JourneyGroundInput,
   type StoneCandidate,
 } from "./journey-ground.js";
+import { nextPlanWeek, nextWeekMarkers } from "./plan-look-ahead.js";
 import { planWeek, type PlanWeek, type PlanWeekDay } from "./plan-week.js";
 import { bloodMarkerMoves } from "./standing/blood.js";
+import { tripMarks, weekSpans, withTrips } from "./week-spans.js";
 import { liftShortName, WEEK_HREFS } from "./week-words.js";
 
 export { journeyGround, pickJourneyStones, roadStart, walkedSpanWords };
@@ -263,8 +269,11 @@ function chipOf(
         : `${run.label}${run.distance_words ? `, ${run.distance_words}` : ""}`
     : "";
   const cross = !lift && !run ? (cell.cross ?? null) : null;
+  // A ride or a ski day that is in reads as done, not as the rest day it was planned as.
+  const activity = !lift && !run && cell.activity ? { label: cap(cell.activity.label) } : null;
   const words =
     [lift?.title ?? "", runWords].filter(Boolean).join(" · ") ||
+    activity?.label ||
     cross?.label ||
     (cell.status === "done" ? "Logged" : "Rest");
   return {
@@ -276,11 +285,48 @@ function chipOf(
     lift,
     run,
     ...(cross ? { cross } : {}),
-    rest: !lift && !run && !cross,
+    ...(activity ? { activity } : {}),
+    rest: !lift && !run && !cross && !activity,
     hard: cell.hard,
     words,
     load: doseOf(cell, longestKm, heavyLower, eased),
     href: date ? `/app/day/${date}` : null,
+  };
+}
+
+/** A week's cells as chips; the longest run and the heavy-leg days are the week's own. */
+function chipsOf(cells: PlanWeekDay[], today: string, units: AthleteUnits, heavy: Set<number>): DayChip[] {
+  const longest = cells.reduce<number | null>(
+    (best, d) => (d.run?.kind === "long" && d.run.km != null && (best == null || d.run.km > best) ? d.run.km : best),
+    null
+  );
+  return cells.map((cell) => chipOf(cell, today, units, longest, heavy));
+}
+
+/** Next week, off the one read Train and the day pages share; null when there is nothing to show of it. */
+function nextWeekOf(
+  today: string,
+  units: AthleteUnits,
+  heavy: Set<number>,
+  build: RaceBuild | null
+): WeekReadNextWeek | null {
+  const week = nextPlanWeek(today);
+  if (!week?.days.length || week.days.some((d) => !d.date)) return null;
+  const start = week.week_start;
+  const end = addDaysISO(start, 6) ?? start;
+  const days = chipsOf(week.days, today, units, heavy);
+  const spans = safe(() => weekSpans(start, end, today), []);
+  if (!spans.length && days.every((d) => d.rest)) return null;
+  const tags = safe(() => nextWeekMarkers(start, today, build).map((m) => m.word), [] as string[]);
+  return {
+    week_start: start,
+    week_end: end,
+    // Seven days from now: the year says nothing, even across its end.
+    range_words: `${dateWords(start)} – ${dateWords(end)}`,
+    stage_words:
+      tags.join(" · ") || safe(() => weekStage(start, { build, asOf: today })?.week_word ?? null, null),
+    days,
+    spans,
   };
 }
 
@@ -289,9 +335,8 @@ function chipOf(
 // ---------------------------------------------------------------------------
 
 /**
- * The week's counts. The planned running is the race build's week as planned when it
- * reads this week (the one figure Today's path and the race page print — never this
- * morning's call on today's run), else the strip's own runs summed.
+ * The week's counts. The planned running is the owed runs on the strip, an optional one
+ * said beside the figure; only a week with no run placed takes the race build's figure.
  */
 function totalsOf(week: PlanWeek, units: AthleteUnits, buildWeekKm: number | null): WeekReadTotals {
   const p = week.progress;
@@ -308,7 +353,9 @@ function totalsOf(week: PlanWeek, units: AthleteUnits, buildWeekKm: number | nul
     plannedRuns += 1;
     plannedKm += r.km ?? 0;
   }
-  const planned = buildWeekKm != null && buildWeekKm > 0 ? buildWeekKm : plannedRuns ? plannedKm : null;
+  const optional = week.days.filter((d) => d.run?.optional && !d.run.rested).length;
+  const placed = plannedRuns > 0 || optional > 0;
+  const planned = placed ? plannedKm || null : buildWeekKm != null && buildWeekKm > 0 ? buildWeekKm : null;
   const runKmPlanned = planned != null ? round1(Math.max(planned, p.run_km)) : null;
   const liftPlanned = p.lift_days_planned;
   const days = (n: number) => `${n} lifting ${n === 1 ? "day" : "days"}`;
@@ -324,7 +371,7 @@ function totalsOf(week: PlanWeek, units: AthleteUnits, buildWeekKm: number | nul
     runKmPlanned != null && runKmPlanned > 0
       ? p.run_km > 0
         ? distanceOfWords(p.run_km, runKmPlanned, units.distance)
-        : `${distanceWords(runKmPlanned, units.distance)} planned`
+        : `${distanceWords(runKmPlanned, units.distance)} planned${optionalRunsWords(optional)}`
       : p.run_km > 0
         ? distanceWords(p.run_km, units.distance)
         : null;
@@ -1624,7 +1671,8 @@ function journeyOf(
   path: TodayPath | null,
   today: string,
   finished: RaceBuild["finished"] = null,
-  ground: JourneyGround | null = null
+  ground: JourneyGround | null = null,
+  trips: WeekReadJourneyMark[] = []
 ): WeekReadJourney | null {
   if (!path) return null;
   const ahead = (path.milestones ?? []).filter((m) => m.date >= today);
@@ -1664,7 +1712,8 @@ function journeyOf(
     start_date: start,
     start_words: dateWords(start, today),
     today,
-    marks,
+    // The road's line speaks of its goals; a trip on it is only a mark.
+    marks: withTrips(marks, trips),
     behind: behindOf(path, finished),
     ...(ground
       ? {
@@ -1709,14 +1758,10 @@ export function weekRead(start?: string, opts: { today?: string; build?: RaceBui
   const frame = weekFrameLine(thisWeek ? today : weekStart, { build, asOf: today, lift });
   const trend = safe(() => weightTrendRead(today, { units: units.weight }), null);
 
-  const cells = week?.days ?? [];
-  const longest = cells.reduce<number | null>(
-    (best, d) => (d.run?.kind === "long" && d.run.km != null && (best == null || d.run.km > best) ? d.run.km : best),
-    null
-  );
   const heavy = new Set<number>();
   for (const g of safe(() => planDayStrengthGroups(), [])) if (g.heavy_lower) heavy.add(g.day_number);
-  const days = cells.map((cell) => chipOf(cell, today, units, longest, heavy));
+  const days = chipsOf(week?.days ?? [], today, units, heavy);
+  const trips = thisWeek ? safe(() => tripMarks(today), []) : [];
   const buildWeekKm =
     thisWeek && build?.this_week?.week_start === weekStart && build.this_week.km > 0 ? build.this_week.km : null;
   const totals: WeekReadTotals = week
@@ -1769,6 +1814,9 @@ export function weekRead(start?: string, opts: { today?: string; build?: RaceBui
     summary: summaryOf(frame.stage?.week_word ?? null, totals, stillOpen, when),
     totals,
     days,
+    spans: safe(() => weekSpans(weekStart, weekEnd, today), []),
+    next_week: thisWeek ? safe(() => nextWeekOf(today, units, heavy, build), null) : null,
+    trips,
     layout_note: [when !== "past" ? optionalLongRunWords(asOf) : null, week && !week.layout.clean ? week.layout.suggestion : null].filter(Boolean).join(" ") || null,
     still_open: stillOpen,
     next_milestones: milestonesBeyond(path, weekEnd),
@@ -1778,7 +1826,7 @@ export function weekRead(start?: string, opts: { today?: string; build?: RaceBui
     journey: thisWeek
       ? safe(
           () =>
-            journeyOf(path, today, build?.finished ?? null, { units, build, journeys, bests: week?.progress?.bests }),
+            journeyOf(path, today, build?.finished ?? null, { units, build, journeys, bests: week?.progress?.bests }, trips),
           null
         )
       : null,

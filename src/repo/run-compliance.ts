@@ -11,6 +11,7 @@
 // ending the Sunday before) — handing it a compliance read in means it never re-enters
 // this module. A re-entrant call (a read somewhere inside the engine that asks for
 // compliance again) gets the actuals with no prescription rather than a loop.
+import { owedRuns } from "./owed-runs.js";
 import { weeklyRunPlan } from "./run-progression.js";
 import { getRunCompliance, runComplianceInWords, runComplianceWeekStart, type RunCompliance } from "./sessions.js";
 import { dayEpoch, isoDay, mondayOf } from "../lib/dates.js";
@@ -48,21 +49,13 @@ function runComplianceReadFor(weekStart: string): RunCompliance {
   const runs = live && live.available !== false && Array.isArray(live.runs) ? live.runs : [];
   if (!runs.length) return actuals;
 
-  let prescribed_km = 0;
   let prescribed_min = 0;
   // An optional run is prescribed only once it has been taken.
-  const owed = (runs as any[]).filter((run) => !run.optional);
-  const taken = (runs as any[])
-    .filter((run) => run.optional)
-    .slice(0, Math.max(0, actuals.actual_sessions - owed.length));
-  const counted = [...owed, ...taken];
+  const { km: prescribed_km, counted, optional_open } = owedRuns(runs, actuals.actual_sessions);
   for (const run of counted) {
-    const km = Number(run.target_distance_km);
     const min = Number(run.target_duration_min);
-    if (Number.isFinite(km) && km > 0) prescribed_km += km;
     if (Number.isFinite(min) && min > 0) prescribed_min += min;
   }
-  prescribed_km = Math.round(prescribed_km * 10) / 10;
   prescribed_min = Math.round(prescribed_min);
   const prescribed_sessions = counted.length;
 
@@ -77,6 +70,7 @@ function runComplianceReadFor(weekStart: string): RunCompliance {
       prescribed_km,
       actual_sessions: actuals.actual_sessions,
       actual_km: actuals.actual_km,
+      optional_open,
     }),
     basis: "live_plan",
   };

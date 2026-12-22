@@ -124,6 +124,28 @@
   letter-spacing: var(--tracking-wide);
 }
 .health-arrival-more { color: var(--muted); margin: var(--space-2) 0; }
+/* A scan against the one before: two short bars a measure, from zero on its own scale. */
+.dx { display: grid; gap: var(--space-6); margin: var(--space-4) 0; }
+.dx-pair { display: grid; gap: var(--space-2); min-width: 0; }
+.dx-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-4); font-size: var(--text-sm); }
+.dx-change { color: var(--ink2); }
+.dx-row { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.dx-bar { flex: none; width: calc((100% - 6.5em) * var(--f, 0)); min-width: 2px; height: 8px; border-radius: var(--radius-3xs); background: var(--line); }
+.dx-row.is-after .dx-bar { background: var(--d-body); }
+.dx-num { font-size: var(--text-sm); white-space: nowrap; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.dx-row.is-after .dx-num { color: var(--ink); font-weight: var(--weight-semibold); }
+.health-arrival p.dx-key { display: flex; gap: var(--space-6); margin: 0; color: var(--ink2); font-size: var(--text-xs); }
+.dx-key span::before { content: ""; display: inline-block; width: 12px; height: 8px; margin-right: var(--space-3); border-radius: var(--radius-3xs); background: var(--line); }
+.dx-key .is-after::before { background: var(--d-body); }
+.dx-more > summary { display: flex; align-items: center; min-height: 44px; list-style: none; cursor: pointer; font-size: var(--text-sm); }
+.dx-more > summary::-webkit-details-marker { display: none; }
+.dx-more .dx-pair + .dx-pair { margin-top: var(--space-6); }
+/* An old result, folded: one row at the top of Your data. */
+.you-old-result { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); width: 100%; min-height: 48px;
+  padding: var(--space-4) 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit;
+  font-size: var(--text-sm); font-weight: var(--weight-semibold); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.you-old-result:active { transform: var(--press-lg); }
+.you-data:not(:has(.you-data-card)) .you-old-result { border-block: 1px solid var(--line); }
 .health-arrival-links { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .health-arrival-actions { border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: var(--space-3); }
 [data-record-followup] > summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }
