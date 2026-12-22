@@ -40,7 +40,7 @@ export function hydrateDirective(row: any) {
 // `renderLabQuantities` (src/repo/lab-display.ts) brings either into today's system. The
 // reconcile, the derive signature and the decision ledger all read the raw table, so a
 // unit switch changes only what is shown. `system` is resolved once per list by the caller.
-// The writer's cap (directives.ts). A row stored before it cut at a boundary reads cleanly.
+// The writer's old cap, which cut a sentence at 600 characters: such a row says that it was cut.
 function mended(value: unknown): string | null {
   return value == null ? null : mendClippedProse(String(value), 600);
 }

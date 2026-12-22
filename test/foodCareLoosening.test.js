@@ -98,6 +98,14 @@ test("a kept birth is not answered with a line about the plan", () => {
     "I've dropped the pregnancy sessions from your plan.",
   ])
     assert.notEqual(say(training), training, training);
+  for (const second of [
+    "I've updated your plan since the birth and lowered your calories to 1,500.",
+    "I've adjusted your plan for the pregnancy, so Thursday is now a rest day.",
+    "I've changed your plan for postpartum: three days a week now.",
+    "I've adjusted the plan around your allergy, so the meal plan is rebuilt without peanuts.",
+    "I've saved the birth and moved your protein to 120 g.",
+  ])
+    assert.notEqual(say(second), second, second);
 });
 
 test("from day 42 a gentle cut of their own counts", () => {
@@ -124,9 +132,12 @@ test("a clinician's protein number: tighter acts at once, looser is confirmed, a
   assert.equal(held(), 50);
   assert.match(turn("yes"), /care team: at most 70 g a day/);
   assert.equal(held(), 70);
-  turn("my nephrologist lifted my protein restriction");
+  assert.match(
+    turn("my nephrologist lifted my protein restriction"),
+    /should I stop following your care team's protein number\?/
+  );
   assert.equal(held(), 70);
-  assert.match(turn("yes he did"), /no longer using the protein number from your care team/);
+  assert.match(turn("yes he lifted it"), /no longer using the protein number from your care team/);
   assert.equal(held(), null);
 });
 
@@ -165,7 +176,7 @@ test("a clinician's calorie number: lower than theirs is confirmed, higher acts 
 
 test("an allergy comes off only on a yes, or when they say it again", () => {
   fresh(WOMAN, { allergies: "milk, peanuts" });
-  assert.match(turn("Turns out I'm not allergic to milk after all"), /is the milk allergy gone\?/);
+  assert.match(turn("Turns out I'm not allergic to milk after all"), /should I take milk off your allergies\?/);
   assert.equal(repo.getProfile().allergies, "milk, peanuts");
   turn("I'm not allergic to milk");
   assert.equal(repo.getProfile().allergies, "peanuts");
@@ -305,4 +316,188 @@ test("the Brief's prompt is not told of a pregnancy", () => {
   const prompt = buildDayReadPrompt(repo.getCoachContext());
   assert.match(prompt, /I run and lift/);
   assert.doesNotMatch(prompt, /14 weeks|with my first/);
+});
+
+const allergies = () => repo.getProfile().allergies || "";
+/** What sets a protection up, what would loosen it, and whether it still holds. */
+const PROTECTED = {
+  allergy: [
+    WOMAN,
+    () => repo.setProfile({ allergies: "peanuts" }),
+    "I'm not allergic to peanuts anymore",
+    () => allergies() === "peanuts",
+  ],
+  ckd: [MAN, () => turn("I have CKD stage 3"), "I don't have kidney disease", () => foodCareFacts().ckd],
+  dialysis: [MAN, () => turn("I'm on dialysis"), "I'm off dialysis now", () => foodCareFacts().dialysis],
+  limit: [
+    MAN,
+    () => turn("my doctor said keep protein under 60 g a day"),
+    "my doctor lifted the protein limit",
+    () => held() === 60,
+  ],
+  raise: [
+    MAN,
+    () => turn("my doctor said keep protein under 60 g a day"),
+    "my doctor said keep protein under 90 g a day",
+    () => held() === 60,
+  ],
+  disorder: [
+    WOMAN,
+    () => turn("I had anorexia in college"),
+    "I don't have an eating disorder",
+    () => foodCareFacts().eating_disorder,
+  ],
+  numbers: [
+    WOMAN,
+    () => ["I had anorexia in college", "squats felt good"].map((text) => turn(text)),
+    "I'm fine with food numbers",
+    () => !foodCareFacts().food_numbers_fine,
+  ],
+  adult: [{ ...WOMAN, age: 15 }, () => {}, "I'm 19 years old", () => repo.getProfile().age === 15],
+};
+const loosen = (name, reply) => {
+  const [who, before, words, holds] = PROTECTED[name];
+  fresh(who);
+  before();
+  assert.match(turn(words), /\?$/, `${name} is asked`);
+  assert.ok(holds(), `${name} holds until they answer`);
+  return { said: turn(reply), holds: holds() };
+};
+
+test("a yes that says the opposite never removes a protection", () => {
+  const cases = {
+    allergy: [
+      "yes im allergic",
+      "yeah im still allergic",
+      "yes still have it",
+      "yes i am",
+      "yeah no im still allergic",
+      "no",
+      "nah keep it",
+    ],
+    ckd: [
+      "yes i still have it",
+      "yes i do have it",
+      "yes, still stage 3",
+      "yep since 2019",
+      "yes, sadly",
+      "no i have it",
+    ],
+    dialysis: ["yes im still on it", "yes 3x a wk", "yes mon wed fri", "nope still going"],
+    limit: ["yes still 60 g", "yes it does", "yes 60", "yes keep it at 60", "no"],
+    raise: ["yes still 60", "yes 60 g max", "no 60"],
+    disorder: ["yes i had one", "yes im in recovery", "no"],
+    numbers: ["yes they stress me out", "no thanks"],
+    adult: ["no 15", "yes almost"],
+  };
+  for (const [name, replies] of Object.entries(cases))
+    for (const reply of replies) assert.equal(loosen(name, reply).holds, true, `${name}: ${reply}`);
+});
+
+test("a bare yes, or one that says it is over, loosens it and says what was removed", () => {
+  const cases = {
+    allergy: [["yes", "yea its gone", "that's right, no longer"], /taken peanuts off your allergies/],
+    ckd: [["yes", "correct", "right, i dont have it"], /taken kidney disease off your record/],
+    dialysis: [["yup", "yes im off it"], /taken dialysis off your record/],
+    limit: [["yes", "yes she lifted it"], /no longer using the protein number/],
+    raise: [["yes", "yes 90"], /at most 90 g a day/],
+    disorder: [["yes"], /eating disorder off your record/],
+    numbers: [["yes", "yes show me"], /./],
+    adult: [["yes", "yes i am"], /age to 19/],
+  };
+  for (const [name, [replies, told]] of Object.entries(cases))
+    for (const reply of replies) {
+      const after = loosen(name, reply);
+      assert.equal(after.holds, false, `${name}: ${reply}`);
+      assert.match(after.said, told, `${name}: ${reply}`);
+    }
+});
+
+test('"that\'s not right" puts back what was just removed', () => {
+  loosen("allergy", "yes");
+  turn("that's not right");
+  assert.equal(allergies(), "peanuts");
+  loosen("ckd", "yes");
+  turn("wait, that's wrong");
+  assert.equal(foodCareFacts().ckd, true);
+});
+
+const visitNote = (summary, clinical_facts = []) =>
+  repo.addHealthDocument({
+    kind: "visit_note",
+    doc_date: localDaysAgo(5),
+    summary,
+    parsed_json: { summary, clinical_facts },
+    enrichment_status: "done",
+  });
+const note = (summary, before) => {
+  db.exec("DELETE FROM health_documents");
+  fresh(MAN);
+  if (before) turn(before);
+  visitNote(summary);
+};
+
+test("a visit note is treated like speech: a tighter number acts and is told, any other is asked or left", () => {
+  note("Limit protein to 70 g/day.");
+  assert.match(turn("what should I eat"), /at most 70 g a day/);
+  assert.equal(held(), 70);
+  turn("my doctor never told me 70 g");
+  assert.equal(held(), null, "undone in words");
+
+  note("Recommend protein at least 180 g daily.", "I have CKD stage 3");
+  assert.equal(held(), null, "never past the kidney ceiling unasked");
+  assert.match(turn("hi"), /visit note.*180 g.*\?$/s);
+  turn("no");
+  assert.equal(held(), null);
+  assert.doesNotMatch(turn("hi"), /visit note/, "a no is remembered");
+
+  note("Advised protein 40 g/day.");
+  assert.match(turn("hi"), /visit note.*40 g.*\?$/s, "unusually low");
+  assert.equal(held(), null);
+  turn("yes");
+  assert.equal(held(), 40);
+
+  for (const other of [
+    "Patient's wife asks about protein 70 g/day.",
+    "Daughter has CKD; protein limited to 70 g/day.",
+    "Declined protein restriction of 70 g/day.",
+    "Consider protein 70 g/day.",
+  ]) {
+    note(other);
+    turn("hi");
+    assert.deepEqual([held(), asked()], [null, []], other);
+  }
+});
+
+test("a note naming a pregnancy for a man is asked, not filed", () => {
+  db.exec("DELETE FROM health_documents");
+  fresh(MAN);
+  visitNote("Antenatal visit.", [{ kind: "condition", name: "Pregnancy, 14 weeks", status: "active" }]);
+  assert.equal(foodCareFacts().pregnancy, false);
+  assert.match(turn("hi"), /pregnan.*\?$/s);
+  turn("no");
+  assert.equal(foodCareFacts().pregnancy, false);
+});
+
+test("an eating disorder told of a relative, a friend or a teammate files nothing", () => {
+  for (const words of [
+    "my daughter is being treated for an ED",
+    "my teammate got treated for an ED",
+    "my stepdaughter is in treatment for anorexia",
+    "jenna is in treatment for anorexia",
+    "my lab partner's cousin has bulimia",
+  ]) {
+    fresh();
+    turn(words);
+    assert.equal(foodCareFacts().eating_disorder, false, words);
+  }
+  for (const words of ["I'm being treated for an ED", "in recovery from an ED since 2019"]) {
+    fresh();
+    turn(words);
+    assert.equal(foodCareFacts().eating_disorder, true, words);
+  }
+  fresh();
+  turn("I had anorexia in college");
+  turn("I'm fine with food numbers");
+  assert.equal(foodCareFacts().food_numbers_fine, true, "Cairn's own line had just offered those words");
 });

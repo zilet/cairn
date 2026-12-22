@@ -40,7 +40,7 @@ test("a walk debrief is capitalized and named from the walk", () => {
 
 test("walk and hike come from the activity's own words under the coarse stored type", () => {
   assert.equal(walkOrHikeWord("hike", "walked 35 min"), "walk");
-  assert.equal(walkOrHikeWord("hike", "Boston Walking"), "walk");
+  assert.equal(walkOrHikeWord("hike", "Lakeside Walking"), "walk");
   assert.equal(walkOrHikeWord("hike", "hiked 4h"), "hike");
   assert.equal(walkOrHikeWord("walking"), "walk");
   assert.equal(walkOrHikeWord("golf"), null);

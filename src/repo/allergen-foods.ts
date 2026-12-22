@@ -65,7 +65,9 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   {
     label: "shellfish",
     free: "shellfish",
-    may: list("sushi, sushi platter, sushi roll, poke, poke bowl, pad thai, tempura, fried rice, spring rolls, dumplings, kimchi, thai curry"),
+    may: list(
+      "sushi, sushi platter, sushi roll, poke, poke bowl, pad thai, ramen, noodle soup, tempura, fried rice, spring rolls, dumplings, kimchi, thai curry"
+    ),
     declarations: list(
       "shellfish, seafood, crustacean, crustaceans, shrimp, shrimps, prawn, prawns, crab, crabs, lobster, lobsters, crayfish, crawfish, langoustine, langoustines, mollusc, molluscs, mollusk, mollusks, oyster, oysters, mussel, mussels, clam, clams, scallop, scallops, squid, calamari, octopus"
     ),
@@ -119,13 +121,15 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   {
     label: "egg",
     free: "egg",
-    may: list("fresh pasta, burger bun, burger buns, veggie burger, veggie burgers, meatballs, meatloaf, ramen, fried rice, gnocchi, protein bar, protein bars, bibimbap, tempura"),
+    may: list(
+      "fresh pasta, egg noodles, noodles, burger bun, burger buns, veggie burger, veggie burgers, meatballs, meatloaf, ramen, fried rice, gnocchi, protein bar, protein bars, bibimbap, tempura"
+    ),
     declarations: list("egg, eggs, egg white, egg whites, egg yolk, egg yolks"),
     foods: list(
       "egg, eggs, albumen, albumin, ovalbumin, mayonnaise, mayo, omelette, omelettes, omelet, omelets, frittata, frittatas, eggnog, meringue, meringues"
     ),
     hidden: list(
-      "quiche, aioli, hollandaise, bearnaise, french toast, custard, carbonara, shakshuka, huevos rancheros, souffle, creme brulee, tiramisu, flan, pavlova, macaron, macarons, brioche, challah, pancake, pancakes, waffle, waffles, crepe, crepes, caesar, tartar sauce, tartare sauce, remoulade, coleslaw, slaw dressing, eggs benedict, scotch egg, tortilla espanola, spanish tortilla, lemon curd, popover, popovers, yorkshire pudding, benedict, tamagoyaki, tamago"
+      "pad thai, quiche, aioli, hollandaise, bearnaise, french toast, custard, carbonara, shakshuka, huevos rancheros, souffle, creme brulee, tiramisu, flan, pavlova, macaron, macarons, brioche, challah, pancake, pancakes, waffle, waffles, crepe, crepes, caesar, tartar sauce, tartare sauce, remoulade, coleslaw, slaw dressing, eggs benedict, scotch egg, tortilla espanola, spanish tortilla, lemon curd, popover, popovers, yorkshire pudding, benedict, tamagoyaki, tamago"
     ),
     safe: /\b(?:vegan|plant based|egg free|eggless)(?: (?!and |with |on |in |or )[a-z]+){1,2}|\b(?:flax|chia) eggs?\b|\bjust egg\b/g,
   },
@@ -161,7 +165,9 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   {
     label: "soy",
     free: "soy",
-    may: list("veggie burger, veggie burgers, protein bar, protein bars, chocolate bar, stir fry, ramen, poke bowl, poke, fried rice, dumplings"),
+    may: list(
+      "veggie burger, veggie burgers, protein bar, protein bars, chocolate bar, burger bun, burger buns, bagel, pad thai, stir fry, ramen, poke bowl, poke, fried rice, dumplings"
+    ),
     declarations: list("soy, soya, soybean, soybeans, soy beans, soya beans, tofu, edamame"),
     foods: list(
       "soy, soya, soybean, soybeans, soymilk, tofu, tempeh, edamame, miso, tamari, shoyu, natto, okara, yuba, bean curd, textured vegetable protein, tvp"
@@ -174,7 +180,9 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   {
     label: "sesame",
     free: "sesame",
-    may: list("bagel, bagels, burger, burgers, burger bun, burger buns, sushi roll, sushi rolls, sushi, poke, poke bowl, stir fry, ramen, granola, crackers, breadsticks, dumplings, bibimbap"),
+    may: list(
+      "bagel, bagels, burger, burgers, burger bun, burger buns, hamburger bun, brioche bun, bun, buns, noodles, noodle bowl, sushi roll, sushi rolls, sushi, poke, poke bowl, stir fry, ramen, granola, crackers, breadsticks, dumplings, bibimbap"
+    ),
     declarations: list("sesame, sesame seed, sesame seeds, sesame oil, tahini"),
     foods: list("sesame, tahini, tahina, gomasio, gomashio, benne"),
     hidden: list(

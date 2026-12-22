@@ -7975,9 +7975,19 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
   in force stay. To cover more wording, prefer the question over a new pattern.
 - **What loosens is confirmed once** (`loosens`, `food-care-learn.ts`), however plainly it was said: a clinician's
   protein limit raised or passed the kidney ceiling, their calorie number lowered, either lifted, a kidney diagnosis or
-  dialysis that is over, an allergy that is gone. What tightens acts at once. Saying it again after the question is a
-  yes. A nutritionist's number never takes the place of a doctor's over kidneys. Every change of a clinician's number
+  dialysis that is over, an allergy that is gone. What tightens acts at once. An eating disorder that is not
+  theirs, food numbers wanted back and a jump from under 18 past the next birthday are asked too. Saying it again in chat
+  after the question is a yes. **A yes that loosens is read by `answerToLoosening` (`food-care-ask.ts`)**: only a bare yes
+  or a closed list that restates the loosening ("yes, it's gone") counts; a tail that affirms the condition ("yes, still
+  stage 3") is a no, and any other leaves it open. So a loosening question names the act ("should I take peanuts off your
+  allergies?"), never the state. What was removed is said in one line (`tookOffLine`), and "that's not right" puts it back
+  (`takeBackLast`). "I'm not pregnant" and "I stopped breastfeeding" act at once and are told, and so does "I'm fine with
+  food numbers" when Cairn's own line has just offered those words. A nutritionist's number never takes the place of a doctor's over kidneys. Every change of a clinician's number
   is told, its end too.
+- **A visit note is treated like speech** (`readFacts`, `food-care.ts`): a clinician's tighter number acts and is told
+  once; one that loosens, passes the kidney ceiling or is unusually low (`unusuallyLow`), and a pregnancy for a man, wait
+  in `document_asks` and are asked in the next chat reply (`askAboutDocuments`). A number about somebody else, or one only
+  discussed, considered or declined, files nothing.
 - **Endings carry a date**: only one within 42 days starts the six-week hold. A correction is not an ending.
 - **Where the condition is named**: in chat about food and in the meal prompts only (`context-projection.ts`);
   other prompts get a line without it, training prompts nothing. `me:goal` and `me:memory` stay off the phone's disk.
