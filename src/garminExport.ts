@@ -1068,6 +1068,7 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
     ? payloadSetsFor(rows)
     : { sets: [] as GarminExportPayloadSet[], skipped_sets: 0, skipped_exercises: [] as string[] };
   const sets = selection.sets;
+  if (!sets.length) advanceSessionGarminExportRetry(sessionId, { type: "nothing_to_send" });
   if (!sets.length) return await retractGarminExport(sessionId, rows.length ? "no_mapped_exercises" : "no_logged_sets");
   // The receipt travels with every write, so an unchanged re-run and a fresh one agree
   // about what Garmin actually holds.

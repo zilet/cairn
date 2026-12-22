@@ -1866,3 +1866,47 @@ test("Undo of a Garmin merge keeps a create that is still unconfirmed", async ()
 
   assert.ok(repo.getSessionGarminExportRetry(sessionId).create_unconfirmed_at);
 });
+
+test("a failed session edited until nothing maps is no longer owed, on the status line or to a sync", async () => {
+  install({ putAlways: boom() });
+  const sessionId = await seedSettledSession(2);
+  await runExportJob(sessionId);
+  assert.match(repo.getSettings().garmin_last_export_status, /^failed/);
+
+  db.prepare(`UPDATE exercises SET garmin_category = NULL, garmin_exercise = NULL, garmin_map_status = 'unmapped'`).run();
+  assert.equal((await runExportJob(sessionId)).skipped, "no_mapped_exercises_retracted");
+
+  assert.equal(repo.getSessionGarminExportRetry(sessionId), null);
+  assert.equal(repo.getSettings().garmin_last_export_status, "ok: nothing to send");
+  assert.deepEqual(repo.sessionsOwedToGarmin("2020-01-01"), []);
+});
+
+test("with nothing left to send, a create still unconfirmed keeps its note and nothing else", async () => {
+  const calls = install({ createThrows: new Error("Garmin create timed out") });
+  const sessionId = await seedSettledSession(2);
+  await runExportJob(sessionId);
+  const map = db.prepare(`SELECT garmin_category AS c, garmin_exercise AS e FROM exercises`).get();
+  db.prepare(`UPDATE exercises SET garmin_category = NULL, garmin_exercise = NULL, garmin_map_status = 'unmapped'`).run();
+  await runExportJob(sessionId);
+
+  const kept = repo.getSessionGarminExportRetry(sessionId);
+  assert.ok(kept.create_unconfirmed_at);
+  assert.equal(kept.last_class, undefined);
+  assert.match(repo.getSettings().garmin_last_export_status, /^ok/);
+
+  // The lift maps again before any sync has looked: still no second shell.
+  db.prepare(`UPDATE exercises SET garmin_category = ?, garmin_exercise = ?, garmin_map_status = 'mapped'`).run(map.c, map.e);
+  assert.equal((await runExportJob(sessionId)).skipped, "retry_waiting");
+  assert.equal(calls.create.length, 1);
+});
+
+test("a failed status line goes when the write-back is switched off or the sign-in is removed", async () => {
+  const off = [{ garmin_export_strength: false }, { garmin_username: "", clear_garmin_password: true }];
+  for (const patch of off) {
+    repo.setSettings({ garmin_export_strength: true, garmin_username: "athlete@example.com", garmin_password: "secret" });
+    recordGarminExportOutcome(1, { ok: false, error: "status 500" });
+    repo.setSettings({ enrich_enabled: false });
+    assert.match(repo.getSettings().garmin_last_export_status, /^failed/, "an unrelated save leaves it");
+    assert.equal(repo.setSettings(patch).garmin_last_export_status, "");
+  }
+});

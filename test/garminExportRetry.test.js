@@ -46,6 +46,9 @@ const TABLE = [
   ["even edited, or with nothing left to write to", removed, attempt(null, "f2"), 1, removed, "removed_on_garmin"],
   ["a watch recording that arrives is another home", removed, attempt("watch"), 1, { target: "watch" }],
   ["a landed write forgets everything", { ...stopped, ...unconfirmed }, { type: "landed" }, 1, null],
+  ["nothing left to send forgets the tries", stopped, { type: "nothing_to_send" }, 1, null],
+  ["but not a create that may have landed", { ...stopped, create_unconfirmed_at: iso(0) }, { type: "nothing_to_send" }, 1, { attempts: 0, gave_up_at: undefined, create_unconfirmed_at: iso(0) }],
+  ["nor a removal", removed, { type: "nothing_to_send" }, 1, { tombstone: "a" }],
   ["a resend forgets the tries and the removal", { ...stopped, tombstone: "a" }, { type: "resend" }, 1, null],
 ];
 

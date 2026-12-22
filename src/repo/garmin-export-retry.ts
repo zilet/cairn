@@ -51,6 +51,8 @@ export type GarminExportRetryEvent =
   /** A sync read this session's day; `at` is when it asked Garmin for the list. */
   | { type: "synced"; at: string }
   | { type: "landed" }
+  /** The session no longer has anything Garmin could hold. */
+  | { type: "nothing_to_send" }
   | { type: "resend" };
 
 const MIN = 60_000;
@@ -154,6 +156,12 @@ export function nextGarminExportRetry(
     }
     case "landed":
       return { state: null };
+    case "nothing_to_send": {
+      // Nothing is owed any more; only what guards against a second shell is kept.
+      if (!state?.create_unconfirmed_at && !state?.tombstone) return { state: null };
+      const { recreated_from: _done, ...kept } = startOver(state, null, state.fingerprint);
+      return { state: kept };
+    }
     case "resend": {
       if (!state) return { state: null };
       const { tombstone: _asked, ...kept } = startOver(state, null, state.fingerprint);

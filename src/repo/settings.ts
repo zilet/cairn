@@ -1375,6 +1375,10 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
     const clear = patch.lab_units === null || ["", "auto"].includes(String(patch.lab_units).trim().toLowerCase());
     if (lab || clear) db.prepare(`UPDATE settings SET lab_units = ? WHERE id = 1`).run(lab ?? "");
   }
+  // Nothing is written back any more, so a failed or stopped write-back is not news.
+  if (cur.garmin_last_export_status && !(merged.garmin_export_strength && getGarminCredentials().configured)) {
+    db.prepare(`UPDATE settings SET garmin_last_export_status = '' WHERE id = 1`).run();
+  }
   if (!opts.keepStances && merged.training_drive !== cur.training_drive) {
     try {
       db.prepare(
