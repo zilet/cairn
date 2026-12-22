@@ -440,7 +440,7 @@ export const PROMPT_CONTEXT_SITES = {
   //
   // …and `road_ahead`: an evolution is the place the next milestone per goal, in the
   // block's own priority order, becomes next week's plan.
-  program_evolution: { ...PLAN_SITE, keys: [...PLAN_SITE.keys, "week_layout", "road_ahead"] },
+  program_evolution: { ...PLAN_SITE, keys: [...PLAN_SITE.keys, "week_layout", "road_ahead", "standing_asks"] },
 
   // The FIRST week, composed from nothing. Plan-shaping like its two siblings above,
   // but the thing it is shaping does not exist yet, so the read layer that exists to
@@ -914,6 +914,11 @@ export const PROMPT_CONTEXT_SITES = {
     // Full set rows: the strength coach proposes loads off the working sets.
     sessions: SESSIONS_MINIMAL,
   },
+
+  // The one block the CONDUCTOR reads beside the seats' opinions: what is already waiting on
+  // the athlete's yes and what they lately declined. Its own site because the snapshot above is
+  // full (50 keys), and because only the conductor writes a revision.
+  case_conference_asks: { keys: ["standing_asks"], sessions: 0 },
 
   // The what-if (src/prompt/whatif.ts): ONE proposed change and its ripple across the
   // six stones — Strength, Endurance, Fuel, Recovery, Body, Heart — so it carries the

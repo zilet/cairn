@@ -1433,6 +1433,58 @@ function failedHeavierAttempt(
   );
 }
 
+// Did this lift's latest exposure miss the load its slot asks for? The SAME test as the load
+// gate, asked for a draft that would add load or sets (proposal-premise.ts): anything he tried
+// above what he actually held to the rep floor and did not get. With no set at the floor at
+// all, every hard set was a miss. No reps logged, or no history, is no evidence.
+export function latestExposureMissed(name: string, repLow: number | null, onOrBefore: string): boolean {
+  const ids = progressionLineageIds(name);
+  if (!ids.length) return false;
+  const latest = db
+    .prepare(
+      `SELECT s.id AS id FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+        WHERE ls.exercise_id IN (${ids.map(() => "?").join(",")}) AND ls.reps IS NOT NULL AND s.date <= ?
+        ORDER BY s.date DESC, s.id DESC LIMIT 1`
+    )
+    .get(...ids, onOrBefore) as { id: number } | undefined;
+  if (!latest) return false;
+  // Bodyweight reads as no load, so a bodyweight miss is still a miss.
+  const rows = liftSessionRepSets(name, latest.id).map((row) => ({ ...row, weight: row.weight ?? 0 }));
+  const held = rows.filter((row) => (row.reps as number) >= (repLow ?? 1)).map((row) => row.weight);
+  return failedHeavierAttempt(
+    rows,
+    held.length ? Math.max(...held) : Number.NEGATIVE_INFINITY,
+    repLow ?? undefined,
+    cardHeavierAsks(name, latest.id),
+    heavierAttemptContext(name, latest.id)
+  );
+}
+
+/** No set of the lift's latest exposure reached the slot's own rep floor, or its seconds. */
+export function latestExposureFellShort(
+  name: string,
+  what: "reps" | "seconds",
+  target: number | null,
+  onOrBefore: string
+): boolean {
+  const ids = progressionLineageIds(name);
+  if (!ids.length || target == null) return false;
+  const column = what === "reps" ? "reps" : "duration_sec";
+  const inIds = ids.map(() => "?").join(",");
+  const rows = db
+    .prepare(
+      `SELECT ls.session_id AS id, ls.${column} AS done, ls.rir AS rir FROM logged_sets ls
+        WHERE ls.exercise_id IN (${inIds}) AND ls.${column} IS NOT NULL AND ls.session_id = (
+          SELECT s.id FROM logged_sets l JOIN sessions s ON s.id = l.session_id
+           WHERE l.exercise_id IN (${inIds}) AND l.${column} IS NOT NULL AND s.date <= ?
+           ORDER BY s.date DESC, s.id DESC LIMIT 1)`
+    )
+    .all(...ids, ...ids, onOrBefore) as Array<{ id: number; done: number; rir: number | null }>;
+  if (!rows.length || heavierAttemptContext(name, rows[0].id).garminOwned) return false;
+  // A set stopped with plenty left was not a miss.
+  return rows.every((row) => Number(row.done) < target && !(row.rir != null && row.rir >= RIR_IN_RESERVE));
+}
+
 // Pure. One exposure, read against the card: no failed attempt above `load` (a heavier
 // set under the rep floor), worked AT `load` (the session's working load — working-load.ts
 // — for loaded work; no harder set reaching the floor for assisted work), the card's full

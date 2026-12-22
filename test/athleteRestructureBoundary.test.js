@@ -7,6 +7,7 @@
 // deterministic producer to regenerate it, so it was parked at `ask`, and the thaw sweep
 // set it aside. Meanwhile it had also been budget-deferred behind the automatic weekly
 // evolution. The athlete's plan never changed and the "waiting on you" row had no door.
+import { legacyDraft } from "./_seed.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyDueAnnouncedDecisions, applyProposalWithAutonomy } from "../dist/domain/brain/autonomy-service.js";
@@ -140,6 +141,7 @@ test("boundary: context-only drift is tolerated for the athlete's ask — it app
   repo.setSettings({ lead_mode: "lead" });
   seedWeek();
   const proposal = athleteDraft();
+  legacyDraft(proposal);
   const routed = applyProposalWithAutonomy(Number(proposal.id));
   // The picture moves between the announcement and the boundary — but only the
   // CONTEXT component (profile / check-ins / memories), never the plan or the log.
@@ -166,6 +168,7 @@ test("boundary: the SAME context drift still holds an automatic restructure (ord
   repo.setSettings({ lead_mode: "lead" });
   seedWeek();
   const proposal = automaticDraft();
+  legacyDraft(proposal);
   const routed = applyProposalWithAutonomy(Number(proposal.id), { requested_tier: "announce" });
   repo.setProfile({ notes: "a note that moves the context fingerprint" });
   const due = applyDueAnnouncedDecisions(routed.effective_date);
@@ -180,7 +183,7 @@ test("boundary: plan drift on the athlete's ask REBUILDS it instead of setting i
   const proposal = athleteDraft();
   const routed = applyProposalWithAutonomy(Number(proposal.id));
   // The plan itself moved after the draft was written (a sibling change landed).
-  repo.savePlanDay(1, "Lower A", "legs", [{ exercise: "Back Squat", sets: 3, target_weight: 205 }]);
+  repo.savePlanDay(1, "Lower A", "legs", [{ exercise: "Back Squat", sets: 5, target_weight: 225 }]);
 
   const jobsBefore = repo.listAgentJobs ? repo.listAgentJobs().length : null;
   const due = applyDueAnnouncedDecisions(routed.effective_date);
@@ -353,7 +356,7 @@ test("boundary: under review_everything the athlete's stale ask is held for them
   seedWeek();
   const proposal = athleteDraft();
   const routed = applyProposalWithAutonomy(Number(proposal.id));
-  repo.savePlanDay(1, "Lower A", "legs", [{ exercise: "Back Squat", sets: 3, target_weight: 205 }]);
+  repo.savePlanDay(1, "Lower A", "legs", [{ exercise: "Back Squat", sets: 5, target_weight: 225 }]);
   repo.setSettings({ lead_mode: "review_everything" });
   try {
     const due = applyDueAnnouncedDecisions(routed.effective_date);

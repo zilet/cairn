@@ -40,6 +40,8 @@ type ApplyResultMessage = {
     const r = proposalRecord(result);
     if (!result || r.ok === false || r.error)
       return { failed: true, message: String(r.error || "Couldn't apply — try again") };
+    // A yes that landed something other than what was shown says what landed.
+    if (typeof r.message === "string" && r.message) return { failed: false, message: r.message };
     if (Array.isArray(r.clamped) && r.clamped.length)
       return { failed: false, message: "Applied · adjusted to a safe step" };
     const addedN = Array.isArray(r.added) ? r.added.length : 0;

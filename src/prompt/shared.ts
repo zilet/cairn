@@ -2259,3 +2259,15 @@ function stringifySafe(v: any): string {
   if (typeof v === "string") return v;
   try { return JSON.stringify(v); } catch { return ""; }
 }
+
+/** What the server lets a team draft add (repo/agent-set-bound.ts), said before it is drafted. */
+export const SET_RAISE_RULE =
+  "Raising a lift's sets: at most one set above what they have been doing on it, five at most, none in an affirmed cut.";
+
+/**
+ * What is already in front of the athlete, and what they lately said no to. `data` is the
+ * projected block itself, for a prompt that carries no DATA of its own.
+ */
+export function standingAsksRule(data: string | null, where: string): string {
+  return `STANDING ASKS: ${data ?? "DATA.standing_asks"} lists training changes already "waiting" on the athlete and ones they lately "declined". Draft neither again unless the evidence really changed; if yours is meant to take the place of a waiting one, add "replaces": [<its id>] to ${where}. The server decides. `;
+}

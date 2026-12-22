@@ -1,3 +1,4 @@
+import { legacyDraft } from "./_seed.js";
 // "Hold this" must STICK, and every terminal transition of a held draft must retire
 // its outstanding review hold. This file pins the audited defects:
 //   FIX 1 — a review-held draft that later applies / is discarded / is superseded
@@ -113,7 +114,8 @@ function makeReviewHeldBenchDraft(instruction = "bounded bench change", targetWe
   seedAppliedAgenticTraining();
   const { draft, held } = heldUnderAnnounceFirst(() => benchDraft(instruction, targetWeight));
   assert.equal(held.review_reason_code, "requested_review", "the draft is parked in a live review hold");
-  const reviewRow = repo.listBrainDecisions({ status: "review", domain: "training", limit: 5 })
+  const reviewRow = repo
+    .listBrainDecisions({ status: "review", domain: "training", limit: 5 })
     .find((d) => d.source_ref_key === String(draft.id));
   assert.ok(reviewRow, "a live review row now owns the held draft");
   return { draft, reviewRow };
@@ -154,7 +156,8 @@ test("holding an announced plan-proposal supersedes the draft and adoption never
   assert.equal(held.context?.held_by_user, true, "the cancel is stamped as a user hold");
   assert.equal(repo.getProposal(draft.id).status, "superseded", "the underlying draft is retired");
   assert.equal(
-    repo.listBrainDecisions({ status: "announced", limit: 100 }).filter((d) => d.source_ref_key === String(draft.id)).length,
+    repo.listBrainDecisions({ status: "announced", limit: 100 }).filter((d) => d.source_ref_key === String(draft.id))
+      .length,
     0,
     "no live announced row remains for the held draft"
   );
@@ -180,7 +183,10 @@ test("manually applying a review-held draft retires its live review rows", () =>
   assert.ok(applied, "applyProposal returned a result");
   assert.equal(liveReviewRowsFor(draft.id).length, 0, "no live review row remains after apply");
   assert.ok(
-    !repo.listReviewHeldProposals(50).map((p) => Number(p.id)).includes(Number(draft.id)),
+    !repo
+      .listReviewHeldProposals(50)
+      .map((p) => Number(p.id))
+      .includes(Number(draft.id)),
     "the applied draft no longer surfaces as a review hold"
   );
 });
@@ -215,7 +221,8 @@ test("a weekly auto-evolution supersede retires a review-held draft's live revie
 // user-hold marker, so it does NOT register as a recent veto.
 test("a system weekly supersede does not register as a veto", () => {
   seedBenchPlan();
-  const older = benchDraft(repo.AUTO_EVOLUTION_INSTRUCTION, 200);
+  // Two premised bundles settle lift by lift when routed; a row from before is replaced whole.
+  const older = legacyDraft(benchDraft(repo.AUTO_EVOLUTION_INSTRUCTION, 200));
   backdateHours(older.id, 3);
   repo.setSettings({ lead_mode: "announce_first" });
   const routed = applyProposalWithAutonomy(older.id, {
@@ -257,7 +264,13 @@ test("a user hold counts as a veto for re-proposal without affecting demotion", 
 
   // A routine builder rebuilds a same-kind twin: the veto makes adoption ANNOUNCE, not quiet-apply.
   repo.setSettings({ lead_mode: "lead" });
-  const twin = benchDraft("auto: rebuilt bench read", 201);
+  // The same raise again is not asked again at all; another idea for the lift still is.
+  const raise = benchDraft("auto: rebuilt bench read", 201);
+  assert.equal(applyProposalWithAutonomy(raise.id).declined_before, true);
+  const twin = repo.createProposal("stub", "auto: rebuilt bench read", "", {
+    summary: "Bench for longer sets",
+    changes: [{ day_number: 1, exercise: "Barbell Bench Press", rep_low: 8, rep_high: 12, reason: "Fresh." }],
+  });
   backdateHours(twin.id, 3);
   const sweep = adoptOrphanedDrafts();
   assert.equal(sweep.adopted, 1, "the rebuilt twin is adopted");
@@ -278,9 +291,5 @@ test("a user hold counts as a veto for re-proposal without affecting demotion", 
   const revertedCount = training.filter((d) => d.status === "reverted").length;
   const appliedOrReverted = training.filter((d) => ["applied", "reverted"].includes(d.status)).length;
   assert.equal(revertedCount, 0, "a hold is a cancel, never a revert — demotion numerator is untouched");
-  assert.equal(
-    domainShouldDemote(revertedCount, appliedOrReverted),
-    false,
-    "canceled holds never demote the domain"
-  );
+  assert.equal(domainShouldDemote(revertedCount, appliedOrReverted), false, "canceled holds never demote the domain");
 });

@@ -188,7 +188,7 @@ test("recently settled places list the resolved flank, and drop it once it is op
 
 // ---- 3. drafts retire on a dead premise ----------------------------------------
 
-test("the live three: a settled-pain cap and two older weekly reviews all retire, with readable receipts", () => {
+test("a settled-pain cap and an older weekly review said twice all end, with readable receipts", () => {
   repo.setSettings({ lead_mode: "lead" });
   seedLowerPlan();
   seedSettledFlank();
@@ -199,6 +199,7 @@ test("the live three: a settled-pain cap and two older weekly reviews all retire
   for (const proposal of [p154, p155]) {
     const held = applyProposalWithAutonomy(proposal.id, { clinical: true });
     assert.equal(held.tier, "clinician");
+    assert.equal(Number(held.proposal.id), Number(p154.id), "the second copy keeps the first ask");
   }
   const capHold = applyProposalWithAutonomy(p160.id, { requested_tier: "announce", clamp_refused: true });
   assert.equal(capHold.review_reason_code, "safety_floor");
@@ -208,7 +209,7 @@ test("the live three: a settled-pain cap and two older weekly reviews all retire
   backdate(p160.id, hoursAgoIso(3));
 
   const sweep = adoptOrphanedDrafts();
-  assert.equal(sweep.retired, 3);
+  assert.equal(sweep.retired, 1, "the copy was folded, and the older review gave way when the cap was routed");
   for (const proposal of [p154, p155, p160]) {
     assert.equal(repo.getProposal(proposal.id).status, "superseded", `proposal ${proposal.id} retired`);
   }
@@ -225,7 +226,7 @@ test("the live three: a settled-pain cap and two older weekly reviews all retire
   assert.equal(capHoldAfter.status, "superseded");
   assert.equal(capHoldAfter.context.retire_reason, "premise_gone");
 
-  for (const proposal of [p154, p155]) {
+  for (const proposal of [p154]) {
     const receipt = receiptFor(proposal.id);
     assert.equal(receipt.context.review_reason_code, "source_superseded");
     assert.equal(receipt.action.outcome, "superseded_by_newer_review");

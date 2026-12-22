@@ -1,3 +1,4 @@
+import { legacyDraft } from "./_seed.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -615,6 +616,7 @@ test("two successive held passes on one draft leave exactly ONE row waiting on t
   ]);
   const draft = swapDraft("Decline Bench Press", "Chest Dips");
 
+  legacyDraft(draft);
   // Pass 1 — the chat turn routes it in the athlete's own current turn, so the freshness
   // gate is skipped and the clinical ceiling is what holds it.
   const first = applyProposalWithAutonomy(draft.id, {

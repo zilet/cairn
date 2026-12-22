@@ -36,7 +36,8 @@ export interface CaseConferenceDecision {
 }
 
 export type CaseConferenceRevision =
-  | { type: "plan_update"; summary: string | null; changes: JsonObject[] }
+  // `replaces`: open asks this one stands in for. A request; the server decides (autonomy-service).
+  | { type: "plan_update"; summary: string | null; changes: JsonObject[]; replaces?: number[] }
   | { type: "plan_restructure"; summary: string | null; days: JsonObject[] }
   | {
       type: "nutrition_target";
@@ -68,7 +69,11 @@ function normalizedRevision(value: unknown): CaseConferenceRevision | null {
           item.kind !== "cardio" && (cleanText(item.exercise, 160) != null || normalizeJsonObject(item.swap) != null);
         return Number.isInteger(day) && day > 0 && day <= 14 && hasSubject;
       });
-    return changes.length ? { type: "plan_update", summary, changes } : null;
+    const replaces = (Array.isArray(input.replaces) ? input.replaces : [])
+      .map(Number)
+      .filter((id) => id > 0)
+      .slice(0, 12);
+    return changes.length ? { type: "plan_update", summary, changes, ...(replaces.length ? { replaces } : {}) } : null;
   }
   if (input.type === "plan_restructure") {
     const days = (Array.isArray(input.days) ? input.days : [])
@@ -242,7 +247,7 @@ function withoutEmptySlots(input: Record<string, unknown>): Record<string, unkno
 }
 
 const REVISION_KEYS = {
-  plan_update: ["type", "summary", "changes"],
+  plan_update: ["type", "summary", "changes", "replaces"],
   plan_restructure: ["type", "summary", "days"],
   nutrition_target: ["type", "summary", "nutrition", "notes"],
 } as const;

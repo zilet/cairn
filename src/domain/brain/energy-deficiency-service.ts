@@ -24,10 +24,11 @@
 // target, and two ways to set one number is how they come to disagree.
 
 import { applyProposalWithAutonomy } from "./autonomy-service.js";
-import { hasRecentDecisionVeto, insertBrainExpectation, listBrainDecisions } from "../../repo/brain-decisions.js";
+import { insertBrainExpectation, listBrainDecisions } from "../../repo/brain-decisions.js";
 import { addInsight } from "../../repo/insights.js";
 import { noFoodNumbers } from "../../repo/food-care.js";
 import { getActiveNutritionTarget } from "../../repo/nutrition.js";
+import { nutritionPremise } from "../../repo/nutrition-premise.js";
 import { createProposal, getProposal } from "../../repo/proposals.js";
 import { db } from "../../db.js";
 import {
@@ -124,12 +125,22 @@ function settledLocalDate(decision: any): string {
   return localDayOfStamp(instant) ?? String(decision?.effective_date ?? "").slice(0, 10);
 }
 
+function declinedProtection(decision: any): boolean {
+  if (String(decision.source) === WATCH_AGENT) return true;
+  const proposal = getProposal(
+    Number(decision.action?.plan_proposal_id ?? (decision.source_ref_type === "plan_proposal" ? decision.source_ref_key : 0))
+  ) as any;
+  return nutritionPremise(proposal?.parsed)?.why === "protect";
+}
+
 function settledWithinCooldown(today: string): boolean {
   try {
     // Every lane's landed/declined nutrition_target rows, not just this watch's own
     // — see the doc comment above SETTLED_STATUSES for why the cooldown is cross-lane
     // while ownership of the action stays scoped to this watch.
     return anyLaneNutritionTargetDecisions(SETTLED_STATUSES).some((decision) => {
+      // A no to another calorie idea is not a no to more fuel: only one to a protective raise is.
+      if (decision.status !== "applied" && !declinedProtection(decision)) return false;
       // Only an applied row carries `applied_at`; a decline is dated by when it was
       // decided. The effective date is the last resort, for a row carrying neither.
       const settled = settledLocalDate(decision);
@@ -326,12 +337,6 @@ export function runEnergyDeficiencyWatch(
     return none(
       `A protective move has already been decided one way or the other inside the ${ACTION_COOLDOWN_DAYS}-day settling window.`
     );
-  // …and a recent "no" to ANY calorie-target change is the athlete telling the whole
-  // nutrition lane to leave their target alone. The same read the orphan-adoption path
-  // consults, for the same reason: a veto is an answer, and re-asking around it is how
-  // a bounded protective system turns into a nag.
-  if (hasRecentDecisionVeto("nutrition_target", ACTION_COOLDOWN_DAYS))
-    return none("You recently declined a change to your calorie target, so this one waits rather than asking again.");
   // A queued move has not stamped the cooldown (see below), so THIS is what stops a
   // daily pass minting a second proposal for the same standing cluster while the
   // first one waits for its food-day boundary.
@@ -352,7 +357,8 @@ export function runEnergyDeficiencyWatch(
         requested_tier: "quiet_apply",
         safety_response: true,
       });
-      if (!decisionIsOwned(result?.decision)) return result;
+      // Folded into a protective raise already on its way, which has its own predictions.
+      if (!decisionIsOwned(result?.decision) || result.kept_standing) return result;
       for (const expectation of armRecoveryExpectations(read, today)) {
         try {
           insertBrainExpectation(Number(result.decision.id), expectation);

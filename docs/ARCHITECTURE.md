@@ -3605,8 +3605,9 @@ finding a cluster and the ordinary cut derivation resumes, because two ways to s
 they come to disagree. `src/repo/energy-deficiency-snapshot.ts` memoizes the read (it is the module's
 one expensive evaluation) so the scheduler pass and the coach prompt can never describe the same day
 differently, and projects the small `CoachEnergyDeficiency` a person's coach is allowed to see. The
-watch's own 14-day settling cooldown is deliberately cross-lane: it holds off on ANY applied/declined
-`nutrition_target` ledger row within the window, not just its own, because a calorie-target move landed
+watch's own 14-day settling cooldown is deliberately cross-lane: it holds off on ANY applied
+`nutrition_target` ledger row within the window, or a declined protective raise (a no to another calorie
+idea is not a no to more fuel), not just its own, because a calorie-target move landed
 by a different lane (the ordinary cut machinery, adherence) settles the same number this watch would
 otherwise ask to move again.
 
@@ -6103,7 +6104,125 @@ quarantine**: `hydrateProposal` (`src/repo/proposals.ts`) catches a payload norm
 and returns the row with its raw stored payload plus a `hydration_error` marker, so a list shows and
 diagnoses the bad row instead of dying on it.
 
-Quiet/announced changes compare that fingerprint again before scheduling and at the natural apply
+**A draft is judged by its own premise (2026-12-22).** The fingerprint above is of the whole picture,
+so one logged session or sync made every waiting draft stale. `captureProposalPremise()`
+(`src/repo/proposal-premise.ts`) now stores, at `createProposal`, what a training draft actually rests
+on, in `parsed_json.proposal_truth.premise`. The server derives it from the payload; an agent's own is
+dropped. It holds the slots the draft edits with every value it read there, the lifts, the named facts
+(`mesocycle.deload_due` and `cut.pressure` for a change that adds work; `week.run_days` and
+`week.lift_days` too for a rebuilt week), the pain, injury and illness already on record, and the
+person's own plan-edit counts per day, per lift and for the week's structure
+(`src/repo/person-plan-edits.ts`, bumped by every person-authored plan write). A fact that cannot be
+read when the draft is written means no premise at all (the fingerprint decides); one that cannot be
+read later holds the draft, never "unchanged". `readProposalPremise()` answers at every gate:
+
+- `current`: a logged session, a sync, a check-in, an engine step on another lift, or the person's edit
+  of another lift on another day changed nothing. A fact that moved toward permission is noted in place.
+- `rebase`: the engine moved the load of an edited slot by one step, under a change that asks for **no**
+  load. The stored slot and the words follow (`rebased: true`), and a load the change merely restated
+  becomes the slot's own.
+- `changed`, with a reason: `fulfilled` (the slot reached or passed what was asked; no feed line),
+  `item` (it moved otherwise, which includes any move short of a load the change named: a named load is
+  **never** carried along, or two drafts would stack), `missed` (a change that adds work, and the lift's
+  latest exposure fell short: `latestExposureMissed`, the load gate's own `failedHeavierAttempt`, for load
+  and sets; `latestExposureFellShort`, no set at the present rep floor or seconds, for a higher floor or
+  longer holds; more reps at a lighter load is a trade, not more work), `set_bound` (below),
+  `fact` (toward restraint), `pain`, `illness`, or `person_edit` (that lift, that day, or the structure; a
+  rebuilt week is stopped by any edit).
+
+In a bundle, `item`, `fulfilled` and `missed` take only their own change with them (`readDraftOnPremise`
+→ `rewriteBundle`, `src/repo/standing-asks.ts`): the rest stands with a sentence built from its numbers
+(`bundleWords`), and predictions about a dropped lift are canceled. Otherwise the draft retires with a
+receipt and one line in the changes feed (`PREMISE_SET_ASIDE`, `src/repo/premise-words.ts`), in
+every lead mode. A person's own edit stops an unattended landing but leaves an ask waiting on them where
+it is. A clinical, locked or floored ask, and an athlete's own request, are never retired this way.
+
+**Sets a team draft adds** pass the bounds of the server's own volume step (`boundSetRaises`,
+`src/repo/agent-set-bound.ts`, over `src/repo/volume-habit.ts`: one set above the lift's habit and five at
+most, the group's planned week within 1.2x its habit and twenty sets, none in an affirmed cut, no logged
+habit no raise), at every gate that reads the premise. A raise past them is lowered or left out, and a draft that
+asked for nothing else ends as `set_bound`, with no feed line. Only a draft the team raised unasked is
+held to it: not the person's own request or what-if, the server's give-back of sets it took, a lift the
+draft adds or a rebuilt week.
+
+A recovery week and any row stored before this carry no premise: the recovery week keeps its own read, an
+old row keeps the fingerprint gate below.
+
+**A calorie draft is a step from the target in force, for one reason** (`src/repo/nutrition-premise.ts`).
+The server stores where it starts, the step, the goal, whether the cut is affirmed, maintenance and
+whether it is measured, the under-fuelling signs, illness on record, the newest target the person set,
+and `why`: `protect` (a raise with the under-fuelling or deficit signature, from a protective producer, or
+from a check-in the server judged protective), `hold` (no step) or `pace`. A number the person named
+carries none. Read back at every gate (`readNutritionPremise`):
+
+- **It only gets smaller.** Maintenance moving by `NUTRITION_TDEE_BAND_KCAL` or more against a pace step
+  takes that much off it; under `MIN_MEANINGFUL_TARGET_STEP_KCAL` it is over (`trend`). A stronger case
+  never adds to it: a bigger step is a new ask. `shrinkCalorieDraft` rewrites the same row and every open
+  decision about it from the number, waiting or announced, and its age stays. A yes (`applyProposalUnit`)
+  works it out once more, lands the smaller of what was shown and what holds today, and says the number.
+- **A step down has a floor and a size.** `loweringFloorKcal` is the tighter of the cut's own intake floor
+  and the person's calorie floor. A step stops there, or ends (`at_floor`) when less than the smallest
+  step is left. It is read at routing, at the boundary and on a yes, whoever calls the apply. A step past
+  `MAX_LOWERING_STEP_KCAL` is stored at that size, in words said from it.
+- **Steps down are spaced, and food comes first** (`loweringTooEarly`). None is routed within
+  `LOWERING_SPACING_DAYS` of the last time the calories in force went down, whoever lowered them
+  (`too_soon`), nor within the same days of a protective raise landing or while an under-fuelling sign
+  shows (`fuel_first`). Such a draft ends at its routing: it never waits or folds, it is not a no, and the
+  feed says nothing about a draft nobody was asked about. Spacing and a recent raise are
+  routing rules only. A showing sign ends a step down at every read (`readNutritionPremise`): waiting on
+  screen, at its boundary, and on a yes, which is refused with that reason; one on a floor waits as it is
+  written. A check-in ended at its routing is recorded `landed: false` and teaches nothing. A check-in the person started is answered inside the spacing with a question that only
+  their yes lands (`asked_too_soon`); the floor and fuel first still hold. Raises, holds, protein steps and
+  the person's own numbers are never paced or floored by any of this.
+- **A review window running out is not a target that moved.** `from.row` is the latest target row. While it
+  is unchanged, a protective ask is read against the number in force now, at no more than its first step;
+  a pace step ends.
+- **A raise on screen stops at maintenance** (`raiseCeiling`): the cut's anchor, or the measured estimate
+  for a protective raise whose cut was put in question since. One that lands by itself is held to it at its
+  boundary, with that receipt.
+- **It ends, with a reason**, when the person set their own target, the target moved or already got there,
+  a care number would be broken, or food care turned the deficit off (a lowering step only, one on a
+  clinician's hold included, and the line never names the condition). Illness ends only a lowering step.
+  The goal changing, or the cut being affirmed or put in question, ends everything but a protective raise,
+  and a protective raise ends when its signs positively settled. A hold ends when the target or
+  maintenance moved, never as "fulfilled".
+- **What cannot be read waits.** A failed read, or maintenance falling from measured to a formula
+  estimate, leaves an ask where it is, delays a landing a day, and refuses a yes.
+
+A protein step riding on a calorie draft outlives it (`keepProteinHalf`); no weigh-in ends one.
+`settleCalorieAsks` keeps one open calorie ask: the same direction at the same or a smaller step goes into
+the standing row; a bigger step or the other direction replaces it, except half of a coordinated package,
+which no lone draft ends. A protective raise ends a standing
+lower target at its routing in every lead mode, is never replaced by a pace step, never goes quiet and
+does not age out, and a recent no to another calorie idea does not silence it. Pace steps and holds use
+the 21-day no and the quiet rules below; a check-in the person starts themselves is always answered.
+
+**One ask per lift.** `settleAgainstStandingAsks` (`src/domain/brain/autonomy-service.ts`) settles a new
+automatic bundle change by change against the open ones, before it is routed. The same lift, kind and
+direction at any dose (`sameAsk`, `src/repo/proposal-overlap.ts`; the same day too, when the plan holds the
+lift on several) goes into the standing row, however long it has waited on the person, which keeps its
+place and decision and takes the newer numbers. The same slot with another lever or the other
+direction means the older draft loses that change and keeps the rest. A change is never folded into a
+quieter tier: there the new draft keeps it. **An ask on a floor is never rewritten**, because the
+clinician floor is read back from its words (`clinicianFloorHolds`): it absorbs only a full copy of
+itself, and gives way whole to a newer ask that is on a floor too. The guard (`onAnyFloor`) sits inside
+the trimming and rebasing writers, and a first routing hands them the floor it was called with;
+`rereadConferenceFloor` never lifts a floor from words the server composed. A bundle left empty retires (`folded_into`).
+Whole weeks and drafts without a premise still replace each other whole (`replacesWhole`).
+
+**No standing nag** (`src/repo/standing-asks.ts`). A change the person declined (set aside, held, undone)
+is not drafted again for `DECLINE_HOLDS_DAYS`, unless what it rested on really changed
+(`premiseMateriallyChanged`; one engine step is no news). After `QUIET_AFTER_REPEATS` repeats (never
+before `QUIET_NOT_BEFORE_DAYS` days) or `QUIET_AFTER_DAYS` days unanswered, an ask is stamped `quiet_since`: it leaves Today, stays answerable
+under Ask > Changes, and does not age out while its reasons hold. A redraft of an ask that aged out
+carries its count on. Clinical and safety asks are exempt from both, and what the person asked for
+themselves (`asked_by_person` on a hold) never goes quiet. Today's one card asks the oldest first. The evolution prompt and the
+conference's conductor are shown the open and declined asks (`standing_asks`; the conductor through the
+site `case_conference_asks`) and may return `replaces: [<id>]`; the server still refuses a floor, a louder
+tier or a request of the person's. The older per-lane refusals (recovery week, coverage, volume step,
+protein, the automatic check-in's five days, bodyweight rung) are unchanged.
+
+For a draft without a premise, quiet/announced changes compare that fingerprint again before scheduling and at the natural apply
 boundary. A plan edit or newly logged training evidence holds the draft for review; age is only a
 secondary ceiling. Legacy drafts without a fingerprint remain explicitly/manual-applicable with an
 honest `unverified` receipt, but are never adopted autonomously. Weekly plan notes retain reusable
@@ -6614,7 +6733,7 @@ nothing open naming it (`settledPainPlaceReader`, `injury-symptom-link.ts`; writ
 the resolution) retires as `premise_gone` ("Your right flank settled on Sep 28, so this protective
 change has nothing left to protect."); a weekly team review (`TEAM_REVIEW_QUESTION_LEAD`) retires once
 the week after it was written has passed; and a case-conference draft retires as `source_superseded`
-("A newer team review replaced this one.") when a newer conference draft over the same scope
+("A newer team review replaced this one.") when a newer conference draft over the same scope and overlapping lifts
 (training vs nutrition) exists, whatever its status. Other drafts name template day numbers, never
 dates, so nothing else is aged out by date.
 Separately, `holdProposalForReview()` now looks up a draft's existing review holds by proposal id

@@ -140,6 +140,7 @@ test("coach context and every person-aware prompt receive the compact location b
   });
 
   for (const [site, config] of Object.entries(PROMPT_CONTEXT_SITES)) {
+    if (site === "case_conference_asks") continue; // one block beside the seats' full snapshot
     assert.ok(config.keys.includes("location"), `${site} keeps location planning context`);
     assert.deepEqual(projectCoachContext(ctx, site).location, ctx.location);
   }

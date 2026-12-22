@@ -38,6 +38,7 @@ import { hrModelForCoach } from "./hr-model.js";
 import { recentCardioRead } from "./recent-cardio.js";
 import { calibrationForCoach } from "./calibration.js";
 import { flexibleTrainingAgenda } from "./flexible-training-agenda.js";
+import { standingAsksForPrompt } from "./standing-asks.js";
 import { weekLayoutClosed } from "./week-layout-closed.js";
 import { dexaTargeting } from "./dexa-targeting.js";
 import { muscleGroupTrajectory, planExerciseNames, testWeekDue } from "./muscle-trajectory.js";
@@ -1112,6 +1113,7 @@ function buildRunningSlice(
   | "run_zones"
   | "run_plan"
   | "week_layout"
+  | "standing_asks"
   | "race_build"
   | "flexible_training_agenda"
   | "run_variety"
@@ -1178,6 +1180,9 @@ function buildRunningSlice(
     // conversation, and the plan-shaping prompts get it as data rather than as a
     // rule they are asked to remember. `clean:true` for a week with nothing to stack.
     week_layout: weekLayoutView,
+    // What is already waiting on their yes, and what they lately said no to, so a review
+    // does not draft the same idea again.
+    standing_asks: brainSignal("standing_asks", () => standingAsksForPrompt()) as any,
     // The race-build layer over the run plan (null / unavailable without a dated race
     // with a distance): the estimated finish and its trend, pace bands off the target,
     // the ladder to race week, and the seven-day leg map with the ride and heavy-lower

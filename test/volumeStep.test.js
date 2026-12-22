@@ -25,7 +25,6 @@ import { db, repo } from "./_seed.js";
 import {
   VOLUME_STEP_AGENT,
   VOLUME_STEP_INSTRUCTION,
-  groupHabitualWeeklySets,
   previewVolumeStep,
   rankVolumeStepGroups,
   settleVolumeStep,
@@ -38,6 +37,7 @@ import { readPlanCoverage } from "../dist/repo/plan-coverage.js";
 import { plannedWeeklyGroupSets } from "../dist/repo/plan-quality.js";
 import { awaitingBrainDecisions, listBrainExpectations } from "../dist/repo/brain-decisions.js";
 import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
+import { groupHabitualWeeklySets } from "../dist/repo/volume-habit.js";
 import { volumeToleranceRead } from "../dist/repo/volume-tolerance.js";
 import { getProgramState } from "../dist/repo/program-state.js";
 import { lightWeekExemption } from "../dist/repo/volume-floor-context.js";

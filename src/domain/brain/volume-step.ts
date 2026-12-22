@@ -121,7 +121,6 @@ import { capabilityUnitOf } from "../../repo/strength-capability.js";
 import { otherStructuralChangeOnLift, STRUCTURAL_CHANGE_AGENTS } from "../../repo/lift-structural-change.js";
 import { inRaceRecovery } from "../../repo/race-recovery.js";
 import { recoveryWeekComing } from "../../repo/recovery-week.js";
-import { effectiveVolumeByGroup, type VolumeSet } from "../../repo/exercise-variations.js";
 import { addDaysISO, daysBetweenISO, localDateISO, stampLocalDay } from "../../repo/shared.js";
 import { activeRelevantTrainingSymptoms } from "../../repo/training-symptoms.js";
 import { tripEventOn } from "../../repo/travel-days.js";
@@ -130,11 +129,11 @@ import { readVolumeFloorContext } from "../../repo/volume-floor-context.js";
 import { type VolumeFloorContext, weeklySetTargets } from "../../repo/volume-floor.js";
 import { openVolumeRestoreTargets } from "../../repo/volume-guard.js";
 import {
-  habitualSetCount,
   VOLUME_BOUNDS,
   volumeToleranceRead,
   weeklyGroupHasRoom,
 } from "../../repo/volume-tolerance.js";
+import { groupHabitBoundHolds, liftStepCeiling } from "../../repo/volume-habit.js";
 import { weeklyGroupEffectiveSets } from "../../repo/weekly-dose-ledger.js";
 import { applyProposalWithAutonomy, registerServerPremise } from "./autonomy-service.js";
 
@@ -143,13 +142,6 @@ export const VOLUME_STEP_AGENT = "volume-step";
 /** The single instruction those drafts carry. Never `auto:`/`chat:` — no orphan sweep adopts it. */
 export const VOLUME_STEP_INSTRUCTION = "volume: the log carries more than the plan asks";
 
-// The most working sets of one lift a step may reach, whatever the habit says. A lift's
-// ceiling is min(this, habit + 1): ONE set above what the athlete habitually does on that
-// lift. perLiftSetCeiling's floor(1.2 x habit) is deliberately NOT used here: at the habits
-// that matter (three to five sets) it rounds back down to the habit itself, so a step could
-// never rise above it. One set is the smallest possible step; the proportional (~1.2x) bound
-// is held at the GROUP (groupHabitBoundHolds), where a single set is a small fraction.
-const LIFT_STEP_CAP = 5;
 // A no is remembered, and a step is "settling", for this long at most (six weeks).
 const REMEMBER_DAYS = 42;
 // A step is settled once every lift it touched was trained this many times since it landed.
@@ -659,53 +651,6 @@ function settlingGroups(date: string): { settling: Set<string>; notCarried: Set<
   }
 }
 
-/**
- * The group's HABITUAL weekly effective sets: the median of the non-empty seven-day windows
- * in the HABITUAL_WINDOW_DAYS (56) before `date` — the window the per-lift habit reads —
- * counted the ledger's way (effectiveVolumeByGroup: warm-ups out, reserve-weighted, a real
- * second mover's share in). Null below HABITUAL_MIN_SESSIONS such weeks: no habit on record.
- * Throws when the read fails.
- */
-export function groupHabitualWeeklySets(group: string, date: string): number | null {
-  const from = addDaysISO(date, -VOLUME_BOUNDS.HABITUAL_WINDOW_DAYS);
-  if (!from) return null;
-  const rows = db
-    .prepare(
-      `SELECT s.date AS date, e.name AS exercise, e.muscle_group AS muscle_group,
-              ls.weight AS weight, ls.reps AS reps, ls.rir AS rir
-         FROM logged_sets ls
-         JOIN sessions s ON s.id = ls.session_id
-         JOIN exercises e ON e.id = ls.exercise_id
-        WHERE s.date >= ? AND s.date < ? AND ls.reps IS NOT NULL AND ls.reps > 0`
-    )
-    .all(from, date) as any[];
-  const windows = new Map<number, any[]>();
-  for (const row of rows) {
-    const back = Math.floor(((daysBetweenISO(date, String(row.date).slice(0, 10)) ?? 1) - 1) / 7);
-    const list = windows.get(back) ?? [];
-    list.push(row);
-    windows.set(back, list);
-  }
-  const weekly: number[] = [];
-  for (const list of windows.values()) {
-    const sets = effectiveVolumeByGroup(list as VolumeSet[]).get(group as any)?.sets ?? 0;
-    if (sets > 0) weekly.push(sets);
-  }
-  return weekly.length < VOLUME_BOUNDS.HABITUAL_MIN_SESSIONS ? null : habitualSetCount(weekly);
-}
-
-/**
- * The group bound: after one more set the group's PLANNED week (counted sets) may be at most
- * ceil(1.2 x its own habitual weekly effective sets) — the proportional bound the per-lift
- * step does not carry — and still within the twenty-set bound. No habit on record: no step.
- */
-function groupHabitBoundHolds(group: string, planned: number, date: string): boolean {
-  const habit = groupHabitualWeeklySets(group, date);
-  if (habit == null) return false;
-  const bound = Math.ceil(habit * VOLUME_BOUNDS.PER_LIFT_HABITUAL_FACTOR - 1e-9);
-  return planned + 1 <= bound + 1e-9 && weeklyGroupHasRoom(planned, 1);
-}
-
 // ---- tolerance, and the lifts ---------------------------------------------------------
 
 // The days in the last HARM_LOOKBACK_DAYS the group was trained, each asked harmEvidenceOnDay
@@ -870,7 +815,7 @@ function judgeLift(
   const habitual = habitualWorkingSetCountBefore(lift.exercise, date);
   if (habitual == null) return { block: "no_habit" };
   // One set above the habit, never past five (LIFT_STEP_CAP's comment says why not the floor).
-  const ceiling = Math.min(LIFT_STEP_CAP, Math.floor(habitual + 1e-9) + 1);
+  const ceiling = liftStepCeiling(habitual);
   if (lift.sets >= ceiling) return { block: "at_ceiling" };
   return { block: null, to: lift.sets + 1 };
 }
@@ -1020,7 +965,7 @@ export function volumeStepStillFits(
     if (!liftUnit || !progress.earning.includes(liftUnit)) return "held";
     if (!weeklyGroupHasRoom(weeklyGroupEffectiveSets(date, group), 1)) return "held";
     const planned = plannedWeeklyGroupSets(strengthDays(getPlan() as any[]) as PlanQualityDay[]).get(group as any) ?? 0;
-    if (!groupHabitBoundHolds(group, planned, date)) return "held";
+    if (!groupHabitBoundHolds(group, planned + 1, date)) return "held";
     return "fits";
   } catch {
     return "unknown";
@@ -1260,7 +1205,7 @@ function runPass(date: string, act: boolean, dry: boolean): VolumeStepOutcome {
     }
     // The proportional bound lives at the group: planned sets after the step at most
     // ceil(1.2 x the group's habitual weekly effective sets); no habit on record, no step.
-    if (!groupHabitBoundHolds(group, fact.planned, date)) {
+    if (!groupHabitBoundHolds(group, fact.planned + 1, date)) {
       blocked.push({ group, code: "group_habit_bound" });
       continue;
     }

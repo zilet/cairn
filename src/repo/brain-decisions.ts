@@ -342,7 +342,8 @@ const CLINICIAN_NOTE_WINDOW_DAYS = 21;
 const AWAITING_BOOKKEEPING_KINDS = new Set(["health_directive", "day_read"]);
 
 function awaitingExplanation(decision: BrainDecision): string | null {
-  const spoken = (decision.action as any)?.user_explanation;
+  // An ask that left Today unanswered (repo/standing-asks.ts) still has to be found here.
+  const spoken = (decision.action as any)?.user_explanation || (decision.context as any)?.quiet_line;
   const trimmed = typeof spoken === "string" ? spoken.trim() : "";
   return trimmed ? trimmed.slice(0, 700) : null;
 }

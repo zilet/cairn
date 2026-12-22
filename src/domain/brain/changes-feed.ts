@@ -21,6 +21,7 @@ import {
 import { latestBrainEvaluation } from "../../repo/brain-evaluations.js";
 import { getAppState, setAppState } from "../../repo/app-state.js";
 import { getProposal } from "../../repo/proposals.js";
+import { PREMISE_OUTCOME, premiseSetAsideWords } from "../../repo/premise-words.js";
 import { planAdaptationTitle } from "../../repo/plan-adaptations.js";
 import { athleteLine } from "../../repo/brain/clinician-ask.js";
 import { plainInline } from "../../lib/plain-text.js";
@@ -944,6 +945,11 @@ function setAsideLine(decision: BrainDecision): string {
   const action = (decision.action ?? {}) as Record<string, any>;
   const context = (decision.context ?? {}) as Record<string, unknown>;
   const reason =
+    premiseSetAsideWords(
+      String(action.outcome ?? ""),
+      localDayOfStamp(decision.created_at) ?? localDateISO(),
+      decision.source_ref_key ?? decision.id ?? ""
+    ) ??
     SET_ASIDE_REASON[String(action.outcome ?? "")] ??
     SET_ASIDE_REASON_BY_CODE[String(context.review_reason_code ?? "")] ??
     SET_ASIDE_FALLBACK_REASON;
@@ -953,6 +959,13 @@ function setAsideLine(decision: BrainDecision): string {
     : `An older draft was set aside: ${reason}`;
 }
 
+const SAID_NOTHING = new Set([PREMISE_OUTCOME.fulfilled, PREMISE_OUTCOME.set_bound]);
+const UNSEEN_SAYS_NOTHING = new Set([
+  PREMISE_OUTCOME.at_maintenance,
+  PREMISE_OUTCOME.too_soon,
+  PREMISE_OUTCOME.fuel_first,
+]);
+
 function setAsideRead(decisions: BrainDecision[], floor: string, asOf: string): ClientBrainSetAside[] {
   const out: Array<ClientBrainSetAside & { at: string }> = [];
   const seen = new Set<string>();
@@ -960,6 +973,11 @@ function setAsideRead(decisions: BrainDecision[], floor: string, asOf: string): 
     try {
       const context = (decision.context ?? {}) as Record<string, unknown>;
       if (decision.status !== "superseded" || context.thaw_receipt !== true || decision.id == null) continue;
+      // The plan already does what it asked, or it asked for more sets than the bounds give and
+      // was never shown: nothing was taken away, so there is nothing to say.
+      // Nor for a calorie step that ended before anyone was asked about it.
+      const { outcome, unseen } = (decision.action ?? {}) as Record<string, any>;
+      if (SAID_NOTHING.has(outcome) || (unseen === true && UNSEEN_SAYS_NOTHING.has(outcome))) continue;
       const day = localDayOfStamp(decision.created_at);
       if (!day || day < floor || day > asOf) continue;
       // One line per draft: a later sweep that files a second receipt for it says nothing new.

@@ -165,6 +165,8 @@ export const PLAN_PROPOSAL_SCHEMA: JsonSchema = {
     rationale_provenance: REASON_PROVENANCE_SCHEMA,
     as_of_date: { type: ["string", "null"] },
     changes: { type: "array", items: PLAN_CHANGE_SCHEMA },
+    // Ids of DATA.standing_asks this proposal stands in for (domain/brain/autonomy-service.ts).
+    replaces: { type: ["array", "null"], items: { type: ["integer", "string"] } },
     days: {
       type: "array",
       minItems: 1,

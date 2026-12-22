@@ -181,7 +181,8 @@ export function routeProteinStep(step: ProteinStep, date: string = localDateISO(
 // A step stands while it still starts from the number in force and still goes towards where
 // that number is heading; anything else withdraws it without a question.
 registerServerPremise({
-  owns: (proposal) => String(proposal?.agent ?? "") === PROTEIN_STEP_AGENT && !!proposal?.parsed?.protein_step,
+  // Its own card, or the half of a check-in that outlived its calorie change (keepProteinHalf).
+  owns: (proposal) => !!proposal?.parsed?.protein_step && proposal.parsed.nutrition?.target_kcal == null,
   premise: (proposal) => {
     const step = proposal.parsed.protein_step as ProteinStep;
     const path = (computeGoalCheck() as any)?.protein;

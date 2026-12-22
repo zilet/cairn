@@ -1,3 +1,4 @@
+import { legacyDraft } from "./_seed.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decideAutonomyTier } from "../dist/brain/autonomy.js";
@@ -45,6 +46,7 @@ test("an announced request whose picture drifted still lands at its boundary", (
   const proposal = chatDraft("Press up to 105 on day 1", [
     { day_number: 1, exercise: "ZReq Press", target_weight: 105 },
   ]);
+  legacyDraft(proposal);
   const scheduled = applyProposalWithAutonomy(Number(proposal.id), {
     requested_tier: "announce",
     explicit_user_request: true,

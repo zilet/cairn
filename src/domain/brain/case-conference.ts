@@ -40,8 +40,8 @@ import {
   type ConferenceConflictKey,
 } from "./conference-conflicts.js";
 import { getCoachContext } from "../../repo/coach.js";
-import { projectCoachContext } from "../../prompt/context-projection.js";
-import { renderStatedInputLine } from "../../prompt/shared.js";
+import { projectCoachContext, promptData } from "../../prompt/context-projection.js";
+import { renderStatedInputLine, SET_RAISE_RULE, standingAsksRule } from "../../prompt/shared.js";
 import { addDaysISO, clipText, localDateISO, clipProse } from "../../repo/shared.js";
 import { resolveExerciseName } from "../../repo/exercise-canon.js";
 import { seatOpinions, type SeatOpinion } from "../../repo/brain/seat-opinions.js";
@@ -51,12 +51,12 @@ import { recentlySettledPlaces } from "../../repo/injury-symptom-link.js";
 import { getSettings } from "../../repo/settings.js";
 import { patchBrainDecision, recordDecision } from "../../repo/brain-decisions.js";
 import { MAX_DEFERRED_EXPECTATIONS } from "../../repo/brain/change-expectations.js";
-import { createProposal } from "../../repo/proposals.js";
+import { createProposal, getProposal } from "../../repo/proposals.js";
 import { changesOnlyEaseLoad, changesReduceSets } from "../../repo/volume-guard.js";
 import { runChosen, runChosenWithCoachReads } from "../../runChosen.js";
 import { AgentFallbackError, agentSlotStats, DEFAULT_TIMEOUT_MS, dominantTriedState } from "../../agents.js";
 import { AGENT_BUSY_MAX_DEFERRALS, AGENT_BUSY_RETRY_MS, AgentBusyError, isAgentBusyError } from "../../agent-busy.js";
-import { applyProposalWithAutonomy } from "./autonomy-service.js";
+import { applyProposalWithAutonomy, WEIGHT_PREDICTIONS } from "./autonomy-service.js";
 import { conferenceClinicianNotes, recordConferenceClinicianNotes } from "./conference-clinician-notes.js";
 import { specialistCharter } from "./specialist-charters.js";
 import {
@@ -704,6 +704,7 @@ const CONFERENCE_PROMPT_SCHEMA = JSON.stringify({
               maxItems: 24,
               items: PLAN_CHANGE_PROMPT_SCHEMA,
             },
+            replaces: { type: "array", items: { type: "integer" } },
           },
         },
         {
@@ -848,6 +849,7 @@ function conductorPrompt(
     stated: string;
     measurable: string;
     plan: string;
+    standing: string;
   }
 ): string {
   const { priority, painState, stated } = input;
@@ -863,7 +865,7 @@ function conductorPrompt(
     })
     .join("; ");
   return `You are Cairn's conductor. Reconcile the structured specialist opinions into ONE CaseConferenceDecision JSON object. The literal contract is ${CONFERENCE_PROMPT_SCHEMA}. kind MUST be "case_conference". A resolved_conflicts entry is only counted when its evidence_key is one of the evidence_keys of a specialist whose domain is a party to that conflict, and its resolution says in one line how that evidence settles it — naming a conflict without a real citation leaves it unresolved and the decision is safely demoted, so leave a conflict you cannot honestly close out of the array. ${conflicts.length ? `Conflicts open here: ${resolvable}.` : "No deterministic conflicts were detected, so resolved_conflicts should be empty."} revision is null for advice only, exactly {"type":"plan_update","summary":"...","changes":[...]} for bounded existing-plan changes, {"type":"plan_restructure","summary":"...","days":[...]} for a full split rewrite, or {"type":"nutrition_target","summary":"...","nutrition":{"target_kcal":1200,"protein_g":0,"carbs_g":null,"fat_g":null,"delta_kcal":0},"notes":"..."} for a bounded fueling adjustment. Fill only the keys of the shape you chose. A negative target_weight is ASSISTANCE (-30 = 30 lb of help, and less help is harder): use one only for a lift whose plan slot already shows a negative load. ${predictionLines("expectations", input.measurable)}
-Never claim a change is live in prose; the server owns proposal creation, safety clamps, autonomy, and natural-boundary application. Never output a debate transcript. Clinical decisions stay clinician-directed: keep any clinical step (a medication, a referral, a clinical test) in its own parallel_actions sentence and out of the revision — the server routes it to the athlete and their doctor, and it never holds the non-clinical changes beside it. ${
+Never claim a change is live in prose; the server owns proposal creation, safety clamps, autonomy, and natural-boundary application. Never output a debate transcript. Clinical decisions stay clinician-directed: keep any clinical step (a medication, a referral, a clinical test) in its own parallel_actions sentence and out of the revision — the server routes it to the athlete and their doctor, and it never holds the non-clinical changes beside it. ${SET_RAISE_RULE} ${input.standing}${
     priority.length
       ? `RECONCILE BY THE BLOCK'S PRIORITY ORDER: ${priority.map((track) => TRACK_WORDS[track]).join(" > ")}. When two opinions pull against each other, the earlier goal's next step wins and the later goal's step is protected or deferred, never silently dropped; name the deferral in deferred. `
       : ""
@@ -1338,6 +1340,9 @@ export async function runCaseConference(
     stated: statedLine,
     measurable: measurableText,
     plan: planSlots(rawContext),
+    standing: (rawContext as any)?.standing_asks
+      ? standingAsksRule(promptData(rawContext as any, "case_conference_asks"), "the plan_update revision")
+      : "",
   });
   let rawDecision: unknown = null;
   for (;;) {
@@ -1579,6 +1584,7 @@ export async function runCaseConference(
               summary: decision.revision.summary ?? decision.summary,
               rationale: decision.rationale,
               changes: decision.revision.changes,
+              ...(decision.revision.replaces?.length ? { replaces: decision.revision.replaces } : {}),
             };
     assertActive();
     const proposal = createProposal(
@@ -1600,6 +1606,66 @@ export async function runCaseConference(
     });
     const execution = executionSummary(autonomy);
     assertActive();
+    // The team said again what an open ask already says: that ask stands exactly as the
+    // person has been reading it (its words, its context, its predictions), and this
+    // conference adds no second record of it.
+    if (autonomy?.kept_standing) {
+      recordClinicianNotes(Number(autonomy.decision.id) || null);
+      decision.autonomy_tier = autonomy.decision.autonomy_tier;
+      return {
+        ok: true,
+        snapshot_id: snapshot.id,
+        opinions,
+        unavailable,
+        ...outcomeReport,
+        conflicts: enforcedConflicts,
+        unresolved_conflicts: unresolvedConflicts,
+        decision,
+        recorded_decision_id: autonomy.decision.id,
+        proposal_id: Number(autonomy.proposal.id),
+        execution,
+        ...(degraded ? { degraded: true } : {}),
+      };
+    }
+    // Nothing of it was left to ask: they said no to it recently, a newer draft already speaks
+    // for these lifts, or its own reason was gone before it was routed. Not a new question.
+    if (autonomy?.ok === true && (autonomy.declined_before || autonomy.already_asked || autonomy.retired)) {
+      recordClinicianNotes(null);
+      return {
+        ok: true,
+        snapshot_id: snapshot.id,
+        opinions,
+        unavailable,
+        ...outcomeReport,
+        conflicts: enforcedConflicts,
+        unresolved_conflicts: unresolvedConflicts,
+        decision,
+        proposal_id: proposal.id,
+        execution,
+        ...(degraded ? { degraded: true } : {}),
+      };
+    }
+    // Part of the bundle was already standing as another ask, so what is left has its own
+    // sentence, and a prediction about a lift that went elsewhere has nothing to judge here.
+    const settled = getProposal(Number(proposal.id))?.parsed;
+    if (settled?.proposal_truth?.recomposed) {
+      const liftsOf = (payload: any): string[] =>
+        (payload.changes ?? [])
+          .flatMap((change: any) => [change.exercise, change.swap?.from, change.swap?.to])
+          .filter(Boolean)
+          .map((name: unknown) => String(name).toLowerCase());
+      const left = liftsOf(settled);
+      const gone = liftsOf(parsed).filter((name) => !left.includes(name));
+      decision.user_explanation = [settled.summary, settled.rationale].filter(Boolean).join(" ").slice(0, 700);
+      // A smaller calorie step makes its own prediction about the scale when it lands.
+      if (settled.kind === "nutrition_target")
+        decision.expectations = decision.expectations.filter(
+          (entry) => !WEIGHT_PREDICTIONS.includes(String(entry.metric_key))
+        );
+      decision.expectations = decision.expectations.filter(
+        (entry) => !gone.some((name) => JSON.stringify(entry).toLowerCase().includes(name))
+      );
+    }
     // Predictions ride the CHANGE, not the record of it. Autonomy either landed
     // or scheduled this revision — in which case its expectations are live and
     // will mature against work that actually happened — or it clamped the tier and

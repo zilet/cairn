@@ -63,12 +63,16 @@ import { afterSqliteCommit, withSqliteSavepoint } from "./sqlite-savepoint.js";
 // Call-time only (a cycle through progression.ts is harmless): a person's own direct
 // edit records any coverage gap it makes as theirs.
 import { withPersonAuthoredCoverage } from "./plan-coverage.js";
+import { notePersonPlanEdit } from "./person-plan-edits.js";
 import {
   normalizeStoredProposalPayload,
   prepareProposalPayload,
   proposalEvidenceSnapshot,
   verifyProposalEvidenceFreshness,
 } from "./proposal-truth.js";
+import { calorieWay, nutritionPremise, readNutritionPremise } from "./nutrition-premise.js";
+import { PREMISE_OUTCOME, premiseSetAsideWords } from "./premise-words.js";
+import { replacesWhole } from "./proposal-overlap.js";
 import {
   adaptationDecisionWords,
   adaptationUntil,
@@ -82,7 +86,7 @@ import {
 
 // ---------- proposals ----------
 export function createProposal(agent: string, instruction: string, raw: string, parsed: any) {
-  const storedParsed = parsed ? prepareProposalPayload(parsed) : null;
+  const storedParsed = parsed ? prepareProposalPayload(parsed, instruction) : null;
   const info = db
     .prepare(`INSERT INTO plan_proposals (agent, instruction, raw_output, parsed_json) VALUES (?, ?, ?, ?)`)
     .run(agent, instruction || "", raw || "", storedParsed ? JSON.stringify(storedParsed) : null);
@@ -394,14 +398,26 @@ function supersedeMatchingOrphanDrafts(
 // continuous cadence never PILES UP unreviewed drafts: a fresh weekly draft retires the
 // prior auto-evolution one (system 'superseded', not a user 'discarded'). Manual
 // "Evolve my plan" drafts use a different instruction and are never touched here.
+// Only a draft the newer one really replaces goes (proposal-overlap.ts replacesWhole): two
+// bundles were already settled lift by lift when the newer one was routed.
+function storedPayload(json: unknown): any {
+  try {
+    return JSON.parse(String(json ?? "null"));
+  } catch {
+    return null;
+  }
+}
+
 export const AUTO_EVOLUTION_INSTRUCTION = "weekly auto-evolution";
 export function supersedeAutoEvolutionDrafts(exceptId?: number) {
   const drafts = db
-    .prepare(`SELECT id FROM plan_proposals WHERE status = 'draft' AND instruction = ?`)
+    .prepare(`SELECT id, parsed_json FROM plan_proposals WHERE status = 'draft' AND instruction = ?`)
     .all(AUTO_EVOLUTION_INSTRUCTION) as any[];
+  const newest = exceptId == null ? null : (getProposal(Number(exceptId)) as any)?.parsed;
   let retired = 0;
   for (const d of drafts) {
     if (exceptId != null && Number(d.id) === Number(exceptId)) continue;
+    if (newest && !replacesWhole(newest, storedPayload(d.parsed_json))) continue;
     // Through setProposalStatus so a standing announced/pending decision is canceled too.
     setProposalStatus(Number(d.id), "superseded");
     retired++;
@@ -724,7 +740,7 @@ function recordAppliedProposalDecision(
   // `boundaryTrimmed`: the apply-time re-clamp lowered the reviewed kcal, so the
   // draft's own summary and its `delta_kcal` both describe a move that did not
   // happen. Everything derived from them is re-derived from what actually landed.
-  applyContext: { boundaryTrimmed?: boolean } = {}
+  applyContext: { boundaryTrimmed?: boolean; smallerStep?: boolean } = {}
 ): void {
   try {
     const today = localDateISO();
@@ -1041,12 +1057,16 @@ function recordAppliedProposalDecision(
       ? adaptation.summary
       : trimmedTargetKcal == null
         ? shape.summary
-        : revalidatedTargetSummary(trimmedTargetKcal, nutritionEffectiveDate);
+        : applyContext.smallerStep
+          ? `Your target is ${Math.round(trimmedTargetKcal)} kcal now, a smaller step than the one first shown.`
+          : revalidatedTargetSummary(trimmedTargetKcal, nutritionEffectiveDate);
     const rationale = adaptation
       ? adaptation.rationale
       : trimmedTargetKcal == null
         ? shape.rationale
-        : revalidatedTargetNote(trimmedTargetKcal);
+        : applyContext.smallerStep
+          ? smallerTargetNote(trimmedTargetKcal)
+          : revalidatedTargetNote(trimmedTargetKcal);
     // Close the lab loop: when this plan/nutrition change is applied while a marker-sourced
     // directive is active in its domain, anchor a falsifiable "<marker> should move toward
     // optimal at the next reading" expectation to THIS intervention (the primary driver; the
@@ -1351,6 +1371,9 @@ function revalidatedTargetNote(kcal: number): string {
   return `Applied at ${Math.round(kcal)} kcal: the reviewed raise was trimmed to the maintenance the athlete's own record measures, since protection carries a target to maintenance and no further.`;
 }
 
+const smallerTargetNote = (kcal: number): string =>
+  `Applied at ${Math.round(kcal)} kcal: the record on the day of the yes asked for a smaller step than the one shown.`;
+
 export interface ProposalApplyOptions {
   orphanSiblingCleanup?: OrphanSiblingCleanup;
   decisionId?: number;
@@ -1411,10 +1434,19 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
   // keeps its already-reviewed kcal (with the absolute kcal floor) while the
   // current protein safety floor and any adjustment remain transparent.
   if (parsed.kind === "nutrition_target") {
+    // A yes is worked out again from today, and the smaller of what was shown and what holds
+    // today lands. A boundary has read a raise already; a step down is read here whoever calls,
+    // so no path lands one under its floor.
+    const premise = nutritionPremise(parsed);
+    const today =
+      premise && (opts.decisionId == null || calorieWay(premise) < 0)
+        ? readNutritionPremise(parsed, opts.freshnessCheckedAt ?? localDateISO(), { cap: true })
+        : null;
     // A boundary re-clamp replaces the reviewed kcal BEFORE every floor and safety
     // read below, so the number that reaches the safety layer is the one this apply
     // actually intends to write — never the draft's original alongside it.
-    const revalidatedKcal = Number(opts.revalidatedTargetKcal);
+    const smaller = today?.target_kcal ?? null;
+    const revalidatedKcal = Number(opts.revalidatedTargetKcal ?? smaller ?? Number.NaN);
     const boundaryTrimmed = Number.isFinite(revalidatedKcal);
     const reviewedNutrition = boundaryTrimmed
       ? { ...parsed.nutrition, target_kcal: Math.round(revalidatedKcal) }
@@ -1436,6 +1468,14 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
     }
     const incompatibility = proteinOnly ? null : reviewedNutritionTargetIncompatibility(reviewedNutrition);
     if (incompatibility) throw new ProposalRefusedError(incompatibility);
+    if (today?.status === "unverified")
+      throw new ProposalRefusedError(
+        "Your maintenance can't be read well enough today, so your target stays where it is. This can wait here."
+      );
+    if (today?.change)
+      throw new ProposalRefusedError(
+        `Your target stays where it is: ${premiseSetAsideWords(PREMISE_OUTCOME[today.change], localDateISO(), id)}`
+      );
     const { nutrition, clamped } = clampNutritionTarget(reviewedNutrition, { preserveReviewedKcal: true, proteinStep });
     // Close the loop: PERSIST the accepted (clamped, lean-safe) target so the fuel
     // card, goal math and next check-in read THIS number instead of re-deriving the
@@ -1453,7 +1493,12 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
           // The draft's reason was written about the number it asked for. When the
           // boundary trimmed that number, quoting it here would leave the stored
           // target explaining a raise nobody applied.
-          note: boundaryTrimmed ? revalidatedTargetNote(nutrition.target_kcal) : (nutrition.reason ?? null),
+          note:
+            smaller != null
+              ? smallerTargetNote(nutrition.target_kcal)
+              : boundaryTrimmed
+                ? revalidatedTargetNote(nutrition.target_kcal)
+                : (nutrition.reason ?? null),
         },
         { recordDecision: false, preserveReviewedKcal: reviewedNutrition.target_kcal != null, proteinStep }
       );
@@ -1470,11 +1515,15 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
       applied: [],
       nutrition,
       note: "advisory nutrition target — saved as your active target",
+      ...(smaller != null
+        ? { message: `Your target is ${accepted.target_kcal} kcal now, a smaller step than the one first shown.` }
+        : {}),
       ...(accepted ? { accepted } : {}),
       ...(clamped.length ? { clamped } : {}),
     };
     recordAppliedProposalDecision(p, result, opts.decisionId, opts.requireDecisionLedger === true, undefined, {
       boundaryTrimmed,
+      smallerStep: smaller != null,
     });
     return result;
   }
@@ -1755,7 +1804,21 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
 export function applyProposal(id: number, opts: ProposalApplyOptions = {}) {
   return withSqliteSavepoint(`apply_proposal_${Math.trunc(Number(id))}`, () =>
     personDirectEdit(id, opts)
-      ? withPersonAuthoredCoverage(() => applyProposalUnit(id, opts)).result
+      ? withPersonAuthoredCoverage(() => {
+          const result = applyProposalUnit(id, opts);
+          // Words of theirs in chat are their own edit; a yes to a change the team drafted is
+          // not, and must not set the team's other drafts aside.
+          const theirs = getProposal(id);
+          if ((result as any)?.ok !== false && chatOrphanIntent(theirs)) {
+            const rows: any[] = theirs?.parsed?.changes ?? [];
+            notePersonPlanEdit({
+              days: rows.map((row) => Number(row?.day_number)).filter(Number.isFinite),
+              lifts: rows.flatMap((row) => [row?.exercise, row?.swap?.from, row?.swap?.to]).filter(Boolean),
+              structure: Array.isArray(theirs?.parsed?.days),
+            });
+          }
+          return result;
+        }).result
       : applyProposalUnit(id, opts)
   );
 }

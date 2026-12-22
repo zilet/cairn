@@ -269,6 +269,7 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
 
 ## Domain gotchas
 
+- **A draft is judged by its own premise, and asked once per lift**: `docs/ARCHITECTURE.md` "One ask per lift".
 - **A held draft's dead premise retires it, never re-asks it.** A swap/removal draft whose target
   movement has left the plan is retired (`retire_reason:"premise_gone"`) by
   `retireDraftsWithDeadPremise()` ahead of the thaw/adoption loop — ungated by `lead_mode`. Details in

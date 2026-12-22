@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { adoptOrphanedDrafts, applyProposalWithAutonomy } from "../dist/domain/brain/autonomy-service.js";
-import { db, localDaysAgo, repo } from "./_seed.js";
+import { db, legacyDraft, localDaysAgo, repo } from "./_seed.js";
 
 function backdateHours(id, hoursAgo) {
   const iso = new Date(Date.now() - hoursAgo * 60 * 60 * 1000).toISOString();
@@ -25,13 +25,17 @@ function seedPlan() {
   ]);
 }
 
+// Drafts held to the whole-picture fingerprint (one with its own premise is never made
+// stale by these moves: proposalPremiseFreshness.test.js).
 function draft(changes, extra = {}) {
-  return repo.createProposal("stub", "a coach read", "", {
-    summary: "Nudge the press",
-    rationale: "Top of the range.",
-    changes,
-    ...extra,
-  });
+  return legacyDraft(
+    repo.createProposal("stub", "a coach read", "", {
+      summary: "Nudge the press",
+      rationale: "Top of the range.",
+      changes,
+      ...extra,
+    })
+  );
 }
 
 /** The plan moves under the draft (another day), so its snapshot reads stale. */

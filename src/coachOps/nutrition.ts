@@ -11,6 +11,7 @@ import { recordSuggestion } from "../repo/memory.js";
 import { createMealPlan, getActiveNutritionTarget, getMealPlan, setMealRecipe, swapMealInPlan, validateMealPlanForPersistence } from "../repo/nutrition.js";
 import { computeGoalCheck, getProfile } from "../repo/profile.js";
 import { getProgramState } from "../repo/program-state.js";
+import { CHECKIN_INSTRUCTION } from "../repo/nutrition-premise.js";
 import { createProposal, getProposal } from "../repo/proposals.js";
 import { getRecentSessions } from "../repo/sessions.js";
 import { backgroundTimeoutForOp } from "../repo/settings.js";
@@ -582,14 +583,25 @@ async function calorieCheckin(
       .filter(Boolean)
       .join(" ");
   }
-  const proposal = createProposal(chosen, "nutrition: adaptive check-in", result.raw, {
+  const proposal = createProposal(chosen, CHECKIN_INSTRUCTION, result.raw, {
     kind: "nutrition_target",
+    // The server's reading of why it goes up, never the model's (nutrition-premise.ts).
+    protective: protectiveEvidence.length > 0,
     summary: typeof p.summary === "string" ? p.summary : "",
     nutrition,
     ...(step ? { protein_step: step } : {}),
     notes: typeof p.notes === "string" ? p.notes : "",
     expenditure,
   });
+  let autonomy: any = null;
+  try {
+    autonomy = applyProposalWithAutonomy(Number(proposal.id), {
+      requested_tier: "quiet_apply",
+      asked_now: opts.initiated !== "auto",
+    });
+  } catch {
+    autonomy = null;
+  }
   // Outcome learning: record the proposed target + implied direction so a later
   // pass can check whether the bodyweight trend actually followed. Best-effort.
   const targetKcal = Number(nutrition.target_kcal);
@@ -597,6 +609,9 @@ async function calorieCheckin(
   // Local day so the date matches reconcileSuggestions' local "today" cutoff
   // (date < today) — a UTC stamp could record tomorrow's date in an evening
   // western zone and never reconcile on time.
+  // Its protein step can outlive it, so the draft itself says whether the calories are gone.
+  const routed = getProposal(Number(proposal.id)) as any;
+  const endedAlone = Number.isFinite(targetKcal) && routed?.parsed?.nutrition?.target_kcal == null;
   recordSuggestion("nutrition_checkin", localDateISO(), {
     target_kcal: Number.isFinite(targetKcal) ? targetKcal : null,
     tdee: Number.isFinite(tdee) ? tdee : null,
@@ -608,19 +623,46 @@ async function calorieCheckin(
             ? "up"
             : "hold"
         : null,
+    // Routing ended the calorie step before anyone was asked: nothing here for the trend to answer.
+    ...(autonomy?.retired || endedAlone ? { landed: false } : {}),
   });
-  let autonomy: any = null;
-  try {
-    autonomy = applyProposalWithAutonomy(Number(proposal.id), { requested_tier: "quiet_apply" });
-  } catch {
-    autonomy = null;
-  }
+  if (autonomy?.declined_before || autonomy?.already_asked)
+    return {
+      ok: true as const,
+      change: false as const,
+      proposal: null,
+      summary: autonomy.already_asked
+        ? "A change to your calories is already suggested, so Cairn isn't adding another."
+        : "You recently passed on a similar nutrition change, so Cairn is holding the current target.",
+      reason: autonomy.already_asked ? ("already_asked" as const) : ("recent_veto" as const),
+      agent: chosen,
+      tried,
+      expenditure,
+      ...(goalDate ? { goal_date_adaptation: goalDate } : {}),
+    };
+  // It ended as it was routed: too early, no room, or its reason was already gone.
+  if (autonomy?.retired)
+    return {
+      ok: true as const,
+      change: false as const,
+      proposal: null,
+      summary: `Your target stays where it is: ${autonomy.because}`,
+      reason: String(autonomy.retired).replace(/^superseded_/, ""),
+      agent: chosen,
+      tried,
+      expenditure,
+      ...(goalDate ? { goal_date_adaptation: goalDate } : {}),
+    };
+  // Said again, it is the ask already waiting for them. Routing may have made it smaller, or left
+  // its protein step alone: the answer says what is there.
+  const standing = getProposal(Number(autonomy?.kept_standing ? autonomy.proposal.id : proposal.id)) as any;
+  const said = standing?.parsed?.proposal_truth?.recomposed ? standing.parsed.summary : p.summary;
   return {
     ok: true as const,
     change: true,
-    proposal: getProposal(Number(proposal.id)),
+    proposal: standing,
     autonomy,
-    summary: typeof p.summary === "string" ? p.summary : "",
+    summary: typeof said === "string" ? said : "",
     agent: chosen,
     tried,
     expenditure,

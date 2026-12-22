@@ -32,6 +32,8 @@ export interface RegenerableProducer {
   rebase?: boolean;
 }
 
+type StaleReading = { status?: string; changed_components?: string[]; premise?: { change?: string | null } };
+
 // Only these components may have moved for a rebase. `plan` drift is the real premise
 // change (the rows this draft edits are not the rows it was written against), and a
 // nutrition fingerprint belongs to another kind of draft entirely.
@@ -44,7 +46,10 @@ const REBASE_TOLERATED_DRIFT = new Set(["training", "context"]);
 // `days`) against a plan that has not moved still edits exactly the rows it was written
 // for. So it is re-stamped against the current evidence, once, and earns its tier fresh
 // through the whole autonomy pipeline, every floor included.
-function rebaseProducer(proposal: any, freshness: { status?: string; changed_components?: string[] } | null) {
+function rebaseProducer(proposal: any, freshness: StaleReading | null) {
+  // Held to its own premise, a draft is stale only when something it rests on really changed:
+  // stamping the same change with a newer date would answer nothing.
+  if (freshness?.premise) return null;
   const parsed = proposal?.parsed;
   if (!parsed || !Array.isArray(parsed.changes) || Array.isArray(parsed.days) || parsed.kind === "nutrition_target")
     return null;
@@ -107,7 +112,7 @@ function volumeRestoreCause(proposal: any): VolumeCutCause | null {
 // Null means "leave this one's holds alone" — never a fabricated input.
 export function regenerableProducer(
   proposal: any,
-  freshness: { status?: string; changed_components?: string[] } | null = null
+  freshness: StaleReading | null = null
 ): RegenerableProducer | null {
   const agent = String(proposal?.agent ?? "");
   if (agent === "auto-progression") {

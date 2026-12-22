@@ -47,7 +47,7 @@ function parseSentineledResult(stdout) {
 // nutrition_target decision (optionally backdated so it falls outside the window),
 // `initiated` mirrors the caller's intent. Returns { result, agentRan } — agentRan
 // is proven by the marker file the canned agent touches only when it is spawned.
-function runCheckin({ veto = null, initiated } = {}) {
+function runCheckin({ veto = null, initiated, setup = [], times = 1 } = {}) {
   return withTempDir((dataDir) => {
     const marker = path.join(dataDir, "agent_ran");
     const configPath = path.join(dataDir, "agents.json");
@@ -74,6 +74,7 @@ function runCheckin({ veto = null, initiated } = {}) {
       "repo.setSessionFeedback(localDateISO(), { performance: 2 });",
       "repo.setSessionFeedback(localDateISO(new Date(Date.now() - 86400000)), { performance: 2 });",
     ];
+    lines.push(...setup);
     if (veto) {
       lines.push(
         `const rec = repo.recordDecision({ kind: "nutrition_target", domain: "nutrition", summary: "prior target the athlete declined", autonomy_tier: "ask", risk_class: "moderate", reversible: true, status: "rejected" });`
@@ -86,9 +87,11 @@ function runCheckin({ veto = null, initiated } = {}) {
       }
     }
     const optsArg = initiated ? `, { initiated: ${JSON.stringify(initiated)} }` : "";
+    for (let i = 1; i < times; i++)
+      lines.push(`globalThis.earlier = await nutritionCheckin("checkin-stub", 21, undefined${optsArg});`);
     lines.push(`const result = await nutritionCheckin("checkin-stub", 21, undefined${optsArg});`);
     lines.push(`process.stdout.write(${JSON.stringify(RESULT_SENTINEL)});`);
-    lines.push("process.stdout.write(JSON.stringify(result));");
+    lines.push("process.stdout.write(JSON.stringify({ ...result, earlier: globalThis.earlier, recorded: repo.listSuggestions(1)[0]?.payload }));");
 
     const res = spawnSync(process.execPath, ["--input-type=module", "-e", lines.join("\n")], {
       cwd: root,
@@ -131,4 +134,50 @@ test("an automatic check-in resumes once the veto is older than the window", () 
   assert.equal(result.ok, true);
   assert.notEqual(result.reason, "recent_veto", "a stale veto no longer gates automatic rechecks");
   assert.equal(agentRan, true, "the automatic path runs the agent once the veto ages out");
+});
+
+const EATS_AND_WEIGHS = [
+  'repo.setProfile({ age: 40, height_cm: 178, sex: "male", activity_factor: 1.55, weight_lb: 190, goal_mode: "lose", goal_weight_lb: 170 });',
+  "const ago = (n) => localDateISO(new Date(Date.now() - n * 86400000));",
+  "for (let i = 1; i <= 27; i++) {",
+  '  repo.addFoodNote("breakfast", "", { kcal: 1100, protein_g: 70 }, undefined, { date: ago(i) });',
+  '  repo.addFoodNote("dinner", "", { kcal: 1500, protein_g: 80 }, undefined, { date: ago(i) });',
+  "  if (i % 2) repo.logWeight(190, ago(i));",
+  "}",
+  "repo.setSessionFeedback(localDateISO(), { performance: 4 });",
+  "repo.setSessionFeedback(ago(1), { performance: 4 });",
+  'repo.setNutritionTarget({ target_kcal: 2700, protein_g: 135, source: "checkin", effective_date: ago(20) });',
+  'repo.setNutritionTarget({ target_kcal: 2550, protein_g: 135, source: "checkin", effective_date: ago(5) });',
+];
+
+test("inside two weeks of a step down an automatic check-in changes nothing; one they started asks", () => {
+  const auto = runCheckin({ initiated: "auto", setup: EATS_AND_WEIGHS }).result;
+  assert.deepEqual([auto.ok, auto.change, auto.proposal, auto.reason], [true, false, null, "too_soon"]);
+  assert.match(auto.summary, /^Your target stays where it is: /);
+  assert.equal(auto.recorded.landed, false);
+  // A protein step that rode with it goes on alone, and is what the check-in says it did.
+  const swapped = EATS_AND_WEIGHS.map((line) => line.replace("protein_g: 135, source", "protein_g: 170, source"));
+  const protein = runCheckin({ initiated: "auto", setup: swapped }).result;
+  assert.equal(protein.proposal.parsed.nutrition.target_kcal, null);
+  assert.match(protein.summary, /^Protein goes from 170/);
+  assert.equal(protein.recorded.landed, false);
+  const { result } = runCheckin({ setup: EATS_AND_WEIGHS });
+  assert.deepEqual([result.change, result.autonomy.review_required], [true, true]);
+  assert.equal(result.proposal.status, "draft");
+  assert.equal("landed" in result.recorded, false);
+});
+
+test("a second check-in with the same answer is the ask already waiting, and the server says why it goes up", () => {
+  const { result } = runCheckin({
+    times: 2,
+    setup: [
+      'repo.setSettings({ lead_mode: "review_everything" });',
+      'repo.setNutritionTarget({ target_kcal: 2250, protein_g: 150, source: "checkin" });',
+    ],
+  });
+  assert.equal(result.change, true);
+  assert.equal(result.proposal.status, "draft");
+  assert.equal(result.proposal.id, result.earlier.proposal.id);
+  assert.equal(result.proposal.parsed.protective, true);
+  assert.equal(result.proposal.parsed.proposal_truth.premise.why, "protect");
 });

@@ -856,6 +856,9 @@ function reconcileOneSuggestion(
     return drift ? { outcome, lesson: drift.lesson, retire: drift.retire } : { outcome, lesson: null };
   }
   if (s.kind === "nutrition_checkin") {
+    // Its routing ended it, so the target never moved: the scale has nothing to say about it.
+    if (p.landed === false)
+      return { outcome: { proposed_target_kcal: p.target_kcal ?? null, landed: false }, lesson: null };
     // Did the bodyweight trend move the way the check-in expected? The ONLY evidence
     // that can answer that is what the scale did on or after the check-in date. The
     // trailing-window slope this used to read (getWeeklyStats' trend_lb_wk, ≤21 days

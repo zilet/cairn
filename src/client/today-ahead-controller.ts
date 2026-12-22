@@ -187,7 +187,7 @@
       } catch {
         result = null;
       }
-      const r = (result && typeof result === "object" ? result : {}) as { ok?: unknown; error?: unknown };
+      const r = (result && typeof result === "object" ? result : {}) as { ok?: unknown; error?: unknown; message?: unknown };
       if (!result || r.ok === false || r.error) {
         deps.toast(typeof r.error === "string" && r.error ? r.error : "That didn't go through — try again");
         button.dataset.busy = "";
@@ -199,7 +199,7 @@
           globalThis as { CairnWriteInvalidation?: { invalidateWrite(name: string): unknown } }
         ).CairnWriteInvalidation?.invalidateWrite("proposal_apply");
       } catch {}
-      deps.toast(done);
+      deps.toast(typeof r.message === "string" && r.message ? r.message : done);
       await repaintAfterWrite();
     }
 

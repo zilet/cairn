@@ -1,5 +1,8 @@
 import type { BrainDecision } from "../../brain/decision-contract.js";
 import { getBrainDecision, patchBrainDecision } from "../../repo/brain-decisions.js";
+import { askIsQuiet } from "../../repo/standing-asks.js";
+import { nutritionPremise } from "../../repo/nutrition-premise.js";
+import { proposalPremise } from "../../repo/proposal-premise.js";
 import { addChatMessage } from "../../repo/chat.js";
 import { recordAsyncFailure } from "../../diagnostics.js";
 import { parseDbTime } from "../../repo/shared.js";
@@ -89,11 +92,27 @@ export function draftAgeCeilingDays(shape: { kind: string }): number {
   return shape.kind === "training_structure" ? 14 : 7;
 }
 
-/** Days since a proposal was drafted; NaN when its stamp is unreadable, so every
- * comparison against a ceiling is false (neither aged nor current). */
-export function draftAgeDays(proposal: { created_at?: unknown } | null | undefined, now = Date.now()): number {
+/** The same ceiling for a draft already waiting on the person's answer. One held to its own
+ * premise gets a day more: at exactly a week it would age out in the hour before the next
+ * weekly review says the same thing again, and be replaced by its own copy. */
+export function waitingAgeCeilingDays(shape: { kind: string }, proposal: { parsed?: any } | null | undefined): number {
+  // Gone quiet, it waits where they can find it for as long as its reasons hold.
+  if (askIsQuiet(proposal?.parsed)) return Number.POSITIVE_INFINITY;
+  const calories = nutritionPremise(proposal?.parsed);
+  // Protection waits for its answer as long as its signs do.
+  if (calories?.why === "protect") return Number.POSITIVE_INFINITY;
+  return draftAgeCeilingDays(shape) + (calories || proposalPremise(proposal?.parsed) ? 1 : 0);
+}
+
+/** Days since a proposal was drafted, or last said again by the team (`reaffirmed_at`);
+ * NaN when its stamp is unreadable, so every comparison against a ceiling is false (neither aged nor current). */
+export function draftAgeDays(
+  proposal: { created_at?: unknown; parsed?: any } | null | undefined,
+  now = Date.now()
+): number {
   const createdAt = parseDbTime(proposal?.created_at)?.getTime() ?? Number.NaN;
-  return (now - createdAt) / DAY_MS;
+  const reaffirmed = Date.parse(String(proposal?.parsed?.proposal_truth?.reaffirmed_at ?? ""));
+  return (now - (reaffirmed > createdAt ? reaffirmed : createdAt)) / DAY_MS;
 }
 
 // ---- A SWEEP ANSWERS WHAT IS STILL CURRENT, AND NEVER IN A BURST -----------------

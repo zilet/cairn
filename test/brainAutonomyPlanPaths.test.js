@@ -478,14 +478,17 @@ test("pre-pass budget use never hides a stale due proposal's freshness reason", 
 
   const due = applyDueAnnouncedDecisions(scheduled.effective_date);
   assert.deepEqual(due.applied, []);
-  assert.deepEqual(due.failed, [scheduled.decision.id]);
-  const parked = repo.getBrainDecision(scheduled.decision.id);
-  assert.equal(parked.status, "review");
-  assert.equal(parked.context.review_reason_code, "stale_snapshot");
-  assert.deepEqual(parked.context.proposal_freshness.changed_components, ["plan"]);
-  assert.deepEqual(parked.context.review_reasons, ["plan evidence changed before the apply boundary"]);
-  assert.equal(parked.context.apply_error, undefined, "the pre-pass budget reason must not hide freshness");
-  assert.equal(repo.getProposal(dueProposal.id).status, "draft");
+  assert.deepEqual(due.set_aside, [scheduled.decision.id]);
+  const ended = repo.getBrainDecision(scheduled.decision.id);
+  assert.equal(ended.context.boundary_outcome, "stale_snapshot");
+  assert.deepEqual(ended.context.proposal_freshness.changed_components, ["plan"]);
+  assert.equal(ended.context.apply_error, undefined, "the pre-pass budget reason must not hide freshness");
+  // The slot is already past the load it asked for, so it ends here, not as a question.
+  assert.equal(repo.getProposal(dueProposal.id).status, "superseded");
+  const receipt = repo
+    .listBrainDecisions({ status: "superseded", limit: 50 })
+    .find((d) => d.context?.thaw_receipt === true && d.source_ref_key === String(dueProposal.id));
+  assert.equal(receipt.action.outcome, "superseded_fulfilled");
   assert.equal(repo.getPlanDay(1).items[0].target_weight, 192.5, "the stale due proposal never mutates the plan");
 });
 
