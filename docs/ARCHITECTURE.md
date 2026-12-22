@@ -9172,11 +9172,20 @@ read the same capability.
 **How heavy it goes.** "Dumbbells up to 25 lb" or "one 16 kg kettlebell" is read by
 `src/repo/load-limit-words.ts` into `capability.limits`: a `max` per implement and, for fixed
 weights, the `loads` that exist (stored lb; per hand for dumbbells; a barbell is the plates, plus
-the bar only when they name its weight). Unclear words give no limit. `src/repo/load-ceiling.ts` is
+the bar only when they name its weight). Unclear words give no limit. `src/repo/equipment-said.ts`
+drops the clauses that are not about what they have (somebody else's, once had, a set done, a wish,
+a body limit), and a clause with a weight in it counts only when it says whose it is or names nothing
+but the thing and its weight. A top ("my heaviest", "stops at") is never a fixed weight, two weights
+by lift read as the higher, and "my gym's dumbbells stop at 50" is still a gym. When the last six
+weeks show more than a statement leaves (an implement on two days, or a weight past it),
+`recordStatedEquipment` changes nothing and asks once (`src/domain/training/equipment-question.ts`);
+`applyChatActions` reads the answer itself, a no is kept, and "I train at home now" or "from now on"
+acts at once. `src/repo/load-ceiling.ts` is
 the ONE answer for a lift (`standingLoadLimit`, `loadLimitOn(date)`), read by every place the server
 writes a load: progression, plan writes (`theirWeight`, `plan.ts`; never a person's own edit or an
 Undo), the composed card, agent items and every ease (`easedOnTheirs`). It never touches a log, and
-a heavier set logged on a later day raises it (over twice as heavy takes a second day). At the
+a heavier set logged after the words raises it, the same day included (over twice as heavy takes a
+second day), through any lift done with that implement (`loadImplements`). At the
 heaviest weight the range climbs to 25 reps, then a bigger jump between fixed weights is taken once
 it would hold about six reps, then the same lift is done slower; program state makes no plateau or
 decline claim there. Stating it lowers plan slots past it in the same decision

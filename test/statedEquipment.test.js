@@ -127,7 +127,7 @@ test("what is at home does not empty the gym they lift in; their next word can",
   const first = "all I've got at home is a kettlebell and a mat";
   const held = say(first);
   assert.equal(held.ok, false);
-  assert.match(held.error, /still goes by the gym.*say so/);
+  assert.match(held.error, /stays as it is\. You've been lifting 100 lb on Lat Pulldown\. Is this all you have to train with now: kettlebells and bodyweight\?$/);
   assert.equal(profile(), null);
   const earlier = () => first;
   assert.equal(recordStatedEquipment({ message: "no, I still go to the gym", equipment: "", earlier }).ok, false);

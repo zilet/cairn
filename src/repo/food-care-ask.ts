@@ -173,12 +173,14 @@ const NOT_SURE = /^no(?:t)? (?:sure|idea|clue|problem|worries|comment|more)\b/;
 /**
  * What their message answers: yes, no, neither, "aside" (a yes that went on to something else and
  * may belong to that), or "keep": it stays as it was. `text` is lower case, one kind of quote;
- * `topic` is what was asked about, and `ending` whether that was "did it end?".
+ * `topic` is what was asked about, and `ending` whether that was "did it end?". `also`: words that
+ * say it again where the question was about something else (equipment-question.ts).
  */
 export function answerOf(
   text: string,
   topic?: CareStatement["topic"],
-  ending = false
+  ending = false,
+  also?: ReadonlySet<string>
 ): "yes" | "no" | "aside" | "keep" | null {
   const said = text.trim();
   if (ending && STILL_PREGNANT.test(said) && !/\b(?:not|no longer|never)\b|n't\b/.test(said)) return "keep";
@@ -205,6 +207,7 @@ export function answerOf(
       (word) =>
         A_NUMBER.test(word) ||
         SAYS_IT_AGAIN.has(word) ||
+        also?.has(word) ||
         (clinician && WHO_SAID.has(word)) ||
         (ending && ENDED.has(word))
     );

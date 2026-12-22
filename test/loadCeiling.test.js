@@ -178,7 +178,8 @@ test("a heavier set they logged after saying it lifts the limit; the log itself 
 test("a limit said again today is not undone by an older, heavier set", () => {
   setEquipmentProfile("dumbbells and bands", ago(60));
   log("Dumbbell Row", 50, 10, ago(20));
-  assert.equal(say("my dumbbells only go up to 25 lb").ok, true);
+  assert.match(say("my dumbbells only go up to 25 lb").error, /lifting 50 lb on Dumbbell Row\. Is 25 lb the most you have now\?$/);
+  assert.equal(say("from now on my dumbbells only go up to 25 lb").ok, true);
   assert.deepEqual(standingLoadLimit("Dumbbell Row"), { max: 25 });
   assert.ok(standingEquipment().allowed.includes("bands"), "the rest of the list stays");
 });

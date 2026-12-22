@@ -83,7 +83,15 @@ const GYM_WORDS =
 const LOST_GYM =
   /\b(?:cancell?ed|quit|left|lost|ended|dropped|stopped (?:paying for|going to)|gave up|no longer (?:have|go to)|don'?t (?:have|go to)) (?:a|the|my|our)?\s?(?:\w+ )?gym(?: member(?:ship)?)?\b|\bgym(?: member(?:ship)?)?(?:'s| is| has| was| ran)? (?:gone|over|ended|expired|out|cancell?ed|been cancell?ed|closed (?:down|for good))\b/g;
 const NOTHING_WORDS =
-  /\b(?:no|without|zero|don'?t have(?: any)?|do not have(?: any)?|haven'?t(?: got)?(?: any)?) (?:any )?(?:equipment|gear|kit|weights?|gym)\b|\bequipment[- ]?free\b|^(?:none|nothing)\b(?! (?:but|except|else))|^(?:no|n\/a)\.?$|\bnothing at all\b|\bnothing (?:here )?to (?:train|lift|work ?out) with\b/;
+  /\b(?:no|without|zero|don'?t have(?: any)?|do not have(?: any)?|haven'?t(?: got)?(?: any)?) (?:any )?(?:equipment|gear|kit|weights?|gym)\b|\bequipment[- ]?free\b|^(?:none|nothing)\b(?! (?:but|except|else|over|above|past|heavier|bigger|more))|^(?:no|n\/a)\.?$|\bnothing at all\b|\bnothing (?:here )?to (?:train|lift|work ?out) with\b/;
+// "My gym's dumbbells stop at 50 lb": how heavy one thing goes in a gym that has the rest too.
+const THEIR_GYM =
+  "(?:my|our|the|this) (?!home|hotel|garage|apartment|building|condo|hostel|office|work|old|last)(?:\\w+ )?gym";
+const GYM_WITH_A_TOP = new RegExp(
+  `\\b(?:at|in) ${THEIR_GYM}\\b|\\b${THEIR_GYM}(?:'s| (?:only |just )?(?:has|have|goes|stops|tops)\\b)`
+);
+const NOT_THERE =
+  /\b(?:closed|shut|instead of|not (?:at|in|going)|no longer|don'?t|without)\b[^.;]*\bgym\b|\bgym\b[^.;,]*\b(?:closed|shut|gone)\b/;
 const PORTABLE_WORDS = /\b(hotel|travel|travelling|traveling|minimal(?: equipment| setup)?)\b/;
 const ONLY_WORDS = /\b(only|just|nothing (?:but|except)|nothing else|that'?s (?:it|all))\b/;
 // "no barbell or machines": the refusal covers the words joined to it, up to a comma, a stop
@@ -114,7 +122,15 @@ export function parseEquipmentCapability(value: unknown, unit: WeightUnit = "lb"
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/\s+/g, " ")
     // "no dumbbells over 30 lb" has dumbbells.
-    .replace(/\bno (dumb?bells?|kettlebells?) (?:over|above|heavier than|bigger than|past) (?=\d)/g, "$1 up to ");
+    .replace(
+      /\bno (dumb?bells?|db'?s?|kettlebells?|kbs?) (?:over|above|heavier than|bigger than|past) (?=\d)/g,
+      "$1 up to "
+    )
+    // "I sold my barbell" has none.
+    .replace(
+      /\b(?:sold|gave away|got rid of|returned|donated|broke|lost) (?:my|the|our|both|all)(?: my| the| our)? (?=(?:dumb?bells?|kettlebells?|barbells?|cables?|machines?|bands?)\b)/g,
+      "no "
+    );
   const capability = readCapability(text);
   const limits = capability.recognized ? loadLimitsIn(text, unit) : null;
   if (!limits) return capability;
@@ -137,7 +153,8 @@ function readCapability(text: string): EquipmentCapability {
   // "My dumbbells only go up to 40" says how heavy they go, not that there is nothing else.
   const only = ONLY_WORDS.test(text.replace(/\bonly (?:go(?:es)?|reach(?:es)?|have (?:them|one|it))(?: up)? to (?=\d)/g, " "));
 
-  if (!nothing && GYM_WORDS.test(said.replace(LOST_GYM, " "))) {
+  const topped = /\d/.test(text) && GYM_WITH_A_TOP.test(text.replace(LOST_GYM, " ")) && !NOT_THERE.test(text);
+  if (!nothing && (topped || GYM_WORDS.test(said.replace(LOST_GYM, " ")))) {
     return {
       recognized: true,
       restricted: prohibited.length > 0,
@@ -307,6 +324,22 @@ export function exerciseNeeds(exercise: unknown, storedEquipment?: unknown): Exe
     return /\bband(?:s|ed)?\b/.test(name) ? [["bands"]] : [[]];
   for (const [re, needs] of NAME_NEEDS) if (re.test(name)) return needs;
   return null;
+}
+
+/**
+ * The implements a lift's weight could come from, of the ones they have: what names the lift, else
+ * whatever puts weight on. The one rule for which limit holds a lift and which one a set raises.
+ */
+export function loadImplements(needs: ExerciseNeeds | null, capability: EquipmentCapability): SessionEquipment[] {
+  const external = (set: readonly SessionEquipment[]) => set.filter((one) => EXTERNAL_LOADS.includes(one));
+  const have = (all: readonly SessionEquipment[]) =>
+    [...new Set(all)].filter((one) => hasImplement(capability, one) === "yes");
+  const own = needs?.filter((set) => external(set).length) ?? [];
+  if (own.length) return have(own.flatMap(external));
+  // A band's number is its own. A lunge takes whatever weight there is, and a lift nothing is
+  // known about is loaded with one of the things they have.
+  if (needs?.some((set) => set.includes("bands")) && !needs.some((set) => !set.length)) return [];
+  return have(EXTERNAL_LOADS);
 }
 
 export type ExerciseFit = "fits" | "unmentioned" | "missing" | "unknown";
