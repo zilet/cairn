@@ -42,6 +42,7 @@ function loadClient(sharedStorage) {
   context.globalThis = context;
   runApiClientModules(context);
   vm.runInNewContext(readFileSync(join(root, "public/js/swr-cache.js"), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/today-plan-session-model.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/today-session-suggest-controller.js"), "utf8"), context);
   return context;
 }
@@ -861,7 +862,7 @@ function loadGymPhone(sharedStorage, server) {
   };
   context.globalThis = context;
   runApiClientModules(context);
-  for (const file of ["swr-cache.js", "session-set-ledger.js", "today-session-suggest-controller.js", "today-session-set-model.js"])
+  for (const file of ["swr-cache.js", "session-set-ledger.js", "today-plan-session-model.js", "today-session-suggest-controller.js", "today-session-set-model.js"])
     vm.runInNewContext(readFileSync(join(root, "public/js", file), "utf8"), context);
   // Exactly what the Log tap does: invalidate first, then the write.
   context.logSet = (weight, reps) => {

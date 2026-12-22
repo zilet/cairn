@@ -452,6 +452,7 @@ function loadController({ apiImpl, contextOverrides } = {}) {
   vm.runInNewContext(readFileSync(join(root, "public/js/session-entry-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/session-set-ledger.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/today-session-stopwatch.js"), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/today-session-progress-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/today-session-set-actions.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/today-session-controller.js"), "utf8"), context);
 

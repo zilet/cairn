@@ -838,10 +838,7 @@ const todaySessionSuggestController = CairnTodaySessionSuggestController as type
     continuation: { session: Record<string, unknown>; daily_session: Record<string, unknown> },
     localPrepareId: string,
   ): Record<string, unknown> | null;
-  snapshotRecovery(
-    dailySession: unknown,
-    originalRequest: unknown,
-  ): { body: Record<string, unknown>; intent: Record<string, unknown> } | null;
+  snapshotRecovery(dailySession: unknown, originalRequest: unknown): { body: Record<string, unknown>; intent: Record<string, unknown> } | null;
   stagedPrepareResponse(input: {
     date: string;
     request: Record<string, unknown>;
@@ -896,10 +893,7 @@ function sessionPrepareBusy(trigger: HTMLElement | null | undefined, busy: boole
 async function queuePrepare(body: import("../contracts/client-api.js").ClientDailySessionPrepareRequest, intent: Record<string, unknown> | null): Promise<string> {
   const planDay = todayState.plan.find((day) => intent?.plan_day_id != null && Number(day.id) === Number(intent.plan_day_id));
   const recovery = todaySessionSuggestController.snapshotRecovery(intent, { ...body, day_number: body.day_number ?? planDay?.day_number });
-  // The preview token says "refuse if the picture moved, so I can review it". Once the
-  // athlete has started, a sync landing on the server meanwhile must not refuse the
-  // session their sets are waiting behind: replay asks for the day as it then stands.
-  const { expected_input_fingerprint: _reviewed, ...start } = body;
+  const { expected_input_fingerprint: _reviewed, ...start } = body; // started: a moved preview must not refuse the session their sets wait behind
   const queued = await outboxEnqueue("daily_session_prepare", "/daily-session/prepare", start, {
     prepareIntent: intent,
     retryBody: recovery?.body,

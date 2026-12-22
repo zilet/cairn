@@ -55,6 +55,7 @@ type TodayPlanSessionCardAttribution = {
   siblings: number;
 };
 type TodayPlanSessionModelApi = {
+  composedOver(planItems: Array<Record<string, unknown>>, preview: { items?: unknown } | null | undefined): Array<Record<string, unknown>>;
   planItems(day: TodayPlanSessionModelPlanDay | null | undefined): TodayPlanSessionModelPlanItem[];
   cardAttribution(params: {
     items: TodayPlanSessionModelPlanItem[];
@@ -342,7 +343,20 @@ type TodayPlanSessionModelApi = {
     };
   }
 
+  // Today's composed doses (the preview Start was offered from) over the cached plan rows,
+  // which carry the notes and pairing: offline opens the same numbers Today just showed.
+  function composedOver(planItems: Array<Record<string, unknown>>, preview: { items?: unknown } | null | undefined): Array<Record<string, unknown>> {
+    const composed = (Array.isArray(preview?.items) ? preview.items : []) as Array<Record<string, unknown>>;
+    if (!composed.length) return planItems;
+    const key = (item: Record<string, unknown>) => String(item.exercise ?? "").trim().toLowerCase();
+    return composed.map((dose) => {
+      const item = { ...planItems.find((row) => key(row) === key(dose)), ...dose };
+      return dose.eased ? { ...item, note: null } : item;
+    });
+  }
+
   const CAIRN_TODAY_PLAN_SESSION_MODEL: TodayPlanSessionModelApi = {
+    composedOver,
     planItems,
     groupLoggedSets,
     cardAttribution,

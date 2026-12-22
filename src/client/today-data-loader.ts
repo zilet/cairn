@@ -288,9 +288,7 @@ type TodayDataLoaderApi = {
       ? Promise.resolve(peeks.stats.data)
       : aggregate
         ? Promise.resolve(aggregate.stats)
-        : deps.state.tab === "session"
-          ? deps.api("/stats").catch(() => null) // a logged set drops it, and offline it must not take the log down
-          : deps.api("/stats");
+        : deps.api("/stats").catch((e) => (deps.state.tab === "session" ? null : Promise.reject(e))); // never takes the log down offline
     const profilePromise = useFreshAggregate
       ? Promise.resolve(aggregate!.profile)
       : peeks.profile

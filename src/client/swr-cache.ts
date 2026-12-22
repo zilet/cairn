@@ -298,16 +298,13 @@ function markRefreshing(on: unknown): void {
 // (`swrInvalidate("today:")`) it drops every key under that prefix for surfaces
 // keyed by date/window. The refresh hairline bookkeeping is untouched.
 //
-// A session staged offline (`_staged_offline`) is not a copy of server truth: it is
-// this device's only copy of the workout until its queued prepare replays. A write
-// says "the server moved", which cannot make it stale, so it stays unless the caller
-// retires it by name (`force`: the prepare was discarded, superseded or is gone).
-const _swrStaged = (raw: string | null): boolean => !!raw && raw.includes('"_staged_offline":true');
+// A session staged offline (`_staged_offline`) is this device's only copy of the workout
+// until its queued prepare replays: "the server moved" never stales it, only `force` does.
 function _swrHeld(key: string): boolean {
   const entry = _swrMem.get(key);
   if (entry) return (entry.data as { _staged_offline?: unknown } | null)?._staged_offline === true;
   try {
-    return key.startsWith("today:") && _swrStaged(localStorage.getItem(SWR_NS + key));
+    return key.startsWith("today:") && !!localStorage.getItem(SWR_NS + key)?.includes('"_staged_offline":true');
   } catch {
     return false;
   }
