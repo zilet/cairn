@@ -8857,6 +8857,103 @@ detection on every tick of the window.
 `src/contracts/goal-reviews.ts`. The PWA: `src/client/horizon-behind-client.ts` (lazy horizon bundle),
 styles in `src/styles/horizon/behind.css`.
 
+## Equipment as a filter, and the bodyweight ladder (2026-12-21)
+
+**One capability.** `src/repo/equipment-capability.ts` is the only equipment vocabulary and parser.
+A statement is one of four things: `unstated` (nothing said, or nothing recognised: today's gym
+reading), `none` ("no equipment", "bodyweight only"), `partial` (a named list), `gym` (gym words,
+or a barbell beside machines or cables). Only `none` and `partial` restrict anything. The store
+keeps no date for the statement, so `none` and any "only / just / no ..." wording is strict: the
+log never overrides it. An open partial list gains an implement the log shows on two different
+days inside 42 days, never one the person ruled out (`standingEquipment`, `src/repo/equipment.ts`).
+`equipmentOn(date)` is the day's answer: a request for the session wins, then a trip whose own
+words speak of equipment, then the standing statement. Plan-level reads use the standing one.
+`stateEquipment(text)` is the setter for a capture surface, `equipmentPromptBlock` the prompt
+block, and `personFacts(date)` (`src/repo/person-facts.ts`) the read-only sheet that carries the
+capability beside age band and ambition. A pull-up bar or dip station an open list does not
+mention is `unmentioned`: the person's own lift stays, and it is never newly suggested.
+
+**One filter.** `fitOrSubstitute(exercise, capability)` (`src/repo/equipment-fit.ts`) answers fits,
+a stand-in, or none. The stand-in is the rung of the same pattern nearest to where the person is,
+else a same-pattern variant that fits; it never carries the old load over. The decision envelope
+carries it as the candidate's `stand_in`, composition (the agent's card and the deterministic one
+alike) applies it through `applyStandIn`, and a lift with no stand-in is named in the card's `why`
+(`NO_STAND_IN_NOTES`). `on_hand` rides the envelope only when the day is restricted, so a gym or
+unstated day produces the same bytes as before (`test/equipmentGymGolden.test.js`). Injury, pain
+and hold gates still outrank the stand-in. Variations, plateau candidates and lift alternatives
+read the same capability.
+
+**The ladder.** `src/repo/bodyweight-ladder.ts` holds the rungs per movement pattern with what each
+needs, its range and its step-back floor (8 reps for general rungs, 5 for strength rungs). It is
+coaching convention; no body publishes an official ladder. Nothing on it pulls on furniture.
+`climbsByRung` puts it in force only for a restricted capability with no external load, so gym,
+unstated and dumbbell-only people never reach it. `bodyweightLadderSteps`
+(`src/repo/bodyweight-progress.ts`) reads the log per rung:
+
+- up after every prescribed set tops the range in two comparable sessions running, once the
+  existing single rep-range move is spent, does not apply, or has not come in four capped sessions;
+- back after the best set lands under the floor in two sessions running;
+- pain, an injury, a plan adaptation or a constraint note stops the way up, never the way back;
+- a rung just started settles for two comparable sessions before the shared rep-range move may fire
+  on it (`rungSettling`, ladder rungs only). A step back returns to the range they had earned there.
+- an Undo or a no holds that rung for the block (42 days without one), and a rung stepped back from
+  waits 21 days.
+
+**Their yes.** A rung marked `needs_yes` (inverted, anchored, hard on a joint at end range, or a
+fall to take), and any step up in an area a movement consideration names, waits as ONE question in
+every lead mode. The draft carries `unit_plateau.needs_yes`; `applyProposalWithAutonomy` reads it
+through the registered premise as a refused clamp (`safety_floor`), the existing hold that no sweep
+re-offers and no silence lands. The question names what they can do where they are: more reps, a
+slower lowering, a pause. A softer session keeps it open; pain, a step back or a moved lift
+withdraws it. Only the person's own apply lands it. The consideration holds no load and reduces
+nothing. Such a rung is never a stand-in unless they are on it already, and an agent's plan draft
+or card that brings one to a rung climber is held or refused (`riskyRungsBrought`).
+
+**A yes and a no in their own words.** `rung-words.ts` reads both, and is the only reader.
+`rungsAskedFor` needs a clear request the rung is the object of ("add pistols", "yes to the
+pistols"); a mention, a story, a question, a worry, a wish for later, a negation or somebody else's
+training is not one, and a missed ask only costs the question. The most exact name counts alone:
+"box pistols" is no yes to a pistol squat. A tap on a change as shown is a yes to all of it
+(`tapped_yes`). `rungsRefused` reads a plain no; `hearRungAnswers`
+(`src/domain/training/rung-answers.ts`, once per chat turn) keeps it in the `rung_refusals`
+app_state row, closes the open question, and `readStep` then answers `declined` as after a no on
+the question (the block, or `NO_BLOCK_RUNG_DAYS`). A refused rung is also held on any agent draft
+and named to the planning prompt. A later clear ask lifts it. "Not today" is about today and is not
+kept, and someone with weight to add has nothing written.
+
+**Steady rungs.** `steadyRungsOnly` (`src/repo/steadiness.ts`) is true at 65 and over, for an unknown
+age, and for stated falls or low bone density. The `unsteady` rungs (head-down, or a real fall) are
+then never offered: the way up ends at the last steady rung, which goes on with reps, tempo and
+pauses. It is about the rung only; no dose reads it. `steadinessFlags` matches the person's own
+sentences through `statedFooting` (`age-work.ts`); a vertebral or fragility fracture counts as low
+bone density, and unknown flags change nothing.
+
+**Whose words.** `ownStatements` (`src/repo/own-words.ts`) is the one assembler: about me, notes,
+movement considerations, injury and life events, and memory the person stated (`user`, `chat`,
+`onboard`). Never agent prose, family history or a document pass. The nightly rewrite of
+`about_me` is told apart by `about-me-voice.ts`: an agent write passes `about_me_by: "agent"` to
+`setProfile` and the person's last text stands in. An older install that has run the rewrite and
+kept no record cannot say whose the text is, so it is not read until they save it again.
+
+**Balance and bone work beside the day.** `age-work-today.ts` assembles `ageWork()` for a date, with
+active symptom and injury areas. It is `balance_work`, a key laid on an already composed payload
+(`src/domain/training/balance-work-card.ts`: the daily session and the primer), never an item, a set
+or a row, so nothing that counts work can read it and it displaces nothing. (`get_support_work` is
+something else: muscles that support a lagging lift.) A new week carries it by itself
+(`noteWeekLaidDown`, never a recovery week); a plan that already stood gets one question on the Brief,
+once, for `AGE_WORK_ASK_DAYS`. A no there, or "Leave it out" on the block, ends it. The lift with
+intent needs a lower-body lift on the card, and sit-to-stand steps aside when the card has it.
+Someone who does not lift gets the rest on the Brief. Its `app_state` row exists only for someone it
+is for: under 65 with nothing stated, every payload is byte-identical.
+
+The change is written by `unit-plateau-change.ts` as an `exercise_rotation` swap on every plan day
+the lift sits on, marked `unit_plateau.ladder`, with the same premise, ledger, weekly cap and
+one-structural-change-per-lift rules as the other levers. A lighter week drafted, coming or running
+holds it. Rungs share one movement unit but never a history: `capabilityUnitOf` keys them through
+`ladderUnitKey`, and a step up inside the window reads `climbing` (`movedUpALadder`) unless the new
+rung is itself slipping, so fewer reps on a harder rung is never a slide, a stall or a fuel signal.
+`groundIncomingMovement` puts no load on a rung.
+
 ## Units drive the decisions, the plateau ladder, lifts and runs as one week (2026-11-26)
 
 The capability read (above) stopped being a read only. Everything that used to count single

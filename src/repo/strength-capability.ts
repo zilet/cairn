@@ -62,6 +62,7 @@
 // program state is; inside one call, the calendar's lighter days and the carded sessions
 // are each read once, never once per lift. Any read that throws makes the whole read
 // `available:false`, or the one unit `not_enough`: a direction is never fabricated.
+import { ladderUnitKey, movedUpALadder } from "./bodyweight-progress.js";
 import { db } from "../db.js";
 import { runWithBrainSnapshot } from "../brain/snapshot.js";
 import { finite, plausibleRir } from "../lib/numbers.js";
@@ -297,6 +298,10 @@ const PRESS_WORD = /\bpress(?:es)?\b|\bpush[- ]?ups?\b|\bdips?\b/i;
 
 /** The unit a lift belongs to, or null when it has no pattern and no region. */
 export function capabilityUnitOf(name: string, group: string | null): UnitIdentity | null {
+  // For someone with no weight to add, every rung of one bodyweight ladder is one unit
+  // (bodyweight-progress.ts): a bridge and a nordic are the same climb. Null for everyone else.
+  const ladder = ladderUnitKey(name);
+  if (ladder) return { key: ladder, kind: "pattern", compound: true };
   // Authority: the curated region table, then the progress-only families
   // (capability-region.ts), then (for a compound) the pattern, and only where the tables
   // say nothing the agent-filled profile (exercise-profile.ts). Today's card never takes
@@ -980,6 +985,24 @@ function isLowerBody(variants: Variant[]): boolean {
   return lower * 2 > variants.length;
 }
 
+// A harder rung starts at fewer reps, and the rung it left stops moving: read as numbers,
+// going UP a bodyweight ladder looks like a slide. The step itself is the progress, for as
+// long as it sits inside the current window and the new rung is not itself slipping.
+function steppedUpARung(variants: Variant[], reads: Map<number, VariantRead>, ctx: ReadContext): boolean {
+  if (variants.length < 2 || !variants.some((v) => ladderUnitKey(v.name) != null)) return false;
+  const lifts = variants
+    .filter((v) => v.exposures.length > 0)
+    .map((v) => ({ name: v.name, first: v.exposures[0].date, last: v.exposures[v.exposures.length - 1].date }));
+  const now = movedUpALadder(lifts, ctx.earlier);
+  const landed = now == null ? null : variants.find((v) => v.name === now);
+  return landed != null && !slippedOnOwn(reads.get(landed.id));
+}
+
+// Against its OWN earlier sessions only: a reference carried over from another rung is not one.
+function slippedOnOwn(read: VariantRead | undefined): boolean {
+  return read?.transfer === "own" && read.direction === "slipping";
+}
+
 type UnitBuild = { unit: CapabilityUnit; variants: Variant[]; reads: Map<number, VariantRead> };
 
 function buildUnit(identity: UnitIdentity, variants: Variant[], ctx: ReadContext, besideNamed = false): UnitBuild {
@@ -1039,11 +1062,12 @@ function buildUnit(identity: UnitIdentity, variants: Variant[], ctx: ReadContext
       if (read.change < 0) for (const id of read.declines) declines.add(id);
     }
     const change = weights > 0 ? weighted / weights : null;
-    const verdict = directionOf(change, {
+    const measured = directionOf(change, {
       sessions: sessions.size,
       sessionsNow: sessionsNow.size,
       declines: declines.size,
     });
+    const verdict = steppedUpARung(variants, reads, ctx) ? "climbing" : measured;
     const qualifiers = qualifiersFor(verdict);
     const now = variants.reduce((sum, v) => sum + v.hardNow, 0);
     const prev = variants.reduce((sum, v) => sum + v.hardPrev, 0);

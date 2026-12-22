@@ -21,6 +21,7 @@
 // writes. Sibling imports (not the ../repo.js barrel) to avoid the cycle, exactly
 // like today-agenda.ts.
 // ============================================================================
+import type { OptionalBalanceWork } from "../contracts/brief-asks.js";
 import { db } from "../db.js";
 import { getActiveDailySession } from "./adaptive-session.js";
 import { activeRecoveryWeek } from "./recovery-week.js";
@@ -80,6 +81,8 @@ export interface SessionPrimer {
   decision_kind_label: "Training session" | "Easy session" | "Rest-day movement" | null;
   decision_bounds: string[];
   provenance_label: "Adapted for today" | "Training by choice" | null;
+  /** Optional work beside the card, added after this read (domain/training/balance-work-card.ts). */
+  balance_work?: OptionalBalanceWork;
 }
 
 const MAX_CHANGED = 4;

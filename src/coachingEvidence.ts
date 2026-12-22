@@ -121,7 +121,7 @@ const RAW: RawEntry[] = [
     url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8126497/",
     year: 2021,
     certainty: "moderate",
-    governs: ["rule:training.bodyweight_and_bands"],
+    governs: ["repo/equipment-fit.ts#fitOrSubstitute"],
   },
   {
     id: "band-strength",
@@ -131,7 +131,7 @@ const RAW: RawEntry[] = [
     url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6383082/",
     year: 2019,
     certainty: "low",
-    governs: ["rule:training.bodyweight_and_bands"],
+    governs: ["repo/equipment-fit.ts#fitOrSubstitute"],
   },
   {
     id: "bodyweight-strength-size",
@@ -141,7 +141,7 @@ const RAW: RawEntry[] = [
     url: WEI_URL,
     year: 2023,
     certainty: "low",
-    governs: ["rule:training.bodyweight_and_bands"],
+    governs: ["repo/bodyweight-ladder.ts#climbsByRung"],
   },
   {
     id: "bodyweight-progression-rule",
@@ -152,7 +152,7 @@ const RAW: RawEntry[] = [
     year: 2023,
     certainty: "low",
     convention: true,
-    governs: ["rule:training.bodyweight_progression"],
+    governs: ["repo/bodyweight-progress.ts#RUNG_SESSIONS", "repo/bodyweight-ladder.ts#GENERAL_RUNG_FLOOR_REPS"],
   },
   {
     id: "bodyweight-ladders",
@@ -162,7 +162,7 @@ const RAW: RawEntry[] = [
     year: 2023,
     certainty: "low",
     convention: true,
-    governs: ["rule:training.bodyweight_ladders"],
+    governs: ["repo/bodyweight-ladder.ts#LADDER_PATTERNS"],
   },
   {
     id: "falls-exercise",
@@ -172,7 +172,7 @@ const RAW: RawEntry[] = [
     url: "https://pubmed.ncbi.nlm.nih.gov/30703272/",
     year: 2019,
     certainty: "high",
-    governs: ["repo/age-work.ts#ageWork"],
+    governs: ["repo/age-work.ts#ageWork", "repo/age-work-today.ts#AGE_WORK_EVIDENCE_IDS"],
   },
   {
     id: "bone-strength-and-impact",
@@ -182,7 +182,7 @@ const RAW: RawEntry[] = [
     url: CONSENSUS_URL,
     year: 2022,
     certainty: "low",
-    governs: ["repo/age-work.ts#ageWork"],
+    governs: ["repo/age-work.ts#ageWork", "repo/age-work-today.ts#AGE_WORK_EVIDENCE_IDS"],
   },
   {
     id: "bone-vertebral-fracture-impact",
@@ -192,7 +192,7 @@ const RAW: RawEntry[] = [
     url: CONSENSUS_URL,
     year: 2022,
     certainty: "low",
-    governs: ["repo/age-work.ts#ageWork"],
+    governs: ["repo/age-work.ts#ageWork", "repo/age-work-today.ts#AGE_WORK_EVIDENCE_IDS"],
   },
   {
     id: "habit-formation-time",

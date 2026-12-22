@@ -634,7 +634,7 @@ export function applyOnboardParsed(p: any, applied: OnboardApplied, opts: { raw?
   if (!p || typeof p !== "object") return;
   if (typeof p.about_me === "string" && p.about_me.trim()) {
     try {
-      setProfile({ about_me: p.about_me.trim().slice(0, 8000) });
+      setProfile({ about_me: p.about_me.trim().slice(0, 8000) }, { about_me_by: "agent" });
       applied.about_me = true;
     } catch (err) { log.warn("[onboard] could not store the agent's about_me", { error: err }); }
   }
@@ -988,7 +988,7 @@ export async function growAboutMe(agent: string | undefined) {
   }
   const before = String((getProfile() || {}).about_me ?? "").trim();
   if (text === before) return { ok: true as const, changed: false, agent: chosen, tried };
-  const profile = setProfile({ about_me: text });
+  const profile = setProfile({ about_me: text }, { about_me_by: "agent" });
   return { ok: true as const, changed: true, profile, agent: chosen, tried };
 }
 
