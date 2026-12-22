@@ -7999,7 +7999,11 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
   or a closed list that restates the loosening ("yes, it's gone") counts; a tail that affirms the condition ("yes, still
   stage 3") is a no, and any other leaves it open. So a loosening question names the act ("should I take peanuts off your
   allergies?"), never the state. What was removed is said in one line (`tookOffLine`), and "that's not right" puts it back
-  (`takeBackLast`). The chat prompt carries what
+  (`takeBackLast`). "Wait, no, I still am" does too (`takeBackRemoval`): straight after the removal it can mean nothing
+  else, later it counts when it names the thing, and otherwise one line asks what to undo, all only while the removal is
+  the last change to their health record. On dialysis, and with a kidney diagnosis under 18 or no weight on file, a protein
+  number of their own never stands (`careTeamSetsProtein`): "Is 150 g of protein a day what your care team gave you?" is
+  asked once, and a yes files it as the care team's. The chat prompt carries what
   the server is asking or has just done (`foodCareTurn`), so the coach's words agree with it. "I'm not pregnant" and "I stopped breastfeeding" act at once and are told, and so does "I'm fine with
   food numbers" when Cairn's own line has just offered those words. A nutritionist's number never takes the place of a doctor's over kidneys. Every change of a clinician's number
   is told, its end too.

@@ -1157,8 +1157,16 @@ export function reconcileNutritionTargetReply(
         .join("\n")
         .trim()
     : reply;
-  const proteinHeld = held && Number.isFinite(protein) ? ` Protein stays at ${Math.round(protein)} g, not ${asked} g.` : "";
-  return appendReceipt(said, `Your daily target is now ${kcalWords(inForce)}${proteinBit}, from today.${raised}${proteinHeld}`);
+  const proteinHeld =
+    held && !(protein > 0)
+      ? ` I haven't set ${asked} g of protein: that number is your care team's to give.`
+      : held && Number.isFinite(protein)
+        ? ` Protein stays at ${Math.round(protein)} g, not ${asked} g.`
+        : "";
+  return appendReceipt(
+    said,
+    `Your daily target is now ${kcalWords(inForce)}${proteinBit}, from today.${raised}${proteinHeld}`
+  );
 }
 
 export function reconcileStrengthObjectiveReply(

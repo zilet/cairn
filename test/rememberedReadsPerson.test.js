@@ -104,7 +104,7 @@ test("after everything a person says about themselves, Today answers what a read
   };
   await walkSaves(t, app, saves, [
     ["2026-11-18T18:00:00Z", Object.keys(saves)],
-    ["2026-11-23T06:01:00Z", ["fewer runs, by choice", "a protein number of their own"]], // Monday, his time
+    ["2026-11-23T06:01:00Z", ["fewer runs, by choice", "a target Cairn advised"]], // Monday, his time; on dialysis no number of his own counts
   ]);
 });
 

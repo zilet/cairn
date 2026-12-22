@@ -513,3 +513,66 @@ test("an eating disorder told of a relative, a friend or a teammate files nothin
   turn("I'm fine with food numbers");
   assert.equal(foodCareFacts().food_numbers_fine, true, "Cairn's own line had just offered those words");
 });
+
+test("words that take a removal back restore it, at once or later, and never from anything else", () => {
+  const still = {
+    allergy: ["actually still allergic", "wait no im still allergic to them"],
+    ckd: ["wait still stage 3", "actually i still have kidney disease"],
+    dialysis: ["wait no im still on dialysis"],
+    limit: ["wait its still 60", "no he still wants 60 g"],
+    raise: ["no still 60 g"],
+    disorder: ["no im still struggling with it"],
+    numbers: ["wait hide them again"],
+    adult: ["wait no im still 15"],
+  };
+  const any = ["wait no i still am", "no wait i still have it", "that's not right", "actually put it back"];
+  for (const [name, words] of Object.entries(still)) {
+    const holds = PROTECTED[name][3];
+    for (const reply of [...words, ...any]) {
+      loosen(name, "yes");
+      turn(reply);
+      assert.equal(holds(), true, `${name}: ${reply}`);
+    }
+    // One unrelated message later: named, it goes back; unnamed, they are asked.
+    loosen(name, "yes");
+    turn("how was my sleep");
+    turn(words[0]);
+    assert.equal(holds(), true, `${name}, later: ${words[0]}`);
+    loosen(name, "yes");
+    turn("how was my sleep");
+    assert.match(turn("that's not right"), /Should I .*\?$/, name);
+    assert.equal(holds(), false);
+    turn("yes");
+    assert.equal(holds(), true, `${name}: asked and confirmed`);
+    for (const other of [
+      "thanks",
+      "still sore from squats",
+      "my wife is still allergic to shellfish",
+      "is that right?",
+      "no",
+    ]) {
+      loosen(name, "yes");
+      turn(other);
+      assert.equal(holds(), false, `${name}: ${other}`);
+    }
+  }
+  loosen("allergy", "yes");
+  turn("I have CKD stage 3");
+  turn("wait no i still am");
+  assert.equal(allergies(), "", "a newer change is the last one");
+});
+
+test("on dialysis a protein number stands only as the care team's", () => {
+  fresh(MAN);
+  turn("I'm on dialysis");
+  assert.match(turn("set my protein to 150"), /Is 150 g of protein a day what your care team gave you\?$/);
+  const saved = userSetNutritionTarget({ target_kcal: 2300, protein_g: 150, protein_stated: true });
+  assert.equal(target().protein_g, null);
+  assert.equal(saved.protein_held, true);
+  turn("no");
+  assert.deepEqual([target().protein_g, held()], [null, null]);
+  assert.equal(turn("set my protein to 150"), "Ok.", "asked once");
+  assert.match(turn("set my protein to 90"), /Is 90 g/, "a lower number is asked as well");
+  turn("yes they did");
+  assert.deepEqual([target().protein_g, held()], [90, 90]);
+});
