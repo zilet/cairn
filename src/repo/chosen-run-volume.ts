@@ -7,7 +7,7 @@ import { db } from "../db.js";
 import { addDaysISO } from "../lib/dates.js";
 import { getBrainRollback, listBrainDecisions } from "./brain-decisions.js";
 import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
-import { getEnduranceGoal, getStandingEnduranceSchedule } from "./profile.js";
+import { getEnduranceGoal, getStandingEnduranceSchedule, optionalRunDows } from "./profile.js";
 import { getTrainingIntent, isStrengthLedIntent } from "./training-intent.js";
 
 /** How long a cut is still news: after it the words quieten, the choice itself stands. */
@@ -15,6 +15,7 @@ const RECENT_CUT_DAYS = 90;
 const RECENT_DAYS = 14;
 /** Share of the planned runs that still reads as doing about what they plan. */
 const ABOUT_SHARE = 0.7;
+const SMALL_WEEK_RUNS = 3;
 /** Closed weeks in a row, each clearly over the smaller plan, that show a new level. */
 const NEW_LEVEL_WEEKS = 3;
 const NEW_LEVEL_SHARE = 1.5;
@@ -82,8 +83,12 @@ function raceAhead(today: string): boolean {
   return !!(goal?.is_race && goal.date && String(goal.date).slice(0, 10) >= today);
 }
 
-function doingAboutPlan(today: string, planned: number): boolean {
-  const need = Math.max(1, Math.round((planned * RECENT_DAYS * ABOUT_SHARE) / 7));
+// A small run week (three or fewer) is kept at one run fewer a week, never under one; a
+// day they called optional is never owed.
+function doingAboutPlan(today: string, planned: number, optional: number): boolean {
+  let need = Math.max(1, Math.round((planned * RECENT_DAYS * ABOUT_SHARE) / 7));
+  const weeks = RECENT_DAYS / 7;
+  if (planned <= SMALL_WEEK_RUNS) need = Math.min(need, weeks * Math.max(1, planned - Math.max(1, optional)));
   return runDays(addDaysISO(today, 1 - RECENT_DAYS) ?? today, today) >= need;
 }
 
@@ -114,7 +119,7 @@ export function chosenRunVolume(today: string): ChosenRunBasis | null {
     if (!schedule) return strengthLed ? "lowered" : null;
     const planned = schedule.days.length;
     if (!planned) return "lowered";
-    if (!doingAboutPlan(today, planned)) return null;
+    if (!doingAboutPlan(today, planned, optionalRunDows(schedule).length)) return null;
     if (strengthLed) return "lowered";
     const cut = standingCut(today, planned);
     const news = !!cut && cut.on >= (addDaysISO(today, -RECENT_CUT_DAYS) ?? today);

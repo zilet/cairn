@@ -291,7 +291,7 @@ function chipOf(
  */
 function totalsOf(week: PlanWeek, units: AthleteUnits, buildWeekKm: number | null): WeekReadTotals {
   const p = week.progress;
-  const runCells = week.days.filter((d) => !!d.run && !d.run.rested);
+  const runCells = week.days.filter((d) => !!d.run && !d.run.rested && !d.run.optional);
   // A covered weekday carries the completed run of another day: count each run once.
   const seen = new Set<string>();
   let plannedKm = 0;
@@ -346,7 +346,7 @@ function stillOpenOf(week: PlanWeek, today: string): WeekReadOpen[] {
     if (!d.date || d.date < today) continue;
     if (d.status !== "today" && d.status !== "upcoming") continue;
     const when = dateWords(d.date, today, "relative");
-    if (d.run && d.run.status === "open" && !d.run.rested) {
+    if (d.run && d.run.status === "open" && !d.run.rested && !d.run.optional) {
       const label = runChipLabel(d.run);
       out.push({
         kind: d.run.kind,

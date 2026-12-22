@@ -590,6 +590,8 @@ export type EnduranceScheduleSource = "athlete" | "chat";
 export type EnduranceScheduleDay = {
   dow: 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sunday
   kind: EnduranceScheduleKind;
+  /** A run they may take or leave: never counted as missed. */
+  optional?: true;
 };
 /**
  * A recurring NON-RUN day the athlete named ("Saturday optional, MTB or other"). It lives
@@ -857,7 +859,11 @@ export function normalizeEnduranceSchedule(
     if (!SCHEDULE_KIND_SET.has(kind)) continue;
     if (seen.has(dow)) continue;
     seen.add(dow);
-    days.push({ dow: dow as EnduranceScheduleDay["dow"], kind: kind as EnduranceScheduleKind });
+    days.push({
+      dow: dow as EnduranceScheduleDay["dow"],
+      kind: kind as EnduranceScheduleKind,
+      ...(entry.optional === true ? { optional: true as const } : {}),
+    });
   }
   // Nothing named was understood -> reject, not a clear. A days[] that held only a
   // cross-training day was understood: it states no run day, and that cross day.
@@ -937,6 +943,43 @@ export function mondayFirst<T extends { dow: number }>(days: ReadonlyArray<T>): 
   return [...days].sort((a, b) => ((a.dow + 6) % 7) - ((b.dow + 6) % 7));
 }
 
+const COUNT_WORDS: Readonly<Record<string, number>> = { one: 1, once: 1, two: 2, twice: 2, three: 3, four: 4 };
+const COUNT = "([1-4]|one|once|two|twice|three|four)";
+const RUN_RANGE = new RegExp(`\\b${COUNT}\\s*(?:-|–|to|or)\\s*${COUNT}\\b[^.;!?]*?\\b(?:run|runs|jogs?)\\b`);
+const countOf = (word: string): number => COUNT_WORDS[word] ?? Number(word);
+
+/**
+ * The run weekdays they said are optional: the days flagged so, else what their own note
+ * says ("1 to 2 easy runs a week, the second one optional", "the Thursday run is
+ * optional"). A counted option falls on the latest easy days of the week. Never a long or
+ * quality day by count.
+ */
+export function optionalRunDows(schedule: Pick<EnduranceSchedule, "days" | "note"> | null | undefined): number[] {
+  const days = mondayFirst(schedule?.days ?? []);
+  const flagged = days.filter((day) => day.optional).map((day) => day.dow);
+  if (flagged.length) return flagged;
+  const sentences = String(schedule?.note ?? "")
+    .toLowerCase()
+    .split(/[.;!?\n]+/);
+  const named = days.filter((day) => {
+    const name = (WEEKDAY_NAMES[day.dow] ?? "").toLowerCase();
+    return sentences.some((s) => new RegExp(`\\b${name}s?(?:\\s+(?:run|jog))?\\s+(?:is\\s+)?optional\\b`).test(s));
+  });
+  if (named.length) return named.map((day) => day.dow);
+  let count = 0;
+  for (const sentence of sentences) {
+    if (!/\b(?:run|runs|jogs?)\b/.test(sentence)) continue;
+    const range = RUN_RANGE.exec(sentence);
+    if (range && countOf(range[2]) === days.length) count = Math.max(count, days.length - countOf(range[1]));
+    else if (/\b(?:second|2nd|third|3rd|extra)\b(?:\s+(?:one|run))?\s+(?:is\s+)?optional\b/.test(sentence)) count = Math.max(count, 1);
+  }
+  if (count <= 0) return [];
+  return days
+    .filter((day) => day.kind === "easy" || day.kind === "any")
+    .slice(-count)
+    .map((day) => day.dow);
+}
+
 // The run days of a list, under the standing parser's own rules: a bad entry is dropped,
 // a duplicate weekday keeps the first kind, and a non-run sport is never a run day.
 export function normalizeRunDays(entries: unknown): EnduranceScheduleDay[] {
@@ -952,7 +995,11 @@ export function normalizeRunDays(entries: unknown): EnduranceScheduleDay[] {
       .toLowerCase();
     if (!SCHEDULE_KIND_SET.has(kind) || seen.has(dow)) continue;
     seen.add(dow);
-    days.push({ dow: dow as EnduranceScheduleDay["dow"], kind: kind as EnduranceScheduleKind });
+    days.push({
+      dow: dow as EnduranceScheduleDay["dow"],
+      kind: kind as EnduranceScheduleKind,
+      ...(entry.optional === true ? { optional: true as const } : {}),
+    });
   }
   return days.sort((a, b) => a.dow - b.dow);
 }

@@ -27,6 +27,52 @@ import {
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 
+// ---------- which sport a STATED day is: the one resolver ----------
+//
+// The stored sport when they named one. A day stored as "other" takes the sport their own
+// schedule words name for it ("weekends are for skiing"): a sentence that names that
+// weekday, else one that names no weekday at all. Two sports for the day is no answer
+// (`unclear`), and neither is a sport named only for other days. Read-time only: what they
+// stored is never rewritten.
+
+// Built on first use: profile.ts sits in an import cycle with this module.
+let dayWordList: ReadonlyArray<[RegExp, readonly number[]]> | null = null;
+const dayWords = (): ReadonlyArray<[RegExp, readonly number[]]> =>
+  (dayWordList ??= [
+    [/\bweek[- ]?ends?\b/, [6, 0]],
+    ...WEEKDAY_NAMES.map((name, dow): [RegExp, number[]] => [new RegExp(`\\b${name.toLowerCase()}s?\\b`), [dow]]),
+  ]);
+const NEGATED = /\b(?:no|not|never|stop|stopped|quit|skip|without)\s+(?:\w+\s+)?$/;
+
+// The non-run sports one sentence names. "row" and "snow" alone are left out: "two days in
+// a row" is not a sport, and "skiing in the snow" is one.
+function sportsIn(sentence: string): string[] {
+  const families = new Set<string>();
+  for (const match of sentence.matchAll(/[a-z]+/g)) {
+    const word = match[0];
+    if (word === "row" || word === "snow" || NEGATED.test(sentence.slice(0, match.index))) continue;
+    const read = activityLoadFamily(word);
+    if (read.known && read.family !== "run") families.add(read.family);
+  }
+  return [...families];
+}
+
+export function statedCrossSport(
+  entry: { dow: number; sport: string },
+  note: string | null | undefined
+): { sport: string; unclear: boolean } {
+  if (entry.sport !== "other") return { sport: entry.sport, unclear: false };
+  const named = new Set<string>();
+  const general = new Set<string>();
+  for (const sentence of String(note ?? "").toLowerCase().split(/[.;!?\n]+/)) {
+    const days = dayWords().flatMap(([word, dows]) => (word.test(sentence) ? dows : []));
+    if (days.length && !days.includes(entry.dow)) continue;
+    for (const sport of sportsIn(sentence)) (days.length ? named : general).add(sport);
+  }
+  const found = [...(named.size ? named : general)];
+  return found.length === 1 ? { sport: found[0], unclear: false } : { sport: "other", unclear: found.length > 1 };
+}
+
 export const CROSS_TRAINING_WEEKS_WINDOW = 6;
 export const CROSS_TRAINING_WEEKS_TO_COUNT = 2;
 const MAX_DAYS = 3;
@@ -238,22 +284,27 @@ export function crossTrainingDays(asOf?: string): CrossTrainingDay[] {
 function crossTrainingDaysRead(asOf: string): CrossTrainingDay[] {
   const groups = observedGroups(asOf);
   let stated: NonNullable<ReturnType<typeof getEnduranceSchedule>>["cross_training"] = [];
+  let note: string | null = null;
   try {
     // Cross-training days are never part of a one-week run move: the standing week holds them.
-    stated = getStandingEnduranceSchedule()?.cross_training ?? [];
+    const schedule = getStandingEnduranceSchedule();
+    stated = schedule?.cross_training ?? [];
+    note = schedule?.note ?? null;
   } catch {
     stated = [];
   }
   if (stated.length) {
     return stated.slice(0, MAX_DAYS).map((entry) => {
       const sameDow = groups.filter((g) => g.dow === entry.dow);
-      // The log's own read of that weekday: the stated family when it shows, else (an
-      // "other" stated day) whatever recurs there most.
+      // The log's own read of that weekday: the sport they named when it shows, else (no
+      // sport in their words at all) whatever recurs there most.
+      const { sport, unclear } = statedCrossSport(entry, note);
+      const open = sport === "other" && !unclear;
       const match =
-        sameDow.find((g) => g.family === entry.sport) ??
-        (entry.sport === "other" ? sameDow.sort((a, b) => b.weeks.size - a.weeks.size)[0] : undefined) ??
+        sameDow.find((g) => g.family === sport) ??
+        (open ? sameDow.sort((a, b) => b.weeks.size - a.weeks.size)[0] : undefined) ??
         null;
-      return dayFrom(entry.dow, match && entry.sport === "other" ? match.family : entry.sport, "stated", true, match);
+      return dayFrom(entry.dow, match && open ? match.family : sport, "stated", true, match);
     });
   }
   return observedDaysFrom(groups);
@@ -280,9 +331,8 @@ function observedDaysFrom(groups: DowFamilyGroup[]): CrossTrainingDay[] {
 // off its eve the way it keeps off a key run's (plan-selection.ts); a climbing or paddling
 // day asks it of the pulling muscles. Which days those are is decided here, once:
 //
-//   • the sport must load the region (LEG_LOAD_FAMILIES / PULL_LOAD_FAMILIES). A day
-//     stated as "other" takes its sport from the schedule note when the note names
-//     exactly one ("skiing most weekends");
+//   • the sport must load the region (LEG_LOAD_FAMILIES / PULL_LOAD_FAMILIES). Which
+//     sport a stated day is comes from statedCrossSport, above;
 //   • it must be hard work, not a stroll: a walk counts only as a hike or when the log
 //     shows it at moderate load, and a sport the log shows only as light never counts;
 //   • it must be IN SEASON. A stated day is live while the log has shown it in the last
@@ -303,19 +353,6 @@ export interface HardCrossTrainingDay {
   source: CrossTrainingDay["source"];
   /** The day a stated one was last said; null for an observed pattern. */
   since: string | null;
-}
-
-// The one non-run sport a schedule note names, or null for none or several. "row" alone is
-// left out: "two days in a row" is not a sport.
-function sportFromNote(note: string | null | undefined): { family: string; hike: boolean } | null {
-  const families = new Set<string>();
-  for (const word of String(note ?? "").toLowerCase().match(/[a-z]+/g) ?? []) {
-    if (word === "row") continue;
-    const read = activityLoadFamily(word);
-    if (read.known && read.family !== "run") families.add(read.family);
-  }
-  const [family] = families;
-  return families.size === 1 ? { family, hike: walkOrHikeWord("", note) === "hike" } : null;
 }
 
 const regionOf = (family: string): CrossTrainingRegion | null =>
@@ -356,9 +393,8 @@ function hardCrossTrainingDaysRead(asOf: string): HardCrossTrainingDay[] {
     if (day.source !== "stated") continue;
     const seen = (day.weeks_seen ?? 0) > 0;
     if (!seen && !recentlySaid) continue;
-    const noted = day.sport_family === "other" ? sportFromNote(schedule?.note) : null;
-    const family = noted?.family ?? day.sport_family;
-    if (!seen && family === "walk" && !noted?.hike && walkOrHikeWord("", schedule?.note) !== "hike") continue;
+    const family = day.sport_family;
+    if (!seen && family === "walk" && walkOrHikeWord("", schedule?.note) !== "hike") continue;
     if (!seen && loggedLightOn(read, day.dow, family)) continue;
     add(day, family);
   }
