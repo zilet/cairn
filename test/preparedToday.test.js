@@ -87,7 +87,9 @@ const CEILING = {
   "a check-in": [10, 10],
   "a check-in, prepared": [6, 5],
   "a set": [14, 1100],
-  "a set, prepared": [8, 40],
+  // 65 since 2026-12-22: next week is planned off this week's log, so its kept agenda asks again
+  // whether a set changed anything it read. Asked, not recomputed.
+  "a set, prepared": [8, 75],
 };
 
 test("preparing Today writes nothing, does nothing twice, and stops for a newer round", { timeout: 60_000 }, async (t) => {

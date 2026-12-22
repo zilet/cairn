@@ -15,6 +15,7 @@ import { owedRuns } from "./owed-runs.js";
 import { weeklyRunPlan } from "./run-progression.js";
 import { getRunCompliance, runComplianceInWords, runComplianceWeekStart, type RunCompliance } from "./sessions.js";
 import { dayEpoch, isoDay, mondayOf } from "../lib/dates.js";
+import { localDateISO } from "./shared.js";
 import { copyDeep, registerMemoGuard, requestMemo } from "./request-memo.js";
 
 let composing = false;
@@ -35,12 +36,18 @@ function runComplianceReadFor(weekStart: string): RunCompliance {
   try {
     // The prescription this week is judged against must not move as the week is run:
     // anchored at the week boundary, never at today with today's compliance.
-    live = weeklyRunPlan(weekStart, {
-      compliance: getRunCompliance(shiftDays(weekStart, -7)),
-      volumeAnchorDate: shiftDays(weekStart, -1),
-      // …nor as a Monday morning re-decides its own run.
-      adjustToday: false,
-    });
+    // A week still ahead has no boundary behind it yet: the one every surface shows.
+    live = weeklyRunPlan(
+      weekStart,
+      weekStart > mondayOf(localDateISO())
+        ? { adjustToday: false }
+        : {
+            compliance: getRunCompliance(shiftDays(weekStart, -7)),
+            volumeAnchorDate: shiftDays(weekStart, -1),
+            // …nor as a Monday morning re-decides its own run.
+            adjustToday: false,
+          }
+    );
   } catch {
     live = null;
   } finally {

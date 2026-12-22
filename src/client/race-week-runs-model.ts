@@ -268,7 +268,7 @@
     const out = rung ? Math.max(0, Math.round(num(rung.weeks_to_race) ?? 0)) : null;
     const closed = week?.closed === true;
     const runs = weekRuns(build, opts.agenda, unit);
-    const optional = text(week?.optional_text);
+    const optional = [text(week?.optional_text), text(week?.sits_out_text)].filter(Boolean).join(", ");
     const headline = text(week?.headline);
     const detail = runWords(text(week?.detail) || (closed ? "" : String(rung?.focus || "").trim()), unit);
     return {

@@ -7279,7 +7279,7 @@ declare global {
     done_text: string;
     /** What the week owes, in the run units ("19.5 km"); "" with none. */
     target_text: string;
-    /** "one run optional", beside the target; "" with none. */
+    /** "one run optional", "one run sits out", beside the target; "" with none. */
     optional_text?: string;
     /** Logged against the week's volume, 0..1 (a quiet bar, never a grade); null with no volume. */
     frac: number | null;

@@ -46,7 +46,7 @@ import type {
   WeekReadTotals,
   WeightTrendRead,
 } from "../../contracts/week-read.js";
-import { optionalRunsWords } from "../../repo/sessions.js";
+import { optionalRunsWords, runsSitOutWords } from "../../repo/sessions.js";
 import { WEEK_GOAL_LIFTS_MAX } from "../../contracts/week-read.js";
 import { addDaysISO, daysBetweenISO, isoDate, mondayOf } from "../../lib/dates.js";
 import { round1 } from "../../lib/numbers.js";
@@ -340,7 +340,9 @@ function nextWeekOf(
  */
 function totalsOf(week: PlanWeek, units: AthleteUnits, buildWeekKm: number | null): WeekReadTotals {
   const p = week.progress;
-  const runCells = week.days.filter((d) => !!d.run && !d.run.rested && !d.run.optional);
+  // A run this morning's read rested is still part of what the week planned: the race page
+  // prints the same figure, and both say the run sits out.
+  const runCells = week.days.filter((d) => !!d.run && !d.run.optional);
   // A covered weekday carries the completed run of another day: count each run once.
   const seen = new Set<string>();
   let plannedKm = 0;
@@ -351,9 +353,10 @@ function totalsOf(week: PlanWeek, units: AthleteUnits, buildWeekKm: number | nul
     if (seen.has(key)) continue;
     seen.add(key);
     plannedRuns += 1;
-    plannedKm += r.km ?? 0;
+    plannedKm += r.planned_km ?? r.km ?? 0;
   }
   const optional = week.days.filter((d) => d.run?.optional && !d.run.rested).length;
+  const sitsOut = week.days.filter((d) => d.run?.rested && !d.run.optional).length;
   const placed = plannedRuns > 0 || optional > 0;
   const planned = placed ? plannedKm || null : buildWeekKm != null && buildWeekKm > 0 ? buildWeekKm : null;
   const runKmPlanned = planned != null ? round1(Math.max(planned, p.run_km)) : null;
@@ -371,7 +374,7 @@ function totalsOf(week: PlanWeek, units: AthleteUnits, buildWeekKm: number | nul
     runKmPlanned != null && runKmPlanned > 0
       ? p.run_km > 0
         ? distanceOfWords(p.run_km, runKmPlanned, units.distance)
-        : `${distanceWords(runKmPlanned, units.distance)} planned${optionalRunsWords(optional)}`
+        : `${distanceWords(runKmPlanned, units.distance)} planned${optionalRunsWords(optional)}${runsSitOutWords(sitsOut)}`
       : p.run_km > 0
         ? distanceWords(p.run_km, units.distance)
         : null;

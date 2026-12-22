@@ -1637,6 +1637,34 @@ day they are asked (`test/runPlanAsOfStability.test.js`). A held week's long run
 days' leftover km past its hold ceiling (`HOLD_WEEK_LONG_OF_LONGEST` of the longest); the extra stays
 off the card. Still per-day by design: a low readiness or HRV/RHR/sleep dip on the plan date.
 
+The race phase is a fact of the week too, read at `week_start`: read on the day, it turned on the
+Sunday before a build opened and redrew a week already run.
+
+### A week still ahead (`src/repo/week-ahead-projection.ts`, 2026-12-22)
+
+The engine sizes a week off the closed week behind it. Asked on a Tuesday about next Monday it found
+this week nearly empty and planned a 15 km starter, beside a race ladder that walked on as if this week
+were done. A week still ahead now has one answer, whoever asks:
+
+- **This week is assumed to close** (`weekSetToClose`): logged runs as logged, open runs as planned, and
+  no more of them than days are left, the long run first. Nothing assumed outlives the week: on Monday
+  the engine reads the log alone, so an empty week starts over gently and never inherits the long run
+  the ladder had drawn.
+- **The next two weeks are the engine's own**, laid out over that assumption, and are the ladder's rungs;
+  further weeks are the rungs, laid on the person's days. The parts sum to the figure printed. A later
+  `asOf` gets today's ladder from that week on. With no race (or a 5K) the engine's weeks chain instead.
+- **What eases a week still does, never past the rung**: a recovery week, a health hold, the days after a
+  race. Body readings (a dip, watch strain, a spike) speak for next week only, health holds for two.
+- `weeklyRunPlan(week)` resolves this itself through `race-ladder-hook.ts` (the engine cannot import the
+  race build). `opts.projection: null` reads the log alone. The guard is registered with the request memo.
+
+A run this morning's read rested stays in the week's figure on the race page and Horizon, with "one run
+sits out" beside it (`runsSitOutWords`). Contract: `test/weekStillAhead.test.js`.
+
+**Losing weight fast** (`losingFasterThanLeanSafe`, `cut-quality.ts`: at least four weigh-ins over two
+weeks, past the lean-safe pace, goal to lose) is no time for a new-high week: this week and next stop at
+the biggest week already run, long run included. Nothing is cut below that, and a lean-safe cut is not held.
+
 ### Run/lift stress budget (`src/repo/stress-budget.ts`, 2026-09-24)
 
 One weekly stress budget for the legs, across running and lifting, for a hybrid athlete building to a

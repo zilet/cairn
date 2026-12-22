@@ -80,7 +80,7 @@ import {
 } from "./run-ramp.js";
 import { raceSizingFor } from "./race-sizing.js";
 import { owedRuns } from "./owed-runs.js";
-import { getRunCompliance, optionalRunsWords } from "./sessions.js";
+import { getRunCompliance, optionalRunsWords, runsSitOutWords } from "./sessions.js";
 import { buildInputsForRace, buildOpening, heldRunLevelKm, heldLongRunCapKm, heldResumeKm, openingDateWords } from "./run-hold.js";
 import {
   type BuildLeverKey,
@@ -114,13 +114,15 @@ import {
 import { athleteUnits } from "./settings.js";
 import { STAGE_WEEK_WORD, stageKeyOf } from "./stage-words.js";
 import { LONGEST_RUN_TOLERANCE_KM, planDayStrengthGroups } from "./training-read.js";
-import { registerRaceLadderPeak, type RaceLadderPlanDraft } from "./race-ladder-hook.js";
+import { registerRaceLadderPeak, registerWeekAhead, type RaceLadderPlanDraft } from "./race-ladder-hook.js";
+import { type AssumedWeek, type WeekAheadProjection, weekSetToClose } from "./week-ahead-projection.js";
 import { raceRecoveryLine } from "./race-recovery.js";
 import { activeRecoveryWeek } from "./recovery-week.js";
 import { type NextRaceRef, type RaceFinished, raceFinishedRead } from "./race-finished.js";
 import { type RaceStrengthLead, raceStrengthLead, raceStrengthPrinciple } from "./race-strength.js";
 import { getTrainingIntent } from "./training-intent.js";
-import { copyFlat, memoKey, registerMemoGuard, requestMemo } from "./request-memo.js";
+import { runWithBrainSnapshot } from "../brain/snapshot.js";
+import { copyDeep, copyFlat, memoKey, registerMemoGuard, requestMemo } from "./request-memo.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -347,6 +349,8 @@ export interface RaceBuild {
     km: number;
     /** "one run optional": said beside `km`, never inside it. Null with none open. */
     optional_text: string | null;
+    /** "one run sits out": a planned run this morning's read rested, still inside `km`. */
+    sits_out_text: string | null;
     long_km: number | null;
     /** Kilometres already run this week (Monday through `as_of`), from the log. */
     logged_km: number;
@@ -871,6 +875,10 @@ export function projectRaceBuildWeeks(
   thisWeek?: { km: number; long_km: number | null } | null,
   nextWeek?: { km: number; long_km: number | null } | null,
   opts?: {
+    /** This week as it is set to close, when the log says it cannot close as planned. */
+    closesAt?: { km: number; long_km: number | null } | null;
+    /** The week after next as the engine lays it out, as `nextWeek`. */
+    weekAfter?: { km: number; long_km: number | null } | null;
     priorWeekKm?: number | null;
     demonstratedLongKm?: number | null;
     capacity?: RaceRampCapacity | null;
@@ -910,6 +918,7 @@ export function projectRaceBuildWeeks(
   const raceMonday = mondayOf(goal.date);
   const currentMonday = mondayOf(asOf);
   const nextMonday = addDaysISO(currentMonday, 7);
+  const afterMonday = addDaysISO(currentMonday, 14);
   const demonstrated = Number(opts?.demonstratedLongKm) > 0 ? Number(opts?.demonstratedLongKm) : 0;
   const capacity = opts?.capacity ?? null;
   // The longest mid-week run the walk has on record — the engine's read to start, then
@@ -953,9 +962,21 @@ export function projectRaceBuildWeeks(
     }
     let r = raceRamp(goal, monday, anchor, long, null, shown, levers);
     if (!r) break;
-    const isLive =
-      (monday === currentMonday && !!thisWeek && thisWeek.km > 0) ||
-      (monday === nextMonday && !!nextWeek && nextWeek.km > 0);
+    // THIS week, and a week ahead the engine has laid out, is not a projection. And the
+    // prescription cannot just be painted over the rung afterwards: raceRamp takes the PRIOR
+    // week's volume as its anchor, so a walk that carried its own projected step forward
+    // seeded the very next Monday one full ramp high. The rung the athlete is running is the
+    // rung the walk steps off.
+    const asked =
+      monday === currentMonday
+        ? thisWeek
+        : monday === nextMonday
+          ? nextWeek
+          : monday === afterMonday
+            ? opts?.weekAfter
+            : null;
+    const live = asked && asked.km > 0 ? asked : null;
+    const isLive = live != null;
     // A projected rung before the taper that follows a lighter one resumes toward the
     // demonstrated floor, inside the ACWR ceiling of the weeks before it — the same
     // rule weeklyRunPlan anchors a real week with (capacityResumeKm).
@@ -986,19 +1007,6 @@ export function projectRaceBuildWeeks(
     // a week earlier.
     const kind: RaceWeekKind =
       w <= 0 ? "race" : w <= taperWeeks ? "taper" : w === taperWeeks + 1 ? "peak" : r.down_week ? "down" : "build";
-    // THIS week is not a projection when the engine has already prescribed it. And
-    // the prescription cannot just be painted over the rung afterwards: raceRamp
-    // takes the PRIOR week's volume as its anchor, so a walk that carried its own
-    // projected step forward seeded the very next Monday one full ramp high — the
-    // patched first rung, then every week after it two steps above the ladder it
-    // claims to walk. The rung the athlete is running is the rung the walk steps off.
-    // Same rule for next week: the engine's prescription, when it has one, is the rung.
-    const live =
-      monday === currentMonday && thisWeek && thisWeek.km > 0
-        ? thisWeek
-        : monday === nextMonday && nextWeek && nextWeek.km > 0
-          ? nextWeek
-          : null;
     // A projected reset HOLDS the long run where the walk has it (at or above what was
     // already run well) — it neither steps under it nor past it; the week comes out of
     // the easy days. raceRamp's long-run curve has no down weeks of its own.
@@ -1029,10 +1037,12 @@ export function projectRaceBuildWeeks(
           : Math.min(r.peak_long_km, Math.max(Math.min(long, r.required_long_km), km * LONG_RUN_BASE_SHARE))
       );
     }
-    if (!live && !waits && capacity) {
+    if ((!live || monday !== currentMonday) && !waits && capacity) {
       const carried = deliverableRunWeek(km, longKm, capacity.shape, shownMidweek || null, kind === "down");
-      km = Math.min(km, carried.km);
-      longKm = carried.long_km;
+      if (!live) {
+        km = Math.min(km, carried.km);
+        longKm = carried.long_km;
+      }
       shownMidweek = Math.max(shownMidweek, carried.easy_km, carried.quality_km);
     }
     out.push({
@@ -1067,6 +1077,12 @@ export function projectRaceBuildWeeks(
       with_lifting: "",
       current: monday === currentMonday,
     });
+    // What the week will have been, when it cannot close as planned.
+    const closing = monday === currentMonday ? opts?.closesAt : null;
+    if (closing && closing.km > 0) {
+      km = closing.km;
+      longKm = closing.long_km ?? longKm;
+    }
     history.push(km);
     // The next rung steps off this one — except after a reset actually run as a
     // lighter week, where it steps off the level the reset paused (weeklyRunPlan's
@@ -1493,6 +1509,9 @@ function thisWeekRead(
   const logged = round1(logRuns.filter((r) => r.date >= monday && r.date <= asOf).reduce((s, r) => s + r.km, 0));
   const units = ctx.units ?? "km";
   const weekRuns = raceWeekRuns(ctx.agenda, units);
+  const sitsOut = (ctx.agenda?.intents ?? []).filter(
+    (i) => i.status !== "completed" && !i.optional && i.adjustment?.dose === "rest"
+  ).length;
   const recap = weekRecap(
     {
       logged_km: logged,
@@ -1512,6 +1531,7 @@ function thisWeekRead(
     week_start: plan.week_start,
     km,
     optional_text: optionalRunsWords(optional_open).replace(/^, /, "") || null,
+    sits_out_text: runsSitOutWords(sitsOut).replace(/^, /, "") || null,
     long_km: longRun?.target_distance_km != null ? Number(longRun.target_distance_km) : null,
     logged_km: logged,
     quality: qualityRun ? { label: qualityRun.label || plan.quality_focus || "Quality run", pace: qualityPace } : null,
@@ -2125,7 +2145,7 @@ export function buildLeverWhyLine(
  * The internal callers never pay for that read.
  */
 export function raceBuild(date?: string, opts?: Parameters<typeof raceBuildRead>[1]): RaceBuild {
-  const out = raceBuildRead(date, opts);
+  const out = runWithBrainSnapshot(() => raceBuildRead(date, opts));
   if (!opts?.describeRunning) return out;
   const r = out.race;
   const next: NextRaceRef | null = r
@@ -2170,7 +2190,15 @@ export function raceLadderFor(
   shownCapacity: ReturnType<typeof demonstratedRunCapacity> | null;
   /** What the closed week did to the walk (machine register; `adaptedLine` speaks it). */
   adapt: RaceLadderAdapt;
+  /** This week as the walk steps off it: logged runs as logged, open ones as planned. */
+  closes_at: AssumedWeek | null;
+  /** What the engine was told for the weeks it laid out itself, by Monday; null reads the log alone. */
+  told: Record<string, WeekAheadProjection | null>;
 } {
+  if (mondayOf(asOf) > mondayOf(localDateISO())) {
+    const later = ladderFromLaterWeek(mondayOf(asOf));
+    if (later) return later;
+  }
   const runs = plan?.available ? weekAsPlanned(plan) : [];
   const weekKm = round1(runs.reduce((s, r) => s + (r.target_distance_km != null ? Number(r.target_distance_km) : 0), 0));
   const longRun = runs.find((r) => r.kind_label === "long") ?? null;
@@ -2189,19 +2217,22 @@ export function raceLadderFor(
   // schedule change); handed to the ladder, the second rung is the engine's own number
   // rather than a projection that disagrees with the run list one card down.
   //
-  // But only once THIS week's volume is in the bank. The engine sizes a week off the
-  // Mon–Sun before it, so asked about next Monday mid-week it anchors on the three or
-  // four kilometres logged so far and hands back a collapsed rung the ladder then
-  // walks from. Until the log has caught up with this week's prescription (or the week
-  // has closed early), next week steps off the prescription (the walk's own projection).
+  // The engine sizes a week off the Mon–Sun before it. Once this week's volume is in the bank
+  // that is the log; until then it is told how this week is set to close and which rung the
+  // walk reached (week-ahead-projection.ts), lays that on the days, and eases it where a
+  // recovery week, a dip or a flag asks. The week after next goes the same way, so the two
+  // weeks a person looks at are the weeks this ladder shows.
   const thisMonday = mondayOf(asOf);
   const loggedThisWeek = logRuns.filter((r) => r.date >= thisMonday && r.date <= asOf).reduce((s, r) => s + r.km, 0);
   const thisWeekBanked = closed != null || (weekKm > 0 && loggedThisWeek >= weekKm);
   const nextMonday = addDaysISO(thisMonday, 7);
-  const nextPlan = nextMonday && thisWeekBanked ? safe(() => weeklyRunPlan(nextMonday)) : null;
-  const nextRuns = nextPlan?.available ? nextPlan.runs : [];
-  const nextKm = round1(nextRuns.reduce((s, r) => s + (r.target_distance_km != null ? Number(r.target_distance_km) : 0), 0));
-  const nextLong = nextRuns.find((r) => r.kind_label === "long");
+  const inWeek = logRuns.filter((r) => r.date >= thisMonday && r.date <= asOf);
+  const daysLeft = 6 - (daysBetweenISO(asOf, thisMonday) ?? 0) + (inWeek.some((r) => r.date === asOf) ? 0 : 1);
+  const closesAt: AssumedWeek | null = closed
+    ? { week_start: thisMonday, km: round1(closed.logged_km), long_km: closed.long_km }
+    : weekKm > 0
+      ? weekSetToClose(thisMonday, runs, inWeek, daysLeft)
+      : null;
   const priorWeekKm = priorReview.weeks.find((w) => w.week_start === addDaysISO(thisMonday, -7))?.km ?? null;
   // What the running has already shown, read at the same closed week the engine plans
   // this week from (the Sunday before this Monday) — or, once this week has closed
@@ -2219,44 +2250,72 @@ export function raceLadderFor(
   // ladder read on the Sunday a week closes is the ladder Monday's engine walks.
   const priorKms = priorReview.weeks.map((w) => w.km);
   const longWell = demonstratedLongRun(asOf, logRuns);
-  const weeks = projectRaceBuildWeeks(
-    goal,
-    asOf,
-    anchorKm,
-    anchorLong,
-    closed ? { km: round1(closed.logged_km), long_km: anchorLong || longKm } : weekKm > 0 ? { km: weekKm, long_km: longKm } : null,
-    nextKm > 0 ? { km: nextKm, long_km: nextLong?.target_distance_km != null ? Number(nextLong.target_distance_km) : null } : null,
-    {
-      priorWeekKm,
-      closedWeeksKm: priorKms,
-      demonstratedLongKm: longWell?.km ?? null,
-      demonstratedWeekKm: shownCapacity?.floor_km ?? null,
-      // A new weekly high is said against the biggest week BEFORE this one: a closed
-      // current week that passed it is itself the new high, and the peak is then read
-      // against it.
-      bestWeekKm: priorCapacity?.best_week_km ?? null,
-      openWeekKm: openCapacity?.week_km ?? null,
-      openLongKm: openCapacity?.long_km ?? null,
-      longStepsHeld:
-        !getEnduranceSchedule(asOf)?.days.some((day) => day.kind === "long") &&
-        (priorReview.longest_recent_km ?? 0) > (longWell?.km ?? 0) + LONGEST_RUN_TOLERANCE_KM,
-      currentWeekHarmed,
-      strengthLead: ladderOpts?.strengthLead,
-      holdUntilOpen: !!safe(() => raceWaiting(asOf)),
-      // The same sizing and lessons weeklyRunPlan resolves for this week (as of its Monday).
-      levers: buildInputsForRace(goal, thisMonday),
-      heldLevelKm: safe(() => heldRunLevelKm(thisMonday)),
-      heldFromMonday: thisMonday,
-      // The engine's own run week, when its run count is fixed — so a projected rung is
-      // what the engine will prescribe in those runs, not a volume they cannot carry.
-      capacity: plan?.goal_feasibility?.capacity
-        ? {
-            shape: plan.goal_feasibility.capacity,
-            demonstratedMidweekKm: plan.goal_feasibility.capacity.demonstrated_midweek_km,
-          }
-        : null,
-    }
-  );
+  type LaidOut = { km: number; long_km: number | null } | null;
+  const inputs = buildInputsForRace(goal, thisMonday);
+  const walk = (nextWeek: LaidOut, weekAfter: LaidOut) =>
+    projectRaceBuildWeeks(
+      goal,
+      asOf,
+      anchorKm,
+      anchorLong,
+      closed
+        ? { km: round1(closed.logged_km), long_km: anchorLong || longKm }
+        : weekKm > 0
+          ? { km: weekKm, long_km: longKm }
+          : null,
+      nextWeek,
+      {
+        weekAfter,
+        closesAt: closed ? null : closesAt,
+        priorWeekKm,
+        closedWeeksKm: priorKms,
+        demonstratedLongKm: longWell?.km ?? null,
+        demonstratedWeekKm: shownCapacity?.floor_km ?? null,
+        // A new weekly high is said against the biggest week BEFORE this one: a closed
+        // current week that passed it is itself the new high, and the peak is then read
+        // against it.
+        bestWeekKm: priorCapacity?.best_week_km ?? null,
+        openWeekKm: openCapacity?.week_km ?? null,
+        openLongKm: openCapacity?.long_km ?? null,
+        longStepsHeld:
+          !getEnduranceSchedule(asOf)?.days.some((day) => day.kind === "long") &&
+          (priorReview.longest_recent_km ?? 0) > (longWell?.km ?? 0) + LONGEST_RUN_TOLERANCE_KM,
+        currentWeekHarmed,
+        strengthLead: ladderOpts?.strengthLead,
+        holdUntilOpen: !!safe(() => raceWaiting(asOf)),
+        // The same sizing and lessons weeklyRunPlan resolves for this week (as of its Monday).
+        levers: inputs,
+        heldLevelKm: safe(() => heldRunLevelKm(thisMonday)),
+        heldFromMonday: thisMonday,
+        // The engine's own run week, when its run count is fixed — so a projected rung is
+        // what the engine will prescribe in those runs, not a volume they cannot carry.
+        capacity: plan?.goal_feasibility?.capacity
+          ? {
+              shape: plan.goal_feasibility.capacity,
+              demonstratedMidweekKm: plan.goal_feasibility.capacity.demonstrated_midweek_km,
+            }
+          : null,
+      }
+    );
+  const told: Record<string, WeekAheadProjection | null> = {};
+  const layOut = (monday: string | null, projection: WeekAheadProjection | null): LaidOut => {
+    if (!monday || !plan?.available) return null;
+    told[monday] = projection;
+    const laid = safe(() => weeklyRunPlan(monday, { projection, adjustToday: false }));
+    const laidRuns = laid?.available ? laid.runs : [];
+    const km = round1(laidRuns.reduce((s, r) => s + (Number(r.target_distance_km) || 0), 0));
+    const long = laidRuns.find((r) => r.kind_label === "long")?.target_distance_km;
+    return km > 0 ? { km, long_km: long != null ? Number(long) : null } : null;
+  };
+  let weeks = walk(null, null);
+  let laidNext: LaidOut = null;
+  if (weeks.length > 1 && closesAt) {
+    laidNext = layOut(nextMonday, thisWeekBanked ? null : projectionOff(weeks, closesAt, 1));
+    if (laidNext) weeks = walk(laidNext, null);
+    const laidAfter = weeks.length > 2 ? layOut(weeks[2].week_start, projectionOff(weeks, closesAt, 2)) : null;
+    if (laidAfter) weeks = walk(laidNext, laidAfter);
+  }
+  const nextKm = thisWeekBanked ? (laidNext?.km ?? 0) : 0;
   const owedKm = owedThisWeek(plan, asOf).km;
   const current = weeks.find((w) => w.current);
   if (current && closed) {
@@ -2275,8 +2334,83 @@ export function raceLadderFor(
       harmed: currentWeekHarmed,
       next_km: nextKm > 0 ? nextKm : null,
     },
+    closes_at: closesAt,
+    told,
   };
 }
+
+/** What the engine is told about the rung `ahead` weeks on. */
+function projectionOff(weeks: readonly RaceBuildWeek[], closesAt: AssumedWeek, ahead: number): WeekAheadProjection {
+  const rung = weeks[ahead];
+  return {
+    weeks: [closesAt, ...weeks.slice(1, ahead).map(({ week_start, km, long_km }) => ({ week_start, km, long_km }))],
+    rung: { km: rung.km, long_km: rung.long_km },
+    ahead,
+    peak_km: weeks.find((w) => w.kind === "peak")?.km ?? null,
+  };
+}
+
+/** Today's ladder, for a read of a later week. Null with no dated race to walk to. */
+function ladderToday(): ReturnType<typeof raceLadderFor> | null {
+  return requestMemo(
+    "race_ladder_today",
+    () => {
+      const today = localDateISO();
+      const goal = getEnduranceGoal(today);
+      const distance = Number(goal?.distance_km);
+      if (!goal?.is_race || !goal.date || !(distance > 0) || goal.phase === "past") return null;
+      const plan = weeklyRunPlan(today, { adjustToday: false });
+      const logRuns = recentRuns(today, 42);
+      const closedRead = safe(() => currentWeekClosedEarly(today)) ?? NOT_CLOSED;
+      return raceLadderFor({ ...goal, date: goal.date, distance_km: distance }, today, plan, logRuns, {
+        strengthLead: safe(() => raceStrengthLead(getTrainingIntent())) ?? "endurance_led",
+        closed: closedWeekAsRun(today, logRuns, closedRead),
+      });
+    },
+    copyDeep
+  );
+}
+
+/** The ladder read on a later Monday is today's ladder from that Monday on: one walk, wherever it is read from. */
+function ladderFromLaterWeek(monday: string): ReturnType<typeof raceLadderFor> | null {
+  const today = ladderToday();
+  const from = today ? today.weeks.findIndex((w) => w.week_start === monday) : -1;
+  if (!today || from < 0) return null;
+  return {
+    ...today,
+    weeks: today.weeks
+      .slice(from)
+      .map((w, i) => ({ ...w, current: i === 0, closed: undefined, planned_km: undefined })),
+    adapt: { closed: false, logged_km: 0, planned_km: null, harmed: false, next_km: null },
+  };
+}
+
+/** Past this many weeks with no ladder to read, a plan says nothing the log could back. */
+const ASSUMED_WEEKS_MAX = 26;
+
+// What stands between now and a later week, for the engine (race-ladder-hook.ts).
+registerWeekAhead((monday) => {
+  const today = localDateISO();
+  const ladder = ladderToday();
+  if (ladder && monday in ladder.told) return ladder.told[monday];
+  const at = ladder?.closes_at ? ladder.weeks.findIndex((w) => w.week_start === monday) : -1;
+  if (ladder?.closes_at && at > 0) return projectionOff(ladder.weeks, ladder.closes_at, at);
+  // No race to walk to: the engine's own weeks, one after the other.
+  const plan = weeklyRunPlan(today, { adjustToday: false });
+  if (!plan.available) return null;
+  const thisMonday = mondayOf(today);
+  const inWeek = recentRuns(today, 6).filter((r) => r.date >= thisMonday);
+  const daysLeft = 6 - (daysBetweenISO(today, thisMonday) ?? 0) + (inWeek.some((r) => r.date === today) ? 0 : 1);
+  const weeks: AssumedWeek[] = [weekSetToClose(thisMonday, weekAsPlanned(plan), inWeek, daysLeft)];
+  for (let i = 1; i <= ASSUMED_WEEKS_MAX; i++) {
+    const week = addDaysISO(thisMonday, 7 * i);
+    const projection = { weeks: [...weeks], rung: null, ahead: i, peak_km: null };
+    if (!week || week >= monday) return projection;
+    const laid = weekAsPlanned(weeklyRunPlan(week, { projection, adjustToday: false }));
+    weeks.push(weekSetToClose(week, laid, [], 7));
+  }
+  return null;
+});
 
 /** The closed current week as run, off the log the caller holds; null while the week is open. */
 function closedWeekAsRun(asOf: string, logRuns: RunRow[], read: CurrentWeekClosed): { logged_km: number; long_km: number | null } | null {
