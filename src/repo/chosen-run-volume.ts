@@ -10,11 +10,14 @@ import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
 import { getEnduranceGoal, getStandingEnduranceSchedule } from "./profile.js";
 import { getTrainingIntent, isStrengthLedIntent } from "./training-intent.js";
 
-/** A run week lowered this long ago still explains the comparison with the weeks before it. */
-const LOWERED_WINDOW_DAYS = 90;
+/** How long a cut is still news: after it the words quieten, the choice itself stands. */
+const RECENT_CUT_DAYS = 90;
 const RECENT_DAYS = 14;
 /** Share of the planned runs that still reads as doing about what they plan. */
 const ABOUT_SHARE = 0.7;
+/** Closed weeks in a row, each clearly over the smaller plan, that show a new level. */
+const NEW_LEVEL_WEEKS = 3;
+const NEW_LEVEL_SHARE = 1.5;
 
 /**
  * "lowered": they asked for less running (a shortened or emptied calendar, or running
@@ -37,25 +40,40 @@ function runDays(from: string, to: string): number {
 }
 
 /**
- * Whether their latest change to the number of run days, recorded lately, took days away.
- * Days added back afterwards end it.
+ * The cut to their run days that they made and have not taken back, with the day they said
+ * it; null otherwise. It does not expire: only their latest change to the number of run
+ * days speaks (a later raise ends it, an undone change is not their word), and a calendar
+ * now holding more days than the cut left, set by any door, ends it too.
  */
-function loweredLately(today: string, planned: number): boolean {
-  const since = addDaysISO(today, -LOWERED_WINDOW_DAYS) ?? today;
-  const changes = listBrainDecisions({ kind: "training_structure", limit: 200 })
+function standingCut(today: string, planned: number): { on: string } | null {
+  const changes = listBrainDecisions({ kind: "training_structure", limit: 500 })
     .filter((decision) => decision.id && decision.status !== "reverted")
     .filter((decision) => decision.context?.stated_kind === "run_week")
     .sort((a, b) => Number(b.id) - Number(a.id));
   for (const decision of changes) {
     const on = String(decision.effective_date ?? "").slice(0, 10);
-    if (on < since || on > today) continue;
+    if (on > today) continue;
     const week = getBrainRollback(Number(decision.id))?.payload;
     const before = week?.previous?.days;
     const after = week?.applied?.days;
     if (!Array.isArray(before) || !Array.isArray(after) || before.length === after.length) continue;
-    return before.length > after.length && before.length > planned;
+    return after.length < before.length && planned <= after.length ? { on } : null;
   }
-  return false;
+  return null;
+}
+
+/**
+ * Whether they have run clearly more than the smaller plan in each of the last closed
+ * weeks up to `asOf`, all of them after the cut.
+ */
+function atNewLevel(asOf: string, planned: number, cutOn: string): boolean {
+  const need = Math.max(planned + 1, Math.ceil(planned * NEW_LEVEL_SHARE));
+  for (let week = 0; week < NEW_LEVEL_WEEKS; week++) {
+    const to = addDaysISO(asOf, -7 * week) ?? asOf;
+    const from = addDaysISO(to, -6) ?? to;
+    if (from <= cutOn || runDays(from, to) < need) return false;
+  }
+  return true;
 }
 
 /** A race ahead makes running the point again, so its build is what is judged. */
@@ -70,17 +88,20 @@ function doingAboutPlan(today: string, planned: number): boolean {
 }
 
 /**
- * Whether a cut they made to their run days is in force, for the run engine: on record,
- * kept to (read over the runs up to `asOf`), and no race ahead. Narrower than the read
- * below on purpose: ranking running behind strength, with no cut made, changes no plan.
+ * Their cut as the run engine reads it, over the runs up to `asOf`. "holds": the week keeps
+ * what they chose. "outrun": they now run clearly more, so the plan follows the log, and
+ * that is not a rebuild. Null: no cut on record, or a race ahead. Ranking running behind
+ * strength, with no cut made, changes no plan.
  */
-export function chosenRunCut(asOf: string, today: string): boolean {
+export function chosenRunCut(asOf: string, today: string): "holds" | "outrun" | null {
   try {
-    if (raceAhead(today)) return false;
+    if (raceAhead(today)) return null;
     const planned = getStandingEnduranceSchedule()?.days.length ?? 0;
-    return planned > 0 && loweredLately(today, planned) && doingAboutPlan(asOf, planned);
+    const cut = planned > 0 ? standingCut(today, planned) : null;
+    if (!cut) return null;
+    return atNewLevel(asOf, planned, cut.on) ? "outrun" : "holds";
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -94,7 +115,10 @@ export function chosenRunVolume(today: string): ChosenRunBasis | null {
     const planned = schedule.days.length;
     if (!planned) return "lowered";
     if (!doingAboutPlan(today, planned)) return null;
-    return strengthLed || loweredLately(today, planned) ? "lowered" : "calendar";
+    if (strengthLed) return "lowered";
+    const cut = standingCut(today, planned);
+    const news = !!cut && cut.on >= (addDaysISO(today, -RECENT_CUT_DAYS) ?? today);
+    return news && !atNewLevel(today, planned, cut.on) ? "lowered" : "calendar";
   } catch {
     return null;
   }

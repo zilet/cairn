@@ -2061,15 +2061,17 @@ function weeklyRunPlanRead(
   // (the factor below), never a step on top of it. Read for EVERY week the window
   // touched, so a marathon's capped recovery week (or the capped days of a half's) is
   // never treated as delivered.
-  // A cut to their run days that is in force (chosen-run-volume.ts): nothing here rebuilds
+  // A cut to their run days that stands (chosen-run-volume.ts): nothing here rebuilds
   // toward what they ran before it, rests a build that is not happening, or shortens a run.
+  // Once they clearly outrun it the week follows the log, still with no rebuild.
   const lastSunday = shiftDaysISO(mondayOf(localDateISO()), -1);
   const weekSunday = shiftDaysISO(week_start, 6);
   const nowOrWeekEnd = localDateISO() < weekSunday ? localDateISO() : weekSunday;
-  const chosenCut = chosenRunCut(
+  const runCut = chosenRunCut(
     volumeAnchor < lastSunday ? volumeAnchor : lastSunday,
     d > nowOrWeekEnd ? d : nowOrWeekEnd
   );
+  const chosenCut = runCut === "holds";
   const preRace =
     postRaceResume && lastRace && !chosenCut
       ? (() => {
@@ -2425,7 +2427,7 @@ function weeklyRunPlanRead(
   } else if (chosenCut) {
     factor = 1.0;
     rationale.push(pickDayVariant(RUN_CHOSEN_CUT_VARIANTS, week_start, "run-chosen-cut"));
-  } else if (detrainingSag) {
+  } else if (detrainingSag && !runCut) {
     factor = 1.0;
     rationale.push("Rebuilding the base back gently — steady, not a jump.");
   } else {
