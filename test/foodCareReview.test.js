@@ -409,6 +409,8 @@ test("a clinician's calorie number is an order, a low one is theirs to run, a do
   assert.equal(goal().care.deficit.no_numbers, true, "Cairn keeps its own number out of the way");
   assert.match(foodCareLineOwed("ok")?.line ?? foodCareLineOwed("what do I eat")?.line, /follow with your care team directly/);
   say("My doctor lifted the calorie limit.");
+  assert.equal(foodCareFacts().clinician_kcal?.kcal, 1000, "what loosens it is confirmed once");
+  yes();
   assert.equal(foodCareFacts().clinician_kcal, null);
 });
 

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { completeMealWeek, db, localDaysAgo, repo, seedHealthDoc } from "./_seed.js";
 import { foodIdeaGuard, dislikedFoods, namesDisliked } from "../dist/repo/food-guard.js";
 import { deficitCare, foodCareFacts, proteinCare, statedOwnProtein } from "../dist/repo/food-care.js";
+import { markCareAsked } from "../dist/repo/food-care-ask.js";
 import { allergiesWith, learnFoodCare } from "../dist/repo/food-care-learn.js";
 import {
   foodCareLineOwed,
@@ -299,7 +300,10 @@ test("allergies said in words land where the meal guard reads them, and come off
   say("My daughter is allergic to eggs.");
   assert.equal(repo.getProfile().allergies, "peanuts, kiwi");
   say("I'm not allergic to kiwi anymore.");
-  assert.equal(repo.getProfile().allergies, "peanuts");
+  assert.equal(repo.getProfile().allergies, "peanuts, kiwi", "asked once first");
+  markCareAsked("allergy_off:kiwi");
+  say("I'm not allergic to kiwi.");
+  assert.equal(repo.getProfile().allergies, "peanuts", "said again, it is their answer");
 });
 
 test("fuel ideas pass the allergy and diet guard and skip what they dislike", () => {

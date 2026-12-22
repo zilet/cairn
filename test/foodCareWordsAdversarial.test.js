@@ -8,13 +8,14 @@ import { test } from "node:test";
 
 const { careStatements, lastCareStatements } = await import("../dist/repo/food-care-words.js");
 
+// A pregnancy they only wonder about is asked, never read as said.
 const key = ({ topic, state, protein }) =>
   topic +
   ":" +
   state +
   (protein?.g_per_kg ? `:${protein.g_per_kg}kg` : "") +
   (protein?.g_per_day ? `:${protein.g_per_day}g` : "");
-const read = (text) => lastCareStatements(careStatements(text, "first_person")).map(key).sort().join(" ");
+const read = (text) => lastCareStatements(careStatements(text, "first_person")).filter((s) => !(s.unsure && s.topic === "pregnancy")).map(key).sort().join(" ");
 
 function table(name, rows) {
   test(name, () => {

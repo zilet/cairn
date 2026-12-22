@@ -182,6 +182,8 @@ export interface FoodCareFacts {
   pregnancy_weeks?: number | null;
   /** The day a pregnancy ended, while that still decides something. */
   after_pregnancy?: boolean;
+  /** The first day after that rest, while it lasts. */
+  rests_until?: string | null;
   /** A pregnancy or breastfeeding ended and nobody has asked for the old cut since. */
   cut_paused?: boolean;
   /** The day breastfeeding or the pause began: a target of theirs saved before it is an old one. */
@@ -658,14 +660,19 @@ function readFacts(date: string): FoodCareFacts {
   const paused =
     ended != null && daysSince(ended, date) <= E.cut_paused_days.value && !(asked != null && asked.date >= ended);
 
+  const resting = pregnancyEnded != null && daysSince(pregnancyEnded, date) < E.after_pregnancy_days.value;
+  // Breastfeeding with no age given: the birth on record tells it.
+  const born = feeding?.born ?? (feeding ? pregnancyEnded : null);
+
   return {
     pregnancy: !!pregnancy,
     pregnancy_weeks:
       pregnancy?.weeks != null ? pregnancy.weeks + Math.floor(daysSince(pregnancy.date, date) / 7) : null,
     breastfeeding: !!feeding,
-    child_days: feeding?.born ? daysSince(feeding.born, date) : null,
+    child_days: born ? daysSince(born, date) : null,
     feeding_part: feeding?.part === true,
-    after_pregnancy: pregnancyEnded != null && daysSince(pregnancyEnded, date) < E.after_pregnancy_days.value,
+    after_pregnancy: resting,
+    rests_until: resting && pregnancyEnded ? addDaysISO(pregnancyEnded, E.after_pregnancy_days.value) : null,
     cut_paused: paused,
     own_cut_from: feeding?.date || ended,
     eating_disorder: !!disorder,
@@ -749,11 +756,11 @@ export function deficitCare(facts: FoodCareFacts, body: FoodCareBody): DeficitCa
     if (now != null && now < E.underweight_bmi.value) reasons.push("underweight");
     if (goal != null && goal < E.underweight_bmi.value) reasons.push("underweight_goal");
   }
-  // A gentle cut of their own: once the milk is established, or after a pregnancy, and only when
-  // nothing else holds.
+  // A gentle cut of their own: once the milk is established, after the six weeks that follow a
+  // pregnancy, and only when nothing else holds.
   const established = !facts.breastfeeding || (facts.child_days ?? 0) >= E.own_cut_from_child_days.value;
   const theirs =
-    established && reasons.length > 0 && reasons.every((r) => ["breastfeeding", "after_pregnancy", "cut_paused"].includes(r));
+    established && reasons.length > 0 && reasons.every((r) => r === "breastfeeding" || r === "cut_paused");
   return {
     off: reasons.length > 0,
     reasons,
@@ -941,13 +948,14 @@ export function deficitGuard(body?: FoodCareBody | null, date: string = localDat
   });
 }
 
-/** The first day a gentle cut of their own counts, when only a young baby holds it back; else null. */
+/** The first day a gentle cut of their own counts, when only a recent birth or loss, or a young baby, holds it back; else null. */
 export function ownCutStarts(goal: any, date: string = localDateISO()): string | null {
   const reasons: string[] = goal?.care?.deficit.reasons ?? [];
-  const child = foodCareFacts(date).child_days;
-  if (goal?.care?.deficit.own_cut_from != null || child == null || !reasons.length) return null;
+  const { breastfeeding, child_days: child, rests_until: rested } = foodCareFacts(date);
+  if (goal?.care?.deficit.own_cut_from != null || !reasons.length || (breastfeeding && child == null)) return null;
   if (!reasons.every((r) => ["breastfeeding", "after_pregnancy", "cut_paused"].includes(r))) return null;
-  return addDaysISO(date, Math.max(0, E.own_cut_from_child_days.value - child));
+  const milk = breastfeeding ? addDaysISO(date, Math.max(0, E.own_cut_from_child_days.value - (child ?? 0))) : null;
+  return [milk, rested].filter((day): day is string => !!day).sort().pop() ?? null;
 }
 
 /** Fail-soft `deficitGuard().off`, for a surface choosing its words. */

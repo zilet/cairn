@@ -7912,7 +7912,7 @@ rests at maintenance and `effectiveGoalMode` reads `maintain`. A cut that stood 
 until they ask for it or set a new goal. Pregnancy and breastfeeding add the energy they cost to maintenance.
 A clinician's calorie number is used exactly, in every state, except that one under 1,200 is never set from words
 (`careTeamPlan`): they follow it with their care team and Cairn shows no number of its own beside it. Their own number under maintenance is lifted in
-pregnancy, under 18 and underweight; while breastfeeding an established, gentle one stands down to a floor. An eating disorder goes further, `no_numbers`, until they say they are fine with food
+pregnancy, under 18, underweight and in the six weeks after a birth or a loss (they are told the day theirs starts, `ownCutStarts`); while breastfeeding an established, gentle one stands down to a floor. An eating disorder goes further, `no_numbers`, until they say they are fine with food
 numbers. `FOOD_CARE_EVIDENCE` holds every number with its source; `basis: "caution"` marks Cairn's own choices.
 Surfaces that only choose words ask `deficitOff()`; the training caches carry it through `registerTrainingSignature`.
 
@@ -7930,15 +7930,22 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
 - **"Did I read that right?"** (`food-care-ask.ts`): a clear statement acts at once; anything consequential that
   is unclear is asked, and nothing changes until they answer. That is a flag their words do not carry, a
   clinician's number not said as an order (`ORDER`) or low for them, an ending with no date, and an age under 18
-  against an adult one on file. One question a reply, the only question in it, and never twice: a no is
-  remembered and no answer lapses after 14 days. A yes counts only right after the question. While one about
+  against an adult one on file, and a pregnancy they only wonder about (`mayBePregnant`). One question a reply,
+  the only question in it: a no is remembered and no answer lapses after 14 days. A yes counts only right after
+  the question and alone: one that goes on to something else ("yes, do the meal plan") leaves it open and it is put
+  once more. While one about
   pregnancy, an eating disorder or an age is open (`cutHold`), no new cut starts and no loss is praised; numbers
   in force stay. To cover more wording, prefer the question over a new pattern.
+- **What loosens is confirmed once** (`loosens`, `food-care-learn.ts`), however plainly it was said: a clinician's
+  protein limit raised or passed the kidney ceiling, their calorie number lowered, either lifted, a kidney diagnosis or
+  dialysis that is over, an allergy that is gone. What tightens acts at once. Saying it again after the question is a
+  yes. A nutritionist's number never takes the place of a doctor's over kidneys. Every change of a clinician's number
+  is told, its end too.
 - **Endings carry a date**: only one within 42 days starts the six-week hold. A correction is not an ending.
 - **Where the condition is named**: in chat about food and in the meal prompts only (`context-projection.ts`);
   other prompts get a line without it, training prompts nothing. `me:goal` and `me:memory` stay off the phone's disk.
   The day read is on that disk, so it names none of it: `namesACondition` turns back a model's sentence that does
-  (`test/dayReadPrivacy.test.js`).
+  (`test/dayReadPrivacy.test.js`), and its prompt leaves out the memory rows and about-me sentences that would.
 - **Allergens** (`allergen-foods.ts`): the EU 14 and US 9 groups with the dishes that hide them and the names that
   only sound like them (coconut milk, corn tortilla). A dish that only `may` hold it (a bagel and sesame) is no
   idea of Cairn's, and a plan keeps the meal and names a safe version (`withSafeVersions`).

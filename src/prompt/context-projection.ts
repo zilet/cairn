@@ -28,6 +28,7 @@
 import type { CoachContextEnvelope, PartialCoachContext } from "../brain/coach-context-contract.js";
 import type { CoachReadToolName } from "../brain/read-tools.js";
 import { foodCareRule, goalForPrompt } from "../repo/food-care-voice.js";
+import { namesACondition } from "../repo/day-read-grammar.js";
 import { foodSwapRule } from "../repo/food-taste.js";
 
 export type PromptContextKey = keyof CoachContextEnvelope;
@@ -2022,6 +2023,20 @@ export function projectCoachContext(
   const care = about === "nothing" ? null : foodCareRule(source.goal, about === "named");
   if (care) out.food_care = care;
   if (about !== "named" && site !== "chat" && site !== "chat_core" && out.memory) out.memory = withoutCareRows(out.memory);
+  // The Brief is shown on an open screen and may not name a condition (day-read-grammar.ts), so it
+  // is not told one either: the reads it leans on have already eased the day for it.
+  if (site === "day_read") {
+    if (Array.isArray(out.memory)) out.memory = out.memory.filter((row: any) => !namesACondition(row?.content));
+    const about = (out.profile as any)?.about_me;
+    if (namesACondition(about))
+      out.profile = {
+        ...(out.profile as any),
+        about_me: String(about)
+          .split(/(?<=[.!?])\s+|\n+/)
+          .filter((sentence) => !namesACondition(sentence))
+          .join(" "),
+      };
+  }
   // Only the reply being written may make the offer, and only once.
   const swap = site === "chat" || site === "chat_core" ? foodSwapRule() : null;
   if (swap) out.food_swap = swap;

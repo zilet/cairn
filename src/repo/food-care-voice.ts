@@ -13,7 +13,7 @@ import {
   foodCareFacts,
   resolveFoodCare,
 } from "./food-care.js";
-import { careQuestions, cutHold, markCareAsked } from "./food-care-ask.js";
+import { careQuestions, cutHold, markCareAsked, wantsAnAnswer } from "./food-care-ask.js";
 import { careNews, markAgeStated } from "./food-care-learn.js";
 import { careStatements, statedProtein } from "./food-care-words.js";
 import { computeGoalCheck, getProfile } from "./profile.js";
@@ -156,7 +156,13 @@ const TOLD_KEY = "food_care_told";
 
 // One note per number they choose: the same one is never explained twice.
 const proteinKey = ({ source, labs_only, target_g }: FoodCare["protein"]): string =>
-  labs_only ? `${source}_labs` : source === "own" ? `own_${target_g}` : source;
+  labs_only ? `${source}_labs` : source === "own" ? `own_${target_g}` : source === "clinician" ? clinicianKey() : source;
+// A care team's number is told again whenever it changes. Per kg it is the same number at any weight.
+function clinicianKey(): string {
+  const said = foodCareFacts().clinician_protein;
+  return said ? `clinician_${said.bound}_${said.g_per_day ?? `${said.g_per_kg}kg`}` : "clinician";
+}
+const kcalKey = (kcal: { bound: string; kcal: number }): string => `clinician_kcal_${kcal.bound}_${kcal.kcal}`;
 
 const keysOf = (care: CurrentFoodCare | null): string[] =>
   !care
@@ -164,7 +170,7 @@ const keysOf = (care: CurrentFoodCare | null): string[] =>
     : [
         ...care.deficit.reasons,
         ...(care.protein.source === "usual" ? [] : [proteinKey(care.protein)]),
-        ...(care.kcal ? ["clinician_kcal"] : []),
+        ...(care.kcal ? [kcalKey(care.kcal)] : []),
         ...(care.own_kcal ? ["own_cut"] : []),
         ...(care.repeat ? [`repeat_${care.repeat}`] : []),
       ];
@@ -209,10 +215,13 @@ function sentences(care: CurrentFoodCare, fresh: ReadonlySet<string>): string[] 
         ? `Your ${care.own_kcal} kcal a day stands. While you're breastfeeding I keep it at 1,800 or more, and no more than 500 under what you use.`
         : `Your ${care.own_kcal} kcal a day stands. For now I keep it no more than 500 under what you use.`
     );
-  if (!care.deficit.no_numbers && care.kcal && fresh.has("clinician_kcal"))
+  if (!care.deficit.no_numbers && care.kcal && fresh.has(kcalKey(care.kcal)))
     out.push(
       `I'm using the calorie number from your care team: ${care.kcal.bound === "limit" ? "at most " : care.kcal.bound === "minimum" ? "at least " : ""}${care.kcal.kcal} kcal a day.`
     );
+  // No numbers for them, and still told that it was heard.
+  if (care.deficit.no_numbers && [...fresh].some((key) => key.startsWith("clinician_")))
+    out.push("I've noted the number from your care team, and I'm following it.");
   const { protein } = care;
   const grams = `${protein.bound === "limit" ? "at most " : ""}${protein.target_g} g a day`;
   const noMore = grams.replace("at most", "no more than");
@@ -260,11 +269,15 @@ const AFTER_A_LOSS =
 
 /** What was just added to their allergies, a food heard but not placed, and why lab readings still hold. */
 function newsLine(): string | null {
-  const { filed, unread, labs } = careNews();
+  const { filed, unread, labs, kept } = careNews();
+  const theirs = kept ? currentFoodCare() : null;
   const open = unread.filter((food) => !filed.includes(food));
   return (
     [
       labs ? LAB_ONLY : null,
+      theirs
+        ? `Protein stays at the number from your care team${theirs.deficit.no_numbers || theirs.protein.target_g == null ? "" : ` (${theirs.protein.bound === "limit" ? "at most " : ""}${theirs.protein.target_g} g a day)`}. If they change it, tell me.`
+        : null,
       filed.length
         ? `I've added ${list(filed)} to your allergies and will keep ${filed.length > 1 ? "them" : "it"} out of meal ideas and plans. If that's not right, just tell me.`
         : null,
@@ -275,6 +288,23 @@ function newsLine(): string | null {
       .filter(Boolean)
       .join(" ") || null
   );
+}
+
+/** A care team's number they were told about that has gone since. */
+function goneLine(before: readonly string[], care: CurrentFoodCare | null): string | null {
+  const gone = (pattern: RegExp): boolean => before.some((key) => pattern.test(key));
+  const { clinician_protein: protein, clinician_kcal: kcal } = foodCareFacts();
+  const what = [
+    protein == null && gone(/^clinician(?!_kcal)/) ? "protein" : null,
+    kcal == null && gone(/^(?:clinician_kcal|care_team_plan)/) ? "calorie" : null,
+  ].filter((w): w is string => !!w);
+  if (!what.length) return null;
+  const target = care?.deficit.no_numbers ? null : (computeGoalCheck() as any)?.effective_target;
+  const now = [
+    what.includes("protein") && target?.protein_g ? `protein is at ${target.protein_g} g a day now` : null,
+    what.includes("calorie") && target?.target_kcal ? `food is at ${target.target_kcal} kcal a day now` : null,
+  ].filter(Boolean);
+  return `I'm no longer using the ${list(what)} number from your care team${now.length ? `; ${now.join(", and ")}` : ""}.`;
 }
 
 // An age under 18 that was on file before its day was kept counts from today.
@@ -313,7 +343,7 @@ export function foodCareLineOwed(message: string | null | undefined): { line: st
       return { line: AFTER_A_LOSS, keys: owed };
     }
     const about = ABOUT_FOOD.test(said) || heard.length > 0 || news != null || careNews().topics.length > 0;
-    const line = [news, ...(care && fresh.length && about ? sentences(care, new Set(fresh)) : [])].filter(Boolean).join(" ");
+    const line = [news, goneLine(before, care), ...(care && fresh.length && about ? sentences(care, new Set(fresh)) : [])].filter(Boolean).join(" ");
     return line ? { line, keys: about ? fresh : [] } : null;
   } catch {
     return null;
@@ -455,7 +485,7 @@ export function withFoodCare(reply: string, message: string | null | undefined):
     // And no congratulations on a pregnancy they have not confirmed.
     const early = question?.key === "pregnancy" ? /\bcongrat\w*|\b(?:lovely|great|wonderful|happy|exciting|amazing) news\b/i : null;
     const alone = question
-      ? keptSentences(base, (sentence) => !/\?["')\]*]*$/.test(sentence.trim()) && !early?.test(sentence))
+      ? keptSentences(base, (sentence) => !wantsAnAnswer(sentence) && !early?.test(sentence))
       : base;
     const gently = question?.key === "ending" && question.line.startsWith("Was that") && !/\bsorry\b/i.test(alone);
     const said = [alone, loss ? null : owed?.line, question ? `${gently ? "I'm so sorry. " : ""}${question.line}` : null]

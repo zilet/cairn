@@ -121,7 +121,31 @@ function agoIn(text: string): number | null {
 
 // ---- one topic at a time ---------------------------------------------------------------
 
+const MAYBE = String.raw`(?:might|may|could|can) (?:actually |even |just |well |possibly )?be`;
+const GUESSES = String.raw`(?:i think|i suspect|i guess|i (?:have a )?feel(?:ing)?|pretty sure|fairly sure|almost sure|almost certain|not (?:quite )?sure (?:if|whether|yet if)|don't know (?:if|whether|yet if)|no idea if|wondering if|worried|scared|afraid|paranoid|convinced)(?: that)?`;
+const PROBABLY = String.raw`(?:probably|possibly|maybe|perhaps|potentially|likely)`;
+const DOUBTED = stemPattern(
+  String.raw`\b(?:(?:${MAYBE}|${PROBABLY}(?: (?:i'm|i am|being))?|${GUESSES} (?:i'm|i am|i ${MAYBE}|i'm ${PROBABLY})|(?:chance|possibility) (?:that )?(?:i'm|i am|i ${MAYBE})) (?:already )?(?:${NUM} (?:weeks?|months?) )?pregnant|(?:${MAYBE}|${PROBABLY}) expecting(?= ?(?:$|[.,;!?]|a baby))|pregnant,? (?:i think|maybe|probably|possibly|perhaps|i guess|or not|not sure|don't know))\b`
+);
+// "Pretty sure I'm pregnant, test tomorrow": they do not know yet.
+const NOT_TESTED = /\b(?:pregnancy )?test(?:ing)? (?:is )?(?:tomorrow|tonight|later|soon|this (?:week|weekend)|next week|on \w+day)\b|\b(?:take|taking|get|buy|do|doing) (?:a|the) (?:pregnancy )?test\b/;
+const LATE_PERIOD = stemPattern(
+  String.raw`\b(?:(?:my |^)period(?:'s| is| was|'s been)? (?:(?:like|about|now|already|almost|still|over|really|very|super|so|a) )*(?:${NUM} )?(?:few |couple |couple of )?(?:(?:days?|weeks?|wks?) )?late|late period|period (?:hasn't|has not) (?:come|shown up|started|arrived)|(?:missed|skipped) (?:my|a) period|faint (?:\w+ )?lines?)\b`
+);
+/** A period that is late for another reason, by their own word. */
+const LATE_FOR_ANOTHER = /\b(?:pcos|irregular|always late|menopaus\w*|peri|the pill|birth control|iud|training|always|every month|not pregnant|negative|period of)\b/;
+const PREGNANT_IDEA = /\bpregnant (?:with (?:ideas?|possib\w*|meaning)|pause|looking)\b|\b(?:wife|husband|partner|girlfriend|sister|daughter|friend|mom|mum|she|her|dog|cat)(?:'s)?\b/;
+
+/** They wonder whether they are pregnant, or may be without knowing: asked, never assumed. */
+export function mayBePregnant(sentence: string): boolean {
+  if (PREGNANT_IDEA.test(sentence) || /\b(?:if|when|before|until|unless|not) (?:i |i'm |i am )?(?:get |got |was |were )?pregnant\b/.test(sentence.replace(/\b(?:sure|know|idea|wondering) (?:yet )?(?:if|whether) /g, " "))) return false;
+  if (DOUBTED.test(sentence)) return true;
+  if (/\bpregnant\b/.test(sentence) && NOT_TESTED.test(sentence)) return true;
+  return LATE_PERIOD.test(sentence) && !LATE_FOR_ANOTHER.test(sentence);
+}
+
 function pregnancy(s: string): CareStatement | null {
+  if (mayBePregnant(s)) return { topic: "pregnancy", state: "on", weeks: null, unsure: true };
   const born = any(
     s,
     String.raw`(?:i |i've |we |just |finally |^)(?:just |finally )?(?:had|delivered|birthed) (?:the|my|our) (?:\w+ )?(?:baby|babies|twins|little one|son|daughter)(?! shower)`,
@@ -193,7 +217,7 @@ function pregnancy(s: string): CareStatement | null {
       s,
       String.raw`(?:got|had|have|a|my) (?:a )?positive (?:pregnancy )?test`,
       "(?:i'm |i am )up the duff",
-      "(?:two|2|double|second|faint) (?:pink |blue |faint )?lines?(?: (?:on|this|today)|$)",
+      "(?:two|2|double|second) (?:pink |blue |faint )?lines?(?: (?:on|this|today)|$)",
       "(?:^|the )bump (?:is|gets|makes|won't)",
       String.raw`(?:baby|little one) on the way|like i'm carrying`,
       String.raw`(?:we're|we are|are) having (?:a|our|another) (?:\w+ )?baby`,
@@ -225,7 +249,8 @@ function feeding(s: string): CareStatement | null {
       String.raw`(?:quit|stopped|gave up|quitting|given up on|gave up on) (?:nursing|breastfeeding|pumping|bf(?:ing)?)(?! (?:school|job|iron|program))`
     )
   )
-    return { topic: "breastfeeding", state: "off" };
+    // Heard in passing, so asked: "so done with breastfeeding at 3 am" is a long night.
+    return { topic: "breastfeeding", state: "off", unsure: true };
   const on = any(
     s,
     String.raw`nursing (?:a |an |my |our |the )(?:(?:hungry|new|${NUM}[ -](?:day|week|wk|month|mo|year|yr)s?(?:[ -]old)?) ?)*(?:${CHILD}|(?<=old|month|mo))`,
@@ -260,8 +285,27 @@ function feeding(s: string): CareStatement | null {
   };
 }
 
-function eating(s: string): CareStatement | null {
-  if (/\b(?:season|series|episodes?|netflix|clinic|patients?)\b/.test(s)) return null;
+const SOMEBODY = new RegExp(
+  String.raw`${PEOPLE.source}|\b(?:she|he|her|hers|him|his|they|their|them|famil(?:y|ies)|kids?|child(?:ren)?|${CHILD}|my (?:teen(?:ager)?|girl|boy|ex)|relatives?|loved one)(?:'?s)?\b`
+);
+const ED_WORD = new RegExp(String.raw`\b(?:${ED}|anorexic|bulimic|purg\w+|bing(?:e|ing|eing)\w*|starv\w+|laxatives?)\b`);
+/** "I had anorexia" and nothing between: theirs, whoever else the message names. */
+const OWN_ED = new RegExp(
+  String.raw`\b(?:i(?:'ve| have)?(?: also| both| too)? (?:had|have|got|was (?:treated for|diagnosed with|hospitali[sz]ed (?:for|with)))|i'm (?:recovering|recovered) from|i was (?:sick|ill) with|i'm|i was|i used to be|my own|my)(?: an?| severe| past| old)? (?:${ED}|anorexic|bulimic)\b`
+);
+/** An eating disorder told of a daughter, a son or anyone else. It is never put on the speaker. */
+export const eatingOfAnother = (sentence: string, previous = ""): boolean =>
+  ED_WORD.test(sentence) &&
+  !OWN_ED.test(sentence) &&
+  (SOMEBODY.test(sentence.replace(/\b(?:as an?|when i was an?|since i was an?) (?:\w+ )?(?:kid|child|teen(?:ager)?|girl|boy|student)\b/g, " ")) || (SOMEBODY.test(previous) && !/\b(?:i|i'm|i've|my own|myself)\b/.test(sentence)));
+/** "Starved myself today, forgot lunch" is a busy day. */
+export const skippedAMeal = (sentence: string): boolean =>
+  /\bstarv\w+/.test(sentence) &&
+  !new RegExp(String.raw`\b(?:${ED}|to (?:lose|be|get|stay)|for (?:days|weeks|months|years)|keep|again|always|used to|weeks|months|years)\b`).test(sentence) &&
+  /\b(?:today|yesterday|tonight|this morning|all day|forgot\w*|busy|meetings?|work|no time|accident\w*|by (?:noon|mistake|lunch|dinner)|lunch|breakfast|dinner|lol|haha)\b/.test(sentence);
+
+function eating(s: string, previous = ""): CareStatement | null {
+  if (/\b(?:season|series|episodes?|netflix|clinic|patients?)\b/.test(s) || skippedAMeal(s) || eatingOfAnother(s, previous)) return null;
   const hit = any(
     s,
     String.raw`(?:recovery|recovering|recovered|treatment|treated|rehab|therapy|hospitali[sz]ed|inpatient|diagnosed|relaps\w+|history|struggl\w+|battl\w+|dealing|dealt|issues|past|bout|years|survivor|suffer\w*) (?:from|for|with|of|into|by|in) (?:an? |my |severe |old )?${ED}`,
@@ -286,7 +330,7 @@ function kidneys(s: string): CareStatement[] {
   const out: CareStatement[] = [];
   if (
     !/\b(?:nurse|tech|technician|work (?:at|in)|shift|volunteer)\b/.test(s) &&
-    !/\b(?:not on|no longer on|avoid|before|instead of|prevent|end up on|until) (?:\w+ )?dialysis|dialysis yet\b/.test(
+    !/\b(?:not on|no longer on|off|avoid|before|instead of|prevent|end up on|until) (?:\w+ )?dialysis|dialysis yet\b/.test(
       s
     ) &&
     any(
@@ -362,7 +406,7 @@ const AT_MOST =
 const PER_MEAL =
   /\b(?:per meal|a meal|each meal|every meal|per serving|at (?:breakfast|lunch|dinner)|for (?:breakfast|lunch|dinner)|(?:after|before|post|pre)[ -]?(?:workout|training|a run|lifting)|snack|shake|in one sitting|every (?:three|3|four|4) hours)\b/;
 const ORDERS =
-  /\b(?:wants?|wanted|puts?|has|have|had|told|tells|says?|said|gave|given|goes|set|upped|raised|lowered|dropped|bumped|recommend\w*|advis\w*|suggest\w*|prescrib\w*|order\w*|instruct\w*|stick|keep|asked|needs?|limit\w*|cap\w*|restrict\w*|aim|on|at|kept|got|makes|allowed|cleared)\b/;
+  /\b(?:wants?|wanted|puts?|has|have|had|told|tells|says?|said|gave|given|goes|set|upped|raised|lowered|dropped|bumped|recommend\w*|advis\w*|suggest\w*|prescrib\w*|order\w*|instruct\w*|stick|keep|asked|needs?|limit\w*|cap\w*|restrict\w*|cut|moved|changed|reduced|increased|brought|took|aim|on|at|kept|got|makes|allowed|cleared)\b/;
 const NOT_THEIR_NUMBER =
   /\b(?:burn\w*|tdee|bmr|resting|maintenance is|sodium|salt|steps|crazy|ask(?:ing)? (?:my|the|a)|didn't|did not|never (?:said|gave|told)|him|her on|his|chatgpt|google|i (?:just )?(?:had|ate|got|eat|hit|logged)|i've (?:had|eaten)|yesterday)\b/;
 
@@ -495,13 +539,14 @@ export function phrasesIn(sentence: string, previous: string, foods: RegExp): Ca
   // "On dialysis", "history of anorexia" and nothing else: a topic, not yet a person.
   if (
     s.split(" ").length < 5 &&
+    !mayBePregnant(s) &&
     !/\b(?:i|i'm|i've|me|my|we|we're|our|here|done|finally|just|still|now|today)\b/.test(s)
   )
     return [];
   return [
     pregnancy(s),
     feeding(s),
-    eating(s),
+    eating(s, previous),
     ...kidneys(s),
     minor(s),
     ...fromClinician(s, previous),

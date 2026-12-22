@@ -8,6 +8,9 @@
 //
 //   - A "no longer" or "I'm not" acts only on something that is on record. A pregnancy that ended
 //     is kept either way: food rests for a while after it.
+//   - What LOOSENS a protection somebody medical is behind is confirmed once, however plainly it was
+//     said (`loosens`): a clinician's number raised, lowered past their minimum or lifted, a kidney
+//     diagnosis or dialysis that is over, an allergy that is gone. What tightens one acts at once.
 //   - ONLY THEIR OWN WORDS TO CAIRN end or loosen anything (`own`): a chat message, their intro,
 //     what they typed in the profile form. A note, a check-in and any text a model may have
 //     written can add protection and nothing else.
@@ -17,7 +20,16 @@
 import { db } from "../db.js";
 import { log } from "../log.js";
 import { getAppState, setAppState } from "./app-state.js";
-import { answerOf, askCare, type CareQuestion, closeCareQuestions, questionJustAsked } from "./food-care-ask.js";
+import {
+  answerOf,
+  askCare,
+  askCareAgain,
+  askedBesides,
+  type CareQuestion,
+  careQuestions,
+  closeCareQuestions,
+  questionJustAsked,
+} from "./food-care-ask.js";
 import {
   AGE_STATED_KEY,
   ageNow,
@@ -42,6 +54,7 @@ import {
   proteinAnswered,
   takesOurProtein,
 } from "./food-care-words.js";
+import { eatingOfAnother, mayBePregnant, skippedAMeal } from "./food-care-phrases.js";
 import { learnFoodTaste } from "./food-taste.js";
 import { setNutritionTarget } from "./nutrition.js";
 import { computeGoalCheck, getProfile, setProfile } from "./profile.js";
@@ -78,6 +91,8 @@ export interface CareNews {
   age_was?: number | null;
   /** They spoke of their kidneys while only lab readings hold their protein. */
   labs?: boolean;
+  /** A number they mentioned does not replace the one from their care team, which is said again. */
+  kept?: boolean;
 }
 
 export function careNews(): CareNews {
@@ -89,6 +104,7 @@ export function careNews(): CareNews {
       topics: kept?.topics ?? [],
       ...(kept && "age_was" in kept ? { age_was: kept.age_was } : {}),
       ...(kept?.labs ? { labs: true } : {}),
+      ...(kept?.kept ? { kept: true } : {}),
     };
   } catch {
     return { filed: [], unread: [], topics: [] };
@@ -285,21 +301,30 @@ function questionFor(statement: CareStatement): Omit<CareQuestion, "asked" | "si
       `${topic}:${protein.g_per_kg ?? protein.g_per_day}`,
       `does your own care team want you to have ${boundWords[protein.bound]}${protein.g_per_kg != null ? `${protein.g_per_kg} g of protein per kg` : `${protein.g_per_day} g of protein`} a day now?`
     );
+  if (topic === "pregnancy" && statement.unsure)
+    return say(topic, `${IS_IT_LINE.pregnancy} If you don't know yet, that's fine; tell me once you do.`);
   return IS_IT_LINE[topic] ? say(topic, IS_IT_LINE[topic]) : null;
 }
 
 /** Ask instead of acting. Always false: nothing was learned yet. */
 function ask(statement: CareStatement, date: string): false {
-  raise(statement, date);
+  raise(statement, date, !statement.unsure);
   return false;
 }
 
-function raise(statement: CareStatement, date: string): boolean {
+/** Said again in plain words after it was asked: that is their answer. */
+const saidAgain = (statement: CareStatement): boolean => {
+  const key = statement.unsure ? null : questionFor(statement)?.key;
+  return key != null && careQuestions().some((q) => q.asked != null && q.key === key);
+};
+
+/** `plain`: said by them in so many words, so an earlier no does not keep it from being asked. */
+function raise(statement: CareStatement, date: string, plain = false): boolean {
   const question = questionFor(statement);
   if (!question) return false;
   const { topic, state } = statement;
   const holds = topic === "pregnancy" || (state === "on" && (topic === "eating_disorder" || topic === "age"));
-  return askCare({ ...question, ...(holds ? { hold: caloriesNow() } : {}) }, date < localDateISO() ? localDateISO() : date);
+  return askCare({ ...question, ...(holds ? { hold: caloriesNow() } : {}) }, date < localDateISO() ? localDateISO() : date, plain);
 }
 
 /** The calories in force, which a question leaves alone, and whether they are a cut already. */
@@ -314,7 +339,9 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   const question = questionJustAsked(coachSaid);
   if (!question) return [];
   const said = normalizeCareText(text).trim();
-  let answer = answerOf(said);
+  let answer = answerOf(said, question.yes.topic);
+  // "I'm not allergic to milk" opens like a no and says yes to "is it gone?": read as what it says.
+  if (answer === "no" && careStatements(said, "first_person").some((s) => !s.unsure && sameThing(question.yes, s))) return [];
   let yes = question.yes;
   // "No, 1,800" and "yes, 16" name the number themselves.
   const n = Number(/^(?:(?:no|yes|yeah|yep|nope)[ ,.!]*)?(?:it's |its |i'm |she said |he said |they said )?(\d{1,2},\d{3}|\d{1,4})(?: ?(?:g|grams|calories|kcal|cals))?(?: a day)?[.! ]*$/.exec(said)?.[1]?.replace(",", ""));
@@ -324,7 +351,10 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
     else if (yes.topic === "age" && n >= 10 && n < 18) yes = { ...yes, age: n };
     if (yes !== question.yes) answer = "yes";
   }
-  if (!answer) return [];
+  // A yes that may belong to something else settles nothing: they are asked once more.
+  if (answer === "yes" && yes === question.yes && /^\W*\w+\W*$/.test(said) && askedBesides(String(coachSaid), question)) answer = "aside";
+  if (answer === "aside") askCareAgain(question.key);
+  if (!answer || answer === "aside") return [];
   // "Yes, last week" gives the day too.
   if (yes.ended_days === 0 && answer === "yes") {
     yes = { ...yes, ended_days: daysAgo(said) ?? 0 };
@@ -379,8 +409,41 @@ function underWhatTheyNeed(kcal: number): boolean {
   return care?.rest_kcal == null || kcal < Number(care.rest_kcal);
 }
 
-function askFirst(statement: CareStatement): boolean {
-  if (statement.unsure) return true;
+/**
+ * Whether a statement would loosen a protection somebody medical is behind. A protein number holds
+ * someone under it and a calorie number holds them over it, unless they said which way it goes.
+ */
+function loosens(statement: CareStatement, facts: FoodCareFacts): boolean {
+  const { topic, state, protein, kcal } = statement;
+  if (state === "off") return ["clinician_protein", "clinician_kcal", "ckd", "dialysis", "allergy"].includes(topic);
+  if (topic === "clinician_kcal" && kcal) {
+    const held = facts.clinician_kcal;
+    if (!held) return false;
+    const upheld = held.bound === "limit" || careTeamPlan(held);
+    return upheld ? kcal.bound === "minimum" || kcal.kcal > held.kcal : kcal.bound === "limit" || kcal.kcal < held.kcal;
+  }
+  if (topic === "clinician_protein" && protein) {
+    const kg = Number((getProfile() as any)?.weight_lb) / LB_PER_KG;
+    const grams = (n: typeof protein): number => n.g_per_day ?? (n.g_per_kg ?? 0) * (kg > 0 ? kg : 80);
+    const kidneys = facts.ckd || facts.kidney_labs === "persistent";
+    if (kidneys && !facts.dialysis && grams(protein) > FOOD_CARE_EVIDENCE.kidney_ceiling_g_per_kg.value * (kg > 0 ? kg : 80)) return true;
+    const held = facts.clinician_protein;
+    if (!held) return false;
+    if (held.bound === "minimum" && !kidneys) return protein.bound === "limit" || grams(protein) < grams(held);
+    return (protein.bound === "minimum" && held.bound !== "minimum") || grams(protein) > grams(held);
+  }
+  return false;
+}
+
+/** A nutritionist's number where a doctor's or dietitian's already holds the kidneys: theirs stays. */
+const outranked = ({ protein }: CareStatement, facts: FoodCareFacts): boolean =>
+  protein?.nutritionist === true &&
+  facts.clinician_protein != null &&
+  !facts.clinician_protein.nutritionist &&
+  (facts.ckd || facts.dialysis || facts.kidney_labs === "persistent");
+
+function askFirst(statement: CareStatement, facts: FoodCareFacts): boolean {
+  if (statement.unsure || loosens(statement, facts)) return true;
   const { kcal, protein } = statement;
   if (kcal && statement.state === "on")
     return kcal.kcal < 800 || kcal.kcal > 4500 || (!careTeamPlan(kcal) && kcal.bound !== "minimum" && underWhatTheyNeed(kcal.kcal));
@@ -396,10 +459,12 @@ function learnOne(statement: CareStatement, date: string, own: boolean, confirme
   const { topic, state, soft } = statement;
   const ending = topic === "pregnancy" && state === "off" && statement.ended_days !== undefined;
   if (!own && (state === "off" ? !ending : OWN_WORDS_ONLY.has(topic))) return false;
-  if (!confirmed && statement.unsure && state === "off") {
+  if (!confirmed && state === "off" && (statement.unsure || loosens(statement, foodCareFacts(date)))) {
     // Over, or not theirs any more: only worth asking about what is on record.
     const held = topic === "allergy" ? heldAllergies(statement.foods ?? []) : [];
     const on = topic === "allergy" ? held.length > 0 : ON_RECORD[topic]?.(foodCareFacts(date));
+    // "I don't have kidney disease", while two lab readings hold the number: they are told why.
+    if (topic === "ckd" && !on && foodCareFacts(date).kidney_labs === "persistent") addNews({ labs: true });
     return on === true ? ask({ ...statement, ...(held.length ? { foods: held } : {}) }, date) : false;
   }
   if (topic === "allergy") {
@@ -441,8 +506,6 @@ function learnOne(statement: CareStatement, date: string, own: boolean, confirme
   if (topic === "cut") return state === "on" && (facts.cut_paused || facts.after_pregnancy) ? file(statement, date) : false;
   if (state === "off") {
     const held = facts.clinician_kcal?.kcal;
-    // "I don't have kidney disease", while two lab readings hold the number: they are told why.
-    if (topic === "ckd" && own && !facts.ckd && facts.kidney_labs === "persistent") addNews({ labs: true });
     if (!ON_RECORD[topic]?.(facts) || !file(statement, date)) return false;
     if (topic === "clinician_kcal" && held) letGoOf(held);
     return true;
@@ -452,7 +515,11 @@ function learnOne(statement: CareStatement, date: string, own: boolean, confirme
   if (!own && topic === "clinician_protein" && (facts.clinician_protein || facts.ckd || facts.dialysis || facts.kidney_labs))
     return false;
   if (!own && topic === "clinician_kcal") return false;
-  if (!confirmed && askFirst(statement)) return ask(statement, date);
+  if (topic === "clinician_protein" && outranked(statement, facts)) {
+    addNews({ kept: true });
+    return false;
+  }
+  if (!confirmed && askFirst(statement, facts)) return ask(statement, date);
   if (topic === "breastfeeding" && facts.breastfeeding && statement.child_days == null && !statement.part) return false;
   if (topic === "own_protein") {
     if (!statement.protein || (soft && statement.protein.g_per_day === cairnProteinInForce())) return false;
@@ -561,11 +628,12 @@ export function learnFoodCare(
         const described = opts.description === "written_for_them" || (opts.description && statement.soft);
         if (statement.topic === "own_protein" && statement.state === "on" && described) continue;
         // Said plainly, on or off, it settles a question about the same thing.
+        const again = own && saidAgain(statement);
         if (own && !statement.unsure) {
-          const no = statement.state === "off" || Number(statement.age) >= 18;
-          closeCareQuestions((q) => q.yes.topic === statement.topic, no, date);
+          const no = !again && (statement.state === "off" || Number(statement.age) >= 18);
+          closeCareQuestions((q) => sameThing(q.yes, statement), no, date);
         }
-        if (learnOne(statement, date, own)) learned.push({ topic: statement.topic, state: statement.state });
+        if (learnOne(statement, date, own, again)) learned.push({ topic: statement.topic, state: statement.state });
       }
       // What "that's not right" takes back: what was just put on record, an ending with it.
       const ended = foodCareFacts(date).after_pregnancy;
@@ -578,6 +646,10 @@ export function learnFoodCare(
   }
   return learned;
 }
+
+const sameThing = (asked: CareStatement, said: CareStatement): boolean =>
+  asked.topic === said.topic &&
+  (asked.topic !== "allergy" || (asked.foods ?? []).some((food) => (said.foods ?? []).some((f) => foodWord(f) === foodWord(food))));
 
 function settle(learned: readonly LearnedCare[], today: string): void {
   // The standing health directives speak of a deficit too, and today's read of all of this.
@@ -662,6 +734,7 @@ export const mayCarryCareFlag = (message: string): boolean =>
 export const messageCarriesFlag = (flag: CareFlag, message: string, foods: readonly string[] = []): boolean =>
   (flag !== "allergy" || foods.length > 0) &&
   !opposed(flag, message) &&
+  !(flag === "pregnant" && sentencesIn(message).some((s) => mayBePregnant(normalizeCareText(s)))) &&
   sentencesIn(message).some(
     (s) => NAMED[flag]?.test(toldPart(s)) && tells(s) && (FIRST_PERSON.test(s) || flag === "allergy") && !DOUBTFUL.test(toldPart(s))
   );
@@ -674,8 +747,15 @@ export const messageMayMean = (flag: CareFlag, message: string, foods: readonly 
     : sentencesIn(message).some(tells) ||
       sentencesIn(message).some((s) => RELATED[flag].test(s) && !KIN_ONLY.test(s) && !onlyAsks(s, RELATED[flag])));
 
-/** Their plain words already said the opposite. */
+/** An eating disorder of somebody else's, or a meal missed on a busy day. */
+function ofAnotherOrNothing(message: string): boolean {
+  const said = sentencesIn(message).map(normalizeCareText);
+  return said.some((s, i) => eatingOfAnother(s, said[i - 1]) || skippedAMeal(s));
+}
+
+/** Their plain words already said the opposite, or said it of somebody else. */
 function opposed(flag: CareFlag, message: string): boolean {
+  if (flag === "eating_disorder" && ofAnotherOrNothing(message)) return true;
   const read = careStatements(message, "first_person").filter((s) => s.topic === FLAG_TOPIC[flag]);
   return read.length > 0 && read[read.length - 1].state === "off";
 }

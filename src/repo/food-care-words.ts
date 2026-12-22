@@ -21,7 +21,7 @@
 // PURE: no clock, no database. food-care.ts decides what a statement does.
 
 import { LB_PER_KG } from "./display-words.js";
-import { phrasesIn } from "./food-care-phrases.js";
+import { mayBePregnant, phrasesIn } from "./food-care-phrases.js";
 import { mayRuleOut, type StemPattern, stemPattern } from "./stem-pattern.js";
 
 export type CareTopic =
@@ -505,8 +505,8 @@ const FOOD = String.raw`(?:(?:all|any|most|raw|some|both) )?(?:${FOODS})`;
 const FOOD_JOIN = String.raw`(?: ?, ?(?:and |or )?| and | or | & | ?/ ?)`;
 const FOOD_LIST = String.raw`(${FOOD}(?:${FOOD_JOIN}${FOOD})*)`;
 const NOT_ALLERGIC = [
-  full(String.raw`${IM} (?:not|no longer) allergic to ${FOOD_LIST}(?: any ?more)?`),
-  full(String.raw`i (?:don't|do not|no longer) have (?:an? )?${FOOD_LIST} allerg(?:y|ies)(?: any ?more)?`),
+  full(String.raw`${IM} (?:not|no longer) allergic to ${FOOD_LIST}(?: (?:any ?more|after all|now|at all))*`),
+  full(String.raw`i (?:don't|do not|no longer) have (?:an? )?${FOOD_LIST} allerg(?:y|ies)(?: (?:any ?more|after all|at all))*`),
   full(String.raw`${IVE} (?:outgrown|outgrew) (?:my|the) ${FOOD_LIST} allerg(?:y|ies)`),
 ];
 
@@ -760,6 +760,10 @@ export function careStatements(
       else if (!statement) amendProtein(out, clause);
     }
   });
+  // "I'm pregnant, I think" is not known yet, whichever way it was read.
+  const doubts = sentences.some(mayBePregnant);
+  if (doubts) for (const s of out) if (s.topic === "pregnancy" && s.state === "on" && s.weeks == null) s.unsure = true;
+  for (const s of out) if (s.topic === "dialysis" && s.state === "on" && sentences.some((one) => DIALYSIS_AHEAD.test(one))) s.unsure = true;
   if (register === "record") return out;
   // What the strict reading missed, on topics it said nothing about (food-care-phrases.ts).
   const heard = new Set(out.map((s) => s.topic));
@@ -783,6 +787,8 @@ export function careStatements(
   return out;
 }
 
+/** "I start dialysis in January": not yet. */
+const DIALYSIS_AHEAD = /\b(?:(?:i|i'll) start|starting|i'll be on|will be on|going on|about to start|might need|may need) (?:\w+ )?dialysis (?:\w+ )?(?:in|next|soon|tomorrow|on|after|this)\b/;
 const HAS_CLINICIAN_G = new RegExp(HAS_CLINICIAN.source, "g");
 // Anyone but a nutritionist, who is not a clinician for a kidney limit.
 const STRONGER =
@@ -880,22 +886,29 @@ function dated(statement: CareStatement, sentence: string): CareStatement {
 
 /** An opinion about a number, or a doctor who is not theirs. */
 const NOT_AN_ORDER =
-  /\b(?:too (?:low|high|little|much|few|many|strict|aggressive)|(?:not|n't|isn't|wasn't|hardly) (?:nearly )?enough|laugh\w*|shock\w*|horrif\w*|alarmed|appalled|worried|concerned|surprised|upset|joked|disagree\w*|nonsense|ridiculous|(?:on|from|in) (?:the )?(?:tv|television|radio|you ?tube|tik ?tok|instagram|facebook|reddit|internet|podcast|news)|online|youtuber?|(?:a|some|another|this|that|his|her|their) (?:random |famous |online )?(?:doctor|doc|physician|dietitian|dietician|nutritionist|specialist|nurse)|(?:her|his|their) own|herself|himself|when i (?:said|told)|i was (?:eating|at|on)|i'm (?:eating|only eating))\b|n't enough\b/;
+  /\b(?:too (?:low|high|little|much|few|many|strict|aggressive)|enough|nowhere (?:near|close)|asked (?:me )?(?:if|whether|what|how|why|when|about|do|did|am|are)|laugh\w*|shock\w*|horrif\w*|alarmed|appalled|worried|concerned|surprised|upset|joked|disagree\w*|nonsense|ridiculous|(?:on|from|in) (?:the )?(?:tv|television|radio|you ?tube|tik ?tok|instagram|facebook|reddit|internet|podcast|news)|online|youtuber?|(?:a|some|another|this|that|his|her|their) (?:random |famous |online )?(?:doctor|doc|physician|dietitian|dietician|nutritionist|specialist|nurse)|(?:her|his|their) own|herself|himself|when i (?:said|told)|i was (?:eating|at|on)|i'm (?:eating|only eating))\b|n't enough\b/;
 const NO_LONGER =
   /\b(?:no longer|(?:not|n't)\b.{0,40}\bany ?more|lift(?:ed|s)|removed|took me off|taken me off|dropped (?:the|that|my)|scrapped|ended (?:the|that|my)|stopped)\b/;
 const ONCE =
   /\b(?:used to|years ago|months ago|back (?:then|when|in)|at (?:first|one point)|initially|originally|in the past|until (?:last|recently|he|she|they|i (?:got|had|was)|\w+day)|before (?:my|the|i)|last (?:year|spring|summer|fall|autumn|winter)|(?:that's|it's|that is|now) (?:over|done|behind me)|when i was|not any ?more|but not now)\b/;
 const PAST_ORDER = /\b(?:wanted|had me|was|were|had put|asked|thinks?|thought|might|maybe|possibly|probably|considering|talked about|mentioned|if)\b/;
 const ORDER =
-  /\b(?:wants?|needs?|has|put|puts|set|sets|keeps?|keeping|told|tells|said|says|prescribed|prescribes|recommends?|recommended|advised|advises|suggests?|suggested|gave|gives|limits?|limited|capped|caps|restricts?|restricted|ordered|orders|raised|lowered|changed|moved|increased|reduced|dropped|bumped|approved|okayed|i'm|i am|(?:target|limit|number|goal|intake|cap|calories|protein) (?:is|at|of))[: ]+(?:(?:me|us|my|to|at|on|a|an|be|eat|eating|get|getting|aim|aiming|for|stay|staying|stick|keep|it|under|over|below|above|around|about|between|no (?:more|less|lower|higher|fewer)|not|more|less|fewer|go|than|max|maximum|minimum|min|least|most|up|the|that|i|should|need|must|can|daily|day|per|each|calories?|calorie|kcal|protein|intake|goal|target|limit|cap|number|of|is|now|currently|strictly|exactly|hit|take|have|consume|down|and|from|\d[\d,.]*|g|grams|only|just|roughly|approximately|diet|new|exceed)[,: ]+)*~?\d/;
+  /\b(?:wants?|needs?|has|put|puts|set|sets|keeps?|keeping|told|tells|said|says|prescribed|prescribes|recommends?|recommended|advised|advises|suggests?|suggested|gave|gives|limits?|limited|capped|caps|restricts?|restricted|ordered|orders|raised|lowered|changed|moved|increased|reduced|dropped|bumped|cut|brought|took|approved|okayed|i'm|i am|(?:target|limit|number|goal|intake|cap|calories|protein) (?:is|at|of))[: ]+(?:(?:me|us|my|to|at|on|a|an|be|eat|eating|get|getting|aim|aiming|for|stay|staying|stick|keep|it|under|over|below|above|around|about|between|no (?:more|less|lower|higher|fewer)|not|don't|do|never|shouldn't|more|less|fewer|go|than|max|maximum|minimum|min|least|most|up|the|that|i|should|need|must|can|daily|day|per|each|calories?|calorie|kcal|protein|intake|goal|target|limit|cap|number|of|is|now|currently|strictly|exactly|hit|take|have|consume|down|and|from|\d[\d,.]*|g|grams|only|just|roughly|approximately|diet|new|exceed)[,: ]+)*~?\d/;
 /** "1,800 calories a day, doctor's orders", "90 g per my dietitian". */
 const ORDER_AFTER = /\d.{0,40}\b(?:orders?|per|from|by|prescribed|as told)\b.{0,20}\b(?:doctor|doc|dr|physician|gp|nephrologist|dietitian|specialist|midwife|ob|team|cardiologist|endocrinologist|nurse)\b|\bdoctor'?s'? orders?\b/;
 const TALKED_ABOUT =
   /\d(?: ?(?:k?cals?|calories?|calorie|g|grams|of|protein|a|per|each|day|daily|kg|kilo|diet|or so|total))*,? (?:would|will|could|can|can't|should|shouldn't|won't|wouldn't|isn't|doesn't|seems?|sounds?|looks?|makes?|is|are|may)\b|\b(?:whether|unless|except)\b/;
 
+const UNIT_OF = String.raw`(?:k?cals?|kilocalories|calories?|calorie|kcals?|g|gr|grams?)`;
+/** "Cut 500 calories", "300 calories more", "a 500 calorie deficit": how much to change by, no daily number. */
+const AMOUNT = new RegExp(
+  String.raw`\b(?:cut|drop|trim|reduce|lower|lose|shave|remove|skip|add|raise|increase|decrease|burn|extra|another|additional|(?<!no |not )(?:more|less|fewer)(?! than))\b(?: (?!to\b|at\b|under\b|below\b|than\b)[a-z']+){0,5} ~?\d[\d,.]* ?${UNIT_OF}\b|\d[\d,.]* ?${UNIT_OF}(?: of \w+| protein| a day| per day| daily)* (?<!or )(?:more|less|fewer|extra|deficit|surplus|(?:under|below|above|over|off|from) (?:my|what|maintenance|tdee))\b`
+);
+
 function clinicianNumber(statement: CareStatement, sentence: string): CareStatement | null {
   if (statement.topic !== "clinician_protein" && statement.topic !== "clinician_kcal") return statement;
   if (statement.state === "off") return statement;
+  if (AMOUNT.test(sentence)) return null;
   // An opinion about this number is no order; one further on in the sentence may be about another.
   if (NOT_AN_ORDER.test(sentence)) {
     const n = String(statement.kcal?.kcal ?? statement.protein?.g_per_kg ?? statement.protein?.g_per_day ?? "");
@@ -925,7 +938,8 @@ function looseRead(read: CareStatement, sentence: string): CareStatement | null 
   if (OVER.test(sentence) && !(read.topic === "ckd" && /\btransplant\b/.test(sentence)))
     return { topic: read.topic, state: "off", unsure: true, ...(read.foods ? { foods: read.foods } : {}) };
   // "CKD stage 3, what does that mean for protein?" may only be a subject.
-  return (read.topic === "ckd" || read.topic === "dialysis") && !FIRST_PERSON.test(sentence)
+  return ((read.topic === "ckd" || read.topic === "dialysis") && !FIRST_PERSON.test(sentence)) ||
+    (read.topic === "dialysis" && DIALYSIS_AHEAD.test(sentence))
     ? { ...read, unsure: true }
     : read;
 }

@@ -81,6 +81,23 @@ test("a model's sentence that names a condition is turned back, with a hint for 
   assert.equal(read("With the pregnancy, keep it gentle today."), "names_condition:why");
   assert.equal(read("Keep it gentle.", "Kidney-friendly rest"), "names_condition:headline");
   assert.equal(read("Keep it gentle today and walk if it feels good."), null);
+  for (const why of [
+    "With a baby on the way, keep it gentle.",
+    "You're expecting, so today stays short.",
+    "Nursing takes a lot out of you, so go easy.",
+    "It's early days after your loss, so go gently.",
+    "It's three weeks since the birth, so ease in.",
+    "Given your ED history, food stays simple.",
+    "You're 16, so keep the load light.",
+  ])
+    assert.equal(read(why), "names_condition:why", why);
+  for (const why of [
+    "You've been nursing a sore calf, so ease in.",
+    "Your weight loss is on track, and today is easy.",
+    "It may feel lighter than you were expecting.",
+    "You're 16 days out from the race, so go easy.",
+  ])
+    assert.equal(read(why), null, why);
   assert.match(dayReadRepairHint("names_condition:why"), /without naming why/);
 });
 
