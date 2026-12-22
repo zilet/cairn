@@ -29,6 +29,8 @@ const PAGE = `(() => {
     lifts: () => cards().filter((el) => el.querySelector(".logrow .in-r")).map((el) => el.dataset.card),
     shown: () => cards().map((el) => [el.dataset.card, el.querySelector("[data-prog]")?.textContent.trim() ?? "", el.querySelectorAll("[data-logged] .chip").length]),
     chips: (name) => card(name)?.querySelectorAll("[data-logged] .chip").length ?? -1,
+    // A tap draws its set before the write is even queued; only the server's id says it landed.
+    saved: (name) => [...(card(name)?.querySelectorAll("[data-logged] .chip [data-del]") ?? [])].filter((el) => el.dataset.del).length,
     log: (name, weight, reps, times = 1) => {
       const el = card(name);
       const w = el.querySelector(".logrow .in-w");
@@ -191,7 +193,7 @@ export function sessionWorkflows(h) {
     await evaluate(cdp, `window.__sess.add(${q(EXTRA)}, 2)`);
     await wait(cdp, "two taps on Add make one card", `window.__sess.cards().filter((el) => el.dataset.card === ${q(EXTRA)}).length === 1`);
     await evaluate(cdp, `window.__sess.log(${q(EXTRA)}, 43, 5, 2)`);
-    await wait(cdp, "two taps on Log make one set each", `window.__sess.queue().length === 0 && window.__sess.chips(${q(one)}) === 1 && window.__sess.chips(${q(EXTRA)}) === 1`);
+    await wait(cdp, "two taps on Log make one set each", `window.__sess.queue().length === 0 && window.__sess.chips(${q(one)}) === 1 && window.__sess.chips(${q(EXTRA)}) === 1 && window.__sess.saved(${q(one)}) === 1 && window.__sess.saved(${q(EXTRA)}) === 1`);
     let { session, daily } = await read(base);
     ok(same(setsOf(session), [`${one} 41x7`, `${EXTRA} 43x5`].sort()), "one set each on the server", q(setsOf(session)));
     ok(same(dose(daily.items).slice(0, preview.items.length), dose(preview.items)), "the composed doses stand", q(dose(daily.items)));
