@@ -80,6 +80,8 @@ export const MARATHON_FROM_KM = 23.5;
 /** The marathon build's own long-run peak, and the most a new-high step may take it to. */
 export const MARATHON_LONG_PEAK_KM = 30;
 export const MARATHON_LONG_CEILING_KM = 32;
+/** Losing weight on purpose: the longest run stops here, short of the kilometres that most need the fuel. */
+export const MARATHON_LONG_IN_CUT_KM = 26;
 /** The long-run peak's share of a race between the half and the marathon. */
 export const MARATHON_LONG_OF_DISTANCE = 0.71;
 /** No build's own long-run peak asks for more time on the feet than this. */
@@ -116,6 +118,8 @@ export interface RaceSizing {
   weekly_cap_km?: number | null;
   /** The race is there to be finished, no time on it. */
   finish_only?: boolean;
+  /** Losing weight on purpose, in a build past the half: a smaller week and a shorter longest run. */
+  weight_cut?: boolean;
   /** The race has a time on it. */
   time_target?: boolean;
   /** A reset every 3rd week instead of every 4th. */
@@ -371,7 +375,7 @@ export function longPeakTargetKm(
     Math.max(
       race,
       distanceKm > MARATHON_FROM_KM
-        ? Math.min(MARATHON_LONG_CEILING_KM, longTimeCapKm(levers?.sizing))
+        ? Math.min(levers?.sizing?.weight_cut ? MARATHON_LONG_IN_CUT_KM : MARATHON_LONG_CEILING_KM, longTimeCapKm(levers?.sizing))
         : LONG_PEAK_CEILING_KM
     )
   );
@@ -697,7 +701,7 @@ export function peakWeeklyKm(distanceKm: number, sizing?: RaceSizing | null): nu
     const { min, standard, max } = MARATHON_PEAK_CLAMP_KM;
     const least = long < peakLongKm(distanceKm) ? min : standard;
     const week = clamp(long / marathonLongShare(sizing?.run_days), least, max);
-    return round1(Math.max(min, week * (sizing?.finish_only ? FINISH_ONLY_MARATHON_WEEK_BAND : 1)));
+    return round1(Math.max(min, week * (sizing?.finish_only || sizing?.weight_cut ? FINISH_ONLY_MARATHON_WEEK_BAND : 1)));
   }
   const week = distanceKm >= 15 ? clamp(2.0 * distanceKm, 25, 45) : clamp(2.2 * distanceKm, 20, 40);
   return round1(week * (sizing?.finish_only ? FINISH_ONLY_WEEK_BAND : 1));
@@ -727,7 +731,7 @@ export function peakLongKm(distanceKm: number, sizing?: RaceSizing | null): numb
     km = Math.min(
       LONG_PEAK_OF_DISTANCE * distanceKm,
       Math.max(LONG_PEAK_CEILING_KM, MARATHON_LONG_OF_DISTANCE * distanceKm),
-      MARATHON_LONG_PEAK_KM
+      sizing?.weight_cut ? MARATHON_LONG_IN_CUT_KM : MARATHON_LONG_PEAK_KM
     );
   } else {
     const share = sizing?.time_target && distanceKm >= 15 ? HALF_TIME_TARGET_LONG_OF_DISTANCE : LONG_PEAK_OF_DISTANCE;

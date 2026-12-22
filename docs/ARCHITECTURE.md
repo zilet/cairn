@@ -6796,8 +6796,9 @@ in its first two weeks. `buildInputsForRace` is that plus `rampInputsForRace`: t
 ladder take it, and held rungs carry `opens_on`. **Two runs a week** give the long run up to 0.67 of
 the week (`longRunShareCap`), and the other run grows past the recovery band when a recurring
 cross-training day stands beside it (`loneEasyRunCapKm`), in the engine and the ladder alike.
-**An affirmed weight cut** sizes a build as
-one to finish (`weight_cut` in `sized_on`), and past 20 km a **reset week** eases the long run too
+**An affirmed weight cut** eases a build
+past the half only (`weight_cut`: 0.9 of the week, the longest run stops at 26 km); a half or shorter is
+sized as if not in one. Past 20 km a **reset week** eases the long run too
 (`resetLongKm`). **What a week says it holds is what it
 owes** (`owedRuns`, `src/repo/owed-runs.ts`): every sentence, `race_build.this_week.km` and run
 compliance count the runs not called optional, plus an optional one once it is run, and name the rest

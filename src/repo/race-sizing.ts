@@ -180,27 +180,28 @@ export function raceSizingFor(
       ]
         .filter((v): v is number => v != null)
         .map((v) => Math.round(v * 10) / 10);
-      // Losing weight on purpose is not when a build reaches for its full size.
-      const cutting = safe(() => cutReaffirmation(monday).reaffirmed) === true;
-      const timed = !cutting && namesATime(target);
+      // Losing weight on purpose is not when a build past the half reaches for its full size.
+      const weightCut = km > MARATHON_FROM_KM && safe(() => cutReaffirmation(monday).reaffirmed) === true;
+      const timed = namesATime(target);
       const age = safe(() => positive(getProfile()?.age));
       const sizing: RaceSizing = {
         run_days: safe(() => ordinaryRunDays(monday)),
         easy_pace_min_per_km: pace,
         weekly_cap_km: capKm.length ? Math.min(...capKm) : null,
-        finish_only: cutting || (!timed && namesOnlyFinishing(target)),
+        finish_only: !timed && namesOnlyFinishing(target),
+        weight_cut: weightCut,
         time_target: timed,
         down_week_every: age != null && age >= MASTERS_AGE ? 3 : null,
         taper_weeks: km > MARATHON_FROM_KM ? 2 : null,
       };
-      return { ...sizing, sized_on: sizedOn(km, sizing, age, cutting) };
+      return { ...sizing, sized_on: sizedOn(km, sizing, age) };
     },
     copyDeep
   );
 }
 
 /** The facts that moved a figure of this build, in the order a sentence would take them. */
-function sizedOn(km: number, sizing: RaceSizing, age: number | null, cutting: boolean): RaceSizedOn[] {
+function sizedOn(km: number, sizing: RaceSizing, age: number | null): RaceSizedOn[] {
   const out: RaceSizedOn[] = [];
   const without = (key: keyof RaceSizing): RaceSizing => ({ ...sizing, [key]: null });
   if (fitDemandKm(km, sizing) !== fitDemandKm(km, without("run_days")))
@@ -209,7 +210,8 @@ function sizedOn(km: number, sizing: RaceSizing, age: number | null, cutting: bo
   if (long < peakLongKm(km, without("easy_pace_min_per_km"))) out.push({ on: "long_run_time", value: long });
   const cap = sizing.weekly_cap_km ?? null;
   if (cap != null && cap < (peakWeeklyKm(km, sizing) ?? 0)) out.push({ on: "stated_time", value: cap });
-  if (sizing.finish_only) out.push({ on: cutting ? "weight_cut" : "finish_only", value: null });
+  if (sizing.finish_only) out.push({ on: "finish_only", value: null });
+  if (sizing.weight_cut) out.push({ on: "weight_cut", value: null });
   if (long > peakLongKm(km, without("time_target"))) out.push({ on: "time_target", value: null });
   if (sizing.down_week_every === 3) out.push({ on: "age", value: age });
   return out;

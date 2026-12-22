@@ -237,16 +237,22 @@ test("the sizing reads the same from every morning of a week", () => {
   assert.equal(JSON.stringify(raceSizingFor({ distance_km: HALF }, shift(MONDAY, 4))), monday);
 });
 
-test("an affirmed weight cut sizes the build to finish; out of the cut nothing changes", () => {
+test("an affirmed weight cut eases a marathon build only; a half, and anyone out of a cut, is unchanged", () => {
   seedPerson({ ...PEOPLE.marathonFive });
   const goal = { distance_km: 42.2, target: "sub-4:00" };
   const plain = raceSizingFor(goal, WALK_MONDAY);
   assert.equal(plain.finish_only, false);
+  const half = { distance_km: 21.1, target: "sub-2:00" };
+  const plainHalf = raceSizingFor(half, WALK_MONDAY);
   repo.setProfile({ weight_lb: 190, goal_weight_lb: 170, goal_mode: "lose" });
   const cut = raceSizingFor(goal, WALK_MONDAY);
-  assert.deepEqual([cut.finish_only, cut.time_target], [true, false]);
+  assert.deepEqual([cut.weight_cut, cut.finish_only, cut.time_target], [true, false, plain.time_target]);
+  const cutHalf = raceSizingFor(half, WALK_MONDAY);
+  assert.equal(cutHalf.weight_cut, false);
+  assert.deepEqual(cutHalf, plainHalf);
   assert.ok(cut.sized_on.some((f) => f.on === "weight_cut") && !cut.sized_on.some((f) => f.on === "finish_only"));
   assert.ok(peakWeeklyKm(42.2, cut) < peakWeeklyKm(42.2, plain));
+  assert.equal(peakLongKm(42.2, cut), 26);
   repo.setProfile({ weight_lb: 170, goal_weight_lb: 170, goal_mode: "maintain" });
   assert.deepEqual(raceSizingFor(goal, WALK_MONDAY), plain);
 });
