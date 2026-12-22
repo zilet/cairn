@@ -51,7 +51,7 @@ import { bumpTrainingDataVersion } from "../../repo/training-cache.js";
 import { tripRows, tripWindowEnd } from "../../repo/trip-window.js";
 import { UndoRefusal } from "../brain/undo-refusal.js";
 import { plannedActivityEffects, plannedWeekWords } from "./planned-effects.js";
-import { lastDayAway, stayTime, stayTimesSaid, stayTimeWords } from "./stay-times.js";
+import { lastDayAway, stayTimesSaid, stayTimeWords } from "./stay-times.js";
 
 export interface PlannedActivityContext {
   words?: unknown;
@@ -405,9 +405,10 @@ function record(title: string, explanation: string, ctx: PlannedActivityContext,
 const todayOf = (ctx: PlannedActivityContext): string => isoDate(ctx.today) ?? localDateISO();
 
 /** The fields besides the dates, laid over what is already stored. Only what was said moves. */
-function fieldsOf(input: PlannedActivityInput, words: string | null, base: Said | null, shape: PlannedShape, days: number): Omit<Said, "planned_on" | "shape" | "sport" | "start_date" | "end_date" | "stay_start" | "stay_end" | "cancelled_on"> {
+function fieldsOf(input: PlannedActivityInput, words: string | null, base: Said | null, shape: PlannedShape, dates: Dates): Omit<Said, "planned_on" | "shape" | "sport" | "start_date" | "end_date" | "stay_start" | "stay_end" | "cancelled_on"> {
   const has = (key: keyof PlannedActivityInput) => input[key] !== undefined;
   const keep = <T>(key: keyof PlannedActivityInput, value: T, stored: T | null | undefined): T | null => (has(key) ? value : (stored ?? null));
+  const days = spanDays(dates.start, dates.end);
   const most = shape === "loose" ? 31 : days;
   let max = keep("count_max", count(input.count_max, most), base?.count_max);
   let min = keep("count_min", count(input.count_min, most), base?.count_min);
@@ -416,7 +417,7 @@ function fieldsOf(input: PlannedActivityInput, words: string | null, base: Said 
   if (min != null && max != null && min > max) [min, max] = [max, min];
   if (shape === "day" || (shape === "span" && min === days)) [min, max] = [null, null];
   // Read only beside a stay: "leaving work in the morning" says nothing about one.
-  const times = input.stay || (!base && input.away) ? stayTimesSaid(words) : { arrives: null, leaves: null };
+  const times = input.stay || (!base && input.away) ? stayTimesSaid(words, dates.stay ?? null, input.stay) : { arrives: null, leaves: null };
   const maybe = has("maybe") ? (input.maybe === true ? 1 : 0) : (base?.maybe ?? 0);
   return {
     title: keep("title", text(input.title, 80), base?.title),
@@ -429,8 +430,8 @@ function fieldsOf(input: PlannedActivityInput, words: string | null, base: Said 
     maybe,
     maybe_reason: maybe ? keep("maybe_reason", text(input.maybe_reason, 60), base?.maybe_reason) : null,
     // Their own words before a reading of them; a time nobody said is never filled in.
-    stay_arrives: times.arrives ?? stayTime(input.stay?.arrives) ?? base?.stay_arrives ?? null,
-    stay_leaves: times.leaves ?? stayTime(input.stay?.leaves) ?? base?.stay_leaves ?? null,
+    stay_arrives: times.arrives ?? base?.stay_arrives ?? null,
+    stay_leaves: times.leaves ?? base?.stay_leaves ?? null,
     stay_place: input.stay?.place !== undefined ? text(input.stay?.place, 80) : (base?.stay_place ?? null),
     stay_equipment: input.stay?.equipment !== undefined ? text(input.stay?.equipment, 240) : (base?.stay_equipment ?? null),
   };
@@ -486,7 +487,7 @@ export function planActivity(input: PlannedActivityInput, ctx: PlannedActivityCo
         cancelled_on: null,
         words,
         source: ctx.source ?? "chat",
-        ...fieldsOf(input, words, null, shape, spanDays(dates.start, dates.end)),
+        ...fieldsOf(input, words, null, shape, dates),
       },
       today
     );
@@ -523,7 +524,7 @@ function write(id: number, input: PlannedActivityInput, dates: Dates, shape: Pla
   const sport = text(input.sport, 60) ?? previous.sport;
   const next = {
     ...previous,
-    ...fieldsOf(input, words, previous, shape, spanDays(dates.start, dates.end)),
+    ...fieldsOf(input, words, previous, shape, dates),
     // Knowing it is on is not new information about when it is.
     planned_on: moved || !sameSportWord(sport, previous.sport) ? today : previous.planned_on,
     shape,

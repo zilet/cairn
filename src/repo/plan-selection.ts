@@ -7,7 +7,7 @@
 // day-read.ts) consume selectAdaptivePlanDay + the helpers re-exported here.
 import { restsOn } from "../readTracking.js";
 import { db } from "../db.js";
-import { mondayOf } from "../lib/dates.js";
+import { addDaysISO, mondayOf } from "../lib/dates.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { datedPlanDayFocus } from "./plan-day-focus.js";
 import {
@@ -23,7 +23,7 @@ import { loadAtOrAbove } from "./outcome-comparability.js";
 import type { CrossTrainingRegion } from "./cross-training-day.js";
 import { type HardDayPlace, hardDaysOfWeek, plannedDayTaken, plannedWeekdays, recurringHardPlaces } from "./hard-days.js";
 import { type LiftPlacement, type PlacedSession, stillOnPlan, type WeekPlacement, weekPlacement } from "./lift-placement.js";
-import { type EnduranceScheduleKind, getEnduranceSchedule, getLiftPlacement } from "./profile.js";
+import { type EnduranceScheduleKind, getEnduranceGoal, getEnduranceSchedule, getLiftPlacement, isoDow } from "./profile.js";
 import { programBalance } from "./progression.js";
 import { liftDows, usualLiftDows } from "./strength-schedule.js";
 import { dowAfter, dowBefore, nearKeyRun } from "./key-run-proximity.js";
@@ -753,6 +753,22 @@ export function weekPlacementCost<T extends WeekdayMappablePlanDay>(
   };
 }
 
+const RACE_CLEAR_DAYS = 3;
+
+/** The weekdays of `monday`'s week whose race is at most three days on. */
+function raceWithin(monday: string): Map<number, number> {
+  const near = new Map<number, number>();
+  const goal = getEnduranceGoal(monday);
+  const race = goal?.is_race ? String(goal.date ?? "").slice(0, 10) : "";
+  if (!race) return near;
+  for (let i = 0; i < 7; i++) {
+    const date = addDaysISO(monday, i)!;
+    const days = daysBetweenISO(race, date);
+    if (days != null && days >= 0 && days <= RACE_CLEAR_DAYS) near.set(isoDow(date), days);
+  }
+  return near;
+}
+
 export function crossTrainingAwarePlacement<T extends WeekdayMappablePlanDay>(
   map: ReadonlyMap<number, T>,
   opts: WeekPlacingRules<T> & {
@@ -760,6 +776,8 @@ export function crossTrainingAwarePlacement<T extends WeekdayMappablePlanDay>(
     // The rest of a week re-laid around a session done out of order: two leg days it pushed
     // together come apart the same way.
     apart?: boolean;
+    /** Weekdays with a race at most three days on, and how many: heavy legs never move nearer one. */
+    raceIn?: ReadonlyMap<number, number>;
   }
 ): { map: Map<number, T>; swaps: KeyRunSwap[] } {
   const same = { map: new Map(map), swaps: [] as KeyRunSwap[] };
@@ -779,7 +797,9 @@ export function crossTrainingAwarePlacement<T extends WeekdayMappablePlanDay>(
       distance += Math.abs(weekdayOrder(dow) - weekdayOrder(open[order[i]]));
     });
     const { nearRun, beside, eve, eased, onOrAfter } = weekCost(at, open);
-    return { nearRun, beside, eve, eased, rank: [eve + (opts.apart ? beside : 0), onOrAfter, moved, distance] };
+    let nearRace = 0;
+    for (const dow of open) if (opts.isLower(at.get(dow)!)) nearRace += RACE_CLEAR_DAYS + 1 - (opts.raceIn?.get(dow) ?? RACE_CLEAR_DAYS + 1);
+    return { nearRun, beside, eve, eased, nearRace, rank: [eve + (opts.apart ? beside : 0), onOrAfter, moved, distance] };
   };
   const identity = open.map((_, i) => i);
   const base = cost(identity);
@@ -791,7 +811,7 @@ export function crossTrainingAwarePlacement<T extends WeekdayMappablePlanDay>(
       return;
     }
     const got = cost(picked);
-    if (got.nearRun > base.nearRun || got.beside > base.beside || got.eve > base.eve || got.eased > base.eased) return;
+    if (got.nearRun > base.nearRun || got.beside > base.beside || got.eve > base.eve || got.eased > base.eased || got.nearRace > base.nearRace) return;
     const at = got.rank.findIndex((value, i) => value !== best.rank[i]);
     if (at >= 0 && got.rank[at] < best.rank[at]) best = { order: picked, rank: got.rank };
   };
@@ -960,6 +980,7 @@ function thisWeekPlanDayMapRead(
   // week it happens in.
   const usualHardDays = recurringHardPlaces(weekDateOf(monday - 7, 0));
   const planned = plannedWeekdays(mondayIso);
+  const raceIn = raceWithin(mondayIso);
   const hardDays = hardDaysOfWeek(mondayIso, weekDateOf(monday - 7, 0));
   const plannedSince = hardDays.flatMap((day) => (day.planned_id != null && day.since ? [day.since] : [])).sort().pop();
   // Sessions they put on a weekday themselves: the ring deals only what is left.
@@ -1011,7 +1032,7 @@ function thisWeekPlanDayMapRead(
     const livedAnchors = anchor && anchor.date >= mondayIso ? inWeek.filter((a) => a.date <= anchor.date) : [];
     const lived = anchor && anchor.date >= mondayIso ? lift.filter((dow) => weekDateOf(monday, dow) <= anchor.date) : [];
     const loggedLower = lowerDowsOf(livedAnchors);
-    const placing = { keyRunDows, open, isLower: isHeavyLowerPlanDay, lived, loggedLower };
+    const placing = { keyRunDows, open, isLower: isHeavyLowerPlanDay, lived, loggedLower, raceIn };
     const placed = keyRunAwarePlacement(laid ?? new Map([...weekdayPlanDayMap(openPool, openLift, start), ...pinned]), placing);
     const cleared = crossTrainingAwarePlacement(placed.map, {
       ...placing,

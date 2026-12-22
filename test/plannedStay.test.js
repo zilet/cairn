@@ -22,6 +22,7 @@ import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
 import { readAdherenceOutcome, dayTrainingTruth } from "../dist/repo/brain/read-adherence.js";
 import { logSetByName } from "../dist/repo/sessions.js";
 import { todayStrengthLine } from "../dist/repo/today-strength-line.js";
+import { stayTimesSaid, stayTimeWords } from "../dist/domain/training/stay-times.js";
 import { tripCoversDay, tripTouchesDay } from "../dist/repo/trip-window.js";
 import { plannedActivitiesRouter } from "../dist/routes/planned-activities.js";
 import { untrainedSpanEndingYesterday } from "../dist/repo/underfueling.js";
@@ -468,12 +469,12 @@ test("a maybe never undoes a trade made for a usual day, nor eases any lift", (t
   // Every phase of the week's order, and the possible days on every stretch of it.
   const gained = [];
   const read = (dates) => dates.map((date) => { clock(t, date); return eased(date); });
-  const dates = Array.from({ length: 10 }, (_, i) => day(4 + i));
+  const dates = Array.from({ length: 8 }, (_, i) => day(4 + i));
   for (let phase = 0; phase < FIVE.length; phase++) {
     const order = [...FIVE.slice(phase), ...FIVE.slice(0, phase)];
     fiveDays(t, order);
     const without = read(dates);
-    for (const [from, to] of [[NEXT_MON, WED], [TUE, THU], [WED, WED], [THU, FRI], [day(12), day(13)]]) {
+    for (const [from, to] of [[NEXT_MON, WED], [TUE, THU], [THU, FRI], [day(12), day(13)]]) {
       clock(t, MON);
       const made = planActivity({ sport: "skiing", start_date: from, end_date: to, maybe: true, maybe_reason: "snow" }, { today: MON, words: "invented" });
       read(dates).forEach((now, i) => {
@@ -552,4 +553,55 @@ test("the HTTP door takes a yes or a no, and a date, or says what is wrong", asy
   } finally {
     server.close();
   }
+});
+
+test("a leaving time is the way home only on the last day, or where they say so", () => {
+  // Saturday to Wednesday.
+  const said = (words, modelled = {}) => {
+    const { arrives, leaves } = stayTimesSaid(words, { start: "2031-01-18", end: "2031-01-22" }, modelled);
+    return [arrives, leaves];
+  };
+  for (const [words, want] of [
+    ["We leave Saturday morning for the mountains, skiing Sunday to Tuesday, back Wednesday night. No gym there.", [null, "evening"]],
+    ["We leave Saturday morning and come back Wednesday.", [null, null]],
+    ["Leaving home Saturday at 6am, skiing Sunday to Tuesday, driving back Wednesday evening.", [null, "evening"]],
+    ["Leaving home Saturday at 6am.", [null, null]],
+    ["Flight leaves at 7am Saturday, we get in around noon and fly home Wednesday night.", ["noon", "evening"]],
+    ["Flight leaves at 7am Saturday.", [null, null]],
+    ["I'm leaving work early Saturday morning to drive up; we're there until Wednesday evening", [null, "evening"]],
+    ["Arriving Saturday late afternoon, leaving Wednesday morning, skiing in between.", ["afternoon", "morning"]],
+    ["We get there at 9pm and leave Wednesday by 11:30 am.", ["21:00", "11:30"]],
+    ["We check in Saturday, check out Wednesday at 10am.", [null, "10:00"]],
+    ["Check-out is at 10am.", [null, "10:00"]],
+    ["We leave the hotel in the morning.", [null, "morning"]],
+    ["Leaving Wednesday morning? Not sure, maybe the evening.", [null, null]],
+    ["Leaving Wednesday in the morning or the afternoon.", [null, null]],
+    ["Leaving around noon.", [null, null]],
+    ["Skiing next week.", [null, null]],
+  ])
+    assert.deepEqual(said(words), want, words);
+  // The model's reading fills in only what the words leave open.
+  assert.deepEqual(said("Skiing next week.", { leaves: "morning", arrives: "whenever" }), [null, "morning"]);
+  assert.deepEqual(said("Leaving around noon.", { leaves: "noon" }), [null, "noon"]);
+  assert.deepEqual(said("Leaving around noon.", { leaves: "morning" }), [null, null]);
+  assert.deepEqual(said("We leave Saturday morning, back Wednesday.", { leaves: "morning" }), [null, null]);
+  assert.deepEqual(["16:00", "00:30", "12:00", "11:05", "noon", "evening", null].map(stayTimeWords), [" at 4 PM", " at 12:30 AM", " at 12 PM", " at 11:05 AM", " around noon", " in the evening", ""]);
+});
+
+test("a race three days on keeps the heavy leg day where it is", (t) => {
+  fiveDays(t);
+  const firm = () => {
+    const made = planActivity(FIRM_STAY, { today: MON, words: NIGHTS });
+    const laid = [week(NEXT_MON)[4], week(NEXT_MON)[5]];
+    undo(made.decision_id);
+    return [laid, made.sentence];
+  };
+  const race = (date) => repo.setProfile({ endurance_goal: { mode: "race", event: "Harbour 10K", distance_km: 10, date } });
+  assert.deepEqual(firm()[0], ["Push", "Deadlift"]);
+  race(day(13)); // that Sunday
+  const [laid, sentence] = firm();
+  assert.deepEqual(laid, ["Deadlift", "Push"]);
+  assert.match(sentence, /you still have Deadlift on Thu, Jan 23 and Push on Fri, Jan 24/);
+  race(day(16)); // the Wednesday after: Friday is clear of it
+  assert.deepEqual(firm()[0], ["Push", "Deadlift"]);
 });

@@ -1662,7 +1662,8 @@ observe-tier decision in their words, and has an Undo that yields to a newer wor
   reply says which. When they arrive and leave is kept as said (`stay.arrives` / `stay.leaves`, an hour
   or a part of the day, `stay-times.ts`): leaving by noon ends the trip the day before, so that day keeps
   its own lift at home, and that morning still counts as travel for a tired check-in (`tripTouchesDay`).
-  Unsaid, the leaving day is a trip day.
+  A leaving time counts only on the stay's last day, or where they say it is the way home. Unsaid or
+  unclear, nothing is stored and the leaving day is a trip day.
 - **A maybe touches nothing.** Trips are read by `kind='trip'` in a dozen places with no notion of
   "perhaps", so the stay sits on the row and its trip (`meta.planned_activity_id`) is written only when
   the plan is certain: by their word, or by the first outing of that sport logged in it
@@ -1674,10 +1675,13 @@ observe-tier decision in their words, and has an Undo that yields to a newer wor
 - In chat, whatever else the turn says about the same stay (a trip event, a dated equipment statement)
   is folded into the plan (`foldPlannedStay`), the server writes the sentence, and a claim to have
   planned, moved or called off an outing is held to those actions (`outing`, `src/chatGrounding.ts`).
-  What is on file vouches only for what the row says: a maybe is never certain, and its days are its own
-  (`outingStateHolds`, `src/chatOutingState.ts`).
+  A sentence about how one STANDS is touched only when a live row it could be about says otherwise (a
+  maybe is never certain, and its days are its own); with no such row it is a usual day, their sport, an
+  event or advice, and stays as written. What landed vouches only for what it changed: the row is read as
+  it is after the action (`outingContradicted`, `src/chatOutingState.ts`).
 - **No day, no plan.** `plan_activity` lands only when they said when: in this message, the recent
   exchange, an answer to the coach asking, a picture, or a plan or trip already dated (`saidWhen`).
+  Any wording of time counts, other languages' day names too (`src/lib/says-when.ts`).
   Otherwise the coach asks.
 
 ### Hard days: the recurring ones and the planned ones (`src/repo/hard-days.ts`, 2026-12-22)
@@ -1697,7 +1701,7 @@ a date never does, so a planned Monday reaches back to the Sunday of the week be
 After two or more certain days on the legs in a row the first lift back is not the heavy leg day when a
 later one that week can trade with it (`held`). That outranks the eve of a usual day, and that eve is then
 not trimmed either (`afterLongSpan`). A trade is refused when it puts a heavy leg day on an eve the stress
-budget would ease and the laid week had none there.
+budget would ease and the laid week had none there, or when it moves one nearer a race at most three days on.
 
 On a certain day the outing leads every surface. A run the week also has there is optional, never owed or
 missed, and is one clause (`runIfYouWant`); a race on its own date stays the race.

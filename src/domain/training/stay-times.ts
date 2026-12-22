@@ -4,6 +4,7 @@
  * unstated, and the day stays a day away.
  */
 import { addDaysISO } from "../../lib/dates.js";
+import { DAY_SAID, daysSaid } from "../../lib/said-days.js";
 import type { PlannedActivityRow } from "../../repo/planned-activity.js";
 
 const PARTS = ["morning", "noon", "afternoon", "evening"] as const;
@@ -16,7 +17,12 @@ export function stayTime(value: unknown): string | null {
 }
 
 const ARRIVE = /\b(?:arriv\w*|get(?:ting)?\s+(?:in|there)|check(?:ing)?[- ]?in|driv\w+\s+up)\b/i;
-const LEAVE = /\b(?:leav\w*|head(?:ing)?\s+(?:home|back)|check(?:ing)?[- ]?out|driv\w+\s+(?:home|back)|(?:back|home)\s+(?:on|by))\b/i;
+const HOME = String.raw`(?:head|driv|fly|com|gett?|travel)\w*\s+(?:back|home)|(?:back|home)\s+(?:on|by|for|in\s+time|${DAY_SAID})`;
+/** It ends the stay, whatever day it names or does not. */
+const LEAVES_THERE = new RegExp(String.raw`\b(?:check(?:ing)?[- ]?out|leav(?:e|es|ing)\s+(?:there|for\s+home|to\s+(?:come|go|head)\s+home|the\s+(?:hotel|resort|lodge|cabin|mountains?|place))|(?:there|stay\w*)\s+(?:until|till|through)|${HOME})`, "i");
+/** From home or from work: the way out, never the way back. */
+const LEAVES_HOME = /\bleav(?:e|es|ing)\s+(?:home|work|the\s+(?:house|office)|here)\b/i;
+const LEAVE = /\b(?:leav(?:e|es|ing)|departs?|departing|fly(?:ing)?\s+out)\b/i;
 const WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:noon|midday)\b/i, "noon"],
   [/\b(?:afternoon|after\s+lunch)\b/i, "afternoon"],
@@ -32,30 +38,84 @@ function clockIn(clause: string): string | null {
   return full ? full[0] : null;
 }
 
-function timeAfter(verb: RegExp, other: RegExp, words: string): string | null {
-  const at = verb.exec(words);
-  if (!at) return null;
-  // Their own clause: to the next stop, or to the other end of the stay.
-  let clause = words.slice(at.index + at[0].length).split(/[,;.!?](?!\d|m\b)/)[0].slice(0, 60);
-  const next = other.exec(clause);
-  if (next) clause = clause.slice(0, next.index);
+function timeIn(clause: string): string | null {
   const clock = clockIn(clause);
   if (clock) return clock;
   const parts = WORDS.filter(([word]) => word.test(clause)).map(([, part]) => part);
   return parts.length === 1 ? parts[0] : null;
 }
 
-/** What they said about it, or null for each end they said nothing of. */
-export function stayTimesSaid(words: string | null | undefined): { arrives: string | null; leaves: string | null } {
-  const said = String(words ?? "");
-  return { arrives: timeAfter(ARRIVE, LEAVE, said), leaves: timeAfter(LEAVE, ARRIVE, said) };
+/** What one end of the stay was said to be: sure of it, perhaps it, or a time that is something else's. */
+interface EndSaid {
+  sure: string[];
+  perhaps: string[];
+  other: boolean;
 }
 
-/** " in the morning", " around noon", " at 14:00". */
+/** One clause for each thing they say; an "and" starts one only before its own verb. */
+const CLAUSES = /[,;!?]+|\.(?!\d|m\b)|\b(?:then|but|and(?=\s+(?:(?:we|i)\s+)?(?:leav|head|driv|fly|com|gett?|check|arriv|depart|are|back)\w*))\b/i;
+
+function endsSaid(words: string, stay: { start: string; end: string } | null): { arrives: EndSaid; leaves: EndSaid } {
+  const arrives: EndSaid = { sure: [], perhaps: [], other: false };
+  const leaves: EndSaid = { sure: [], perhaps: [], other: false };
+  const pieces = words.split(CLAUSES);
+  let at = 0;
+  for (const clause of pieces) {
+    at += clause.length;
+    const asked = /^\s*\?/.test(words.slice(at));
+    at += CLAUSES.exec(words.slice(at))?.[0].length ?? 0;
+    const time = timeIn(clause);
+    if (!time) continue;
+    const days = daysSaid(clause).tests;
+    const on = (date: string) => days.every((test) => test(date));
+    const put = (end: EndSaid, sure: boolean) => (sure && !asked ? end.sure : end.perhaps).push(time);
+    const [there, out] = [LEAVES_THERE.test(clause), LEAVES_HOME.test(clause)];
+    if (there && !out) {
+      if (!days.length || !stay || on(stay.end)) put(leaves, true);
+      else leaves.other = true;
+    } else if (out) leaves.other = true;
+    else if (ARRIVE.test(clause)) {
+      if (!days.length || !stay || on(stay.start)) put(arrives, true);
+      else arrives.other = true;
+    } else if (LEAVE.test(clause)) {
+      if (days.length && stay && !on(stay.end)) leaves.other = true;
+      else put(leaves, days.length > 0 && !!stay && !on(stay.start));
+    }
+  }
+  return { arrives, leaves };
+}
+
+const settle = (end: EndSaid, modelled: string | null): string | null => {
+  const sure = [...new Set(end.sure)];
+  if (sure.length === 1 && !end.perhaps.some((time) => time !== sure[0])) return sure[0];
+  if (sure.length > 1) return null;
+  // Not plain whose time it is: only where the reading of the message agrees with the words.
+  if (end.perhaps.length) return new Set(end.perhaps).size === 1 && end.perhaps[0] === modelled ? modelled : null;
+  return end.other || sure.length ? null : modelled;
+};
+
+/**
+ * When they arrive and leave, or null for an end nobody plainly said. `modelled` is the chat
+ * model's reading, taken where their words say nothing about that end at all. A leaving time
+ * is the end of the stay on the stay's last day, or where they say it is the way home.
+ */
+export function stayTimesSaid(
+  words: string | null | undefined,
+  stay: { start: string; end: string } | null = null,
+  modelled: { arrives?: unknown; leaves?: unknown } | null = null
+): { arrives: string | null; leaves: string | null } {
+  const said = endsSaid(String(words ?? ""), stay);
+  return { arrives: settle(said.arrives, stayTime(modelled?.arrives)), leaves: settle(said.leaves, stayTime(modelled?.leaves)) };
+}
+
+/** " in the morning", " around noon", " at 2 PM". */
 export function stayTimeWords(time: string | null | undefined): string {
   if (!time) return "";
   if (time === "noon") return " around noon";
-  return CLOCK.test(time) ? ` at ${time}` : ` in the ${time}`;
+  const clock = CLOCK.exec(time);
+  if (!clock) return ` in the ${time}`;
+  const hour = Number(clock[1]);
+  return ` at ${hour % 12 || 12}${clock[2] === "00" ? "" : `:${clock[2]}`} ${hour < 12 ? "AM" : "PM"}`;
 }
 
 const byNoon = (time: string | null): boolean => time === "morning" || time === "noon" || (!!time && CLOCK.test(time) && time <= "12:00");

@@ -70,7 +70,7 @@ import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import { isPlausibleSourceUrl } from "./evidenceGovernance.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
-import { OUTING_NOUN, outingAsItStands, outingStateHolds, outingStatesSaid } from "./chatOutingState.js";
+import { OUTING_NOUN, outingAsItStands, outingContradicted, outingIsUsual, outingOnFile, saysOutingState } from "./chatOutingState.js";
 import { noFoodNumbers } from "./repo/food-care.js";
 import { proteinInsistWords } from "./repo/protein-origin.js";
 import { liftingStatement } from "./repo/lifting-words.js";
@@ -785,23 +785,29 @@ const TIMELINE_CLAIM =
 // Something they plan to do besides the plan, said to be put down, moved or called off. The
 // outing itself must be named; a lift or a run keeps its own class.
 const OUTING_CLAIM = verbForms(
-  String.raw`planned|pencill?ed(?:\s+in)?|booked|put|added|marked|blocked(?:\s+(?:off|out))?|set|saved|noted|moved|shifted|rescheduled|pushed|changed|updated|cancell?ed|called(?=[^.!?\n]{0,40}\boff\b)|scrapped|cleared|removed|taken|confirmed|made(?=[^.!?\n]{0,30}\b(?:certain|definite|official|firm)\b)`,
+  String.raw`planned|pencill?ed(?:\s+in)?|booked|put|added|marked|blocked(?:\s+(?:off|out))?|set|saved|noted|moved|shifted|rescheduled|pushed|changed|updated|locked\s+in|cancell?ed|took(?=[^.!?\n]{0,40}\b(?:off|out)\b)|called(?=[^.!?\n]{0,40}\boff\b)|scrapped|cleared|removed|taken|confirmed|made(?=[^.!?\n]{0,30}\b(?:certain|definite|official|firm)\b)`,
   String.raw`planning|pencill?ing|putting|adding|marking|blocking|moving|shifting|cancell?ing|calling|removing|confirming`
 );
 const NOT_AN_OUTING = /\b(?:sets|(?:an?|one|another|extra|last|top|each|every|per|working|\d+)\s+set|reps?|squats?|bench|deadlifts?|rows?|log(?:ged)?|timeline)\b/i;
 
-/** An act of putting it down, moving it or calling it off; or what it says IS so (chatOutingState.ts). */
-function outingClaim(text: string, message: string | null | undefined): boolean {
-  if (!OUTING_NOUN.test(text) || NOT_AN_OUTING.test(text)) return false;
-  return claimAt(text, OUTING_CLAIM, message) || outingStatesSaid(text).length > 0;
+// "Done, your ski trip is confirmed", "… is now on your calendar": said as just done.
+const OUTING_DONE = /^[\s*_>"'“(]*(?:done|all\s+(?:set|done))\b[\s,.!:;–—-]+(?=[^.!?\n]*\b(?:confirmed|locked\s+in|booked|added|planned|moved|shifted|cancell?ed|called\s+off|removed|on\s+(?:your|the)\s+(?:calendar|plan))\b)/i;
+const OUTING_NOW_DOWN = /\b(?:(?:is|are)\s+now|(?:has|have)\s+(?:now\s+)?been\s+(?:added|put|moved|pencill?ed\s+in|marked))\s+(?:down\s+)?(?:on|in|to|onto)\s+(?:your|the)\s+(?:calendar|plan|week|schedule)\b/i;
+
+/** It says the coach put it down, moved it or called it off. */
+function outingAct(text: string, message: string | null | undefined): boolean {
+  const [perfect, passive, progressive] = OUTING_CLAIM.asserted;
+  if (assertedAt(text, firstMatchIndex(text, [perfect, progressive, OUTING_DONE]))) return true;
+  if (OUTING_CLAIM.lead.test(text) && !echoesMessage(text, message)) return true;
+  if (assertedAt(text, firstMatchIndex(text, [OUTING_NOW_DOWN]))) return !outingIsUsual(text);
+  // "Your ski week has been moved": theirs to have moved, unless it is a plan held here.
+  return assertedAt(text, firstMatchIndex(text, [passive])) && !saysOutingState(text) && outingOnFile(text);
 }
 
-/** "I've moved the ski days", "Moved your ski day": only a landed action makes it true. */
-function outingActClaimed(text: string): boolean {
-  const [perfect, passive, progressive] = OUTING_CLAIM.asserted;
-  if (assertedAt(text, firstMatchIndex(text, [perfect, progressive])) || OUTING_CLAIM.lead.test(text)) return true;
-  // "Your ski week has been moved": an act too, unless it is read as a state.
-  return assertedAt(text, firstMatchIndex(text, [passive])) && !outingStatesSaid(text).length;
+/** An act of putting it down, moving it or calling it off; or how it says one stands (chatOutingState.ts). */
+function outingClaim(text: string, message: string | null | undefined): boolean {
+  if (!OUTING_NOUN.test(text) || NOT_AN_OUTING.test(text)) return false;
+  return outingAct(text, message) || saysOutingState(text);
 }
 
 const MEMORY_CLAIM = new RegExp(
@@ -1054,7 +1060,8 @@ const TODAY_WORDS = /\b(?:today(?:['’]?s)?|todays|tonight|this\s+(?:morning|af
 const OUTING_TYPES: ReadonlySet<string> = new Set<string>(["plan_activity", "change_planned_activity", "cancel_planned_activity"]);
 const RUN_NAMED = /\b(?:runs?|running|tempo|intervals?|strides|fartlek|jogs?)\b/i;
 // What else can truly put an outing in their week: a weekday they keep, a dated event.
-const OUTING_ELSEWHERE: ReadonlySet<string> = new Set<string>([...PLAN_TYPES, "add_context_event", "resolve_context_event", "log_activity", "set_activity_effort"]);
+const OUTING_CALLS_OFF: ReadonlySet<string> = new Set<string>(["cancel_planned_activity", "resolve_context_event", "revert_decision"]);
+const OUTING_ELSEWHERE: ReadonlySet<string> = new Set<string>([...[...PLAN_TYPES].filter((type) => type !== "set_equipment"), "add_context_event", "resolve_context_event", "log_activity", "set_activity_effort"]);
 const TIMELINE_TYPES: ReadonlySet<string> = new Set<string>(["add_context_event", "resolve_context_event"]);
 const FOOD_TYPES: ReadonlySet<string> = new Set<string>(["log_food", "update_food_note"]);
 // Food-shaped captures filed elsewhere: whey as a supplement, wine as a day tag.
@@ -1302,6 +1309,15 @@ function runWriteLanded(applied: readonly AppliedEntry[]): boolean {
   return applied.some((entry) => RUN_PLAN_TYPES.has(entry.type) && landed(entry));
 }
 
+function outingWrong(text: string, applied: readonly AppliedEntry[], message: string | null | undefined): boolean {
+  const did = (types: ReadonlySet<string>) => applied.some((entry) => types.has(entry.type) && landed(entry));
+  return outingContradicted(text, outingAct(text, message), {
+    changed: did(OUTING_TYPES),
+    calledOff: did(OUTING_CALLS_OFF),
+    elsewhere: did(OUTING_ELSEWHERE),
+  });
+}
+
 function classGrounded(
   cls: ClaimClass,
   applied: readonly AppliedEntry[],
@@ -1334,7 +1350,7 @@ function classGrounded(
         todaySessionShownOpen(applied) || (!todaySessionShownFinished(applied) && todayState() === "open")
       );
     case "outing":
-      return any(OUTING_TYPES) || any(OUTING_ELSEWHERE) || (!outingActClaimed(text) && outingStateHolds(text));
+      return !outingWrong(text, applied, ctx.message);
     case "timeline":
       return any(TIMELINE_TYPES) || any(OUTING_TYPES);
     case "food":
@@ -2357,9 +2373,11 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       ((c.classes.includes("memory") && oneClaim(text)) ||
         (c.classes.includes("plan") && notesKeptFact(text)) ||
         (c.classes.includes("log") && oneClaim(text) && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
-    c.classes.some((cls) => classGrounded(cls, appliedFor(text), ctx, text, todayState)) ||
-    subjectGrounded(text, applied) ||
-    soOnTheServer(c, text);
+    // What else the sentence says does not make its outing so.
+    (!(c.classes.includes("outing") && outingWrong(text, appliedFor(text), ctx.message)) &&
+      (c.classes.some((cls) => classGrounded(cls, appliedFor(text), ctx, text, todayState)) ||
+        subjectGrounded(text, applied) ||
+        soOnTheServer(c, text)));
   const corrected = new Set<ClaimClass>();
   let intakeDropped = false;
   let changed = false;
