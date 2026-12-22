@@ -370,6 +370,10 @@ type TodayPlanSurfaceRendererApi = {
     }
 
     html += deps.planSurface.addExerciseFormHtml();
+    // Skipped lifts close the list as the same one-line rows, each with its Undo, above Finish.
+    html += deps.skipLineHtml(
+      options.skippedItems.filter((item) => item.kind !== "cardio").map((item) => String(item.exercise || "")),
+    );
     if (options.hasLoggedSets) {
       html += deps.planSurface.finishHtml(
         options.session || {},
@@ -377,10 +381,6 @@ type TodayPlanSurfaceRendererApi = {
         surfaceDeps,
       );
     }
-
-    html += deps.skipLineHtml(
-      options.skippedItems.filter((item) => item.kind !== "cardio").map((item) => String(item.exercise || "")),
-    );
     html += `</div>`;
     return html;
   }

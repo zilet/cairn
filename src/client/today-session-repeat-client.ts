@@ -45,6 +45,12 @@ type TodaySessionRepeatApi = {
   let undoTimer: ReturnType<typeof setTimeout> | null = null;
   let undoSeq = 0;
 
+  // "Last time" is a set from before the session on screen, never one of its own.
+  function fromBefore(set: TodaySessionRepeatData): boolean {
+    const day = typeof state !== "undefined" ? state.logDate : "";
+    return !day || typeof set.date !== "string" || !set.date || set.date < day;
+  }
+
   function hasSetValues(value: unknown): value is TodaySessionRepeatData {
     if (!value || typeof value !== "object") return false;
     const row = value as TodaySessionRepeatData;
@@ -72,7 +78,7 @@ type TodaySessionRepeatApi = {
     const g = globalThis as { peekCached?: <T = unknown>(key: string) => { data: T } | null };
     if (typeof g.peekCached !== "function") return null;
     const peek = g.peekCached("last-set:" + exercise);
-    return peek && hasSetValues(peek.data) ? peek.data : null;
+    return peek && hasSetValues(peek.data) && fromBefore(peek.data) ? peek.data : null;
   }
 
   function resolvePreviousSet(
@@ -80,7 +86,7 @@ type TodaySessionRepeatApi = {
     lastSet: unknown,
     loggedSets?: unknown[],
   ): { set: TodaySessionRepeatData; fromSession: boolean } | null {
-    if (hasSetValues(lastSet)) return { set: lastSet, fromSession: false };
+    if (hasSetValues(lastSet) && fromBefore(lastSet)) return { set: lastSet, fromSession: false };
     const cached = peekLastSetCache(exercise);
     if (cached) return { set: cached, fromSession: false };
     if (Array.isArray(loggedSets) && loggedSets.length > 0) {
@@ -109,7 +115,7 @@ type TodaySessionRepeatApi = {
   }
 
   function resolveRowLastSet(row: Element | null | undefined, lastSet: unknown): TodaySessionRepeatData | null {
-    if (hasSetValues(lastSet)) return lastSet;
+    if (hasSetValues(lastSet) && fromBefore(lastSet)) return lastSet;
     if (!(row instanceof HTMLElement)) return null;
     const line = row.closest?.(".ex")?.querySelector<HTMLElement>(".ex-lastset");
     const raw = line?.dataset?.lastset;
