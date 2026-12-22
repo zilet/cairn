@@ -42,12 +42,18 @@ test("claude: the cache figures and the cost come from the closing result", () =
 });
 
 test("the closing report wins over an earlier partial event, and a partial stands in only when nothing closed", () => {
-  const start = { type: "message_start", message: { model: "claude-opus-4-1", usage: { input_tokens: 9, output_tokens: 1 } } };
+  const start = {
+    type: "message_start",
+    message: { model: "claude-opus-4-1", usage: { input_tokens: 9, output_tokens: 1 } },
+  };
   const delta = { type: "message_delta", usage: { output_tokens: 44 } };
   assert.equal(extractAgentUsage(lines(start, delta, CLAUDE_RESULT)).output_tokens, 310);
   assert.equal(extractAgentUsage(lines(start, delta, CLAUDE_RESULT)).input_tokens, 2);
   // A partial's running total only grows, so the latest one stands.
-  assert.deepEqual(extractAgentUsage(lines(start, delta)), usage({ model: "claude-opus-4-1", input_tokens: 9, output_tokens: 44 }));
+  assert.deepEqual(
+    extractAgentUsage(lines(start, delta)),
+    usage({ model: "claude-opus-4-1", input_tokens: 9, output_tokens: 44 })
+  );
 });
 
 test("agy and codex count cached tokens inside their input, so they come off it and never go negative", () => {
@@ -75,11 +81,23 @@ test("a figure the provider left out, or sent as null, stays null and never zero
   );
   assert.deepEqual(out, usage({ input_tokens: 5 }));
   assert.deepEqual(addAgentUsage(out, null), usage({ input_tokens: 5 }));
-  assert.deepEqual(addAgentUsage({ input_tokens: 5 }, { input_tokens: 2, cost_usd: 0.5 }), usage({ input_tokens: 7, cost_usd: 0.5 }));
+  assert.deepEqual(
+    addAgentUsage({ input_tokens: 5 }, { input_tokens: 2, cost_usd: 0.5 }),
+    usage({ input_tokens: 7, cost_usd: 0.5 })
+  );
 });
 
 const row = (fields) =>
-  repo.recordAgentRun({ op: "chat", agent: "claude", ok: true, parsed: true, latency_ms: 10, tried_json: false, status: "ok", ...fields });
+  repo.recordAgentRun({
+    op: "chat",
+    agent: "claude",
+    ok: true,
+    parsed: true,
+    latency_ms: 10,
+    tried_json: false,
+    status: "ok",
+    ...fields,
+  });
 
 test("the columns round-trip, and the parts keep sizes only", () => {
   row({
@@ -102,8 +120,22 @@ test("the columns round-trip, and the parts keep sizes only", () => {
 });
 
 test("the stats say what was sent, how much came from the cache, and a chat prompt's shape", () => {
-  row({ lane: "coach", input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 1000, prompt_bytes: 4000, prompt_parts: { data: 3000 } });
-  row({ lane: "coach", input_tokens: 0, cache_read_tokens: 600, cache_write_tokens: 400, prompt_bytes: 4000, prompt_parts: { data: 3000 } });
+  row({
+    lane: "coach",
+    input_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 1000,
+    prompt_bytes: 4000,
+    prompt_parts: { data: 3000 },
+  });
+  row({
+    lane: "coach",
+    input_tokens: 0,
+    cache_read_tokens: 600,
+    cache_write_tokens: 400,
+    prompt_bytes: 4000,
+    prompt_parts: { data: 3000 },
+  });
   row({ op: "insight", agent: "antigravity", input_tokens: 700, prompt_bytes: 2000 });
   const stats = repo.getAgentStats();
   const claude = stats.by_agent.find((a) => a.agent === "claude");
@@ -115,7 +147,11 @@ test("the stats say what was sent, how much came from the cache, and a chat prom
   assert.equal(agy.tokens_cached_share, null, "no cache report is not a zero share");
   assert.deepEqual(stats.typical_coach_turn, { turns: 2, p50_tokens_sent: 1000, tokens_cached_share: 0.3 });
   assert.deepEqual(stats.chat_prompt_parts, [
-    { lane: "coach", runs: 2, p50_bytes: { prefix: null, reads_contract: null, state: null, history: null, data: 3000 } },
+    {
+      lane: "coach",
+      runs: 2,
+      p50_bytes: { prefix: null, reads_contract: null, state: null, history: null, data: 3000 },
+    },
   ]);
   assert.equal(stats.recent[0].tokens_sent, 700);
 });
@@ -135,7 +171,10 @@ test("a chat prompt's parts add up to its bytes, on every lane and transport", (
   const history = [{ role: "user", content: "Did I sleep — well?" }];
   for (const options of [{ lane: "coach" }, { lane: "deep", context: "full" }, { lane: "capture" }]) {
     const parts = buildChatPromptParts(history, "How is my week?", undefined, options);
-    for (const [native, suffix] of [[true, ""], [false, "\n\nREADS"]]) {
+    for (const [native, suffix] of [
+      [true, ""],
+      [false, "\n\nREADS"],
+    ]) {
       const { photo, ...sizes } = chatPromptSizes(parts, native, suffix);
       const total = Object.values(sizes).reduce((sum, n) => sum + n, 0);
       assert.equal(total, Buffer.byteLength(composeChatAttemptPrompt(parts, native, suffix)), JSON.stringify(options));

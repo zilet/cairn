@@ -63,6 +63,7 @@ import type { CoachReadToolRequest, CoachReadToolResult } from "./brain/read-too
 import type { CoachReadToolExecutionContext } from "./brain/read-tool-runtime.js";
 import { chatHistoryTimeLabel, localDateISO, mealLabelForTime, nowContext, parseDbTime, clipProse } from "./repo/shared.js";
 import { runWithTimeZone } from "./tz.js";
+import { chatBurstBefore, withinChatBurst } from "./chatWindow.js";
 import {
   availabilityHolds,
   availabilityReason,
@@ -87,7 +88,7 @@ import {
 } from "./agents.js";
 import { createChatStreamFilter, type LiveReplyEvent } from "./chatStreamFilter.js";
 import { serverMark } from "./chatServerClaims.js";
-import { groundReply, LIFTING_FACT_REFUSED, replyClaimsFoodLogged, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
+import { asksIfDone, groundReply, LIFTING_FACT_REFUSED, replyClaimsFoodLogged, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
 import { completedRaceRows } from "./repo/race-results.js";
 import { datedWeek, datedWeekDay, type DatedWeek } from "./domain/training/dated-week.js";
 import { strengthPlanDayOn, thisWeekPlanDayMap } from "./repo/plan-selection.js";
@@ -396,21 +397,21 @@ export function instantCaptureReply(meal: string, photo: boolean, note: any): st
   return `Logged your ${meal}${items}, in your words. ${why}, so the numbers stay blank until you add them.`;
 }
 
-// How recent the coach's question must be for a meal list to read as its answer
-// (foodListAnswersCoachQuestion). Measured between the two stored messages, never against
-// the clock, so a replay of the same turn takes the same lane.
-const COACH_QUESTION_ANSWER_WINDOW_MS = 3 * 60 * 60_000;
+// A meal list reads as the answer to the coach's question only inside one burst of talk
+// (foodListAnswersCoachQuestion).
+/** When a stored message was sent; now, for one with no row to read. */
+function chatMessageStamp(id: unknown): unknown {
+  const row = Number.isSafeInteger(Number(id)) && Number(id) > 0 ? (repo.getChatMessage(Number(id)) as any) : null;
+  return row ? row.created_at : new Date();
+}
 
 function answersCoachQuestion(turn: any): boolean {
   const userMessageId = Number(turn?.user_message_id);
   if (!Number.isSafeInteger(userMessageId) || userMessageId <= 0) return false;
   const prior = repo.listChatMessagesBefore(userMessageId, 1)[0] as any;
   if (prior?.role !== "assistant" || !foodListAnswersCoachQuestion(turn.message, prior.content)) return false;
-  const asked = parseDbTime(prior.created_at)?.getTime();
-  const sent = parseDbTime((repo.getChatMessage(userMessageId) as any)?.created_at)?.getTime();
   // An unreadable stamp keeps the conservative reading: the agent sees the question.
-  if (asked === undefined || sent === undefined) return true;
-  return sent - asked <= COACH_QUESTION_ANSWER_WINDOW_MS;
+  return withinChatBurst(prior.created_at, chatMessageStamp(userMessageId)) ?? true;
 }
 
 // The receipt lane: write the food note and its receipt with no agent. Null when the turn
@@ -637,7 +638,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
         before,
         rungsAsked: rungs.asked,
         rungsRefused: rungs.refused.length > 0,
-        earlier: appliedJustBefore(turn.user_message_id),
+        earlier: appliedJustBefore(turn.user_message_id, turn.message),
       },
     });
     if (grounded.notes.length) {
@@ -742,13 +743,16 @@ function recoverUnloggedFood(turn: any, actions: ChatAction[], reply: string): {
 
 // "I had blood drawn today" is remembered from their own words, before the reply is written,
 // so the prompt can say so and the checkup reads stop offering that draw.
-/** What the last few replies applied, so "did you move it?" is answered from the turn that did. */
-function appliedJustBefore(userMessageId: unknown): Array<{ type: string; result?: unknown; error?: string }> {
+/**
+ * What the last few replies applied, so "did you move it?" is answered from the turn that
+ * did. Asked outright, that holds however long ago it was; otherwise only this burst's.
+ */
+function appliedJustBefore(userMessageId: unknown, message: unknown): Array<{ type: string; result?: unknown; error?: string }> {
   try {
     const beforeId = Number(userMessageId) || Number.MAX_SAFE_INTEGER;
-    return repo
-      .listChatMessagesBefore(beforeId, 8)
-      .flatMap((m: any) => (m?.role === "assistant" && Array.isArray(m?.meta?.applied) ? m.meta.applied : []));
+    const rows = repo.listChatMessagesBefore(beforeId, 8) as any[];
+    return (asksIfDone(message) ? rows : chatBurstBefore(rows, chatMessageStamp(userMessageId))).flatMap((m: any) => (m?.role === "assistant" && Array.isArray(m?.meta?.applied) ? m.meta.applied : [])
+    );
   } catch {
     return [];
   }
@@ -1004,7 +1008,7 @@ const GOAL_IDENTITY_FIELDS = new Set([
   "training_intent",
 ]);
 
-// The athlete's own recent, still-live messages — the negotiation window above.
+// The athlete's own recent, still-live messages of this burst — the negotiation window above.
 // Current message excluded (it is the one being judged).
 const GOAL_CONTEXT_LOOKBACK_MESSAGES = 8;
 // Only the immediately preceding coach message matters for a go-ahead, but the live
@@ -1013,7 +1017,9 @@ const PRIOR_ASSISTANT_LOOKBACK_MESSAGES = 6;
 function recentAthleteStatements(excludeMessageId?: number | null): string[] {
   try {
     const rows = repo.listChatMessages(GOAL_CONTEXT_LOOKBACK_MESSAGES * 3) as any[];
-    return rows
+    const current = excludeMessageId == null ? Number.MAX_SAFE_INTEGER : Number(excludeMessageId);
+    const before = chatBurstBefore(rows.filter((r) => Number(r?.id) < current), chatMessageStamp(excludeMessageId));
+    return [...before, ...rows.filter((r) => Number(r?.id) > current)]
       .filter(
         (r) => r?.role === "user" && (excludeMessageId == null || Number(r.id) !== Number(excludeMessageId))
       )
@@ -1024,14 +1030,19 @@ function recentAthleteStatements(excludeMessageId?: number | null): string[] {
   }
 }
 
-// The coach's immediately preceding message in the LIVE thread, and whether that same
+// The coach's immediately preceding message in this BURST of the live thread, and whether that same
 // turn stored a plan draft. Both are SERVER records, which is the whole point: what
 // turns a bare "ok" into an instruction is the shape of what the athlete is agreeing
-// to, never the model's own claim about it. Read only when the message needs it.
+// to, never the model's own claim about it. An offer from before the burst is context the
+// coach can still see, not something a "yes" now agrees to: the reply asks again.
+// Read only when the message needs it.
 function priorAssistantContext(excludeMessageId?: number | null): { message: string; drafted: boolean } {
   try {
     const before = excludeMessageId == null ? Number.MAX_SAFE_INTEGER : Number(excludeMessageId);
-    const rows = repo.listChatMessagesBefore(before, PRIOR_ASSISTANT_LOOKBACK_MESSAGES) as any[];
+    const rows = chatBurstBefore(
+      repo.listChatMessagesBefore(before, PRIOR_ASSISTANT_LOOKBACK_MESSAGES) as any[],
+      chatMessageStamp(excludeMessageId)
+    );
     for (let index = rows.length - 1; index >= 0; index--) {
       const row = rows[index];
       if (row?.role !== "assistant") continue;

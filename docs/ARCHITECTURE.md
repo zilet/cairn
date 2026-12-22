@@ -4671,6 +4671,9 @@ the flags keyed on it are unchanged. Only chat names a prefix; every other op la
   directory, written by rename so two processes can share it, checked on every use, cleared after 7 unused
   days. Any failure to write it means the whole prompt goes inline.
 - **What is left is mostly DATA**, so a run with a prefix file always sends it on stdin, whatever its size.
+- Measured on claude 2.1.355 with the demo record (2026-12-22, one message each, back to back): about 28,300
+  of 48,000 tokens came from the cache on every turn after the first, and the reported cost of a one-round
+  turn fell by about half.
 - The prompt loop's read contract stays after DATA, where its results follow it; the agents that use it
   take no prefix file.
 
@@ -5138,6 +5141,14 @@ message; `parts.stable`). `chatStablePrefix` names it, with the native read cont
 where it goes. A web turn leads with its web block instead and has no stable head, nor do capture and
 `"full"`. Put nothing about the person, the day or the turn in `chatLeanHead`: it is kept on disk, and one
 varying byte loses the cache for everyone (`test/chatPromptPrefix.test.js`).
+
+**A yes is bounded by time** (`src/chatWindow.ts`). The live thread never ends, so what an earlier message
+may license today is limited to the current burst: back from this message to the first idle gap over 3
+hours, measured between stored messages. The coach's prior offer (every "yes, do it" gate), the goal
+negotiation and a meal list answering the coach's question all read it, and so does what the last replies
+applied, unless the athlete asks outright whether something was done, which holds however long ago it was.
+An older offer stays in the conversation the coach sees, its action is NOT ON OFFER, and the reply asks
+again. A care flag's reply context (`learnFoodCare`) is deliberately unbounded: it only ever protects.
 
 The **reply-marked chat contract** (`buildChatPrompt` + `CHAT_REPLY_SENTINEL`/`CHAT_ACTION_SENTINEL`
 + `parseChatReply`) is what makes streaming clean: the model writes a `===CAIRN_REPLY===` line, then

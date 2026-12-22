@@ -9,7 +9,14 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { db, repo } from "./_seed.js";
-import { buildAgentLaunch, invalidateAgentConfigured, loadAgents, runAgent, runAgentStreaming, warmStablePrefix } from "../dist/agents.js";
+import {
+  buildAgentLaunch,
+  invalidateAgentConfigured,
+  loadAgents,
+  runAgent,
+  runAgentStreaming,
+  warmStablePrefix,
+} from "../dist/agents.js";
 import { CHAT_GATED_ACTION_TYPES, CHAT_UNGATED_ACTION_TYPES } from "../dist/chatActions.js";
 import {
   CHAT_ACTION_GATE_FOR,
@@ -86,16 +93,21 @@ test("a stored turn names the head to the runner, and the prompt it passes still
   assert.ok(seen.length);
   assert.ok(seen[0].opts.stablePrefix);
   assert.ok(seen[0].prompt.startsWith(seen[0].opts.stablePrefix));
-  const parts = db.prepare("SELECT prompt_bytes, prompt_parts_json FROM agent_runs WHERE op = 'chat' ORDER BY id DESC LIMIT 1").get();
+  const parts = db
+    .prepare("SELECT prompt_bytes, prompt_parts_json FROM agent_runs WHERE op = 'chat' ORDER BY id DESC LIMIT 1")
+    .get();
   const { photo, ...sizes } = JSON.parse(parts.prompt_parts_json);
   assert.equal(photo, 0);
   assert.ok(sizes.prefix > 20_000);
-  assert.equal(Object.values(sizes).reduce((a, b) => a + b, 0), parts.prompt_bytes);
+  assert.equal(
+    Object.values(sizes).reduce((a, b) => a + b, 0),
+    parts.prompt_bytes
+  );
 });
 
 // ---------- delivery, against a fake CLI ----------
 const HEAD = "STANDING INSTRUCTIONS\nBe brief.";
-const DATA = "\n\nDATA: {\"secret\":\"blood\"}";
+const DATA = '\n\nDATA: {"secret":"blood"}';
 
 /** A CLI that behaves like `mode` and records each launch: its argv, stdin and the file's text. */
 function withCli(mode, run) {
@@ -131,7 +143,11 @@ process.stdout.write(JSON.stringify({ type: "result", subtype: "success", result
   process.env.AGENTS_CONFIG = config;
   const launches = () =>
     fs.existsSync(logFile)
-      ? fs.readFileSync(logFile, "utf8").trim().split("\n").map((line) => JSON.parse(line))
+      ? fs
+          .readFileSync(logFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
       : [];
   return (async () => {
     try {
@@ -205,7 +221,10 @@ test("a prompt that does not begin with the named head, or a run that names none
 
 test("a launch without a prefix is byte for byte what it was, and only claude declares one", () => {
   const agents = loadAgents();
-  assert.deepEqual(Object.keys(agents).filter((name) => agents[name].stable_prefix), ["claude"]);
+  assert.deepEqual(
+    Object.keys(agents).filter((name) => agents[name].stable_prefix),
+    ["claude"]
+  );
   const bare = { ...agents.claude, stable_prefix: undefined };
   assert.deepEqual(buildAgentLaunch(agents.claude, agents.claude.args, "hi"), buildAgentLaunch(bare, bare.args, "hi"));
 });
@@ -234,7 +253,11 @@ test("a second process shares the file, and a data directory that cannot be writ
   const inChild = (dataDir) =>
     spawnSync(
       process.execPath,
-      ["--input-type=module", "-e", `import { stablePrefixFile } from ${JSON.stringify(url)}; process.stdout.write(String(stablePrefixFile("shared")));`],
+      [
+        "--input-type=module",
+        "-e",
+        `import { stablePrefixFile } from ${JSON.stringify(url)}; process.stdout.write(String(stablePrefixFile("shared")));`,
+      ],
       { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "", DATA_DIR: dataDir } }
     ).stdout;
   assert.equal(inChild(process.env.DATA_DIR), stablePrefixFile("shared"));

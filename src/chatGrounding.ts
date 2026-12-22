@@ -1361,6 +1361,9 @@ const withHeard = (state: ServerState | null, heard: boolean): ServerState | nul
 // "Did you move it?" asks about an earlier turn; "can you move it?" does not.
 const ASKS_IF_DONE =
   /(?:^|[.!?]\s+)(?:(?:so|and|wait|hey|ok(?:ay)?|but)[,\s]+)*(?:did|have|has|is|was|are|were|didn['’]t|haven['’]t|isn['’]t)\b(?!\s+(?:it\s+(?:possible|ok|okay)|you\s+able|there\s+(?:a|any)\s+way))/i;
+export function asksIfDone(message: unknown): boolean {
+  return ASKS_IF_DONE.test(String(message ?? "").trim());
+}
 // "Thanks!" asks for nothing new: what the reply says it did is what it just did.
 const ONLY_THANKS =
   /^(?:(?:ok(?:ay)?|thanks?|thank\s+you|thx|ty|cool|great|perfect|nice|awesome|got\s+it|good|sweet|love\s+it|sounds\s+good|cheers|so\s+much|a\s+lot|you|coach|will\s+do|appreciate\s+it)[\s,.!]*)+$/i;
@@ -2152,9 +2155,9 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
     }
     return heldAllergies ?? null;
   };
-  const asksIfDone = ASKS_IF_DONE.test(String(ctx.message ?? "").trim()) || ONLY_THANKS.test(String(ctx.message ?? "").trim());
+  const looksBack = asksIfDone(ctx.message) || ONLY_THANKS.test(String(ctx.message ?? "").trim());
   const appliedFor = (text: string): readonly AppliedEntry[] =>
-    ctx.earlier?.length && (asksIfDone || SPEAKS_OF_EARLIER.test(text)) ? [...applied, ...ctx.earlier] : applied;
+    ctx.earlier?.length && (looksBack || SPEAKS_OF_EARLIER.test(text)) ? [...applied, ...ctx.earlier] : applied;
   const serverClaims = (text: string, topic: ServerClaimKind | null = null) => {
     const read: ServerClaimContext = {
       applied: appliedFor(text),
