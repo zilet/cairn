@@ -106,6 +106,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/day-detail-controller.ts", output: "public/js/day-detail-controller.js" },
   { source: "src/client/day-record-client.ts", output: "public/js/day-record-client.js" },
   { source: "src/client/drill-controller.ts", output: "public/js/drill-controller.js" },
+  { source: "src/client/plan-ahead-client.ts", output: "public/js/plan-ahead-client.js" },
   { source: "src/client/milestone-row-model.ts", output: "public/js/milestone-row-model.js" },
   { source: "src/client/milestone-row-client.ts", output: "public/js/milestone-row-client.js" },
   { source: "src/client/goal-row-model.ts", output: "public/js/goal-row-model.js" },
@@ -1142,7 +1143,7 @@ export const BUNDLES = [
   },
   {
     output: "public/js/bundle-12-calendar.js",
-    label: "The calendar (a day's page and peek; the drill controller)",
+    label: "The calendar (a day's page and peek; the drill controller; the Plan something sheet)",
     // LAZY: any day that is not today, read-only (v2 wave 7, "Today is Home"), at its
     // home-free page /app/day/<date>. The opener (day-open-client, eager in bundle-02)
     // injects this on the first open. It carries the ONE drill controller (CairnDrill) and
@@ -1151,7 +1152,12 @@ export const BUNDLES = [
     // through it. The strip's own chips are the glance bundle.
     lazy: "calendar",
     views: ["day"],
-    inputs: ["public/js/day-detail-controller.js", "public/js/day-record-client.js", "public/js/drill-controller.js"],
+    inputs: [
+      "public/js/day-detail-controller.js",
+      "public/js/day-record-client.js",
+      "public/js/drill-controller.js",
+      "public/js/plan-ahead-client.js",
+    ],
   },
   {
     output: "public/js/bundle-13-meals.js",

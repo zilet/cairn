@@ -156,7 +156,8 @@ export interface PlanWeekDay {
   activity: PlanWeekOutcome["activity"];
   /**
    * A cross-training day still ahead (or today, nothing logged) with no lift and no run
-   * on it, in the server's one label (cross-training-day.ts). Absent on every other cell.
+   * on it, in the server's one label (cross-training-day.ts). Absent on every other cell,
+   * a trip day included.
    */
   cross?: CrossTrainingLabel;
   /**
@@ -809,7 +810,11 @@ export function planWeek(date?: string): PlanWeek {
   // Away dates, said on the cell (the plan itself is untouched — a trip is information).
   try {
     const away = travelDaysIn(weekStart, weekEnd);
-    for (const cell of days) cell.travel = cell.date ? (away.get(cell.date) ?? null) : null;
+    for (const cell of days) {
+      cell.travel = cell.date ? (away.get(cell.date) ?? null) : null;
+      // The usual optional day stands aside while they are away.
+      if (cell.travel) delete cell.cross;
+    }
   } catch {
     for (const cell of days) cell.travel = null;
   }

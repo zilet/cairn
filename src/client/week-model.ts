@@ -22,6 +22,7 @@
   type WeekOpen = import("../contracts/week-read.js").WeekReadOpen;
   type WeekProof = import("../contracts/week-read.js").WeekReadProof;
   type WeekStanding = import("../contracts/week-read.js").WeekReadStandingRow;
+  type WeekSpan = import("../contracts/week-read.js").WeekReadSpan;
   type JourneyMark = import("../contracts/week-read.js").WeekReadJourneyMark;
 
   const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,8 +30,10 @@
   const OPEN_MAX = 2;
   /** "Next up" holds three milestones at most. */
   const NEXT_MAX = 3;
-  /** "Since you started" holds three measured changes at most. */
-  const PROOF_MAX = 3;
+  /** "Since you started" holds two measured changes at most. */
+  const PROOF_MAX = 2;
+  /** A planned or logged session of their own (a ski day) stands as tall as an easy day; drawing only. */
+  const OWN_SESSION_HEIGHT = 0.3;
   const PROOF_STONES: ReadonlySet<string> = new Set(["body", "strength", "endurance"]);
   const SERIES_KINDS: ReadonlySet<string> = new Set(["line", "steps", "columns"]);
 
@@ -60,28 +63,33 @@
   }
 
   /** One column: the day's label, its bar's hues and height, and every word for its label. */
-  function shapeDay(chip: DayChip, index: number): ClientWeekShapeDay {
+  function shapeDay(chip: DayChip, index: number, over: readonly string[] = []): ClientWeekShapeDay {
     const date = isoOf(chip.date);
     const run = chip.run && !chip.run.rested && !chip.run.covered ? chip.run : null;
     const stones: Array<"strength" | "endurance"> = [];
     if (chip.lift) stones.push("strength");
     if (run) stones.push("endurance");
+    const cross = record(chip.cross);
+    const activity = stones.length ? null : record(chip.activity);
+    // Their own session (a planned ski day, a ride that is in) is work, drawn as work.
+    const own = !stones.length && !!(cross || activity);
+    if (own) stones.push("endurance");
     const status = text(chip.status);
-    const done = status === "done";
+    const done = status === "done" || !!activity;
     const missed = status === "open";
     // A key session (the server's `hard`: a heavy-leg lift, a quality or long run) still
     // ahead this week is drawn hollow, so the week's big asks stand out before they land.
     const ahead = status === "upcoming" || (status === "today" && !(run && run.status === "completed" && !chip.lift));
     const load = record(chip.load);
-    const height = Math.max(0, Math.min(1, Number(load?.height) || 0));
+    const height = own ? OWN_SESSION_HEIGHT : Math.max(0, Math.min(1, Number(load?.height) || 0));
     const doseWord = text(load?.word);
-    const cross = record(chip.cross);
     const words = text(chip.words) || (stones.length ? "" : "Rest");
     const when = text(chip.date_words) || `Day ${index + 1}`;
     const aria = [
       `${when}${chip.today ? ", today" : ""}: ${words}`,
       doseWord && text(load?.dose) !== "rest" ? `${doseWord} load` : "",
       done ? "done" : missed ? "still open" : "",
+      ...over,
     ]
       .filter(Boolean)
       .join(". ");
@@ -90,11 +98,11 @@
       weekday: (text(chip.weekday) || "Day").slice(0, 3).toUpperCase(),
       num: date ? CairnFmt.date(date, { fmt: { day: "numeric" } }) : String(index + 1),
       // The tag names the lift; a run-only day names its run, in the run's own stone.
-      tag: tagOf(text(chip.lift?.title)) || (run ? tagOf(text(run.label)) : text(cross?.short)),
-      tag_stone: chip.lift ? "strength" : run || cross ? "endurance" : "strength",
+      tag: tagOf(text(chip.lift?.title)) || (run ? tagOf(text(run.label)) : activity ? tagOf(text(activity.label)) : text(cross?.short)),
+      tag_stone: chip.lift || !stones.length ? "strength" : "endurance",
       today: chip.today === true,
       done,
-      rest: !stones.length && !cross,
+      rest: !stones.length,
       key_open: chip.hard === true && ahead && stones.length > 0,
       missed,
       stones,
@@ -123,6 +131,12 @@
             done: run.status === "completed",
           }
         : null,
+      cross: text(chip.cross?.label) || undefined,
+      ...(chip.activity
+        ? {
+            outcome: { plan_done: false, extra: false, missed: false, activity: { family: "", label: text(chip.activity.label) } },
+          }
+        : {}),
       units,
     });
   }
@@ -190,6 +204,53 @@
     };
   }
 
+  /** The bands over a week's columns: which columns each lies on, and its words. */
+  function spansOf(value: unknown, chips: readonly DayChip[]): ClientWeekSpan[] {
+    return list<WeekSpan>(value).flatMap((span) => {
+      const label = text(span.label);
+      const from = chips.findIndex((c) => c.date === span.start_date);
+      const to = chips.findIndex((c) => c.date === span.end_date);
+      if (!label || from < 0 || to < from) return [];
+      return [
+        {
+          kind: span.kind === "trip" ? ("trip" as const) : ("event" as const),
+          label,
+          when: text(span.date_words),
+          from,
+          to,
+          before: span.from_before === true,
+          after: span.continues === true,
+        },
+      ];
+    });
+  }
+
+  /** One week's columns, each naming what lies over it. */
+  function columnsOf(chips: readonly DayChip[], spans: readonly ClientWeekSpan[]): ClientWeekShapeDay[] {
+    return chips.map((chip, i) =>
+      shapeDay(
+        chip,
+        i,
+        spans.filter((s) => i >= s.from && i <= s.to).map((s) => s.label)
+      )
+    );
+  }
+
+  /** Next week as the second row; null when the read has none (or is an older one). */
+  function nextWeekOf(value: unknown, today: string, units: unknown): ClientNextWeek | null {
+    const week = record(value);
+    const chips = list<DayChip>(week?.days);
+    if (!week || !chips.length) return null;
+    const spans = spansOf(week.spans, chips);
+    return {
+      range: text(week.range_words),
+      stage: text(week.stage_words),
+      days: columnsOf(chips, spans),
+      glances: chips.map((chip) => glanceOf(chip, today, units)).filter((g): g is ClientDayGlance => !!g),
+      spans,
+    };
+  }
+
   /** The shape's masthead words: "1 of 5 lifting days · 16.6 mi planned" (the server's two). */
   function totalsWords(value: unknown): string {
     const totals = record(value);
@@ -224,11 +285,17 @@
     const units = read.units?.distance === "mi" ? "mi" : "km";
     const frame = (record(read.frame) || {}) as unknown as WeekRead["frame"];
     const journey = journeyOf(read.journey);
+    const spans = spansOf(read.spans, chips);
     const ahead = (journey?.marks ?? []).map(aheadMark).filter((m): m is ClientAheadMark => !!m);
     return {
       frame,
       range: text(read.range_words),
-      days: chips.map(shapeDay),
+      days: columnsOf(chips, spans),
+      spans,
+      next_week: nextWeekOf(read.next_week, today, units),
+      trips: list<JourneyMark>(read.trips)
+        .map(aheadMark)
+        .filter((m): m is ClientAheadMark => !!m),
       summary: text(read.summary),
       layout_note: text(read.layout_note),
       glances: chips.map((chip) => glanceOf(chip, today, units)).filter((g): g is ClientDayGlance => !!g),

@@ -280,6 +280,24 @@ function ringOrder(week: PlanWeek, items: Map<number, PlanDayItems>, today: stri
     .filter((lift): lift is PlanLookAheadLift => !!lift);
 }
 
+/**
+ * NEXT WEEK, the one read of it: Train's "Next week" and Horizon's second row both take their
+ * days from here, and a day's page reads the same week as of the same Monday.
+ */
+export function nextPlanWeek(today: string): PlanWeek | null {
+  const monday = addDaysISO(mondayOf(today), 7) ?? today;
+  return safe(() => planWeek(lookAheadWeekAsOf(monday, today)), null);
+}
+
+/** What next week is called, in the words Train tags it with. */
+export function nextWeekMarkers(
+  weekStart: string,
+  today: string,
+  race: ReturnType<typeof raceBuild> | null
+): PlanLookAheadMarker[] {
+  return weekMarkers(weekStart, weekStart, false, today, race);
+}
+
 export function planLookAhead(date?: string): PlanLookAhead {
   const today = String(date || localDateISO()).slice(0, 10);
   const runUnits = athleteUnits().distance;
@@ -294,8 +312,7 @@ export function planLookAhead(date?: string): PlanLookAhead {
     return { ...base, mode: order.length ? "order" : "empty", weeks: [], order };
   }
 
-  const nextMonday = addDaysISO(mondayOf(today), 7) ?? today;
-  const nextWeek = safe(() => planWeek(lookAheadWeekAsOf(nextMonday, today)), null);
+  const nextWeek = nextPlanWeek(today);
   // Only the rungs' kinds and short words are read here: the template ring, never this
   // week's placement (which would recompute today's strength line for nothing).
   const race = safe(() => raceBuild(today, { templateRing: true }), null);
@@ -318,7 +335,7 @@ export function planLookAhead(date?: string): PlanLookAhead {
     weeks.push({
       week_start: nextWeek.week_start,
       label: "Next week",
-      markers: weekMarkers(nextWeek.week_start, nextWeek.week_start, false, today, race),
+      markers: nextWeekMarkers(nextWeek.week_start, today, race),
       days: nextDays,
     });
   }

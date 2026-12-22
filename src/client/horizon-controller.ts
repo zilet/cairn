@@ -337,6 +337,8 @@
         "horizon-seg": (el) => {
           const picked = el.getAttribute("data-horizon-seg");
           setView(picked === "season" || picked === "race" || picked === "behind" ? picked : "week");
+          // The segments have no route of their own, so an open is counted where it happens.
+          if (current === "season" || current === "behind") deps.countView?.(`horizon/${current}`);
         },
         "horizon-go": (el, event) => {
           if (modified(event)) return;

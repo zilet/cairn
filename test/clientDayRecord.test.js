@@ -228,3 +228,12 @@ test("a day opened from Train lives under Train: its opener rides in state, its 
   assert.match(src, /CairnDrill\.back\(\)/);
   assert.match(src, /CairnDrill\.fromLabel\(\)/);
 });
+
+test("only a day ahead offers 'Plan this day', and it no longer asks how it went", () => {
+  const { day } = load();
+  const html = (over) => day.dayHtml(record(over), { backLabel: "Back" });
+  const ahead = html({ date: "2026-10-03", relation: "future", line: "Rest" });
+  assert.match(ahead, /data-day-plan="2026-10-03"[^>]*>Plan this day ›/);
+  assert.doesNotMatch(ahead, /how it went/i);
+  assert.doesNotMatch(html({}), /data-day-plan/);
+});

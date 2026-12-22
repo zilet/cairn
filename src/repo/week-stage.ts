@@ -34,6 +34,7 @@ import {
   type WeekStageKey,
 } from "./stage-words.js";
 import { trainingDriveState } from "./training-drive.js";
+import { statesNoLifting } from "./training-intent.js";
 
 export interface WeekStage {
   key: WeekStageKey;
@@ -176,6 +177,8 @@ function calendarStage(date: string, opts: { build?: RaceBuild | null; asOf?: st
     const fromPhase = stageOf(stageKeyOfRacePhase(build.race?.phase), "race");
     if (fromPhase && weekOffset(date, asOf) === 0) return fromPhase;
   }
+  // The block is a lifting block: it names no week for someone who says they don't lift.
+  if (safe(() => statesNoLifting(), false)) return null;
   const ctx = safe(() => activeBlockContext(asOf), null);
   if (!ctx) return null;
   const offset = weekOffset(date, asOf);
@@ -300,8 +303,9 @@ export function weekFrameLine(
   const stage = safe(() => weekStage(d, { build, asOf }), null);
 
   // The block's week, the week as it runs (a later week is the block's next one).
+  // It is a lifting block, so it is not counted for someone who says they don't lift.
   let block: WeekFrame["block"] = null;
-  const ctx = safe(() => activeBlockContext(asOf), null);
+  const ctx = safe(() => (statesNoLifting() ? null : activeBlockContext(asOf)), null);
   if (ctx) {
     const offset = weekOffset(d, asOf);
     const week = ctx.week_index + Math.max(0, offset);

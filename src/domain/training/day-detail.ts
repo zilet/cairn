@@ -1602,14 +1602,15 @@ const CROSS_LOG: readonly string[] = [
   "Say how it went in chat and it joins your week.",
 ];
 
-/** A cross-training day's two quiet facts: what is usual for it, and how to log it. */
-function crossWhy(date: string, ahead: boolean): string {
+/** A cross-training day's two quiet facts: what is usual for it, and (once it is here) how to log it. */
+function crossWhy(date: string, today: string): string | null {
+  const ahead = date >= today;
   const usual = safe(() => crossTrainingDayOn(date)?.typical_min ?? null, null);
   const parts = [
     ahead && usual ? pickDayVariant(CROSS_USUAL, date, "day-detail:cross:usual")(sleepWords(Math.round(usual / 5) * 5)) : "",
-    pickDayVariant(CROSS_LOG, date, "day-detail:cross:log"),
+    date > today ? "" : pickDayVariant(CROSS_LOG, date, "day-detail:cross:log"),
   ];
-  return parts.filter(Boolean).join(" ");
+  return parts.filter(Boolean).join(" ") || null;
 }
 
 function headlineOf(
@@ -1771,7 +1772,7 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
     headline: headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
     why:
       status === "rest" && cell?.cross
-        ? crossWhy(day, day >= today)
+        ? crossWhy(day, today)
         : whyLine(day, asOf, weekRead, lift, run, covered, build, liftSlot, runUnits),
     week: weekRead,
     lift,
