@@ -766,6 +766,8 @@ test("a yes with anything else about the pregnancy is an ending with its six wee
     "yes stillborn",
     "yes it was still born",
     "yes it didnt make it",
+    "yes oh no she passed, we lost her",
+    "yes she passed",
     "yes, sadly",
     "yes, sorry",
     "yes. it wasnt meant to be",
@@ -788,7 +790,7 @@ test("a yes with anything else about the pregnancy is an ending with its six wee
     const reply = turn(said);
     assert.doesNotMatch(reply, /\?/, said);
     assert.doesNotMatch(reply, /\b(?:congrat\w*|birth|baby|never|taken the pregnancy)\b/i, said);
-    if (!/lost|still ?born|make it/.test(said)) {
+    if (!/lost|still ?born|make it|passed/.test(said)) {
       assert.doesNotMatch(reply, /\b(?:sorry|loss)\b/i, said);
       assert.match(reply, /first six weeks after a pregnancy/, said);
     } else assert.match(reply, /I'm so sorry/, said);
@@ -819,6 +821,29 @@ test("a bare yes, or words that it never was so, is a mistake", () => {
     assert.match(turn(said), /taken the pregnancy off your record/, said);
     assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().after_pregnancy], [false, false], said);
     assert.equal(target().target_kcal, cut, said);
+  }
+});
+
+test("a yes taken back, or one about the weeks or the number, leaves the pregnancy on", () => {
+  for (const said of [
+    "yes i mean no",
+    "yes wait no",
+    "yeah nah",
+    "yes the weeks are wrong",
+    "yes im 22 weeks not 20",
+    "yes, I'm 22 weeks",
+    "yes the number is wrong",
+    "yes, the calories are too high",
+    "yes i'm due in march",
+  ]) {
+    notRight("I'm 20 weeks pregnant");
+    assert.doesNotMatch(turn(said), /after a pregnancy|off your record/, said);
+    assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().after_pregnancy], [true, false], said);
+  }
+  for (const said of ["yes, 12 weeks ago", "yes at 22 weeks", "yes, no heartbeat", "yes i lost her at 22 weeks", "yes delivered at 38 weeks"]) {
+    notRight("I'm 20 weeks pregnant");
+    turn(said);
+    assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().after_pregnancy], [false, true], said);
   }
 });
 
