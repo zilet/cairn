@@ -20,6 +20,7 @@
 // plan is a SUGGESTION applied only through the usual propose→apply path, never
 // auto-applied; this module computes, it never writes plan rows.
 // ============================================================================
+import { chosenRunCut } from "./chosen-run-volume.js";
 import { brainSignal } from "../brain/snapshot.js";
 import { db } from "../db.js";
 import { getRecoverySummary } from "./coach.js";
@@ -942,6 +943,12 @@ export const EASY_RUN_STATED_HELD_VARIANTS: readonly [string, ...string[]] = [
 const WEEK_TOTAL_LINES = /^(?:No mileage logged yet|Building conservatively|Building gently|Base is still thin)/;
 /** Back from a gap too long to compare weeks: a usual run comes back at this share. */
 const EASY_RUN_REENTRY_SHARE = 0.7;
+
+const RUN_CHOSEN_CUT_VARIANTS: readonly string[] = [
+  "Fewer runs, by your choice: the week holds the days you picked, with nothing to climb back to.",
+  "You chose fewer runs, so this week keeps to those days and adds nothing.",
+  "The smaller run week is yours by choice; it holds as it is.",
+];
 
 // The week after a reset taken as a lighter week steps off the level it paused.
 export const RESET_RESUME_LINE =
@@ -2053,8 +2060,17 @@ function weeklyRunPlanRead(
   // (the factor below), never a step on top of it. Read for EVERY week the window
   // touched, so a marathon's capped recovery week (or the capped days of a half's) is
   // never treated as delivered.
+  // A cut to their run days that is in force (chosen-run-volume.ts): nothing here rebuilds
+  // toward what they ran before it, rests a build that is not happening, or shortens a run.
+  const lastSunday = shiftDaysISO(mondayOf(localDateISO()), -1);
+  const weekSunday = shiftDaysISO(week_start, 6);
+  const nowOrWeekEnd = localDateISO() < weekSunday ? localDateISO() : weekSunday;
+  const chosenCut = chosenRunCut(
+    volumeAnchor < lastSunday ? volumeAnchor : lastSunday,
+    d > nowOrWeekEnd ? d : nowOrWeekEnd
+  );
   const preRace =
-    postRaceResume && lastRace
+    postRaceResume && lastRace && !chosenCut
       ? (() => {
           try {
             return preRaceRunCapacity(lastRace.run_date);
@@ -2342,7 +2358,7 @@ function weeklyRunPlanRead(
   // counts down to the start line, and the race ladder labels its weeks from the same
   // count, so the plan never calls "build" the week the ladder calls "down". The
   // lifting block's week index is the fallback only when there is no race to count to.
-  const downWeek = ramp ? ramp.down_week : ord % 4 === 0;
+  const downWeek = !chosenCut && (ramp ? ramp.down_week : ord % 4 === 0);
   // The taper belongs to the WEEK too, and with a dated race the ramp owns it: the
   // final taper week and race week, counted in calendar weeks to the race's own
   // Monday. The goal's phase is ceil(days/7) off the plan DATE, so for a Sunday race
@@ -2404,6 +2420,9 @@ function weeklyRunPlanRead(
     // see detrainingSag above.)
     factor = 1.0;
     rationale.push("Mileage jumped recently — holding it here to let it absorb before adding more.");
+  } else if (chosenCut) {
+    factor = 1.0;
+    rationale.push(pickDayVariant(RUN_CHOSEN_CUT_VARIANTS, week_start, "run-chosen-cut"));
   } else if (detrainingSag) {
     factor = 1.0;
     rationale.push("Rebuilding the base back gently — steady, not a jump.");
@@ -2563,7 +2582,7 @@ function weeklyRunPlanRead(
   if (acwrCeiling != null && weeklyKm > Math.max(anchorKm, acwrCeiling) + 0.05) {
     weeklyKm = Math.max(6, round1(Math.max(anchorKm, acwrCeiling)));
     if (raceStepLine) rationale.splice(rationale.indexOf(raceStepLine), 1);
-    rationale.push(pickDayVariant(RUN_ACWR_CEILING_VARIANTS, week_start, "run-acwr-ceiling"));
+    if (!chosenCut) rationale.push(pickDayVariant(RUN_ACWR_CEILING_VARIANTS, week_start, "run-acwr-ceiling"));
   }
   // A peak-week ceiling learned from the last race (build-levers.ts) stops the climb
   // there — the same ceiling the ramp and the ladder hold (capWeekToPeakKm): never past
@@ -3041,7 +3060,7 @@ function weeklyRunPlanRead(
   // after a race are untouched.
   const statedEasyKm = statedSchedule?.easy_km ?? null;
   const shortEasyWeek =
-    namedRunCalendar && !qualityType && (noLongScheduled || (statedSchedule?.days.length ?? 0) <= 2);
+    namedRunCalendar && !qualityType && (chosenCut || noLongScheduled || (statedSchedule?.days.length ?? 0) <= 2);
   if (!taper && !postRaceResume && !raceWeekAhead && (statedEasyKm != null || shortEasyWeek)) {
     // A week still ahead has no closed week behind it yet: the last lived one speaks.
     const lastLived = shiftDaysISO(mondayOf(nowDate), -1);
@@ -3049,7 +3068,7 @@ function weeklyRunPlanRead(
     const usual = usualEasyRunKm(asOf);
     const shownLong = demonstratedLongKm(asOf, stretchRunDays(isoDaysAgo(asOf, 28), asOf));
     const reach = round1(Math.max(usual?.km ?? 0, shownLong ?? 0) * SUSTAINABLE_LONG_STEP_FACTOR);
-    const builds = !!ramp || trainingIntent.endurance_role !== "supporting";
+    const builds = !chosenCut && (!!ramp || trainingIntent.endurance_role !== "supporting");
     // The scheduled every-fourth-week reset rests a build. Runs held at their usual length
     // are not one, so there is nothing to step down from.
     const nothingToReset =

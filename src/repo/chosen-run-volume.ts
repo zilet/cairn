@@ -36,32 +36,64 @@ function runDays(from: string, to: string): number {
   return Number(row?.n ?? 0);
 }
 
-/** Whether a stated run week recorded lately had more run days than the one in force. */
+/**
+ * Whether their latest change to the number of run days, recorded lately, took days away.
+ * Days added back afterwards end it.
+ */
 function loweredLately(today: string, planned: number): boolean {
   const since = addDaysISO(today, -LOWERED_WINDOW_DAYS) ?? today;
-  return listBrainDecisions({ kind: "training_structure", limit: 200 }).some((decision) => {
-    if (!decision.id || decision.status === "reverted") return false;
-    if (decision.context?.stated_kind !== "run_week") return false;
+  const changes = listBrainDecisions({ kind: "training_structure", limit: 200 })
+    .filter((decision) => decision.id && decision.status !== "reverted")
+    .filter((decision) => decision.context?.stated_kind === "run_week")
+    .sort((a, b) => Number(b.id) - Number(a.id));
+  for (const decision of changes) {
     const on = String(decision.effective_date ?? "").slice(0, 10);
-    if (on < since || on > today) return false;
-    const before = getBrainRollback(decision.id)?.payload?.previous?.days;
-    return Array.isArray(before) && before.length > planned;
-  });
+    if (on < since || on > today) continue;
+    const week = getBrainRollback(Number(decision.id))?.payload;
+    const before = week?.previous?.days;
+    const after = week?.applied?.days;
+    if (!Array.isArray(before) || !Array.isArray(after) || before.length === after.length) continue;
+    return before.length > after.length && before.length > planned;
+  }
+  return false;
+}
+
+/** A race ahead makes running the point again, so its build is what is judged. */
+function raceAhead(today: string): boolean {
+  const goal = getEnduranceGoal(today);
+  return !!(goal?.is_race && goal.date && String(goal.date).slice(0, 10) >= today);
+}
+
+function doingAboutPlan(today: string, planned: number): boolean {
+  const need = Math.max(1, Math.round((planned * RECENT_DAYS * ABOUT_SHARE) / 7));
+  return runDays(addDaysISO(today, 1 - RECENT_DAYS) ?? today, today) >= need;
+}
+
+/**
+ * Whether a cut they made to their run days is in force, for the run engine: on record,
+ * kept to (read over the runs up to `asOf`), and no race ahead. Narrower than the read
+ * below on purpose: ranking running behind strength, with no cut made, changes no plan.
+ */
+export function chosenRunCut(asOf: string, today: string): boolean {
+  try {
+    if (raceAhead(today)) return false;
+    const planned = getStandingEnduranceSchedule()?.days.length ?? 0;
+    return planned > 0 && loweredLately(today, planned) && doingAboutPlan(asOf, planned);
+  } catch {
+    return false;
+  }
 }
 
 /** Null when less running is not their choice, or they are well short of the smaller plan. */
 export function chosenRunVolume(today: string): ChosenRunBasis | null {
   try {
-    // A race ahead makes running the point again, so its build is what is judged.
-    const goal = getEnduranceGoal(today);
-    if (goal?.is_race && goal.date && String(goal.date).slice(0, 10) >= today) return null;
+    if (raceAhead(today)) return null;
     const schedule = getStandingEnduranceSchedule();
     const strengthLed = isStrengthLedIntent(getTrainingIntent());
     if (!schedule) return strengthLed ? "lowered" : null;
     const planned = schedule.days.length;
     if (!planned) return "lowered";
-    const need = Math.max(1, Math.round((planned * RECENT_DAYS * ABOUT_SHARE) / 7));
-    if (runDays(addDaysISO(today, 1 - RECENT_DAYS) ?? today, today) < need) return null;
+    if (!doingAboutPlan(today, planned)) return null;
     return strengthLed || loweredLately(today, planned) ? "lowered" : "calendar";
   } catch {
     return null;
