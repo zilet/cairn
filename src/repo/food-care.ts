@@ -59,6 +59,12 @@ export const FOOD_CARE_EVIDENCE = {
    * what Cairn accepts in a plan, never a target Cairn sets.
    */
   kidney_lowest_g_per_kg: { value: 0.8, basis: "guideline", source: "KDIGO 2024 CKD guideline, protein intake (2C)" },
+  /** With kidney disease a care team may go this low; under it, or under 0.8 without, a note is asked about. */
+  kidney_supervised_g_per_kg: {
+    value: 0.55,
+    basis: "guideline",
+    source: "KDOQI 2020 nutrition in CKD, 0.55-0.60 g/kg under supervision",
+  },
   /** Reduced kidney function, mL/min/1.73 m2, and how long it has to last to be chronic. */
   egfr_reduced_below: { value: 60, basis: "guideline", source: "KDIGO 2024 CKD guideline, definition of CKD" },
   egfr_persistent_days: { value: 90, basis: "guideline", source: "KDIGO 2024 CKD guideline, at least 3 months" },
@@ -176,6 +182,13 @@ export interface FoodCareFacts {
   ckd: boolean;
   dialysis: boolean;
   clinician_protein: ProteinNumber | null;
+  /** That number was read off a document, and they never said it themselves. */
+  clinician_protein_noted?: boolean;
+  /** Read off a document and not acted on: they are asked (food-care-learn.ts). */
+  document_asks?: {
+    protein?: { number: ProteinNumber; date: string };
+    pregnancy?: { weeks: number | null; date: string };
+  };
   clinician_kcal?: KcalNumber | null;
   own_protein: ProteinNumber | null;
   /** How far along today; null when they did not say. */
@@ -398,6 +411,15 @@ function profileFacts(): Fact[] {
 const CLINICAL_NOTES = new Set(["visit_note", "after_visit_summary", "clinical_summary"]);
 const NOT_ESTABLISHED =
   /\b(?:family|mother|father|sister|brother|parent|maternal|paternal|screen(?:ing|ed)?|risk (?:of|for)|at risk|rule[sd]? out|r\/o|no (?:evidence|history|known|sign|current)|denies|denied|negative|without|not|possible|probable|suspected|query|unlikely|education)\b/i;
+/** Whose number it is when it is not the patient's, and a number only talked about. */
+const SOMEONE_ELSE =
+  /\b(?:wife|husband|spouse|partner|son|daughter|child(?:ren)?|baby|infant|newborn|grand\w+|aunt|uncle|cousin|niece|nephew|sibling|twin|relatives?|caregiver|carer|friend|roommate|mom|mum|dad|mothers|fathers)\b(?!-)/i;
+const RELATIVE = /\b(?:mother|father|sister|brother|parent|maternal|paternal|family)\b/i;
+const THEIR = /\b(?:her|his|their|she|he|they|hers)\b/i;
+const PATIENT =
+  /\b(?:patient|pt|you|your)\b(?!'s? (?:\w+ )?(?:mother|father|sister|brother|parent|wife|husband|son|daughter|partner))/i;
+const ONLY_DISCUSSED =
+  /\b(?:discuss\w*|consider\w*|whether|would|could|might|may (?:be|benefit|need|want)|options?|alternativ\w*|declin\w+|refus\w+|deferred?|wonder\w*|asks?|asked|asking|question\w*|interested|hesitant|no change|not (?:started|changed|ordered)|versus|vs|instead of|studies|study|evidence|general(?:ly)?|average|population|guidelines?|typical)\b/i;
 const NEVER_WAS = /\b(?:ruled out|refuted|denied|error|negative|absent|family)\b/i;
 const CLOSED = /\b(?:resolved|inactive|past|historical|completed)\b/i;
 const DOC_KIDNEY =
@@ -422,7 +444,14 @@ const DOC_MINIMUM = /\b(?:at least|minimum|no less than)\b|[≥>]/i;
 /** The one protein number a clinical note gives; none plain, or two that disagree, is null. */
 export function proteinNumberInNote(text: string): ProteinNumber | null {
   const found: ProteinNumber[] = [];
+  let aboutOther = false;
+  let carries = false;
   for (const sentence of String(text ?? "").split(/(?<=[.!?;])\s+|\n+/)) {
+    // "Her mother attends clinic; her protein is limited to 40 g" is still the mother's.
+    const other = SOMEONE_ELSE.test(sentence) || RELATIVE.test(sentence);
+    aboutOther = other || (aboutOther && (carries || THEIR.test(sentence)) && !PATIENT.test(sentence));
+    carries = sentence.trimEnd().endsWith(";");
+    if (aboutOther || ONLY_DISCUSSED.test(sentence)) continue;
     if (!/\bprotein\b/i.test(sentence) || NOT_AN_ORDER.test(sentence) || NEGATED_ORDER.test(sentence)) continue;
     if (NOT_ESTABLISHED.test(sentence.replace(/\bnot (?=(?:to )?exceed)/gi, ""))) continue;
     for (const match of sentence.matchAll(DOC_PROTEIN_NUMBER)) {
@@ -507,6 +536,41 @@ function documentFacts(docs: readonly CareDocument[]): Fact[] {
     if (protein) out.push({ topic: "clinician_protein", state: "on", protein, ...at });
   }
   return out;
+}
+
+const E_KG = (weightLb: unknown): number => (Number(weightLb) > 0 ? Number(weightLb) / LB_PER_KG : 80);
+const gramsAt = (n: ProteinNumber, kg: number): number => n.g_per_day ?? (n.g_per_kg ?? 0) * kg;
+
+/**
+ * PURE. Whether a clinician's protein number would loosen what holds: past the kidney ceiling, or
+ * past the number already there. One that was given holds them under it, unless it was a minimum.
+ */
+export function looserProtein(protein: ProteinNumber, facts: FoodCareFacts, weightLb: unknown): boolean {
+  const kg = E_KG(weightLb);
+  const kidneys = facts.ckd || facts.kidney_labs === "persistent";
+  if (kidneys && !facts.dialysis && gramsAt(protein, kg) > E.kidney_ceiling_g_per_kg.value * kg) return true;
+  const held = facts.clinician_protein;
+  if (!held) return false;
+  if (held.bound === "minimum" && !kidneys)
+    return protein.bound === "limit" || gramsAt(protein, kg) < gramsAt(held, kg);
+  return (protein.bound === "minimum" && held.bound !== "minimum") || gramsAt(protein, kg) > gramsAt(held, kg);
+}
+
+/** PURE. Under what anybody their size needs; with kidney disease a supervised low number is ordinary. */
+function unusuallyLow(
+  protein: ProteinNumber,
+  facts: FoodCareFacts,
+  body: { weight_lb?: unknown; height_cm?: unknown }
+): boolean {
+  if (protein.bound === "minimum") return false;
+  const kg = E_KG(body.weight_lb);
+  const height = Number(body.height_cm);
+  const lean = height >= 120 && height <= 230 ? Math.min(kg, 25 * (height / 100) ** 2) : kg;
+  const least =
+    facts.ckd || facts.kidney_labs === "persistent"
+      ? E.kidney_supervised_g_per_kg.value
+      : E.kidney_lowest_g_per_kg.value;
+  return Math.round(gramsAt(protein, kg)) < Math.floor(least * lean);
 }
 
 /** A lab value as a number; "<15" and ">60" land just past their bound. */
@@ -626,7 +690,14 @@ function yearsSinceAge(date: string): number {
 function readFacts(date: string): FoodCareFacts {
   const docs = documentsRead(date);
   const last = new Map<FactTopic, Fact>();
-  const all = [...profileFacts(), ...docs.facts, ...contextFacts(date), ...memoryFacts(date)];
+  const body = rows(`SELECT sex, weight_lb, height_cm FROM profile WHERE id = 1`)[0] ?? {};
+  const man = /^\s*m/i.test(String(body.sex ?? ""));
+  const read = [...profileFacts(), ...docs.facts, ...contextFacts(date), ...memoryFacts(date)];
+  // Two things in a document are weighed before they count: a pregnancy where a man is on file, and
+  // a protein number, once the rest is known.
+  const waits = (f: Fact): boolean =>
+    f.rank === RANK.document && (f.topic === "clinician_protein" || (f.topic === "pregnancy" && man));
+  const all = read.filter((f) => !waits(f));
   const saidOff = (topic: FactTopic, before: string): boolean =>
     all.some(
       (f) =>
@@ -664,7 +735,7 @@ function readFacts(date: string): FoodCareFacts {
   // Breastfeeding with no age given: the birth on record tells it.
   const born = feeding?.born ?? (feeding ? pregnancyEnded : null);
 
-  return {
+  const facts: FoodCareFacts = {
     pregnancy: !!pregnancy,
     pregnancy_weeks:
       pregnancy?.weeks != null ? pregnancy.weeks + Math.floor(daysSince(pregnancy.date, date) / 7) : null,
@@ -687,7 +758,28 @@ function readFacts(date: string): FoodCareFacts {
     stated_target_g: statedInTargets(date, last.get("own_protein")),
     ...docs.labs,
   };
+
+  const asks: NonNullable<FoodCareFacts["document_asks"]> = {};
+  const recent = (f: Fact): boolean => daysSince(f.date, date) <= DOCUMENT_ASKED_DAYS;
+  for (const fact of read.filter(waits).sort((a, b) => (newer(a, b) ? 1 : -1))) {
+    const held = last.get(fact.topic);
+    if (fact.date > date || (held && !newer(fact, held))) continue;
+    if (fact.topic === "pregnancy") {
+      if (recent(fact) && date <= pregnancyOverBy(fact))
+        asks.pregnancy = { weeks: fact.weeks ?? null, date: fact.date };
+    } else if (looserProtein(fact.protein!, facts, body.weight_lb) || unusuallyLow(fact.protein!, facts, body)) {
+      if (recent(fact)) asks.protein = { number: fact.protein!, date: fact.date };
+    } else {
+      last.set(fact.topic, fact);
+      facts.clinician_protein = fact.protein!;
+      facts.clinician_protein_noted = true;
+      delete asks.protein;
+    }
+  }
+  return asks.protein || asks.pregnancy ? { ...facts, document_asks: asks } : facts;
 }
+/** An older document is not brought up. */
+const DOCUMENT_ASKED_DAYS = 365;
 
 /** What is on record as of a date: kept until something it was read from is written. */
 export function foodCareFacts(date: string = localDateISO()): FoodCareFacts {

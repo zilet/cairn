@@ -10,7 +10,7 @@ Cairn fits itself to the person: food and protein targets that follow their body
 ### Added
 
 - **A protein number worked out for you.** Cairn weighs body weight, body composition, muscle goals, age, training and health, and shows one number everywhere with its reason. A large change arrives in small steps, each with Undo. Your own number, or your clinician's, is respected as yours.
-- **Food targets that take health seriously.** Say you are pregnant, breastfeeding, have kidney disease, an allergy or a past eating disorder and targets follow at once: no automatic calorie cut where one could harm, a kidney-safe protein limit, and allergens kept out of ideas along with the dishes that hide them. When something is unclear Cairn asks one question, once. Loosening a protection is always confirmed first.
+- **Food targets that take health seriously.** Say you are pregnant, breastfeeding, have kidney disease, an allergy or a past eating disorder and targets follow at once: no automatic calorie cut where one could harm, a kidney-safe protein limit, and allergens kept out of ideas along with the dishes that hide them. When something is unclear Cairn asks one short question, and puts it once more at most. Taking a protection away (an allergy, a kidney limit, an eating disorder, a care team's number, an age under 18) is confirmed first, and Cairn says what it removed so you can put it right in words. "I'm not pregnant" and "I stopped breastfeeding" act at once and are told. A number in a visit note is held to the same rules.
 - **Foods you leave out stay out.** Cairn keeps them out of ideas and plans and offers one stand-in, once.
 - **Training that fits what you have.** A stated equipment list now decides the card: a lift you cannot do gets the nearest movement of the same pattern, or is named as sitting out. "No equipment" and "resistance bands" are understood, and a gym or an empty list behaves exactly as before.
 - **A bodyweight ladder.** With no weight to add, two sessions at the top of the range earn a harder version of the movement, and two short ones step it back, with Undo. Riskier versions (upside down, anchored feet, pistol squats) always wait for your yes, and are not offered at 65 and over or when your age is not known.
@@ -37,7 +37,7 @@ Cairn fits itself to the person: food and protein targets that follow their body
 - **Chat says only what the server did**, and no longer calls a saved fact or number unsaved.
 - **The team's assisted-lift changes are read as assistance,** so they are no longer refused as invalid. A refused change now records why.
 - **A session says why, or something calm.** "Day 2." is no longer given as a reason.
-- **No stale checkpoints or broken sentences.** Lifts you have stopped training ask for no re-test, and long text ends at a word.
+- **No stale checkpoints or broken sentences.** Lifts you have stopped training ask for no re-test, and shortened text ends at a word and shows that it was shortened.
 - **Easier to read and tap.** No sideways scroll, readable labels and 44 px targets across the app.
 - **Health words stay private.** The goal check and coach memory are kept off the phone's disk, and the day read never names a pregnancy or a condition.
 - **The JSON export includes every table you own.**

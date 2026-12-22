@@ -54,7 +54,7 @@ import { maybeRequestMealRefreshForDirectives } from "./meal-directive-trigger.j
 import { getProfile, listWeight } from "./profile.js";
 import { establishedOwnRanges } from "./baseline-bands.js";
 import { bodyFatEstimate, profileSex } from "./body-fat-estimate.js";
-import { addDaysISO, daysSinceInstant, localDateDaysAgo, localDateISO, clipProse } from "./shared.js";
+import { addDaysISO, daysSinceInstant, localDateDaysAgo, localDateISO, clipProse, DIRECTIVE_MAX_CHARS } from "./shared.js";
 import { brainDecisionFingerprint, recordDecision } from "./brain-decisions.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import {
@@ -1814,7 +1814,7 @@ export function applyReviewDirectives(directives: any[]) {
     // Canonicalize the agent's free-text marker onto its optimal-zone label so it folds
     // together with the deterministic 'markers' directive for the same finding (de-noising).
     const marker = rawMarker ? (canonicalDirectiveMarker(rawMarker) ?? rawMarker).slice(0, 60) : null;
-    const directive = d.directive == null ? null : clipProse(d.directive, 600) || null;
+    const directive = d.directive == null ? null : clipProse(d.directive, DIRECTIVE_MAX_CHARS) || null;
     const directive_key = defaultDirectiveKey(marker, domain, directive);
     // Classify intent from the agent's text — its identity axis, matched across sources.
     const intent = classifyDirectiveIntent(directive, null);

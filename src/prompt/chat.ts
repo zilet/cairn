@@ -1,4 +1,4 @@
-import { aboutFood, foodCareRule, proteinPathRule } from "../repo/food-care-voice.js";
+import { aboutFood, foodCareRule, foodCareTurn, proteinPathRule } from "../repo/food-care-voice.js";
 import { foodSwapRule } from "../repo/food-taste.js";
 import { captureMemories } from "../repo/meal-context.js";
 // Conversational chat prompts + the prose-first reply contract (sentinels,
@@ -596,7 +596,7 @@ ${photoBlock}${renderNow(ctx)}${renderAwaitedBloodDraw()}
 RECENT CONVERSATION (bounded):
 ${convo || "(new conversation)"}
 
-USER'S MESSAGE: ${message}
+USER'S MESSAGE: ${message}${foodCareTurn()}
 
 CAPTURE DATA (bounded; no training or clinical history):
 ${JSON.stringify(captureContext(ctx))}`,
@@ -730,7 +730,7 @@ ${renderChatActionSchema(actionTypes)}`;
   const closing = `CONVERSATION SO FAR:
 ${convo || "(new conversation)"}
 
-USER'S MESSAGE: ${message}
+USER'S MESSAGE: ${message}${foodCareTurn()}
 
 DATA:
 ${localizeStampsJson(promptData(data, lean ? "chat_core" : "chat", { aboutFood: aboutFood(message) }))}`;

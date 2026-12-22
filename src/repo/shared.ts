@@ -548,17 +548,36 @@ export function clipText(value: unknown, max: number, opts: ClipTextOptions = {}
 
 // Prose a PERSON reads is cut at the end of a sentence, else of a word with an
 // ellipsis: a plain `.slice(0, N)` stops mid-word and reads as broken.
+/** A health directive or its reason is kept whole: a cap only against a runaway answer. */
+export const DIRECTIVE_MAX_CHARS = 2000;
+
+// Whatever is left out, an ellipsis says so: the sentence that went may be the "do not".
 export function clipProse(value: unknown, max: number): string {
   const text = String(value ?? "").trim();
+  if (text.length <= max) return text;
+  const end = lastSentenceEnd(text.slice(0, max - 1));
   // One under the cap, so the ellipsis never pushes a cut past it.
-  return text.length <= max ? text : clipText(text, max - 1, { wordBoundary: true, sentenceBoundary: true });
+  return end >= max * 0.5 ? `${text.slice(0, end)} …` : clipText(text, max - 1, { wordBoundary: true });
 }
 
-// The read side of the same rule, for text an older `.slice(0, cap)` already stored:
-// a value filling its cap with no closing punctuation was cut there.
+const NOT_A_STOP = /(?:^|[\s(])(?:e\.g|i\.e|vs|dr|mr|mrs|ms|prof|st|approx|ca|cf|incl|max|min|no|fig|etc|\p{L})\.$/iu;
+
+/** Where the last whole sentence in a cut text ends; -1 = none. "e.g." and "Dr." end nothing. */
+function lastSentenceEnd(text: string): number {
+  let end = -1;
+  for (const stop of text.matchAll(/[.!?](?=\s)/g)) {
+    const at = (stop.index ?? 0) + 1;
+    if (!NOT_A_STOP.test(text.slice(Math.max(0, at - 12), at))) end = at;
+  }
+  return end;
+}
+
+// The read side of the same rule, for text an older `.slice(0, cap)` already stored: a value
+// filling its cap with no closing punctuation may have been cut there. What is there stays, since
+// it may just as well be a whole sentence with no full stop.
 export function mendClippedProse(value: string, cap: number): string {
-  if (value.length < cap - 1 || /[.!?…)\]"'”’]$/.test(value.trimEnd())) return value;
-  return clipProse(value, cap - 2);
+  const text = value.trimEnd();
+  return value.length < cap - 1 || value.length > cap || /[.!?…)\]"'”’]$/.test(text) ? value : `${text}…`;
 }
 
 // Round a load to the nearest 2.5 lb plate — the smallest realistic gym increment.

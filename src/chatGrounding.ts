@@ -959,7 +959,22 @@ const FACT_NOTED =
 const CARE_FACT = /\b(?:pregnan\w*|birth|deliver(?:y|ed)|postpartum|breastfeeding|nursing|baby|allerg\w*|kidneys?|dialysis)\b/i;
 const TRAINING_WORK =
   /\b(?:sessions?|workouts?|split|calendar|schedule|deload|runs?|rides?|lift(?:s|ing)?|exercises?|sets?|reps?|push|pull|legs|squats?|deadlifts?|bench|press(?:es)?|rows?|training|load|weights?)\b/i;
-const notesKeptFact = (text: string) => FACT_NOTED.test(text) && CARE_FACT.test(text) && !TRAINING_WORK.test(text);
+// Anything a fact alone does not change: a number, a day, food or its targets.
+const FOOD_WORK =
+  /\d|\b(?:calori\w*|kcal|protein|carbs?|fats?|macros?|targets?|goals?|numbers?|deficit|cut|maintenance|meals?|menu|recipes?|breakfasts?|lunch(?:es)?|dinners?|snacks?|rest days?|easy days?|days? a week|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|tomorrow|(?:one|two|three|four|five|six|seven) (?:days?|times|weeks?))\b/i;
+/** The day something happened, which is part of the fact: "ended last Tuesday". */
+const WHEN_IT_WAS =
+  /\b(?:ended|born|arrived|delivered|birth|here)\s+(?:on\s+|last\s+|this\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/gi;
+/** A second thing said to be done beside the note: "…and lowered", "…so it is rebuilt". */
+const ALSO_DONE =
+  /(?:[,;:]|\b(?:and|so|then|plus|also|which)\b)[^.!?]*\b(?:lowered|raised|dropped|moved|shifted|swapped|rebuilt|reworked|redone|replaced|removed|added|set|cut|trimmed|bumped|increased|reduced|lightened|eased|cancell?ed|scheduled|switched|changed|adjusted|updated|built|made|(?:is|are)\s+now|now\s+(?:is|are|at|an?))\b/i;
+const oneClaim = (text: string) => !ALSO_DONE.test(text.replace(FACT_NOTED, " "));
+const notesKeptFact = (text: string) =>
+  FACT_NOTED.test(text) &&
+  CARE_FACT.test(text) &&
+  !TRAINING_WORK.test(text) &&
+  !FOOD_WORK.test(text.replace(WHEN_IT_WAS, " ")) &&
+  oneClaim(text);
 
 // What a sentence NAMES decides which capture grounds it, whatever verb it uses: "Added
 // your 4th set of squats at 225" is a set log, "Updated that run's effort to hard" a felt
@@ -1959,9 +1974,9 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   const otherClaimGrounded = (c: StateClaim, text: string) =>
     liftingTrue(text) ||
     (ctx.factKept === true &&
-      (c.classes.includes("memory") ||
+      ((c.classes.includes("memory") && oneClaim(text)) ||
         (c.classes.includes("plan") && notesKeptFact(text)) ||
-        (c.classes.includes("log") && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
+        (c.classes.includes("log") && oneClaim(text) && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
     c.classes.some((cls) => classGrounded(cls, applied, ctx, text, todayState)) || subjectGrounded(text, applied);
   const corrected = new Set<ClaimClass>();
   let intakeDropped = false;

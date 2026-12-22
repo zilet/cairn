@@ -54,6 +54,8 @@ test("only their own words to Cairn end or loosen anything", () => {
   say("I'm happy with my numbers");
   assert.deepEqual([foodCareFacts().eating_disorder, foodCareFacts().food_numbers_fine], [true, false]);
   say("I'm happy with my calorie numbers");
+  assert.equal(foodCareFacts().food_numbers_fine, false, "confirmed first");
+  yes();
   assert.equal(foodCareFacts().food_numbers_fine, true);
 });
 

@@ -128,7 +128,7 @@ const full = (source: string): StemPattern => stemPattern(`^(?:${source})$`);
 // ---- who and how it is said ---------------------------------------------------
 
 const OTHER_PERSON =
-  /\b(?:wife|husband|partner|spouse|girlfriend|boyfriend|fianc[eé]e?|sister|brother|mother|mom|mum|father|dad|aunt|uncle|cousin|niece|nephew|daughter|son|friends?|bestie|roommate|flatmate|neighbou?r|colleague|cowork(?:er)?|boss|clients?|coach|trainer|teacher|students?|she|he|her|him|his|they|them|their|someone|somebody|everyone|people|women|men|who|dog|cat|mare|character|ex)\b/;
+  /\b(?:step ?-?(?:mom|mum|mother|dad|father|son|daughter|sister|brother|kids?|child)|half ?-?(?:sister|brother)|(?:mother|father|sister|brother|daughter|son|in)[ -]in[ -]law|in-?laws?|god(?:son|daughter|child|mother|father)|team ?mates?|class ?mates?|house ?mates?|room ?mates?|mates?|pals?|babysitter|nanny|landlord|landlady|mentor|assistant|pastor|wife|husband|partner|spouse|girlfriend|boyfriend|fianc[eé]e?|sister|brother|mother|mom|mum|father|dad|aunt|uncle|cousin|niece|nephew|daughter|son|friends?|bestie|roommate|flatmate|neighbou?r|colleague|cowork(?:er)?|boss|clients?|coach|trainer|teacher|students?|she|he|her|him|his|they|them|their|someone|somebody|everyone|people|women|men|who|dog|cat|mare|character|ex)\b/;
 const CLINICIAN = String.raw`(?:(?:kidney |renal |family |primary care |sports )?(?:doctor|doc|dr|physician|gp|nephrologist|endocrinologist|dietitian|dietician|nutritionist|specialist|clinician|midwife|obstetrician|ob|obgyn|ob-gyn|nurse|nurse practitioner|consultant)|care team|medical team|renal team)`;
 const NOT_REAL =
   /\b(?:imagine|imagining|pretend(?:ing)?|hypothetical(?:ly)?|suppose|supposing|what if|let's say|lets say|(?<=^|[,;] ?)say i|in (?:the|a|my|this) (?:story|movie|film|show|book|novel|script|game|dream|play)|dream(?:t|ed)|role ?play|scenario|lyrics?|quote|quoting|for a friend|example|as if|kidding|joking|jk|april fools?|prank|sarcas\w*|allegedly|autocorrect)\b/;
@@ -397,6 +397,21 @@ const NO_CLINICIAN_LIMIT = [
   full(String.raw`i (?:don't|do not|no longer) have (?:a|the|any) protein (?:limit|restriction|number from (?:my|the) ${CLINICIAN})(?: any ?more)?`),
   full(
     String.raw`(?:the|my) protein (?:limit|restriction) (?:is|was|has been) (?:lifted|gone|over|removed)(?: ${RECENT})?`
+  ),
+];
+/** "My doctor never told me 40 g": it was never theirs, which is more than "no longer". */
+const NEVER_A_LIMIT = [
+  full(
+    String.raw`(?:my|the|no|a|any) ${CLINICIAN} (?:has |have )?(?:never|didn't|did not|hasn't|ever) (?:ever )?(?:told me|tell me|said|say|gave me|give me|set|put me on|mentioned|limited|asked|recommended|prescribed)\b(?: \S+){0,8}`
+  ),
+  full(
+    String.raw`(?:nobody|no one|no doctor) (?:has )?(?:ever )?(?:told me|said|gave me|set|put me on|limited)\b(?: \S+){0,8}`
+  ),
+  full(
+    String.raw`(?:my|the) ${CLINICIAN} (?:doesn't|does not|don't|isn't) (?:limit(?:ing)?|restrict(?:ing)?|cap(?:ping)?|set(?:ting)?) (?:my |a )?protein(?: \S+){0,3}`
+  ),
+  full(
+    String.raw`(?:that|the|this) (?:${P_NUM} ?${P_UNIT} )?(?:of )?protein (?:number|limit|target|cap|thing) (?:is|was|isn't|is not|wasn't) (?:\S+ ?){1,6}`
   ),
 ];
 const NO_CLINICIAN_KCAL = [
@@ -1047,6 +1062,14 @@ function readOne(clause: string, note: boolean, around: Around): CareStatement |
 
 function readProtein(clause: string, clinicianSpoke: boolean, register: CareRegister): CareStatement | null {
   if (some(NO_CLINICIAN_LIMIT, clause)) return { topic: "clinician_protein", state: "off" };
+  if (
+    some(NEVER_A_LIMIT, clause) &&
+    (/\bprotein\b/.test(clause) || /\d ?(?:g|grams?)\b/.test(clause)) &&
+    !/\b(?:kcal|calories?|more than|enough|why|how)\b/.test(clause) &&
+    (!/^(?:that|the|this) (?:\S+ )*protein/.test(clause) ||
+      /\b(?:wrong|not|isn't|wasn't|mistake|incorrect|someone|somebody|never)\b/.test(clause))
+  )
+    return { topic: "clinician_protein", state: "off", never: true };
   if (some(OWN_USUAL, clause)) return { topic: "own_protein", state: "off" };
   const named = proteinNumberIn(clause);
   if (!named) return null;

@@ -15,7 +15,7 @@ import {
   resolveFoodCare,
 } from "./food-care.js";
 import { careQuestions, cutHold, markCareAsked, withoutOwnQuestions } from "./food-care-ask.js";
-import { careNews, markAgeStated } from "./food-care-learn.js";
+import { askAboutDocuments, careNews, FINE_WITH_NUMBERS, markAgeStated } from "./food-care-learn.js";
 import { careStatements, statedProtein } from "./food-care-words.js";
 import { computeGoalCheck, getProfile } from "./profile.js";
 import { markFoodSwapsTold } from "./food-taste.js";
@@ -206,7 +206,7 @@ function sentences(care: CurrentFoodCare, fresh: ReadonlySet<string>): string[] 
   if (reasons.length) {
     out.push(
       care.deficit.no_numbers
-        ? `I have it noted that ${list(reasons.map((r) => REASON[r]))}, so I won't set calorie or protein numbers or a weight-loss pace. Your ${carer} is the right person for a food plan, and if you'd rather have numbers, tell me "I'm fine with food numbers".`
+        ? `I have it noted that ${list(reasons.map((r) => REASON[r]))}, so I won't set calorie or protein numbers or a weight-loss pace. Your ${carer} is the right person for a food plan${careQuestions().some((q) => q.key === "food_numbers") ? "" : `, and if you'd rather have numbers, tell me "${FINE_WITH_NUMBERS}"`}.`
         : `I have it noted that ${list(reasons.map((r) => REASON[r]))}, so I'm not setting a calorie cut; food rests at maintenance. Your ${carer} can help with any change beyond that. If I have this wrong, just tell me.`
     );
   }
@@ -314,6 +314,44 @@ function goneLine(before: readonly string[], care: CurrentFoodCare | null): stri
   return `I'm no longer using the ${list(what)} number from your care team${now.length ? `; ${now.join(", and ")}` : ""}.`;
 }
 
+/** What the server does with this message itself, so the coach's words agree with it; "" when nothing. */
+export function foodCareTurn(): string {
+  try {
+    askAboutDocuments();
+    const question = nextQuestion();
+    const gone = tookOffLine(false);
+    const lines = [
+      gone ? `Already done and said under your reply by Cairn: "${gone}" It is done, so do not say you cannot do it or send them to a settings page.` : null,
+      question
+        ? `Cairn puts this question under your reply itself: "${question.line}" Nothing has changed until they answer. Do not say it has, do not say you cannot change it, do not send them to a settings page, and do not ask it or another question. A short reply is enough.`
+        : null,
+    ].filter(Boolean);
+    return lines.length ? `\n\n(${lines.join("\n")})` : "";
+  } catch {
+    return "";
+  }
+}
+
+/** What they just took off, in one line, so a mistake can be seen and put back in words. */
+function tookOffLine(numbersGone: boolean): string | null {
+  const said = (careNews().gone ?? []).flatMap(({ topic, foods, age, ended }) => {
+    if (topic === "allergy") return foods?.length ? [`taken ${list(foods)} off your allergies`] : [];
+    if (topic === "ckd") return ["taken kidney disease off your record"];
+    if (topic === "dialysis") return ["taken dialysis off your record"];
+    if (topic === "eating_disorder") return ["taken the eating disorder off your record"];
+    if (topic === "food_numbers") return ["turned calorie and protein numbers back on"];
+    if (topic === "breastfeeding") return ["noted that you've stopped breastfeeding"];
+    if (topic === "pregnancy") return ended ? [] : ["taken the pregnancy off your record"];
+    if (topic === "age") return [`changed your age to ${age}`];
+    if (topic === "clinician_protein" || topic === "clinician_kcal")
+      return numbersGone
+        ? []
+        : [`stopped following your care team's ${topic === "clinician_kcal" ? "calorie" : "protein"} number`];
+    return [];
+  });
+  return said.length ? `I've ${list([...new Set(said)])}. If that's not right, just tell me.` : null;
+}
+
 // An age under 18 that was on file before its day was kept counts from today.
 function keepAgeMoving(): void {
   const age = Number((getProfile() as any)?.age);
@@ -350,7 +388,15 @@ export function foodCareLineOwed(message: string | null | undefined): { line: st
       return { line: AFTER_A_LOSS, keys: owed };
     }
     const about = ABOUT_FOOD.test(said) || heard.length > 0 || news != null || careNews().topics.length > 0;
-    const line = [news, goneLine(before, care), ...(care && fresh.length && about ? sentences(care, new Set(fresh)) : [])].filter(Boolean).join(" ");
+    const gone = goneLine(before, care);
+    const line = [
+      news,
+      tookOffLine(gone != null),
+      gone,
+      ...(care && fresh.length && about ? sentences(care, new Set(fresh)) : []),
+    ]
+      .filter(Boolean)
+      .join(" ");
     return line ? { line, keys: about ? fresh : [] } : null;
   } catch {
     return null;
@@ -483,6 +529,7 @@ function nextQuestion(): { key: string; line: string } | null {
 export function withFoodCare(reply: string, message: string | null | undefined): { reply: string; sent: () => void } {
   const plain = { reply, sent: () => {} };
   try {
+    askAboutDocuments();
     const owed = foodCareLineOwed(message);
     const loss = owed?.line === AFTER_A_LOSS;
     // After a loss nothing else is asked of them.
