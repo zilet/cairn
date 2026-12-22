@@ -72,12 +72,39 @@ function coercedNumber(value: unknown, types: string[] | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** Where a value first left its schema: the rule, the path, and what the slot asks for. */
+export interface JsonSchemaMismatch {
+  rule: string;
+  /** Dotted, with array positions ("changes.2.sets"); "" is the root. */
+  path: string;
+  /** From the SCHEMA only, so it is always safe to log. */
+  want: string;
+  got: unknown;
+}
+
 export function matchesJsonSchema(
   schema: JsonSchema | undefined,
   value: unknown,
   options: JsonSchemaReadOptions = {}
 ): boolean {
-  if (!schema || typeof schema !== "object") return true;
+  return jsonSchemaMismatch(schema, value, options) === null;
+}
+
+/** The first rule a value breaks, or null when it matches. THE evaluator: matching is this returning null. */
+export function jsonSchemaMismatch(
+  schema: JsonSchema | undefined,
+  value: unknown,
+  options: JsonSchemaReadOptions = {},
+  path = ""
+): JsonSchemaMismatch | null {
+  if (!schema || typeof schema !== "object") return null;
+  const miss = (rule: string, want: unknown, at = path, got: unknown = value): JsonSchemaMismatch => ({
+    rule,
+    path: at,
+    want: String(want),
+    got,
+  });
+  const child = (key: string | number) => (path ? `${path}.${key}` : String(key));
   const declaredTypes = schema.type == null ? null : (Array.isArray(schema.type) ? schema.type : [schema.type]).map(String);
 
   // Coerce BEFORE every type and range check, so a coerced "195" is judged as 195
@@ -86,36 +113,41 @@ export function matchesJsonSchema(
   const effective = coerced === null ? value : coerced;
   const actual = typeOf(effective);
   // NaN/Infinity survive neither JSON nor any numeric slot, and `undefined` is absence.
-  if (actual === "invalid" || actual === "undefined" || actual === "function") return false;
+  if (actual === "invalid" || actual === "undefined" || actual === "function")
+    return miss("type", declaredTypes?.join("|") ?? "a value");
 
-  if (declaredTypes && !declaredTypes.some((t) => matchesType(t, actual))) return false;
-  if (Array.isArray(schema.enum) && !schema.enum.includes(effective as never)) return false;
-  if ("const" in schema && schema.const !== effective) return false;
+  if (declaredTypes && !declaredTypes.some((t) => matchesType(t, actual))) return miss("type", declaredTypes.join("|"));
+  if (Array.isArray(schema.enum) && !schema.enum.includes(effective as never)) return miss("enum", schema.enum.join("|"));
+  if ("const" in schema && schema.const !== effective) return miss("enum", schema.const);
 
   if (actual === "string") {
     const minLength = num(schema.minLength);
-    if (minLength !== null && (value as string).length < minLength) return false;
+    if (minLength !== null && (value as string).length < minLength) return miss("min_length", minLength);
     const maxLength = num(schema.maxLength);
-    if (maxLength !== null && (value as string).length > maxLength) return false;
+    if (maxLength !== null && (value as string).length > maxLength) return miss("max_length", maxLength);
   }
 
   if (actual === "number" || actual === "integer") {
     const n = effective as number;
     const minimum = num(schema.minimum);
-    if (minimum !== null && n < minimum) return false;
+    if (minimum !== null && n < minimum) return miss("minimum", minimum);
     const maximum = num(schema.maximum);
-    if (maximum !== null && n > maximum) return false;
+    if (maximum !== null && n > maximum) return miss("maximum", maximum);
     const exclusiveMinimum = num(schema.exclusiveMinimum);
-    if (exclusiveMinimum !== null && n <= exclusiveMinimum) return false;
+    if (exclusiveMinimum !== null && n <= exclusiveMinimum) return miss("minimum", `more than ${exclusiveMinimum}`);
   }
 
   if (actual === "array") {
     const items = value as unknown[];
     const minItems = num(schema.minItems);
-    if (minItems !== null && items.length < minItems) return false;
+    if (minItems !== null && items.length < minItems) return miss("min_items", minItems);
     const maxItems = num(schema.maxItems);
-    if (maxItems !== null && items.length > maxItems) return false;
-    if (schema.items && !items.every((item) => matchesJsonSchema(schema.items, item, options))) return false;
+    if (maxItems !== null && items.length > maxItems) return miss("max_items", maxItems);
+    if (schema.items)
+      for (const [index, item] of items.entries()) {
+        const inner = jsonSchemaMismatch(schema.items, item, options, child(index));
+        if (inner) return inner;
+      }
   }
 
   if (actual === "object") {
@@ -124,20 +156,22 @@ export function matchesJsonSchema(
       schema.properties && typeof schema.properties === "object" ? schema.properties : {};
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
-        if (typeof key !== "string" || obj[key] === undefined) return false;
+        if (typeof key !== "string" || obj[key] === undefined) return miss("required", "present", child(String(key)));
       }
     }
     for (const [key, sub] of Object.entries(properties)) {
       // An absent optional property is not a violation; only a PRESENT one is checked.
       if (obj[key] === undefined) continue;
-      if (!matchesJsonSchema(sub, obj[key], options)) return false;
+      const inner = jsonSchemaMismatch(sub, obj[key], options, child(key));
+      if (inner) return inner;
     }
     if (schema.additionalProperties === false) {
       for (const key of Object.keys(obj)) {
-        if (obj[key] !== undefined && !(key in properties)) return false;
+        if (obj[key] !== undefined && !(key in properties))
+          return miss("unknown_field", Object.keys(properties).join("|"));
       }
     }
   }
 
-  return true;
+  return null;
 }

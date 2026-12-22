@@ -18,7 +18,15 @@ import {
 } from "./agentAvailability.js";
 import { AgentBusyError, isAgentBusyError } from "./agent-busy.js";
 import { log } from "./log.js";
-import { resetContractRejection, takeContractRejection } from "./contractRejection.js";
+import {
+  type ContractRejection,
+  describeRejection,
+  explainContractRejection,
+  rejectionHint,
+  rejectionSlug,
+  resetContractRejection,
+  takeContractRejection,
+} from "./contractRejection.js";
 import { bumpAgentStateGeneration } from "./repo/agent-state-generation.js";
 import { failureTail, structuredErrorText } from "./agentFailureTail.js";
 import { stripStrictNulls, toOpenAiStrictSchema } from "./schema-dialects.js";
@@ -2262,26 +2270,29 @@ const CONTRACT_REPAIR_SUFFIX =
 
 // The contract repair, naming the broken rule when the caller can put it in words.
 // A hint that throws or comes back empty leaves the generic repair untouched.
-function contractRepairSuffix(reason: string | null, hint?: (reason: string) => string | null): string {
-  if (!reason || !hint) return CONTRACT_REPAIR_SUFFIX;
+// An op with no words of its own for this rule still names the rule, the path and the shape.
+function contractRepairSuffix(reason: ContractRejection | null, hint?: (reason: string) => string | null): string {
+  if (!reason) return CONTRACT_REPAIR_SUFFIX;
   let words: string | null = null;
   try {
-    words = hint(reason);
+    words = hint?.(reason.code) ?? null;
   } catch {
     words = null;
   }
-  const said = typeof words === "string" ? words.trim() : "";
+  const said = (typeof words === "string" ? words.trim() : "") || rejectionHint(reason) || "";
   if (!said) return CONTRACT_REPAIR_SUFFIX;
   return `${CONTRACT_REPAIR_SUFFIX}\nWhat was wrong, and the rule to follow this time: ${said}`;
 }
 
-// Sets `lastContractRejection` on a refusal: the predicate's own noted code when it
-// names one, else a generic slug. Read it right after the call that failed.
-let lastContractRejection: string | null = null;
-function acceptsParsed(result: AgentResult, acceptParsed?: (parsed: any) => boolean): boolean {
+// Sets `lastContractRejection` on a refusal: the rule, the path and the shape that broke it,
+// from the predicate's own note, else the op's schema, else the reply's fields. A refusal is
+// never recorded without one. Read it right after the call that failed.
+let lastContractRejection: ContractRejection | null = null;
+const plainRejection = (code: string): ContractRejection => ({ code, path: null, got: null, want: null });
+function acceptsParsed(result: AgentResult, acceptParsed?: (parsed: any) => boolean, schema?: JsonSchema): boolean {
   lastContractRejection = null;
   if (!result.parsed) {
-    lastContractRejection = "no_json";
+    lastContractRejection = plainRejection("no_json");
     return false;
   }
   if (!acceptParsed) return true;
@@ -2291,10 +2302,10 @@ function acceptsParsed(result: AgentResult, acceptParsed?: (parsed: any) => bool
       resetContractRejection();
       return true;
     }
-    lastContractRejection = takeContractRejection() ?? "accept_parsed_false";
+    lastContractRejection = explainContractRejection(takeContractRejection(), schema, result.parsed);
   } catch {
     resetContractRejection();
-    lastContractRejection = "accept_parsed_threw";
+    lastContractRejection = { ...explainContractRejection(null, schema, result.parsed), code: "check_threw" };
   }
   return false;
 }
@@ -2562,7 +2573,7 @@ export async function runAgentWithFallback(
         schema: o.schema,
       });
       const parsedBeforeRepair = !!result.parsed;
-      const acceptedBeforeRepair = acceptsParsed(result, o.acceptParsed);
+      const acceptedBeforeRepair = acceptsParsed(result, o.acceptParsed, o.schema);
       // Which check refused the first reply — read now, the repair's check overwrites it.
       const firstRejection = acceptedBeforeRepair ? null : lastContractRejection;
       // Why the output is missing decides whether a retry is worth anything. A
@@ -2605,7 +2616,7 @@ export async function runAgentWithFallback(
           /* keep the first (unparsed) result; fall through below */
         }
       }
-      if (acceptsParsed(result, o.acceptParsed)) {
+      if (acceptsParsed(result, o.acceptParsed, o.schema)) {
         breakerNoteSuccess(name);
         // A success is proof the provider answers — any hold on it is stale.
         availabilityClear(name);
@@ -2645,6 +2656,17 @@ export async function runAgentWithFallback(
         : finalFailure && finalFailure.state !== "invalid_output"
           ? availabilityReason(finalFailure)
           : `ran but returned no valid JSON (exit ${result.code})`;
+      // Both answers when there were two: the repair can break a different rule than the
+      // reply it repaired, and the pair is what says whether the repair helped.
+      const offContract = errorClass === "invalid_contract" || errorClass === "invalid_json";
+      const rejectionTail =
+        [
+          triedJson && firstRejection ? `first: ${describeRejection(firstRejection)}` : null,
+          rejectReason ? `${triedJson ? "after repair: " : ""}${describeRejection(rejectReason)}` : null,
+          result.failure_tail ?? null,
+        ]
+          .filter(Boolean)
+          .join(" | ") || null;
       emitAgentRun({
         op,
         agent: name,
@@ -2659,15 +2681,15 @@ export async function runAgentWithFallback(
         model: result.usage?.model ?? null,
         input_tokens: result.usage?.input_tokens ?? null,
         output_tokens: result.usage?.output_tokens ?? null,
-        reject_reason: errorClass === "invalid_contract" || errorClass === "invalid_json" ? rejectReason : null,
-        failure_tail: result.failure_tail ?? null,
+        reject_reason: offContract && rejectReason ? rejectionSlug(rejectReason) : null,
+        failure_tail: offContract ? rejectionTail : (result.failure_tail ?? null),
         requested_model: first.model ?? null,
         requested_reasoning: first.reasoning ?? null,
         effective_reasoning: usedReasoning,
       });
       if (errorClass === "invalid_contract" || errorClass === "invalid_json") {
-        // One line, codes only: op, agent, class, reason slug. Never the reply or any data.
-        log.warn("[agents] reply rejected", { op, agent: name, error_class: errorClass, reason: rejectReason });
+        // One line, op, agent, class, and the rule, path and shape. Never the reply's words or any data.
+        log.warn("[agents] reply rejected", { op, agent: name, error_class: errorClass, reason: rejectionTail });
       }
       const entry: AgentTriedEntry = { agent: name, error };
       if (!parsed && finalFailure) {
@@ -2684,7 +2706,7 @@ export async function runAgentWithFallback(
       // refused it, before or after the repair that named the rule. The next agent
       // would be handed the same prompt; the caller asked for its floor instead.
       if ((parsed || parsedBeforeRepair) && o.onContractRejection === "stop") {
-        stop.onContract = { agent: name, reason: rejectReason ?? firstRejection };
+        stop.onContract = { agent: name, reason: (rejectReason ?? firstRejection)?.code ?? null };
       }
       return null;
     } catch (e: any) {

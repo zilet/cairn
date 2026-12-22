@@ -31,6 +31,7 @@ import {
 } from "./brain/expectation-contract.js";
 import { PRIOR_STANCES, SPECIALIST_DOMAINS } from "./brain/specialist-contract.js";
 import { FOOD_ESTIMATE_PROPERTIES } from "./foodCapture.js";
+import { noteContractRejection, noteSchemaRejection, refuseContract } from "./contractRejection.js";
 import { type JsonSchema, matchesJsonSchema } from "./json-schema.js";
 import { goalReviewTextViolation } from "./repo/goal-review-grammar.js";
 import { assessMealPlanAdequacy } from "./repo/nutrition-safety.js";
@@ -221,9 +222,9 @@ export const PLAN_PROPOSAL_SCHEMA: JsonSchema = {
 };
 
 export function isPlanProposalResult(value: unknown): boolean {
-  if (!matchesJsonSchema(PLAN_PROPOSAL_SCHEMA, value, { coerce: true })) return false;
+  if (!matchesJsonSchema(PLAN_PROPOSAL_SCHEMA, value, { coerce: true })) return noteSchemaRejection(PLAN_PROPOSAL_SCHEMA, value);
   const p = object(value);
-  if (!p || !text(p.summary)) return false;
+  if (!p || !text(p.summary)) return refuseContract("blank_words", "summary", p?.summary);
   // "At least one action array" and "a change names an exercise OR a swap" are
   // disjunctions JSON Schema cannot state without a top-level union — which the
   // enforcing CLIs reject (claude requires a top-level object `type`). They stay here.
@@ -231,23 +232,28 @@ export function isPlanProposalResult(value: unknown): boolean {
   // runs are the run engine's, so a payload with nothing but runs has no action here.
   const hasChanges = Array.isArray(p.changes);
   const hasDays = Array.isArray(p.days);
-  if (!hasChanges && !hasDays) return false;
+  if (!hasChanges && !hasDays) return refuseContract("no_action", "changes", p.changes, "changes or days");
 
   const changesOk =
     !hasChanges ||
-    p.changes.every((raw: unknown) => {
+    p.changes.every((raw: unknown, index: number) => {
       const change = object(raw);
-      if (!change) return false;
+      if (!change) return refuseContract("change_shape", `changes.${index}`, raw);
       const swap = object(change.swap);
       const reasonOk = !reasonHasHistoricalReference(change.reason) || validReasonProvenance(change.reason_provenance);
-      return reasonOk && (text(change.exercise) || !!(swap && text(swap.from) && text(swap.to)));
+      if (!reasonOk) return refuseContract("history_without_provenance", `changes.${index}.reason`, change.reason);
+      return (
+        text(change.exercise) ||
+        !!(swap && text(swap.from) && text(swap.to)) ||
+        refuseContract("change_no_lift", `changes.${index}.exercise`, change.exercise, "an exercise, or a swap with from and to")
+      );
     });
   const daysOk =
     !hasDays ||
-    p.days.every((raw: unknown) => {
+    p.days.every((raw: unknown, index: number) => {
       const day = object(raw);
       return (
-        text(day?.name) &&
+        (text(day?.name) || refuseContract("blank_words", `days.${index}.name`, day?.name)) &&
         (!Array.isArray(day?.items) ||
           day.items.every((item: unknown) => {
             const planItem = object(item);
@@ -255,10 +261,12 @@ export function isPlanProposalResult(value: unknown): boolean {
               !!planItem &&
               (!reasonHasHistoricalReference(planItem.reason) || validReasonProvenance(planItem.reason_provenance))
             );
-          }))
+          }) ||
+          refuseContract("history_without_provenance", `days.${index}.items`, day.items))
       );
     });
   const rationaleOk = !reasonHasHistoricalReference(p.rationale) || validReasonProvenance(p.rationale_provenance);
+  if (changesOk && daysOk && !rationaleOk) noteContractRejection("history_without_provenance", { path: "rationale", got: p.rationale });
   return changesOk && daysOk && rationaleOk;
 }
 
@@ -270,7 +278,7 @@ export function hasPlanProposalActions(value: unknown): boolean {
 export function isExerciseExplanationResult(value: unknown): boolean {
   const root = object(value);
   const p = object(root?.explanation) ?? root;
-  return !!p && text(p.setup) && text(p.move) && text(p.feel);
+  return ["setup", "move", "feel"].every((key) => text(p?.[key]) || refuseContract("blank_words", key, p?.[key]));
 }
 
 export const WEEK_AHEAD_SCHEMA: JsonSchema = {
@@ -300,10 +308,13 @@ export const WEEK_AHEAD_SCHEMA: JsonSchema = {
 };
 
 export function isWeekAheadResult(value: unknown): boolean {
-  if (!matchesJsonSchema(WEEK_AHEAD_SCHEMA, value, { coerce: true })) return false;
+  if (!matchesJsonSchema(WEEK_AHEAD_SCHEMA, value, { coerce: true })) return noteSchemaRejection(WEEK_AHEAD_SCHEMA, value);
   const p = object(value);
-  if (!p || !text(p.summary)) return false;
-  return p.days.every((raw: unknown) => text(object(raw)?.label));
+  if (!p || !text(p.summary)) return refuseContract("blank_words", "summary", p?.summary);
+  return p.days.every(
+    (raw: unknown, index: number) =>
+      text(object(raw)?.label) || refuseContract("blank_words", `days.${index}.label`, object(raw)?.label)
+  );
 }
 
 // A coach_read protocol turn and the op's final payload share ONE schema: claude
@@ -384,14 +395,21 @@ export function dayReadFinalKinds(baselineKind: unknown): readonly DayReadFinalK
  * DAY_READ_SCHEMA narrowed to this baseline's kinds, for RunOpts.schema: under
  * constrained decoding a "done" the validator would refuse is not offered at all (live,
  * most refused day reads were exactly that). `coach_read` stays — the read protocol
- * rides the same schema. The static DAY_READ_SCHEMA remains the widest form.
+ * rides the same schema. `why` is required here because the validator requires it: left
+ * optional, a constrained reply could legally leave it out and was then refused as
+ * `missing_field:why`. The static DAY_READ_SCHEMA remains the widest form.
  */
 export function dayReadSchemaFor(baselineKind: unknown): JsonSchema {
   const properties = DAY_READ_SCHEMA.properties as Record<string, JsonSchema>;
   return {
     ...DAY_READ_SCHEMA,
+    required: ["kind", "why"],
     properties: {
       ...properties,
+      why: {
+        type: "string",
+        description: 'The plain sentence the athlete reads. Never empty, except "" on a coach_read turn.',
+      },
       kind: { type: "string", enum: [...dayReadFinalKinds(baselineKind), "coach_read"] },
     },
   };
@@ -569,12 +587,17 @@ export const MEAL_PLAN_STRUCTURE_SCHEMA: JsonSchema = {
 };
 
 export function isMealPlanStructureResult(value: unknown): boolean {
-  if (!matchesJsonSchema(MEAL_PLAN_STRUCTURE_SCHEMA, value, { coerce: true })) return false;
+  if (!matchesJsonSchema(MEAL_PLAN_STRUCTURE_SCHEMA, value, { coerce: true })) return noteSchemaRejection(MEAL_PLAN_STRUCTURE_SCHEMA, value);
   const p = object(value);
   if (!p) return false;
-  return p.days.every((rawDay: unknown) => {
+  return p.days.every((rawDay: unknown, d: number) => {
     const day = object(rawDay);
-    return !!day && text(day.day) && day.meals.every((rawMeal: unknown) => text(object(rawMeal)?.name));
+    if (!day || !text(day.day)) return refuseContract("blank_words", `days.${d}.day`, day?.day);
+    return day.meals.every(
+      (rawMeal: unknown, m: number) =>
+        text(object(rawMeal)?.name) ||
+        refuseContract("blank_words", `days.${d}.meals.${m}.name`, object(rawMeal)?.name)
+    );
   });
 }
 
@@ -584,17 +607,22 @@ export function isMealPlanResult(value: unknown): boolean {
 
 export function isNutritionCheckinResult(value: unknown): boolean {
   const p = object(value);
-  if (!p || typeof p.change !== "boolean" || !text(p.summary)) return false;
+  if (!p || typeof p.change !== "boolean") return refuseContract("wrong_type", "change", p?.change, "boolean");
+  if (!text(p.summary)) return refuseContract("blank_words", "summary", p.summary);
   if (!p.change) return true;
   const nutrition = object(p.nutrition);
-  return !!nutrition && positive(nutrition.target_kcal) && positive(nutrition.protein_g);
+  return ["target_kcal", "protein_g"].every(
+    (key) =>
+      positive(nutrition?.[key]) ||
+      refuseContract("not_positive", `nutrition.${key}`, nutrition?.[key], "a number above 0")
+  );
 }
 
 // A swap replaces ONE meal, so it is exactly the leaf shape above.
 export const MEAL_SWAP_SCHEMA: JsonSchema = MEAL_SCHEMA;
 
 export function isMealSwapResult(value: unknown): boolean {
-  return matchesJsonSchema(MEAL_SWAP_SCHEMA, value, { coerce: true }) && text(object(value)?.name);
+  return matchesJsonSchema(MEAL_SWAP_SCHEMA, value, { coerce: true }) && (text(object(value)?.name) || refuseContract("blank_words", "name", object(value)?.name));
 }
 
 export function isRecipeResult(value: unknown): boolean {
@@ -628,24 +656,31 @@ export function isInsightResult(value: unknown): boolean {
   // The follow-up fields are read part by part afterwards: a mistyped check must never
   // cost the connection it came with.
   if (!p || !matchesJsonSchema(INSIGHT_SCHEMA, { ...p, check: null, settled_by: null, thread: null }, { coerce: true })) return false;
-  if (!p || typeof p.found !== "boolean") return false;
-  return p.found === false || text(p.text);
+  if (typeof p.found !== "boolean") return refuseContract("wrong_type", "found", p.found, "boolean");
+  return p.found === false || text(p.text) || refuseContract("blank_words", "text", p.text);
 }
 
 export function isReconciliationResult(value: unknown): boolean {
   const p = object(value);
-  return !!p && Array.isArray(p.groups);
+  return (!!p && Array.isArray(p.groups)) || refuseContract("wrong_type", "groups", p?.groups, "array");
 }
 
 export function isReactionNarrativeResult(value: unknown): boolean {
-  return text(object(value)?.narrative);
+  return text(object(value)?.narrative) || refuseContract("blank_words", "narrative", object(value)?.narrative);
 }
 
 export function isVerifyResult(value: unknown, validateDraft: (draft: unknown) => boolean): boolean {
   const p = object(value);
-  if (!p || typeof p.ok !== "boolean" || !Array.isArray(p.violations)) return false;
-  if (p.ok) return p.violations.length === 0 && p.fixed_draft == null;
-  return p.violations.some(text) && !!object(p.fixed_draft) && validateDraft(p.fixed_draft);
+  if (!p || typeof p.ok !== "boolean") return refuseContract("wrong_type", "ok", p?.ok, "boolean");
+  if (!Array.isArray(p.violations)) return refuseContract("wrong_type", "violations", p.violations, "array");
+  if (p.ok)
+    return (
+      (p.violations.length === 0 && p.fixed_draft == null) ||
+      refuseContract("ok_with_findings", p.violations.length ? "violations" : "fixed_draft")
+    );
+  if (!p.violations.some(text)) return refuseContract("not_ok_without_findings", "violations", p.violations);
+  if (!object(p.fixed_draft)) return refuseContract("wrong_type", "fixed_draft", p.fixed_draft, "object");
+  return validateDraft(p.fixed_draft) || refuseContract("draft_refused", "fixed_draft", p.fixed_draft);
 }
 
 // ============================================================================
@@ -835,9 +870,10 @@ export const SESSION_ADDITIONS_SCHEMA: JsonSchema = {
 };
 
 export function isSessionAdditionsResult(value: unknown): boolean {
-  if (!matchesJsonSchema(SESSION_ADDITIONS_SCHEMA, value, { coerce: true })) return false;
+  if (!matchesJsonSchema(SESSION_ADDITIONS_SCHEMA, value, { coerce: true })) return noteSchemaRejection(SESSION_ADDITIONS_SCHEMA, value);
   const obj = object(value);
-  if (!obj || !text(obj.why) || !Array.isArray(obj.suggestions) || !obj.suggestions.length) return false;
+  if (obj && !text(obj.why)) return refuseContract("blank_words", "why", obj.why);
+  if (!obj || !Array.isArray(obj.suggestions) || !obj.suggestions.length) return false;
   return obj.suggestions.every((raw: unknown) => {
     const item = object(raw);
     return !!item && text(item.exercise) && text(item.fit) && positive(item.sets);
@@ -1842,9 +1878,9 @@ const CONFERENCE_PLAN_CHANGE_SCHEMA: JsonSchema = {
     day_number: { type: "integer", minimum: 1, maximum: 14 },
     exercise: { type: ["string", "null"] },
     remove: { type: ["boolean", "null"] },
-    // Bounded 0..5000 by strictPlanChange — the conference lane does NOT carry the
-    // assisted-negative convention the plan proposal does.
-    target_weight: { type: ["number", "null"], minimum: 0, maximum: 5_000 },
+    // Negative = assisted, the convention everywhere else. The reading believes it only on
+    // a slot that is already assisted (readConferenceRevision).
+    target_weight: { type: ["number", "null"], minimum: -1_000, maximum: 5_000 },
     target_seconds: { type: ["integer", "null"], minimum: 1, maximum: 3_600 },
     sets: { type: ["integer", "null"], minimum: 0, maximum: 20 },
     rep_low: { type: ["integer", "null"], minimum: 1, maximum: 100 },
@@ -1871,7 +1907,7 @@ const CONFERENCE_PLAN_ITEM_SCHEMA: JsonSchema = {
     sets: { type: ["integer", "null"], minimum: 1, maximum: 20 },
     rep_low: { type: ["integer", "null"], minimum: 1, maximum: 100 },
     rep_high: { type: ["integer", "null"], minimum: 1, maximum: 100 },
-    target_weight: { type: ["number", "null"], minimum: 0, maximum: 5_000 },
+    target_weight: { type: ["number", "null"], minimum: -1_000, maximum: 5_000 },
     note: { type: ["string", "null"] },
     warmup_sets: { type: ["integer", "null"], minimum: 0, maximum: 20 },
     target_seconds: { type: ["integer", "null"], minimum: 1, maximum: 3_600 },
@@ -2058,14 +2094,18 @@ export const WHAT_IF_SCHEMA: JsonSchema = {
 // string: a summary or a why that grades, scores or gates ("you must") is not an
 // answer the team can show, so the rotation tries the next agent instead.
 export function isWhatIfResult(value: unknown): boolean {
-  if (!matchesJsonSchema(WHAT_IF_SCHEMA, value, { coerce: true })) return false;
+  if (!matchesJsonSchema(WHAT_IF_SCHEMA, value, { coerce: true })) return noteSchemaRejection(WHAT_IF_SCHEMA, value);
   const p = object(value);
   const change = object(p?.change);
-  if (!change || !text(change.summary) || violatesReadingGrammar(change.summary)) return false;
+  if (!change || !text(change.summary)) return refuseContract("blank_words", "change.summary", change?.summary);
+  const summaryRule = violatesReadingGrammar(change.summary);
+  if (summaryRule) return refuseContract(`grammar_${summaryRule}`, "change.summary");
   if (!Array.isArray(p?.ripple)) return false;
-  return p.ripple.every((raw: unknown) => {
+  return p.ripple.every((raw: unknown, index: number) => {
     const effect = object(raw);
-    return !!effect && text(effect.why) && !violatesReadingGrammar(effect.why);
+    if (!effect || !text(effect.why)) return refuseContract("blank_words", `ripple.${index}.why`, effect?.why);
+    const rule = violatesReadingGrammar(effect.why);
+    return !rule || refuseContract(`grammar_${rule}`, `ripple.${index}.why`);
   });
 }
 
@@ -2105,10 +2145,14 @@ export const GOAL_REVIEW_SCHEMA: JsonSchema = {
 // one the athlete can be shown, so the rotation tries the next agent instead. A
 // lever's `because` is checked by the op (a bad one drops that lever, not the review).
 export function isGoalReviewResult(value: unknown): boolean {
-  if (!matchesJsonSchema(GOAL_REVIEW_SCHEMA, value, { coerce: true })) return false;
+  if (!matchesJsonSchema(GOAL_REVIEW_SCHEMA, value, { coerce: true })) return noteSchemaRejection(GOAL_REVIEW_SCHEMA, value);
   const p = object(value);
   if (!p) return false;
   return ["headline", "story", "lessons", "carry_forward"].every(
-    (key) => text(p[key]) && !goalReviewTextViolation(p[key])
+    (key) => {
+      if (!text(p[key])) return refuseContract("blank_words", key, p[key]);
+      const rule = goalReviewTextViolation(p[key]);
+      return !rule || refuseContract(`grammar_${rule}`, key);
+    }
   );
 }

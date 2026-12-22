@@ -62,6 +62,9 @@ test("the per-call schema enumerates only the kinds this baseline admits, and al
   assert.deepEqual(enumOf(DAY_READ_SCHEMA), ["train", "easy", "rest", "done", "coach_read"], "the static schema stays widest");
   // Everything else is the static schema's: one open top-level object, the read protocol named.
   const narrowed = dayReadSchemaFor("train");
+  // The validator refuses a read with no `why`, so a constrained reply may not leave it out.
+  assert.deepEqual(narrowed.required, ["kind", "why"]);
+  assert.equal(narrowed.properties.why.type, "string");
   assert.equal(narrowed.type, "object");
   assert.equal(narrowed.additionalProperties, true);
   assert.deepEqual(Object.keys(narrowed.properties), Object.keys(DAY_READ_SCHEMA.properties));
