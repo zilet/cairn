@@ -166,7 +166,7 @@ afterEach(() => {
 
 test("a Cairn-only strength day gets a manual Garmin activity, then its sets", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
 
   const result = await exportSessionToGarmin(sessionId);
 
@@ -198,7 +198,7 @@ test("a Cairn-only strength day gets a manual Garmin activity, then its sets", a
 
 test("a day the watch also recorded is written in place — never a second activity", async () => {
   const calls = install({ existing: { exerciseSets: [activeSlot(0)] } });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   const activity = seedWatchActivity("watch-1", { avg_hr: 128, calories: 290 });
   repo.reconcileGarminStrength(activity.id);
 
@@ -243,7 +243,7 @@ test("a Garmin-owned day is never overwritten", async () => {
 
 test("an unchanged session is not re-written", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
 
   await exportSessionToGarmin(sessionId);
   assert.equal(calls.put.length, 1);
@@ -268,7 +268,7 @@ test("the watch's own set slots are FILLED when the ACTIVE count matches", async
     exerciseSets: [activeSlot(0), restSlot(1), activeSlot(2), restSlot(3), activeSlot(4)],
   };
   const calls = install({ existing });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   const activity = seedWatchActivity("watch-fill", { avg_hr: 126 });
   repo.reconcileGarminStrength(activity.id);
 
@@ -296,7 +296,7 @@ test("extra watch slots are REPLACE, not a positional fill of the first N", asyn
     exerciseSets: [activeSlot(0), restSlot(1), activeSlot(2), restSlot(3), activeSlot(4), restSlot(5), activeSlot(6)],
   };
   const calls = install({ existing });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   const activity = seedWatchActivity("watch-mismatch", { avg_hr: 126 });
   repo.reconcileGarminStrength(activity.id);
 
@@ -314,7 +314,7 @@ test("extra watch slots are REPLACE, not a positional fill of the first N", asyn
 
 test("when the watch recorded fewer slots than Cairn logged, the sets REPLACE them", async () => {
   const calls = install({ existing: { exerciseSets: [activeSlot(0), restSlot(1)] } });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   const activity = seedWatchActivity("watch-replace", { avg_hr: 126 });
   repo.reconcileGarminStrength(activity.id);
 
@@ -334,7 +334,7 @@ test("when the watch recorded fewer slots than Cairn logged, the sets REPLACE th
 
 test("the watch's later recording takes the sets over, and the manual shell is deleted", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   await exportSessionToGarmin(sessionId);
   await drain(); // the export finishing queued
   assert.equal(repo.getSessionGarminExport(sessionId).source, "manual");
@@ -380,7 +380,7 @@ test("a session Garmin cannot place any lift from is skipped whole", async () =>
 
 test("turning the toggle off stops the write-back entirely", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(2);
+  const sessionId = await seedSettledSession(2);
   repo.setSettings({ garmin_export_strength: false });
 
   const result = await exportSessionToGarmin(sessionId);
@@ -392,7 +392,7 @@ test("turning the toggle off stops the write-back entirely", async () => {
 
 test("no Garmin account means no write-back, and no error either", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(2);
+  const sessionId = await seedSettledSession(2);
   repo.setSettings({ garmin_username: "", clear_garmin_password: true });
 
   const result = await exportSessionToGarmin(sessionId);
@@ -407,7 +407,7 @@ test("a rejected sub-exercise falls back to the category rather than losing the 
   // category is always legal, so the retry drops the sub-names.
   const error = Object.assign(new Error("Request failed with status code 400"), { status: 400 });
   const calls = install({ putThrows: error });
-  const sessionId = seedFinishedSession(2);
+  const sessionId = await seedSettledSession(2);
 
   const result = await exportSessionToGarmin(sessionId);
 
@@ -435,7 +435,7 @@ test("finishing a session enqueues the write-back without throwing when Garmin i
 test("a failed PUT after create retries onto the same activity, not a second one", async () => {
   const options = { putAlways: Object.assign(new Error("Garmin 500"), { status: 500 }) };
   const calls = install(options);
-  const sessionId = seedFinishedSession(2);
+  const sessionId = await seedSettledSession(2);
 
   const first = await exportSessionToGarmin(sessionId);
   assert.equal(first.ok, false);
@@ -456,7 +456,7 @@ test("a failed PUT after create retries onto the same activity, not a second one
 
 test("a watch recording with no heart rate still takes over the manual shell", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   await exportSessionToGarmin(sessionId);
   await drain(); // the export finishing queued
 
@@ -478,7 +478,7 @@ test("a watch recording with no heart rate still takes over the manual shell", a
 test("a 410 on delete treats the shell as already gone", async () => {
   const error = Object.assign(new Error("410 gone"), { status: 410 });
   const calls = install({ deleteThrows: error });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   await exportSessionToGarmin(sessionId);
   await drain(); // the export finishing queued
   const watch = seedWatchActivity("watch-late", { avg_hr: 131, calories: 305 });
@@ -497,7 +497,7 @@ test("a 410 on delete treats the shell as already gone", async () => {
 
 test("a failed Garmin delete leaves the local activity row and retries the drop", async () => {
   const failCalls = install({ deleteThrows: Object.assign(new Error("502"), { status: 502 }) });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   await exportSessionToGarmin(sessionId);
   await drain(); // the export finishing queued
   const watch = seedWatchActivity("watch-late", { avg_hr: 131, calories: 305 });
@@ -533,7 +533,7 @@ test("every shell in the ledger is dropped when the real recording arrives", asy
   // ledger, so BOTH shells are ours to remove — `source` alone forgets, because a
   // retarget rewrites it to "watch".
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   repo.reconcileGarminStrength(seedWatchActivity("shell-1").id);
   repo.reconcileGarminStrength(seedWatchActivity("shell-2").id);
   repo.reconcileGarminStrength(seedWatchActivity("watch-real", { avg_hr: 133, calories: 310 }).id);
@@ -577,7 +577,7 @@ test("a marked orphan shell is adopted, then dropped when the real recording arr
   // back, so it never reached the ledger — its NAME is the only evidence it is ours.
   // shell-2 is the retry, on record. The day must still converge to one activity.
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   repo.reconcileGarminStrength(seedWatchActivity("shell-1", { name: "Push · Cairn" }).id);
   repo.reconcileGarminStrength(seedWatchActivity("shell-2", { name: "Push · Cairn" }).id);
   repo.recordSessionGarminExport(sessionId, {
@@ -627,7 +627,7 @@ test("an UNMARKED activity is never deleted on a physiology guess", async () => 
   // deleting one of those is the single unrecoverable mistake here. Cairn holds the
   // sets where they are; what must not happen is a SECOND copy of them.
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   repo.reconcileGarminStrength(seedWatchActivity("shell-1").id);
   repo.reconcileGarminStrength(seedWatchActivity("shell-2").id);
   repo.recordSessionGarminExport(sessionId, {
@@ -656,7 +656,7 @@ test("an UNMARKED activity is never deleted on a physiology guess", async () => 
 
 test("the activity holding the sets is pinned — a richer recording never gets a second copy", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   await exportSessionToGarmin(sessionId);
 
   // The watch's recording syncs with no physiology yet and takes the sets over.
@@ -690,7 +690,7 @@ test("two shells from a timed-out create converge onto one activity", async () =
   // createManualActivity timed out but landed on Garmin; the retry made a second
   // shell, and a later sync linked both. The next export has to collapse them.
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   const firstShell = seedWatchActivity("shell-1");
   const secondShell = seedWatchActivity("shell-2");
   repo.reconcileGarminStrength(firstShell.id);
@@ -745,7 +745,7 @@ test("a coincidental slot count never positionally fills a partly-mapped log", a
 
 test("deleting every set retracts the manual activity Cairn created", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(2);
+  const sessionId = await seedSettledSession(2);
   await exportSessionToGarmin(sessionId);
   await drain(); // the export finishing queued
   assert.equal(repo.getSessionGarminExport(sessionId).activity_id, "9001");
@@ -767,7 +767,7 @@ test("deleting every set retracts the manual activity Cairn created", async () =
 
 test("deleting every set leaves the watch's own recording untouched", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(2);
+  const sessionId = await seedSettledSession(2);
   const watch = seedWatchActivity("watch-keep", { avg_hr: 128, calories: 260 });
   repo.reconcileGarminStrength(watch.id);
   await exportSessionToGarmin(sessionId);
@@ -783,9 +783,9 @@ test("deleting every set leaves the watch's own recording untouched", async () =
   assert.equal(repo.getSessionGarminExport(sessionId).activity_id, "watch-keep");
 });
 
-test("sync eligibility survives any garmin_json shape and honours both window ends", () => {
+test("sync eligibility survives any garmin_json shape and honours both window ends", async () => {
   install();
-  const sessionId = seedFinishedSession(1);
+  const sessionId = await seedSettledSession(1);
 
   db.prepare(`UPDATE sessions SET garmin_json = NULL WHERE id = ?`).run(sessionId);
   assert.ok(repo.sessionsEligibleForGarminExport("2020-01-01").includes(sessionId), "a null blob is not authoritative");
@@ -832,6 +832,29 @@ test("a refused Garmin credential drops the memoized login; a server error keeps
   assert.equal(flaky.logins(), 1, "a transient failure is not an auth problem");
 });
 
+test("every slot sent to Garmin carries an exercises list, rests included", async () => {
+  let sent = null;
+  const api = createLiveGarminStrengthApi(async () => ({
+    url: { GC_API: "https://garmin.invalid" },
+    async put(_url, body) {
+      sent = body;
+    },
+  }));
+  const { body } = buildGarminExerciseSetsPayload({
+    sets: [1, 2].map(() => ({ reps: 8, weight_lb: 100, mode: "reps", garmin_category: "ROW", garmin_exercise: null })),
+    sessionStartIso: "2026-04-01 12:00:00",
+    durationMin: 10,
+  });
+  await api.putExerciseSets("7", body);
+  assert.equal(sent.activityId, 7);
+  assert.deepEqual(sent.exerciseSets.map((slot) => slot.setType), ["ACTIVE", "REST", "ACTIVE"]);
+  assert.deepEqual(sent.exerciseSets[1].exercises, []);
+  assert.deepEqual(sent.exerciseSets[0], body.exerciseSets[0], "a working slot goes out as built");
+
+  await api.putExerciseSets("7", { exerciseSets: [{ setType: "REST", duration: 90, exercises: null }] });
+  assert.deepEqual(sent.exerciseSets, [{ setType: "REST", duration: 90, exercises: [] }]);
+});
+
 test("a backfilled session's Garmin start stays on the session's date", async () => {
   const calls = install();
   const date = "2026-04-01";
@@ -865,9 +888,9 @@ test("an evening session west of UTC keeps the real start, not noon", () => {
   });
 });
 
-test("Undo of a Garmin merge keeps an export that landed after the snapshot", () => {
+test("Undo of a Garmin merge keeps an export that landed after the snapshot", async () => {
   install(); // finishSession enqueues a write; never hit a live account from the suite
-  const sessionId = seedFinishedSession(1);
+  const sessionId = await seedSettledSession(1);
   repo.recordSessionGarminExport(sessionId, {
     activity_id: "9001",
     source: "manual",
@@ -974,7 +997,7 @@ test("the exporter writes under the same Garmin source the sync uses", async () 
   process.env.GARMIN_SOURCE_LABEL = "watch-primary";
   try {
     install();
-    const sessionId = seedFinishedSession(3);
+    const sessionId = await seedSettledSession(3);
     const result = await exportSessionToGarmin(sessionId);
     assert.equal(result.ok, true);
     assert.equal(result.activity_id, "9001");
@@ -1008,7 +1031,7 @@ test("the last write-back stamp reads the most recent export across sessions", a
   install();
   assert.equal(repo.lastGarminStrengthExportAt(), null, "nothing sent yet reads as nothing, not as a date");
 
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   await exportSessionToGarmin(sessionId);
   const first = repo.lastGarminStrengthExportAt();
   assert.ok(first, "an export that landed is visible");
@@ -1051,7 +1074,7 @@ test("an export records how many sets landed and which lifts have no Garmin name
 
 test("a session whose whole log maps records a receipt with nothing left behind", async () => {
   install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
 
   await exportSessionToGarmin(sessionId);
 
@@ -1080,7 +1103,7 @@ test("the fingerprint moves when the session's name or duration does", () => {
 
 test("correcting a session's duration re-exports in place", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   await exportSessionToGarmin(sessionId);
   assert.equal((await exportSessionToGarmin(sessionId)).skipped, "unchanged");
 
@@ -1100,7 +1123,7 @@ test("correcting a session's duration re-exports in place", async () => {
 test("a created shell is priced with Cairn's estimate and the ledger remembers it", async () => {
   repo.logWeight(176.4, TODAY); // 80 kg
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   const { estimateStrengthSessionKcal } = await import("../dist/repo/strength-energy.js");
   const estimate = estimateStrengthSessionKcal(sessionId);
   assert.ok(estimate && estimate.kcal > 0);
@@ -1121,7 +1144,7 @@ test("a created shell is priced with Cairn's estimate and the ledger remembers i
 
 test("an unchanged shell exported before pricing existed gets the calorie write alone", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   // Exported with no bodyweight on file: sets land, no estimate, no calorie write.
   await exportSessionToGarmin(sessionId);
   assert.equal(calls.calories.length, 0);
@@ -1142,7 +1165,7 @@ test("an unchanged shell exported before pricing existed gets the calorie write 
 test("a watch recording's calories are never touched", async () => {
   repo.logWeight(176.4, TODAY);
   const calls = install({ existing: { exerciseSets: [activeSlot(0)] } });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   const activity = seedWatchActivity("watch-cal", { avg_hr: 128, calories: 290 });
   repo.reconcileGarminStrength(activity.id);
 
@@ -1158,7 +1181,7 @@ test("a failed calorie write never fails the sets export, and the next pass retr
   repo.logWeight(176.4, TODAY);
   const failure = Object.assign(new Error("boom"), { status: 500 });
   const calls = install({ caloriesThrows: failure });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
 
   const first = await exportSessionToGarmin(sessionId);
 
@@ -1181,7 +1204,7 @@ test("a shell Garmin answers 404 to for calories stops being owed a price", asyn
   repo.logWeight(176.4, TODAY);
   const gone = Object.assign(new Error("Not Found"), { status: 404 });
   const calls = install({ caloriesThrows: gone });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
 
   const first = await exportSessionToGarmin(sessionId);
   assert.equal(first.ok, true, "the sets export still reports success");
@@ -1198,7 +1221,7 @@ test("a shell Garmin answers 404 to for calories stops being owed a price", asyn
 test("the sets receipt is on the ledger before the calorie PUT is even attempted", async () => {
   repo.logWeight(176.4, TODAY);
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   let seenAtPriceTime = null;
   const { api } = fakeApi();
   setGarminStrengthApiForTests(() => ({
@@ -1343,7 +1366,7 @@ test("FILL leaves the watch's REST slots where they were", () => {
 
 test("re-exporting a manual shell updates its duration; create and a watch recording do not", async () => {
   const calls = install();
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   const created = await exportSessionToGarmin(sessionId);
   assert.equal(created.mode, "create");
   assert.equal(calls.duration.length, 0, "the create POST already carried duration");
@@ -1374,7 +1397,7 @@ test("a watch recording's duration is not rewritten on export", async () => {
 
 test("a failed duration update never fails the sets export", async () => {
   const calls = install({ durationThrows: Object.assign(new Error("duration rejected"), { status: 500 }) });
-  const sessionId = seedFinishedSession(3);
+  const sessionId = await seedSettledSession(3);
   await exportSessionToGarmin(sessionId);
   db.prepare(`UPDATE sessions SET duration_min = 47 WHERE id = ?`).run(sessionId);
 

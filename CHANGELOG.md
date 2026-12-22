@@ -3,6 +3,12 @@
 All notable changes to Cairn are documented here. The project follows [Semantic
 Versioning](https://semver.org/) for tagged releases.
 
+## [2.8.1] — 2026-12-22
+
+### Fixed
+
+- **Strength sessions Garmin refused.** Garmin had started answering finished sessions with a server error, leaving an activity there with no sets in it. Rests now go out with the empty exercise list Garmin's API expects, and a session that was refused is sent again on its own.
+
 ## [2.8.0] — 2026-12-22
 
 The next two weeks on one screen, calmer Today and Session pages, and a coach that hears "I'm ill".
