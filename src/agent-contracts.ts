@@ -1321,6 +1321,8 @@ export const ONBOARD_SCHEMA: JsonSchema = {
     // The split they NAMED ("upper/lower"), in their words — carried on the stated
     // strength schedule so the composer and the plan-quality check hold the week to it.
     lift_split: { type: ["string", "null"] },
+    // What they said they have to train with, quoted; stored by stated-equipment.ts.
+    equipment: { type: ["string", "null"] },
     // Weekdays they NAMED for running (0 = Sunday), with the run's kind when they said
     // it — applied as the stated endurance_schedule, so the run engine places the runs
     // where they said rather than where the lifting week leaves room.

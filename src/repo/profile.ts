@@ -1,3 +1,4 @@
+import { type LiftPlacement, normalizeLiftPlacement, placementOf } from "./lift-placement.js";
 import { noteAboutMeWritten } from "./about-me-voice.js";
 import { db } from "../db.js";
 import { activityLoadFamily } from "./endurance-sports.js";
@@ -926,13 +927,13 @@ function normalizeWeekMoves(input: unknown): EnduranceScheduleWeekMove[] {
  */
 export function runDayWords(
   days: ReadonlyArray<{ dow: number; kind: string }>,
-  opts?: { and?: boolean; quality?: string | null }
+  opts?: { and?: boolean; quality?: string | null; optional?: readonly number[] }
 ): string {
   const list = mondayFirst(days).map(
     (d) =>
       `${WEEKDAY_NAMES[d.dow] ?? "a day"} ${d.kind === "any" ? "run" : d.kind}${
         d.kind === "quality" && opts?.quality ? ` (${opts.quality})` : ""
-      }`
+      }${opts?.optional?.includes(d.dow) ? " (optional)" : ""}`
   );
   if (!opts?.and || list.length < 2) return list.join(", ");
   return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
@@ -1465,6 +1466,19 @@ function serializeStrengthSchedule(
   current?: string | null
 ): string | null {
   if (input == null) return null;
+  const placed = placementOf(current ?? null);
+  // A placement-only update (lift-move.ts) changes which session is on which weekday and
+  // nothing else; their stated days, when there are any, stand.
+  if (typeof input === "object" && Object.hasOwn(input, "placement") && !Array.isArray(input.days)) {
+    const stated = normalizeStrengthSchedule(current ?? null);
+    const placement = normalizeLiftPlacement(input.placement);
+    if (!stated && !placement) return null;
+    return JSON.stringify({
+      ...(stated ?? {}),
+      ...(placement ? { placement } : {}),
+      updated_at: new Date().toISOString(),
+    });
+  }
   const g = normalizeStrengthSchedule(input, { source: sourceDefault });
   if (!g) return null;
   // A weekday update that says nothing about the split keeps the stated one, exactly as
@@ -1477,7 +1491,17 @@ function serializeStrengthSchedule(
     const kept = normalizeStrengthSchedule(current ?? null)?.split;
     if (kept) g.split = kept;
   }
-  return JSON.stringify({ ...g, updated_at: new Date().toISOString() });
+  // Sessions placed on weekdays stand while the same weekdays do; a new lifting week is a new deal.
+  const asked = raw && typeof raw === "object" && Object.hasOwn(raw, "placement");
+  const sameDays =
+    JSON.stringify(normalizeStrengthSchedule(current ?? null)?.days ?? null) === JSON.stringify(g.days);
+  const placement = asked ? normalizeLiftPlacement(raw.placement) : sameDays ? placed : null;
+  return JSON.stringify({ ...g, ...(placement ? { placement } : {}), updated_at: new Date().toISOString() });
+}
+
+/** Which session they put on which weekday (lift-placement.ts); null when they moved none. */
+export function getLiftPlacement(): LiftPlacement | null {
+  return placementOf(getProfile()?.strength_schedule_json);
 }
 
 export function getStrengthSchedule(): StrengthSchedule | null {

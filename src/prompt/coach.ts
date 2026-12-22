@@ -385,6 +385,7 @@ ${MECHANICS_ENCODING}
 ${MOVEMENT_NOTES_CONTRACT}
 - Read each recent session's soreness/performance/joint_pain: high soreness / low performance / a named
   joint → pull volume or load back there, don't progress through it. Autoregulation is a brake, not the driver.
+- A rewritten week keeps as many lifting sessions as DATA.plan has now, unless their request asks for fewer.
 - Prefer 1-3 focused, well-justified changes over a sweeping rewrite. Restructure the split (a "days"
   rewrite) only when frequency/recovery/plateaus clearly call for it.
 ${VOLUME_FLOOR_RULE}

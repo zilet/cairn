@@ -48,6 +48,8 @@ export const CHAT_ACTION_TYPES = [
   "set_endurance_goal",
   "set_endurance_schedule",
   "set_strength_schedule",
+  "move_training",
+  "set_equipment",
   "set_movement_considerations",
   "set_strength_objective",
   "set_training_drive",
@@ -159,6 +161,23 @@ export interface SetEnduranceScheduleAction extends ChatActionBase {
   // carried into the move; an unmentioned standing long or quality day still ahead is).
   week?: "this" | "next";
   skip?: number[];
+}
+
+/** One lift or one day moved to another weekday (src/domain/training/lift-move.ts). */
+export interface MoveTrainingAction extends ChatActionBase {
+  type: "move_training";
+  what: string | null;
+  from: number | null;
+  to: number;
+  scope: "standing" | "this_week" | "next_week";
+}
+
+/** What they have to train with, in their words (src/domain/training/stated-equipment.ts). */
+export interface SetEquipmentAction extends ChatActionBase {
+  type: "set_equipment";
+  equipment: string;
+  from: string | null;
+  until: string | null;
 }
 
 export interface SetStrengthScheduleAction extends ChatActionBase {
@@ -516,6 +535,8 @@ export type ChatAction =
   | SetEnduranceGoalAction
   | SetEnduranceScheduleAction
   | SetStrengthScheduleAction
+  | MoveTrainingAction
+  | SetEquipmentAction
   | SetMovementConsiderationsAction
   | SetStrengthObjectiveAction
   | SetTrainingDriveAction
@@ -638,7 +659,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `// dow: 0=Sunday … 6=Saturday. kind: easy | quality | long | any, or for a non-run
     // day ride | swim | walk | row | paddle | ski | snow | climb | court | combat | other (send the sport they named). "Weekend" without Sat/Sun → Saturday
-    // (dow 6) as the long-run day. quality.type: threshold | tempo | vo2 | hills. "scope":
+    // (dow 6) as the long-run day. "optional": true only on a run they may leave. quality.type: threshold | tempo | vo2 | hills. "scope":
     // "standing" (default) | "this_week"; with this_week, "week": "this" (default) | "next".
     { "type": "set_endurance_schedule", "scope": "standing",
       "days": [{ "dow": 2, "kind": "quality" }, { "dow": 4, "kind": "easy" }, { "dow": 0, "kind": "long" },
@@ -650,6 +671,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `A ONE-WEEK skip or move ("skip tomorrow's run", "move this week's intervals to Friday", "I'll run Saturday instead this week") is sent with "scope": "this_week", and "days" lists THIS week's run days still to come as they should now be, each with its kind (skip Thursday's quality and move it to Friday → [{"dow": 5, "kind": "quality"}, {"dow": 0, "kind": "long"}]). Only this week changes: their standing days (DATA.endurance_schedule.days) stay, and next week goes back to them by itself — say so. A standing run they say to skip goes in "skip": [dow] (an unmentioned standing long or quality day still ahead this week is kept for them, so a skip must be said). A move about a day in NEXT week (said on a Sunday about Monday: "skip tomorrow's run") adds "week": "next" and lists next week's run days instead. When they name what the moved session IS ("do the 5K intervals on Friday instead"), send it in "quality" with the move: there it is that week's session only (it runs whole even in a lighter week), and their standing session is untouched. DATA.endurance_schedule.this_week / next_week, when present, is a move already in force for that week.`,
       `A STANDING change needs their words to make it standing ("from now on", "every week", "always", "my run days are…"). Its "days" (no scope) REPLACES the whole standing run week and stands every week, so resend every run day they keep with only the changed one different — a day you leave out is deleted, and with fewer than three run days the engine plans no quality run at all. When you cannot tell whether they mean this week or every week, ask once.`,
       `Emit set_endurance_schedule when the athlete states which days they run. Map named weekdays only; do not fill in a third day they did not mention. Duplicate weekdays keep the first kind. For an optional long run alongside their standing weekdays, send "optional_long_run": true and leave the optional run out of days. Set false when they take that option back.`,
+      `A run they may take or leave ("one or two easy runs", "Friday only if I feel like it") is still one of their days: keep it with "optional": true on it, and the others without. For a count like "one or two" the later easy day is the optional one. Resend the flag with the days they keep; leave it off once they say the run is firm. An optional run is never missed or owed.`,
       `How long an EASY run should be is stored: "easy_km". "Why are my runs so short", "make them longer", "I want 8 km easy runs" is a request to change the plan, not a question to explain away — send {"type": "set_endurance_schedule", "easy_km": <km>} alone (no days) with their number (miles converted to km), or, when they gave none, the distance their recent runs usually were (DATA). It lasts every week; the engine still holds a week under it when their recent running or recovery calls for less, and says so. "easy_km": null hands the length back to the engine. Any other distance, time or zone is not stored: Cairn sizes the long and quality runs from the run days and recent running (DATA.run_plan shows this week's), so explain those in words. Changing WHICH days they run, or the kind a day carries, is this action — never plan_update or plan_restructure: plan days hold lifting only, and a run sent that way is refused.`,
       `A ride, swim, walk, paddle, ski, climb or other sport they keep on a weekday ("Saturday optional, MTB or other") is a cross-training day, NEVER a run day: send it as {"dow": 6, "kind": "ride", "optional": true} beside the run days. The engine plans the runs around it (a ride the day before the long run is a known pattern, not a conflict). Never turn it into an easy or "any" run. A cross-training day already stated is kept when you resend only the run days.`,
     ],
@@ -669,6 +691,28 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `A sentence can carry both halves: "gym Mon-Fri, weekends are the long run and MTB" states the lifting days (1-5) AND, separately, run days for set_endurance_schedule (6 and 0). Emit both actions. But "weekends are for the long run and mountain biking" ALONE says nothing about which weekdays they lift — never infer lifting days from what they said about running, resting, or the weekend.`,
       `Map only weekdays they actually named, and never fill in a day to round the week out. When they name a range ("Monday through Thursday"), every weekday in the range counts. When they revise ("actually I skip Wednesdays now"), send the full corrected list, not a delta. When they ask you to stop assuming, send days: [] to clear it.`,
       `The SPLIT is the week's shape in their words — DATA.strength_schedule.split holds the stated one, and every composed week is held to it. When they name a new one ("I'm moving to PPL", "switching to upper/lower", "full body from now on"), send "split" with their words ("PPL" → "push/pull/legs"); with no weekdays in the turn, omit "days" and the stored lifting days stay. When they drop it ("no set split any more", "you pick the split"), send "split": null. Never set a split they did not name, and never infer one from the plan's current day names. A changed split reshapes the week only through a plan redraw, which the athlete asks for or accepts as usual.`,
+    ],
+  },
+  move_training: {
+    type: "move_training",
+    applyMode: "immediate",
+    shape: `// from/to: 0=Sunday … 6=Saturday.
+    { "type": "move_training", "what": "<the lift as DATA.plan names it, or the session; null when they named only days>",
+      "from": <weekday|null>, "to": <weekday>, "scope": "standing|this_week|next_week" }`,
+    guidance: [
+      `move_training is the answer whenever they ask for ONE lift or ONE day somewhere else: "I want squats on Monday, not Tuesday", "swap my push and pull days", "can you put leg day on Friday this week?". The server moves just that, trades places with whatever was there, and keeps every other session, set and load. scope is "standing" unless they name one week. For two days traded, send one action: "what" null, "from" one day, "to" the other.`,
+      `Never answer such a request with flag_training_structure, plan_restructure, plan_update or set_strength_schedule: those change more than they asked. Those are for a really new week (another number of days, another split); then say first that the whole week is being rebuilt. A question about which day is better, or how a day went, moves nothing.`,
+      `The server writes the sentence about what moved and what it costs, so keep your reply to a few words and do not say what took its place.`,
+    ],
+  },
+  set_equipment: {
+    type: "set_equipment",
+    applyMode: "immediate",
+    shape: `{ "type": "set_equipment", "equipment": "<their own words about what they have or lack, verbatim>", "from": "YYYY-MM-DD|null", "until": "YYYY-MM-DD|null" }`,
+    guidance: [
+      `Use set_equipment when they say what they have to train with: "I only have two dumbbells and a band", "I joined a gym", "I just do bodyweight in the park", "I sold my barbell". For a stretch that ends ("at a hotel until Thursday, no gym") give "until" (and "from" when it has not started); it ends by itself, so add no context event for the same trip. When they gave no end date leave it null and the server picks one and says it.`,
+      `Not for today alone ("the rack was taken", "no gym today"): that is today_session or just talk. Not for a question, a wish ("thinking about buying a kettlebell"), someone else's gym, or what they used in a session they did.`,
+      `The server says what it understood and what changes in their training, so do not list it yourself.`,
     ],
   },
   set_movement_considerations: {
@@ -1311,6 +1355,25 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
         note: schedule.note,
         ...optionalLongRun,
         ...quality,
+      };
+    }
+    case "move_training": {
+      const dow = (v: unknown) => (Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 6 ? Number(v) : null);
+      const to = dow(value.to);
+      const from = dow(value.from);
+      const what = nonBlank(value.what) ? value.what.trim().slice(0, 120) : null;
+      if (to == null || (from == null && !what)) return null;
+      const scope = value.scope === "this_week" || value.scope === "next_week" ? value.scope : "standing";
+      return { type: "move_training", what, from, to, scope };
+    }
+    case "set_equipment": {
+      if (!nonBlank(value.equipment)) return null;
+      const date = (v: unknown) => (nonBlank(v) ? v.trim().slice(0, 10) : null);
+      return {
+        type: "set_equipment",
+        equipment: value.equipment.trim().slice(0, 400),
+        from: date(value.from),
+        until: date(value.until),
       };
     }
     case "set_strength_schedule": {

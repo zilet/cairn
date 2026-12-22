@@ -24,6 +24,7 @@ const ONBOARD_FIELDS = `
   "goal": "lose|maintain|gain|recomp|null",
   "lifting": "no" | null,
   "lift_days": [ <weekday number 0-6, 0 = Sunday, ONLY for weekdays they named as lifting / gym days> ],
+  "equipment": "<their exact words about what they have to train with, quoted, or null>",
   "lift_split": "<the split they NAMED for their lifting week, in their own words, e.g. upper/lower, push/pull/legs, full body — null if they named none>",
   "endurance_schedule": { "days": [ { "dow": <weekday number 0-6, 0 = Sunday, ONLY a weekday they named for running>, "kind": "easy|quality|long|any" } ] } | null,
   "endurance_goal": { "mode": "race|standing", "event": "<race name or kind, race mode>", "date": "YYYY-MM-DD (race mode)", "label": "<readiness label, e.g. 10k-ready, standing mode>", "distance_km": <number|null>, "target": "<their stated time or aim, e.g. sub-1:50|null>", "weekly_km": <number|null>, "weekly_sessions": <runs per week they said|null> } | null,
@@ -88,6 +89,8 @@ on. Never infer a condition they did not state. No medical advice. Fill "lift_da
 they actually named for lifting or the gym; a count of days alone ("three days a week") is
 profile.days_per_week, never invented weekdays. Fill "lift_split" only with a split they named
 ("upper/lower", "PPL", "full body"), in their words; never infer one from a count of days. Fill
+"equipment" with their exact words about what they have to train with ("two dumbbells and a band at home",
+"I go to a big gym", "no gym this week, I'm travelling"), quoted from the intro; null when they did not say. Fill
 "endurance_schedule" only with weekdays they named for running; a day's "kind" is what they said that
 run is (a long run on Sunday is "long"), else "any" — never invent run days, and leave it null when
 they gave none. Fill "lifting" with "no" ONLY when they said they do not lift ("I don't lift", "no weights,

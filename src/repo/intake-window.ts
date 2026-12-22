@@ -85,7 +85,12 @@ export interface IntakeDayEntry {
   meal: string;
   eaten_at: string | null;
   kcal: number;
+  /** Logged, and its estimate has not landed: the day's sum is not whole yet. */
+  pending?: boolean;
 }
+
+/** Is this note's nutrition still being worked out? */
+export const awaitsEstimate = (status: unknown): boolean => status === "pending" || status === "in_progress";
 
 export interface IntakeDayShape {
   coverage: IntakeDayCoverage;
@@ -153,13 +158,17 @@ export function classifyIntakeDay(entries: IntakeDayEntry[]): IntakeDayShape {
   // bar is measured against the untimed calories alone — counting placed food
   // toward it would let one placeable meal carry an untimed sip over the line.
   const wholeDayDeclared = placed.length === 0 && unplaceable > 0 && unplaceableKcal >= UNPLACEABLE_DAY_MIN_KCAL;
-  const complete = !snackOnly && (spansTheDay || wholeDayDeclared);
+  // A meal still being estimated is missing from the sum, so the day cannot be read as whole.
+  const waiting = entries.some((entry) => entry?.pending === true && !(Number(entry?.kcal) > 0));
+  const complete = !waiting && !snackOnly && (spansTheDay || wholeDayDeclared);
 
   const reason = complete
     ? spansTheDay
       ? `${food.length} logged entries reach from the morning into the evening, so the day reads as a whole one.`
       : `${unplaceableKcal} kcal across ${food.length} untimed ${food.length === 1 ? "entry" : "entries"} is a whole day's food declared at once.`
-    : snackOnly
+    : waiting
+      ? "Something logged is still being estimated, so the day's total is not known yet."
+      : snackOnly
       ? "Only snacks or drinks are logged, which does not describe a day's eating."
       : spans
         ? `The logged entries reach across the day but come to ${kcal} kcal, less than a day's eating, so the day's total is absent evidence rather than a low intake.`
@@ -227,7 +236,7 @@ function completedIntakeRangeRead(since: string, through: string, closedThrough:
   }
   const rows = db
     .prepare(
-      `SELECT id, COALESCE(date, substr(created_at, 1, 10)) AS day, meal, eaten_at, parsed_json
+      `SELECT id, COALESCE(date, substr(created_at, 1, 10)) AS day, meal, eaten_at, parsed_json, enrichment_status
          FROM food_notes
         WHERE COALESCE(date, substr(created_at, 1, 10)) >= ?
           AND COALESCE(date, substr(created_at, 1, 10)) <= ?`
@@ -243,7 +252,8 @@ function completedIntakeRangeRead(since: string, through: string, closedThrough:
     }
     const kcal = Number(parsed?.kcal);
     const date = String(row.day ?? "").slice(0, 10);
-    if (!date || !Number.isFinite(kcal) || kcal <= 0) continue;
+    const pending = awaitsEstimate(row.enrichment_status);
+    if (!date || (!pending && (!Number.isFinite(kcal) || kcal <= 0))) continue;
     const current = byDay.get(date) ?? [];
     current.push({
       meal: String(row.meal || "meal")
@@ -251,6 +261,7 @@ function completedIntakeRangeRead(since: string, through: string, closedThrough:
         .toLowerCase(),
       eaten_at: row.eaten_at ?? null,
       kcal,
+      pending,
     });
     byDay.set(date, current);
   }
@@ -268,6 +279,8 @@ function completedIntakeRangeRead(since: string, through: string, closedThrough:
         evening: shape.evening,
       };
     })
+    // A day holding nothing but food still being estimated has no numbers yet.
+    .filter((day) => day.entries > 0)
     .sort((a, b) => a.date.localeCompare(b.date));
   const credible = observed.filter((day) => day.credible).length;
   return {

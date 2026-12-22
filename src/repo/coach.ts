@@ -279,9 +279,11 @@ function dayIntakeForCoach(date = localDateISO()): CoachDayIntake {
   return {
     date: d?.date ?? date,
     count: Number(d?.count) || 0,
+    // What is logged and not yet estimated is in none of these sums, so nothing is "left" yet.
+    ...(d?.pending ? { still_estimating: Number(d.pending), totals_exclude_them: true } : {}),
     totals: d?.totals ?? { kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
     target: d?.target ?? null,
-    remaining: d?.remaining ?? null,
+    remaining: d?.pending ? null : (d?.remaining ?? null),
     ...dayGuidesForCoach(d, date),
     entries,
   };

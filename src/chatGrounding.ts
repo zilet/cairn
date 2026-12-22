@@ -854,6 +854,8 @@ const PLAN_TYPES: ReadonlySet<string> = new Set<string>([
   "set_run",
   "set_endurance_schedule",
   "set_strength_schedule",
+  "move_training",
+  "set_equipment",
   "flag_training_structure",
   "set_training_drive",
   "revert_decision",
@@ -863,7 +865,7 @@ const LIFT_PLAN_TYPES: ReadonlySet<string> = new Set<string>([...PLAN_TYPES].fil
 // The plan writes that ground a claim only when they LANDED. A refused plan_update (every
 // part refused by its date, a run-only change, a write the server would not own) changed
 // nothing, so "I've updated your plan" over it is a false claim like any other.
-const LANDED_LIFT_PLAN_TYPES: ReadonlySet<string> = new Set<string>(["plan_update"]);
+const LANDED_LIFT_PLAN_TYPES: ReadonlySet<string> = new Set<string>(["plan_update", "move_training"]);
 const PRESENCE_LIFT_PLAN_TYPES: ReadonlySet<string> = new Set<string>(
   [...LIFT_PLAN_TYPES].filter((t) => !LANDED_LIFT_PLAN_TYPES.has(t))
 );
@@ -1329,7 +1331,7 @@ function readDayTruth(ctx: GroundReplyContext, today: string): (DayTruth & { lin
   const entries: any[] = Array.isArray(day?.entries) ? day.entries : [];
   // A meal still waiting on its estimate makes "what's logged" a moving figure; the
   // model is not contradicted by a number the server cannot state yet.
-  if (entries.some((entry) => entry?.enrichment_status === "pending")) return null;
+  if (entries.some((entry) => ["pending", "in_progress"].includes(entry?.enrichment_status))) return null;
   const num = (v: unknown) => (v != null && Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
   const kcal = Math.round(Number(totals.kcal));
   const protein = Math.round(Number(totals.protein_g) || 0);
@@ -1612,6 +1614,7 @@ export function scheduleContradictions(
 const WEEK_MOVING_TYPES: ReadonlySet<string> = new Set<string>([
   "plan_restructure",
   "set_strength_schedule",
+  "move_training",
   "set_endurance_schedule",
   "trade_rest_day",
 ]);

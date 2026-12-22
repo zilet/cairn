@@ -17,7 +17,7 @@ import { hasFoodEvidence } from "./chatRouting.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import type { StoredRun } from "./repo/run-edit.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
-import { distanceWords } from "./repo/display-words.js";
+import { distanceUnitSaid, distanceWords } from "./repo/display-words.js";
 import { weeklyRunPlan } from "./repo/run-progression.js";
 import { athleteUnits } from "./repo/settings.js";
 import { localDateISO } from "./repo/shared.js";
@@ -721,6 +721,15 @@ function reconcilePlanReplyCore(
   const today = localDateISO();
   const restructureEntries = applied.filter((entry) => entry.type === "plan_restructure");
   const planEntries = applied.filter((entry) => entry.type === "plan_update");
+  // A move and a statement about equipment carry the server's own sentence: what the reply
+  // claimed about it goes, and that sentence stands.
+  const told = applied.filter((entry) => entry.type === "move_training" || entry.type === "set_equipment");
+  if (told.length) {
+    const lines = told.map((entry) => String(entry.error ?? recordOrNull(entry.result)?.sentence ?? "")).filter(Boolean);
+    const others = applied.filter((entry) => !told.includes(entry));
+    const rest = reconcilePlanReplyCore(withoutPlanSuccessClaims(reply), message, others, drafts, false);
+    return lines.reduce((out, line) => (out.trim() ? appendReceipt(out, line) : line), rest);
+  }
   const restructureDraft = drafts.some((draft: any) => Array.isArray(draft?.parsed?.days));
 
   if (restructureEntries.length) {
@@ -766,7 +775,7 @@ function reconcilePlanReplyCore(
     // A stated run week that LANDED is this turn's change too. Saying "no plan change
     // was saved" under it was false (2026-11-11), and it hid the one thing the athlete
     // needed to hear: the write is their STANDING week, not a one-week move.
-    if (runWeekLanded(applied)) return appendReceipt(reply, runWeekReceipt(applied));
+    if (runWeekLanded(applied)) return appendReceipt(reply, runWeekReceipt(applied, message));
     if (restructureDraft && (explicit || claimsPlan)) {
       return pickDayVariant(RESTRUCTURE_DRAFT_VARIANTS, today, "chat-restructure-draft");
     }
@@ -922,10 +931,10 @@ function runWeekLanded(applied: Array<{ type: ChatActionType; result?: unknown; 
 
 // The easy-run length they asked for, beside what this week's easy runs really are: the
 // engine may hold a week under it, and "your runs are 8 km now" over a 4 km card is false.
-function easyRunLengthReceipt(): string {
+function easyRunLengthReceipt(message?: string | null): string {
   const stated = repo.getStandingEnduranceSchedule()?.easy_km ?? null;
   if (stated == null) return "Saved: the coach sizes your easy runs again.";
-  const units = athleteUnits().distance;
+  const units = distanceUnitSaid(message) ?? athleteUnits().distance;
   const saved = `Saved: your easy runs aim for about ${distanceWords(stated, units)} from here on.`;
   const runs = ((weeklyRunPlan() as any)?.runs ?? [])
     .filter((run: any) => run.kind_label === "easy" && Number(run.target_distance_km) > 0)
@@ -940,7 +949,10 @@ function easyRunLengthReceipt(): string {
 // The stored run week read back, in words, with its reach in time said plainly: a
 // one-week move says it is this week only and names the usual days next week returns
 // to; a standing write says it holds every week.
-function runWeekReceipt(applied: Array<{ type: ChatActionType; result?: unknown; error?: string }>): string {
+function runWeekReceipt(
+  applied: Array<{ type: ChatActionType; result?: unknown; error?: string }>,
+  message?: string | null
+): string {
   const words = (days: ReadonlyArray<{ dow: number; kind: string }>) => runDayWords(days, { and: true });
   const moved = applied.find(
     (entry) =>
@@ -965,14 +977,14 @@ function runWeekReceipt(applied: Array<{ type: ChatActionType; result?: unknown;
       entry.type === "set_endurance_schedule" && !entry.error ? ((entry.result as any)?.said ?? []) : []
     )
   );
-  const length = said.has("easy_km") ? easyRunLengthReceipt() : "";
+  const length = said.has("easy_km") ? easyRunLengthReceipt(message) : "";
   if (length && !said.has("days")) return length;
   const schedule = repo.getStandingEnduranceSchedule();
   const days = schedule?.days ?? [];
   // Only a turn that spoke of run days can have cleared them.
   if (!days.length && !said.has("days")) return "";
   if (!days.length) return "Your stated run days are cleared; the coach places your runs by its own spacing again.";
-  return `Saved as your standing run week: ${words(days)}. That holds every week until you change it, not just this one.${length ? ` ${length}` : ""}`;
+  return `Saved as your standing run week: ${runDayWords(days, { and: true, optional: repo.optionalRunDows(schedule) })}. That holds every week until you change it, not just this one.${length ? ` ${length}` : ""}`;
 }
 
 // The run counterpart to reconcileChatPlanReply: whatever the model said it would do,
@@ -1496,6 +1508,8 @@ export function reconcileChatIntakeReply(
     .join("\n")
     .replace(/\n{3,}/g, RECEIPT_JOIN)
     .trim();
+  // A meal still waiting for its estimate leaves no total to state.
+  if (Number(day?.pending) > 0) return appendReceipt(prose, "The day's total follows once that food is estimated.");
   const fmt = (n: number) => n.toLocaleString("en-US");
   const parts = [`${fmt(intake.kcal)} kcal and ${intake.protein_g} g protein`];
   if (intake.remaining_kcal != null && intake.target_kcal != null) {

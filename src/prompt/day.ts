@@ -10,6 +10,10 @@ import {
   recentDayReads,
 } from "../repo/day-read.js";
 import type { DayRead } from "../repo/day-read.js";
+import { equipmentPromptBlock, parseEquipmentCapability } from "../repo/equipment-capability.js";
+import { equipmentOn } from "../repo/equipment.js";
+import { refusedRungs } from "../repo/rung-refusals.js";
+import { steadyRungsOnly } from "../repo/steadiness.js";
 import { liftAlternatives } from "../repo/exercise-suggestions.js";
 import { feltSignalDayLines } from "../repo/felt-signals.js";
 import { dayFuelDemand } from "../repo/fuel-demand.js";
@@ -864,6 +868,13 @@ export function buildSessionPrompt(
     );
   if (opts.focus) wants.push(`FOCUS REQUESTED: ${opts.focus.trim()}.`);
   if (opts.equipment) wants.push(`EQUIPMENT AVAILABLE: ${opts.equipment.trim()} — only program what this allows.`);
+  // What they have that day (a trip that says so, else the standing word). A request for this
+  // session outranks it.
+  const onHand = equipmentOn(dateISO);
+  const gear =
+    onHand.recognized && !opts.equipment && !parseEquipmentCapability(opts.constraints).recognized
+      ? `\n${equipmentPromptBlock(onHand, { steady: steadyRungsOnly(), refused: [...refusedRungs()] })}\n`
+      : "";
   if (opts.constraints)
     wants.push(
       `WHAT THEY SAID (free text — read it like a coach and adapt): "${opts.constraints.trim()}". Honor the spirit: a sore/tired area → de-load or SWAP it for a different pattern / lower-impact option (see the swap menu); "easier" → lighter loads + shorter; "no <equipment>" → only what's available.`
@@ -923,7 +934,7 @@ WHAT THE USER ASKED FOR:
 ${wants.join("\n")}
 `
     : ""
-}${swapMenu}
+}${gear}${swapMenu}
 ${renderStreamingContract(
   'write ONE or two plain sentences on why this session fits them today (the same thought that goes in the JSON\'s "why")',
   SESSION_SUGGEST_SCHEMA

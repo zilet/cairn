@@ -150,6 +150,14 @@ export function kmFromMiles(mi: number): number {
  * A distance in a sentence: "5 km", "2.5 km", "3.1 mi". `approx` prefixes "~";
  * `whole` rounds to the nearest whole unit ("~31 km this week").
  */
+/** The distance unit someone's own words use ("make my easy runs 5 miles"); null when they name none, or both. */
+export function distanceUnitSaid(text: unknown): DistanceUnit | null {
+  const said = String(text ?? "");
+  const mi = /(?:\b|\d)(?:mi|miles?|milers?)\b/i.test(said);
+  const km = /(?:\b|\d)(?:kms?|k|kilomet(?:er|re)s?)\b/i.test(said);
+  return mi === km ? null : mi ? "mi" : "km";
+}
+
 export function distanceWords(
   km: number,
   units: DistanceUnit = "km",

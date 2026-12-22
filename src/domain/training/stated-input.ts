@@ -30,9 +30,9 @@ import {
   runDayWords,
   setProfile,
 } from "../../repo/profile.js";
-import { distanceWords } from "../../repo/display-words.js";
+import { distanceUnitSaid, distanceWords } from "../../repo/display-words.js";
 import { athleteUnits } from "../../repo/settings.js";
-import { localDateISO } from "../../repo/shared.js";
+import { joinList, localDateISO } from "../../repo/shared.js";
 import { mondayOf } from "../../lib/dates.js";
 
 export type StatedInputVia = "chat" | "mcp" | "athlete";
@@ -68,7 +68,7 @@ function ownedWords(schedule: EnduranceSchedule | null | undefined): OwnedWords 
 interface CanonicalRunWeek {
   optional_long_run?: true;
   easy_km?: number;
-  days: Array<{ dow: number; kind: string }>;
+  days: Array<{ dow: number; kind: string; optional?: true }>;
   cross: Array<{ dow: number; sport: string }>;
   quality: EnduranceScheduleQuality | null;
 }
@@ -79,7 +79,7 @@ function canonical(schedule: EnduranceSchedule | null | undefined): CanonicalRun
     ...(schedule.optional_long_run ? { optional_long_run: true as const } : {}),
     ...(schedule.easy_km != null ? { easy_km: schedule.easy_km } : {}),
     days: [...(schedule.days ?? [])]
-      .map((d) => ({ dow: Number(d.dow), kind: String(d.kind) }))
+      .map((d) => ({ dow: Number(d.dow), kind: String(d.kind), ...(d.optional ? { optional: true as const } : {}) }))
       .sort((a, b) => a.dow - b.dow),
     cross: [...(schedule.cross_training ?? [])]
       .map((c) => ({ dow: Number(c.dow), sport: String(c.sport) }))
@@ -128,7 +128,8 @@ function qualityDay(schedule: EnduranceSchedule | null): string | null {
 
 function describe(
   before: CanonicalRunWeek | null,
-  after: EnduranceSchedule | null
+  after: EnduranceSchedule | null,
+  words: string | null
 ): { title: string; explanation: string } {
   const now = canonical(after);
   const weekday = qualityDay(after);
@@ -148,7 +149,7 @@ function describe(
   if (now && now.easy_km !== before?.easy_km) {
     return now.easy_km != null
       ? {
-          title: `Your easy runs now aim for about ${distanceWords(now.easy_km, athleteUnits().distance)}`,
+          title: `Your easy runs now aim for about ${distanceWords(now.easy_km, distanceUnitSaid(words) ?? athleteUnits().distance)}`,
           explanation:
             "The run engine aims every easy run at that distance. When your recent running or recovery calls for less, that week holds under it and says so.",
         }
@@ -161,6 +162,15 @@ function describe(
     title: "Your longer run is optional",
     explanation: "Your named weekdays carry the planned runs. A longer outing counts when you log it.",
   };
+  const firm = (days: CanonicalRunWeek["days"]) => days.map(({ dow, kind }) => ({ dow, kind }));
+  const free = (now?.days ?? []).filter((d) => d.optional);
+  if (now && before && free.length && same(firm(before.days), firm(now.days)) && !same(before.days, now.days)) {
+    const which = joinList(free.map((d) => WEEKDAY_NAMES[d.dow]));
+    return {
+      title: `Your ${which} ${free.length === 1 ? "run is" : "runs are"} optional`,
+      explanation: "Take it or leave it: a week without it is a whole week, and it is never counted as missed.",
+    };
+  }
   if (!now) {
     return {
       title: "Your stated run days are cleared",
@@ -195,7 +205,7 @@ export function recordStatedRunWeek(input: {
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 240) || null;
-  const { title, explanation } = describe(was, after);
+  const { title, explanation } = describe(was, after, words);
   try {
     const { decision } = recordDecision({
       effective_date: today,
