@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, test } from "node:test";
+import { after as afterAll, beforeEach, test } from "node:test";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-midrun-"));
 const script = path.join(dir, "agent.cjs");
@@ -17,6 +17,9 @@ const dir = process.argv[2];
 let input = "";
 process.stdin.on("data", (d) => (input += d));
 process.stdin.on("end", () => {
+  // Background work (a logged activity being read) asks this agent too. Only the day's read
+  // is counted and held, or a late one from the test before takes this test's number.
+  if (!/A rules-only baseline suggested/.test(input)) return process.stdout.write("{}");
   const run = fs.readdirSync(dir).filter((f) => f.startsWith("started")).length + 1;
   fs.writeFileSync(dir + "/started" + run, "");
   const answer = () => {
@@ -65,6 +68,9 @@ beforeEach(() => {
     strength_schedule: { days: [0, 1, 2, 3, 4, 5, 6].map((dow) => ({ dow })), source: "athlete" },
   });
 });
+
+// A failed test must not leave an agent waiting: that turns one failure into a stuck file.
+afterAll(() => fs.writeFileSync(path.join(dir, "go"), ""));
 
 const nameOf = (n) => repo.getPlan().find((d) => d.day_number === n)?.name;
 async function writing(opts, meanwhile) {
