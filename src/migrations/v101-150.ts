@@ -841,4 +841,23 @@ export const MIGRATIONS_101_150: Migration[] = [
       addColumn(db, "garmin_daily_metrics", "daily_telemetry_json TEXT");
     },
   },
+  {
+    version: 138,
+    name: "nutrition-target-protein-origin",
+    // Whose number `protein_g` is (repo/protein-origin.ts). NULL on existing rows: the origin
+    // is read off the row's source and note. Two-step: also in db.ts's create block.
+    // Someone already here, eating to the formula with no target on file, starts from that
+    // number and moves in steps (repo/protein-target.ts); a new person starts at the new one.
+    up: (db) => {
+      if (!hasTable(db, "nutrition_targets")) return;
+      addColumn(db, "nutrition_targets", "protein_origin TEXT");
+      if (!hasTable(db, "profile") || !hasTable(db, "app_state")) return;
+      const columns = db.prepare("PRAGMA table_info(profile)").all() as Array<{ name: string }>;
+      if (!columns.some((c) => c.name === "weight_lb")) return;
+      db.exec(
+        `INSERT OR IGNORE INTO app_state (key, value)
+         SELECT 'protein_target', '{"start":"formula"}' FROM profile WHERE id = 1 AND weight_lb > 0`
+      );
+    },
+  },
 ];

@@ -216,22 +216,41 @@ export function assessMealPlanAdequacy(parsed: any): MealPlanAdequacy {
 // pre-check can NAME the same two numbers the clamp below silently enforces — the
 // floors have one derivation, and a prompt must never restate it in prose.
 // `proteinFloor` is null when the goal carries no usable protein recommendation.
-export function nutritionFloorsFor(goal?: any): { kcalFloor: number; proteinFloor: number | null } {
+// The protein here is the number in force today (protein-target.ts), never where it is heading.
+// `goal.care` is present only when a clinician's number, one they chose or a kidney
+// finding decides their protein (food-care.ts): then its own floor and ceiling hold.
+export function nutritionFloorsFor(goal?: any): {
+  kcalFloor: number;
+  proteinFloor: number | null;
+  proteinCeiling: number | null;
+} {
+  const care = goal?.care?.protein && goal.care.protein.source !== "usual" ? goal.care.protein : null;
   const recommendedKcal = Number(goal?.ok ? goal.recommended?.target_intake_kcal : Number.NaN);
   const recommendedProtein = Number(goal?.ok ? goal.recommended?.protein_g : Number.NaN);
   return {
     kcalFloor: Math.max(ABSOLUTE_KCAL_FLOOR, Number.isFinite(recommendedKcal) ? Math.round(recommendedKcal) : 0),
-    proteinFloor: Number.isFinite(recommendedProtein) && recommendedProtein > 0 ? Math.round(recommendedProtein) : null,
+    proteinFloor: care
+      ? care.floor_g
+      : Number.isFinite(recommendedProtein) && recommendedProtein > 0
+        ? Math.round(recommendedProtein)
+        : null,
+    proteinCeiling: care?.ceiling_g ?? null,
   };
 }
 
 export function clampNutritionFloors<T extends Record<string, any>>(
   value: T,
   keys: { kcal: string; protein: string },
-  goal?: any
+  goal?: any,
+  // `automatic`: Cairn is the one writing. It may not raise the protein in force while a
+  // reading waits to be repeated (food-care.ts `hold_increases`).
+  opts: { automatic?: boolean } = {}
 ): T {
   const out: Record<string, any> = { ...value };
-  const { kcalFloor, proteinFloor } = nutritionFloorsFor(goal);
+  const { kcalFloor, proteinFloor, proteinCeiling: ceiling } = nutritionFloorsFor(goal);
+  const inForce = Number(goal?.effective_target?.protein_g);
+  const held = opts.automatic && goal?.care?.protein?.hold_increases && inForce > 0 ? inForce : null;
+  const proteinCeiling = held != null ? Math.min(held, ceiling ?? held) : ceiling;
 
   const rawKcal = out[keys.kcal];
   const kcal = Number(rawKcal);
@@ -248,6 +267,10 @@ export function clampNutritionFloors<T extends Record<string, any>>(
   ) {
     out[keys.protein] = proteinFloor;
   }
+  if (rawProtein != null && rawProtein !== "" && proteinCeiling != null && protein > proteinCeiling)
+    out[keys.protein] = proteinCeiling;
+  // Only their care team can set it: a carried-along number is never written as theirs.
+  if (goal?.care?.protein?.source === "care_team_only" && out[keys.protein] != null) out[keys.protein] = null;
   return out as T;
 }
 
@@ -610,7 +633,10 @@ function rulesFor(declared: unknown): AllergenRule[] {
     if (!term || term.length > 40 || known.has(term)) continue;
     if (ALLERGEN_GROUPS.some((group) => group.declarations.some((declaration) => hasPhrase(term, declaration))))
       continue;
-    rules.push({ label: term, ingredients: [term] });
+    // "Strawberries" on file has to catch "strawberry yogurt", and the other way round.
+    const one = term.endsWith("ies") ? `${term.slice(0, -3)}y` : term.replace(/(?<=[a-z]{3})(?<!s)s$/, "");
+    const many = one.endsWith("y") ? `${one.slice(0, -1)}ies` : `${one}s`;
+    rules.push({ label: term, ingredients: [...new Set([term, one, many])] });
   }
   return rules;
 }

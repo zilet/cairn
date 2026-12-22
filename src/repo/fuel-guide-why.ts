@@ -64,6 +64,8 @@ export interface FuelWhyInput {
   weight_unit: "lb" | "kg";
   kcal: number | null;
   protein_g: number | null;
+  /** Where Cairn's own protein number is heading, one sentence; absent once it is there. */
+  protein_heading?: string | null;
   /** True when the kcal target is one the athlete set or accepted. */
   own_target: boolean;
   carbs: {
@@ -111,17 +113,18 @@ function energyWhy(i: FuelWhyInput): FuelWhy | null {
 
 function proteinWhy(i: FuelWhyInput): FuelWhy | null {
   if (!i.protein_g) return null;
-  const made =
+  const count =
     i.kg && i.weight_words
       ? `${Math.round(i.protein_g)} g is ${one(i.protein_g / i.kg)} g per kg at ${i.weight_words}.`
       : "Your protein number.";
+  const made = i.protein_heading ? `${count} ${i.protein_heading}` : count;
   const effect =
     i.mode === "lose"
       ? "In a cut, protein and lifting together are what keep muscle while the fat goes, and protein is the most filling part of a meal. Spread across three to four meals, each with a solid serving of protein, is the usual advice."
       : "Protein is the material training turns into muscle. Past about 1.6 g per kg a day, more adds little while energy is plentiful.";
   const source =
     i.mode === "lose"
-      ? "Helms 2014: 2.3–3.1 g per kg of lean mass for lean lifters while cutting. ISSN position stand 2017: 1.4–2.0 g per kg of body weight for most training people, more in a deficit. Morton 2018: gains level off near 1.6 g per kg when energy is not short."
+      ? "Refalo 2025: lifters losing weight held their lean mass on average at about 1.9 g per kg of body weight. Helms 2014: 2.3–3.1 g per kg of fat-free mass for lean lifters while cutting. ISSN position stand 2017: 1.4–2.0 g per kg of body weight for most training people, more in a deficit. Morton 2018: gains level off near 1.6 g per kg when energy is not short."
       : "Morton 2018; ISSN position stand 2017.";
   return { made_of: made, effect, source };
 }

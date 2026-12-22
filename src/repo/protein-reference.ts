@@ -15,9 +15,9 @@
 // A height outside 120-230 cm is a typo or another unit, so it counts as unknown.
 // Someone who said they do not lift gets at most 1.6 g per kg, where gains level off even
 // with lifting (fuel-guide-why.ts cites it).
-import { profileSex } from "./body-fat-estimate.js";
 import { LB_PER_KG } from "./display-words.js";
 import { PROTEIN_PLATEAU_G_PER_KG } from "./fuel-guide-why.js";
+import { profileSex } from "./profile-sex.js";
 
 const GOAL_ALLOWANCE = 1.1;
 const LOSING_BMI = 27.5;

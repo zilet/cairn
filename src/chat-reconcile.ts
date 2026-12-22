@@ -1121,7 +1121,7 @@ export function reconcileNutritionTargetReply(
   const proteinBit = Number.isFinite(protein) && protein > 0 ? ` with ${Math.round(protein)} g protein` : "";
   const raised =
     Number.isFinite(requested) && landedKcal > requested
-      ? ` You asked for ${kcalWords(requested)}; the lean-safe floor for your goal holds it at ${kcalWords(landedKcal)}.`
+      ? ` You asked for ${kcalWords(requested)}; ${result.held_at_maintenance ? "food rests at maintenance for now, so it stays at" : "the lean-safe floor for your goal holds it at"} ${kcalWords(landedKcal)}.`
       : "";
   return appendReceipt(reply, `Your daily target is now ${kcalWords(landedKcal)}${proteinBit}, from today.${raised}`);
 }

@@ -2,6 +2,7 @@ import { INSIGHT_THREAD_KIND } from "./brain/insight-threads.js";
 import { teamStandingCore } from "./team-standing.js";
 import { db } from "../db.js";
 import { emitBrainEvent } from "../brainEvents.js";
+import { learnFoodCare } from "./food-care-learn.js";
 import { GARMIN_DAILY_ROW_COLS, getGarminCoachSummary, hydrateJson, jsonOrNull, listActivities } from "./activities.js";
 import {
   cleanClinicalFacts,
@@ -2158,6 +2159,7 @@ export function addCheckin(date: string, fields: CheckinInput = {}) {
       note
     );
   const fromChat = fields.source_kind === "chat";
+  if (!fromChat) learnFoodCare(note, { date: d });
   if (!fromChat || fields.capture_note_symptom === true) {
     captureCheckinNoteSymptomReport(d, note, fromChat ? "chat" : "api");
   }

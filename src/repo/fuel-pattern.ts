@@ -145,7 +145,7 @@ export function fuelPattern(today: string, opts: FuelPatternOpts = {}): FuelPatt
       energyTarget.push(kcal);
     }
     const p = Number(intake.target?.protein_g);
-    if (intake.known?.protein_g && p > 0) {
+    if (intake.known?.protein_g && p > 0 && !intake.target?.protein_limit) {
       protein.push(Number(intake.totals.protein_g));
       proteinTarget.push(p);
     }

@@ -15,6 +15,7 @@
 // Informational, never medical advice; no score, no grade. A protective factor never
 // softens, clears or rewrites a finding: it is listed beside them.
 
+import { profileSex } from "./body-fat-estimate.js";
 import { getRecoverySummary } from "./coach.js";
 import { bpRead, bloodPressureHistory } from "./health.js";
 import { markerAgingClause, readingAgeDays, readingPastValidity } from "./marker-validity.js";
@@ -107,7 +108,7 @@ export function recheckNote(
 }
 
 function sexWord(profile: any): string {
-  const sex = String(profile?.sex ?? "").toLowerCase();
+  const sex = profileSex(profile);
   return sex === "female" ? "women" : sex === "male" ? "men" : "people";
 }
 
