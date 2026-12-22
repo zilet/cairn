@@ -8999,6 +8999,19 @@ a lifting claim gets a rotating line that keeps the run receipt true ("Your lift
 change; only the run change was saved.", `PLAN_LIFTING_UNCHANGED_RUN_SAVED_VARIANTS`; the rule is
 `namesLifting`).
 
+**What the server holds is judged by its state, not by the verb.** An undo, a food target, the recovery week,
+the day a session falls on, a lift in or out of the plan, a food off the log and a change to their record are read by
+`readServerClaims` (`src/chatServerClaims.ts`; `groundReply` is its only caller). It compares the sentence with
+the record AFTER the turn, so what the server did by itself (a food-care fact that rests the cut, a refused
+movement, an equipment change) makes a sentence true with no action behind it. `serverMark()` is taken before
+the message is read, so a target or recovery week that moved is seen; `earlier` carries the writes of the turns just
+before, for "did you move it?" and "thanks". A figure is held to every figure the server states: today's target and the
+week's average. In a turn where nothing landed and nothing moved, a first-person change verb over one of these
+subjects is untrue however it is worded (`idleClaim`), and a plain request that nothing carried out gets one line
+saying so (`askedAndNotDone`), unless the reply asks, offers or declines. Phrasing has a long tail, so this narrows
+false claims and cannot rule them out. Add a phrasing to `test/fixtures/chat-claims-150.json` with its server state
+before tuning; `CLAIMS_FILE=<json>` runs another set through the same chain.
+
 **Instant-lane precision** (`chatRouting.ts`, `chat-intent.ts`): the receipt-only lane needs a
 food-shaped OBJECT (`hasFoodEvidence`: "had a great run" and "only slept 5 hours" are not meals), reads
 negation per clause (`foodIntakeNegated`: "skipped lunch but had eggs" ate one meal), refuses a sentence

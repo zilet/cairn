@@ -49,6 +49,16 @@ import {
   namesOtherPerson,
   negatesToday,
 } from "./chatRouting.js";
+import {
+  askedAndNotDone,
+  readServerClaims,
+  readServerState,
+  type ServerClaim,
+  type ServerClaimContext,
+  type ServerClaimKind,
+  type ServerMark,
+  type ServerState,
+} from "./chatServerClaims.js";
 import { datedWeek, type DatedWeek, type DatedWeekDay } from "./domain/training/dated-week.js";
 import { foodRowsFromWords } from "./foodCapture.js";
 import { addDaysISO, mondayOf } from "./lib/dates.js";
@@ -60,7 +70,19 @@ import { finishedSessionOn, openSessionOn } from "./repo/open-session.js";
 import { localDateISO } from "./repo/shared.js";
 import { doesNotLift, statesNoLifting } from "./repo/training-intent.js";
 
-export type ClaimClass = "plan" | "session" | "session_state" | "timeline" | "goal" | "food" | "log" | "memory";
+export type ClaimClass =
+  | "plan"
+  | "session"
+  | "session_state"
+  | "timeline"
+  | "goal"
+  | "food"
+  | "log"
+  | "memory"
+  // Held to the server's state as well as to the turn's actions (chatServerClaims.ts).
+  | "undo"
+  | "target"
+  | "recovery";
 
 // `type` is a plain string so a capture action this module does not know by name yet
 // (another stream's add_session_note) still grounds by the tables below.
@@ -103,6 +125,16 @@ export type GroundReplyContext = {
   ownRaces?: readonly OwnRaceRef[];
   /** The server itself kept something they said this turn (food-care-learn.ts), so "noted" is true. */
   factKept?: boolean;
+  /** The server's record before it read the message (serverMark), so what it moved by itself is seen. */
+  before?: ServerMark | null;
+  /** Riskier movements their own words asked for this turn (hearRungAnswers). */
+  rungsAsked?: readonly string[];
+  /** Their words refused one, and the server kept that. */
+  rungsRefused?: boolean;
+  /** What the turns just before this one applied: "did you move it?" is answered from there. */
+  earlier?: readonly AppliedEntry[];
+  /** Test seam: the server's state once the turn's writes are done (readServerState). */
+  serverState?: ServerState | null;
   /** Test seam: the day's intake as the server reads it (repo flexedDayIntake). */
   readDay?: (date: string) => any;
   /** Test seam: the dated week (dated-week.ts datedWeek); null = no calendar week. */
@@ -202,6 +234,30 @@ export const MEMORY_CLAIM_UNGROUNDED_VARIANTS = [
   "That isn't saved to what I remember about you yet. Ask and I'll keep it.",
   "I haven't stored that yet. Tell me and I'll keep a note of it.",
   "That isn't in my notes yet. Say the word and I'll add it.",
+] as const;
+
+// An undo, the food target and the recovery week, held to the server's own record.
+export const UNDO_CLAIM_UNGROUNDED_VARIANTS = [
+  "I haven't undone anything yet. Tell me which change and I'll put it back.",
+  "Nothing has been undone yet. Say which change you mean and I'll take it back.",
+  "That change still stands. Tell me which one to undo and I will.",
+] as const;
+export const RECORD_CLAIM_UNGROUNDED_VARIANTS = [
+  "I haven't changed your record from this. Tell me what's different now and I'll put it down.",
+  "Your record is as it was. Say what has changed and I'll update it.",
+] as const;
+export const TARGET_CLAIM_UNGROUNDED_VARIANTS = [
+  "Your food targets haven't changed yet. Tell me what you'd like them to be and I'll set them.",
+  "I haven't changed your food targets yet. Say what you want and I'll do it.",
+  "Your food targets are as they were. Tell me what to change and I will.",
+] as const;
+export const RECOVERY_WEEK_NONE_VARIANTS = [
+  "There's no recovery week on your plan right now. If you want one, say so and we'll look at it.",
+  "No recovery week is planned yet. Tell me if you want one and we'll work it out.",
+] as const;
+export const RECOVERY_WEEK_STANDS_VARIANTS = [
+  `Your recovery week still stands as it was. Say "undo the recovery week" if you want it gone.`,
+  `The recovery week hasn't changed. If you'd rather not have it, say "undo the recovery week".`,
 ] as const;
 
 // Whether they lift, held to what is on file. Each line gives the words that save it,
@@ -434,6 +490,8 @@ export function foodRecordClaim(sentence: string, message?: string | null): bool
     const { before, after } = clauseAround(text, at, m[0].length);
     if (NOT_YET_FRAME.test(whole) || FOOD_CLAIM_HYPOTHETICAL.test(before)) continue;
     if (CLAUSE_NEGATED.test(before) || DEVICE_DID_IT.test(after)) continue;
+    // "Put protein at every meal", "Put the fork down": telling them, not saying what was logged.
+    if (/^put$/i.test(m[0]) && !/\w/.test(whole) && !/\b(?:log|diary)\b/i.test(after)) continue;
     if (/^added$/i.test(m[0]) && ADDED_IS_FOOD_FACT.test(after)) continue;
     if (/\byou(?:['’](?:ve|d)|\s+(?:have|had))?(?:\s+\w+){0,2}\s*$/i.test(before)) continue;
     if (/\b(?:the|your|what['’]s|what\s+(?:is|was)|whatever|everything|as)\s*$/i.test(before)) continue;
@@ -760,7 +818,8 @@ function messageCarriesNumber(message: string | null | undefined, n: string): bo
 
 /** Which state-change claims (if any) one sentence makes. Questions are never claims. */
 export function classifySentence(sentence: string, message?: string | null): StateClaim | null {
-  const text = sentence.trim();
+  // "I added it up" is arithmetic.
+  const text = sentence.trim().replace(/\badded\s+(?:(?:it|that|them|those|this|everything)\s+(?:all\s+)?)?up\b/gi, "summed");
   if (!text || /\?\s*["'”)]*\s*$/.test(text)) return null;
   const classes: ClaimClass[] = [];
   let goal: string | null = null;
@@ -1136,6 +1195,11 @@ function classGrounded(
         // An acknowledged weigh-in is a log, not a goal.
         applied.some((entry) => entry.type === "log_weight" && landed(entry))
       );
+    // Judged with the server's state in hand, before this table is asked.
+    case "undo":
+    case "target":
+    case "recovery":
+      return true;
   }
 }
 
@@ -1220,12 +1284,43 @@ function honestSentence(
       return pickDayVariant(MEMORY_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-memory");
     case "goal":
       return pickDayVariant(GOAL_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-goal")(claim.goal);
+    case "undo":
+      return pickDayVariant(UNDO_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-undo");
+    case "target":
+      return pickDayVariant(TARGET_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-target");
+    case "recovery":
+      return pickDayVariant(RECOVERY_WEEK_NONE_VARIANTS, today, "chat-ground-recovery");
   }
 }
+
+const SERVER_CLAIM_CLASS: Readonly<Record<ServerClaimKind, ClaimClass>> = {
+  undo: "undo",
+  target: "target",
+  recovery: "recovery",
+  move: "plan",
+  exercise: "plan",
+  food_gone: "food",
+  care: "memory",
+};
+// The readings a true server claim also settles: "I've taken Nordic curls out of your plan"
+// reads as a plan change, and is so when their own no took them out.
+const SETTLED_BY_STATE: ReadonlySet<ClaimClass> = new Set<ClaimClass>(["plan", "goal", "memory"]);
+const withHeard = (state: ServerState | null, heard: boolean): ServerState | null =>
+  state && heard ? { ...state, server_heard: true } : state;
+// "Did you move it?" asks about an earlier turn; "can you move it?" does not.
+const ASKS_IF_DONE =
+  /(?:^|[.!?]\s+)(?:(?:so|and|wait|hey|ok(?:ay)?|but)[,\s]+)*(?:did|have|has|is|was|are|were|didn['’]t|haven['’]t|isn['’]t)\b(?!\s+(?:it\s+(?:possible|ok|okay)|you\s+able|there\s+(?:a|any)\s+way))/i;
+// "Thanks!" asks for nothing new: what the reply says it did is what it just did.
+const ONLY_THANKS =
+  /^(?:(?:ok(?:ay)?|thanks?|thank\s+you|thx|ty|cool|great|perfect|nice|awesome|got\s+it|good|sweet|love\s+it|sounds\s+good|cheers|so\s+much|a\s+lot|you|coach|will\s+do|appreciate\s+it)[\s,.!]*)+$/i;
+const SPEAKS_OF_EARLIER = /\b(?:already|earlier|a\s+(?:moment|minute)\s+ago|just\s+before)\b/i;
 
 // Priority when one sentence claims several things and none landed: the most specific
 // honest sentence wins.
 const CLASS_ORDER: readonly ClaimClass[] = [
+  "undo",
+  "target",
+  "recovery",
   "goal",
   "timeline",
   "food",
@@ -1308,6 +1403,17 @@ function truthFor(day: DayTruth, quantity: Quantity, unit: "kcal" | "protein"): 
   return unit === "kcal" ? day.target_kcal : day.target_protein_g;
 }
 
+function statesTarget(sentence: string, day: DayTruth): boolean {
+  const said = (re: RegExp) => [...sentence.matchAll(new RegExp(re.source, re.flags))].map((m) => Number(m[1].replace(/,/g, "")));
+  const kcal = said(KCAL_FIGURE);
+  const protein = said(PROTEIN_FIGURE);
+  return (
+    kcal.length + protein.length > 0 &&
+    kcal.every((n) => day.target_kcal != null && Math.abs(n - day.target_kcal) <= 10) &&
+    protein.every((n) => day.target_protein_g != null && Math.abs(n - day.target_protein_g) <= 1)
+  );
+}
+
 /** Does this sentence state today's standing in figures the server's day contradicts? */
 export function sentenceMisstatesDay(sentence: string, day: DayTruth): boolean {
   const dayCue =
@@ -1345,6 +1451,9 @@ export function sentenceMisstatesDay(sentence: string, day: DayTruth): boolean {
       if (!within(value, truth, floor)) wrong++;
     }
   }
+  // "You're at 2,100 kcal and 140 g protein" over a day that is not there yet is the target read out.
+  if (wrong > 0 && !INTAKE_STRONG_CUE.test(sentence) && !/\b(?:already|today)\b/i.test(sentence) && statesTarget(sentence, day))
+    return false;
   return judged > 0 && wrong > 0;
 }
 
@@ -1952,7 +2061,9 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
     // An entry from earlier answers "did you log it?", "it's already in" and a sentence that
     // describes the log to someone who was not logging food; it never makes a fresh "logged" true.
     const asked = /\?|^\s*(?:did|have|has|is|was|are|were)\b/i.test(String(ctx.message ?? ""));
-    const describesLog = ON_THE_LOG.test(text) || /\b(?:is|are)\s+(?:still\s+)?(?:logged|recorded|saved)\b/i.test(text);
+    const describesLog =
+      ON_THE_LOG.test(text) ||
+      /\byou(?:['’]ve|\s+have)\s+(?:got\s+)?(?:[\w'’,-]+\s+){1,8}logged\b/i.test(text) || /\b(?:is|are)\s+(?:still\s+)?(?:logged|recorded|saved)\b/i.test(text);
     const speaksOfEarlier = /\b(?:already|earlier)\b/i.test(text) || (describesLog && !messageLogsFood(ctx.message));
     if (!asked && !speaksOfEarlier) return false;
     try {
@@ -1961,6 +2072,43 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       return true; // an unreadable day contradicts nobody
     }
     return dayHoldsFood(text, ctx.message, foodRead);
+  };
+  // What the server holds, read once and only when a sentence speaks of it.
+  let heldState: ServerState | null | undefined;
+  const serverState = () =>
+    (heldState ??=
+      ctx.serverState !== undefined
+        ? ctx.serverState
+        : withHeard(readServerState(ctx.before, ctx.rungsAsked ?? [], today), ctx.factKept === true || ctx.rungsRefused === true));
+  const asksIfDone = ASKS_IF_DONE.test(String(ctx.message ?? "").trim()) || ONLY_THANKS.test(String(ctx.message ?? "").trim());
+  const appliedFor = (text: string): readonly AppliedEntry[] =>
+    ctx.earlier?.length && (asksIfDone || SPEAKS_OF_EARLIER.test(text)) ? [...applied, ...ctx.earlier] : applied;
+  const serverClaims = (text: string, topic: ServerClaimKind | null = null) => {
+    const read: ServerClaimContext = {
+      applied: appliedFor(text),
+      landed,
+      state: serverState,
+      week: () => readWeek(ctx, today),
+      logHolds: (named) => {
+        try {
+          foodRead ??= (ctx.readDay ?? ((date: string) => flexedDayIntake(date)))(today);
+          return foodRead ? dayHoldsFood(named, null, foodRead) : null;
+        } catch {
+          return null;
+        }
+      },
+      message: ctx.message,
+      earlier: ctx.earlier,
+      today,
+    };
+    return readServerClaims(text, read, topic);
+  };
+  const soOnTheServer = (c: StateClaim, text: string) => {
+    if (!c.classes.every((cls) => SETTLED_BY_STATE.has(cls))) return false;
+    const { claims: said, clauses } = serverClaims(text);
+    if (!said.length || !said.every((one) => one.so && !one.by_write)) return false;
+    // One true part never vouches for another: "I've lightened today's session and dropped the squats."
+    return clauses.every((part) => said.some((one) => one.text === part) || !classifySentence(part, ctx.message));
   };
   const missedFoods = new Set<string>();
   const claimGrounded = (c: StateClaim, text: string) => {
@@ -1977,10 +2125,19 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       ((c.classes.includes("memory") && oneClaim(text)) ||
         (c.classes.includes("plan") && notesKeptFact(text)) ||
         (c.classes.includes("log") && oneClaim(text) && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
-    c.classes.some((cls) => classGrounded(cls, applied, ctx, text, todayState)) || subjectGrounded(text, applied);
+    c.classes.some((cls) => classGrounded(cls, appliedFor(text), ctx, text, todayState)) ||
+    subjectGrounded(text, applied) ||
+    soOnTheServer(c, text);
   const corrected = new Set<ClaimClass>();
   let intakeDropped = false;
   let changed = false;
+  let topic: ServerClaimKind | null = null;
+  const untrueLine = (one: ServerClaim, cls: ClaimClass, sentence: string): string =>
+    one.kind === "care"
+      ? pickDayVariant(RECORD_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-record")
+      : one.kind === "recovery" && one.off
+      ? pickDayVariant(RECOVERY_WEEK_STANDS_VARIANTS, today, "chat-ground-recovery-stands")
+      : honestSentence(cls, { sentence, classes: [cls], goal: null }, today, applied, todayState, ctx.message);
   const lines = reply.split("\n").map((line) => {
     if (!line.trim()) return line;
     const kept: string[] = [];
@@ -2003,6 +2160,33 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
               `chat-ground-lifting-${lifting}`
             )
           );
+        }
+        continue;
+      }
+      const held = serverClaims(unit, topic);
+      topic = held.topic;
+      const untrue = held.claims.filter((one) => !one.so);
+      if (untrue.length) {
+        touched = true;
+        // "Done." over a line that says it isn't would argue with itself.
+        while (kept.length && /^[\s*_]*(?:done|all\s+(?:set|done|sorted)|sorted|set|you['’]re\s+all\s+set|consider\s+it\s+done|it['’]s\s+done)[.!*_\s]*$/i.test(kept[kept.length - 1])) kept.pop();
+        const firstFalse = held.clauses.indexOf(untrue[0].text);
+        // What else the sentence says stays when it is true: a landed claim anywhere in it,
+        // or words of their own before the false part.
+        const keep = held.clauses.filter((text, i) => {
+          if (untrue.some((one) => one.text === text)) return false;
+          if (held.claims.some((one) => one.text === text)) return true;
+          const own = classifySentence(text, ctx.message);
+          return own ? claimGrounded(own, text) : i < firstFalse && text.split(/\s+/).length >= 4 && !/^(?:done|sorted|you['’]re\s+all\s+set)\b/i.test(text);
+        });
+        const head = joinClauses(keep);
+        if (head) kept.push(head);
+        for (const one of untrue) {
+          const cls = SERVER_CLAIM_CLASS[one.kind];
+          notes.push({ kind: "claim", class: cls, sentence: unit.trim() });
+          if (corrected.has(cls) || classAlreadySpoken(cls, reply, ctx, applied)) continue;
+          corrected.add(cls);
+          kept.push(untrueLine(one, cls, unit.trim()));
         }
         continue;
       }
@@ -2093,6 +2277,17 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
         .replace(/\n{3,}/g, RECEIPT_JOIN)
         .trim()
     : reply;
+  // They asked for a change, nothing made it, and the reply does not say so.
+  if (out && !notes.length && (ctx.drafts?.length ?? 0) === 0 && proposed != null && proposed.trim() === reply.trim()) {
+    const owed = askedAndNotDone(ctx.message, out, { applied, landed, state: serverState });
+    if (owed) {
+      const cls = SERVER_CLAIM_CLASS[owed.kind];
+      const line = untrueLine({ kind: owed.kind, text: "", so: false, off: owed.off }, cls, "");
+      notes.push({ kind: "claim", class: cls, sentence: line });
+      out = `${out}${RECEIPT_JOIN}${line}`;
+      changed = true;
+    }
+  }
   // A removal that fits two entries: nothing was removed, and the reply asks which one.
   const which = applied.map((entry) => (entry.result as any)?.which).find((ask) => typeof ask === "string");
   if (which) {

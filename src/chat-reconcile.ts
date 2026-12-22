@@ -629,9 +629,11 @@ export function reconcileChatPlanReply(
   message: string | null | undefined,
   applied: Array<{ type: ChatActionType; result?: unknown; error?: string }>,
   drafts: unknown[],
-  explicitPlanEdit?: boolean
+  explicitPlanEdit?: boolean,
+  /** The server kept something they said about themselves: "I've changed your record" is about that. */
+  factKept = false
 ): string {
-  const out = reconcilePlanReplyCore(reply, message, applied, drafts, explicitPlanEdit);
+  const out = reconcilePlanReplyCore(reply, message, applied, drafts, explicitPlanEdit, factKept);
   const receipts = [...datedPlanChangeReceipts(applied), ...todaySessionReceipts(applied)].filter(
     (line) => !out.includes(line)
   );
@@ -716,7 +718,8 @@ function reconcilePlanReplyCore(
   // The apply path's OWN reading of this sentence, including the go-ahead that only
   // means something beside the coach's previous message. Omitted (tests, older callers)
   // falls back to the per-message gate, which is what this module always used.
-  explicitPlanEdit?: boolean
+  explicitPlanEdit?: boolean,
+  factKept = false
 ): string {
   const explicit = explicitPlanEdit ?? hasExplicitPlanEditIntent(message);
   const today = localDateISO();
@@ -758,7 +761,7 @@ function reconcilePlanReplyCore(
     // for a plan edit has no plan claim to police: its "I've added…" is about that write.
     // The guard holds only while the reply says nothing about the plan itself: "Logged. I've
     // updated your plan so tomorrow is lighter" beside a lone food write is still a false claim.
-    const nonPlanWriteLanded = applied.some((entry) => NON_PLAN_WRITE_ACTIONS.has(entry.type) && !entry.error);
+    const nonPlanWriteLanded = factKept || applied.some((entry) => NON_PLAN_WRITE_ACTIONS.has(entry.type) && !entry.error);
     if (!explicit && !restructureDraft && !REPLY_NAMES_THE_PLAN.test(reply) && nonPlanWriteLanded) {
       return reply;
     }

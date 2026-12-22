@@ -77,6 +77,7 @@ import {
   type AgentResult,
 } from "./agents.js";
 import { createChatStreamFilter, type LiveReplyEvent } from "./chatStreamFilter.js";
+import { serverMark } from "./chatServerClaims.js";
 import { groundReply, LIFTING_FACT_REFUSED, replyClaimsFoodLogged, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
 import { completedRaceRows } from "./repo/race-results.js";
 import { datedWeek, datedWeekDay, type DatedWeek } from "./domain/training/dated-week.js";
@@ -492,6 +493,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
   // What they just said about pregnancy, their kidneys, an allergy or a protein number holds
   // before anything below reads a target (food-care-learn.ts).
   const said = repo.listChatMessagesBefore(turn.user_message_id ?? Number.MAX_SAFE_INTEGER, 1)[0] as any;
+  const before = serverMark();
   const kept = learnFoodCare(turn.message, { own: "chat", reply_to: said?.role === "assistant" ? said.content : null });
   const bloodDraw = rememberBloodDraw(turn.message);
   // A receipt the lane declines (completeInstantFoodCapture -> null) runs as an ordinary turn.
@@ -566,6 +568,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       appliedGoalPatch,
       explicitPlanEdit,
       misfiledCaptures,
+      rungs,
     } = applyChatActions(
       { actions },
       {
@@ -594,7 +597,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     // The SAME reading the apply path used. Reconciling on a second, per-message-only
     // reading is how a go-ahead that really did authorize a change still read as a
     // question to the receipt.
-    const planReply = reconcileChatPlanReply(proposedReply, turn.message, applied, drafts, explicitPlanEdit);
+    const planReply = reconcileChatPlanReply(proposedReply, turn.message, applied, drafts, explicitPlanEdit, kept.length > 0);
     const runReply = reconcileChatRunReply(planReply, turn.message, applied);
     const driveReply = reconcileTrainingDriveReply(runReply, applied);
     const targetReply = reconcileNutritionTargetReply(driveReply, applied);
@@ -619,6 +622,10 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
         web: web?.mode ?? "off",
         ownRaces: chatTurnOwnRaces(),
         factKept: kept.length > 0,
+        before,
+        rungsAsked: rungs.asked,
+        rungsRefused: rungs.refused.length > 0,
+        earlier: appliedJustBefore(turn.user_message_id),
       },
     });
     if (grounded.notes.length) {
@@ -723,6 +730,18 @@ function recoverUnloggedFood(turn: any, actions: ChatAction[], reply: string): {
 
 // "I had blood drawn today" is remembered from their own words, before the reply is written,
 // so the prompt can say so and the checkup reads stop offering that draw.
+/** What the last few replies applied, so "did you move it?" is answered from the turn that did. */
+function appliedJustBefore(userMessageId: unknown): Array<{ type: string; result?: unknown; error?: string }> {
+  try {
+    const beforeId = Number(userMessageId) || Number.MAX_SAFE_INTEGER;
+    return repo
+      .listChatMessagesBefore(beforeId, 8)
+      .flatMap((m: any) => (m?.role === "assistant" && Array.isArray(m?.meta?.applied) ? m.meta.applied : []));
+  } catch {
+    return [];
+  }
+}
+
 function rememberBloodDraw(message: unknown): any | null {
   try {
     return rememberStatedBloodDraw(message);
@@ -3684,6 +3703,8 @@ export function applyChatActions(
   explicitPlanEdit: boolean;
   /** What the log_activity guard rerouted or dropped (reconcileMisfiledActivityReply reads it). */
   misfiledCaptures: MisfiledCaptureNote[];
+  /** Riskier movements their own words asked for or refused, kept by the server (rung-answers.ts). */
+  rungs: { asked: string[]; refused: string[] };
 } {
   const applied: Array<{ type: ChatActionType; result?: unknown; error?: string }> = [];
   const drafts: unknown[] = [];
@@ -3693,7 +3714,7 @@ export function applyChatActions(
   // read as "nothing was applied"); reconcileChatRevertReply is their only consumer.
   const refusedReverts: number[] = [];
   const message = ctx.message ?? "";
-  hearRungAnswers(message);
+  const rungs = hearRungAnswers(message);
   // The same gates the prompt was built from (chatActionGates), from the same inputs.
   const gates = chatActionGates(ctx);
   const foodOnly = gates.foodOnly;
@@ -4609,6 +4630,7 @@ export function applyChatActions(
     appliedGoalPatch,
     explicitPlanEdit,
     misfiledCaptures: misfiled,
+    rungs,
   };
 }
 
