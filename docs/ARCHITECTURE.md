@@ -8344,8 +8344,11 @@ guard is a no-op, exactly as before.
   and it reads no in-memory state outside them. A read that compares with the time of day declares it
   through `shared.ts` (`daysSinceInstant`, `localDateDaysAgo`, `sameUntil(instant)`); one that calls
   `Date.now()` directly is not listable. `keptRead` (`src/repo/kept-read.ts`) gives single-slot caches
-  the same rule. `test/rememberedReads.test.js` recomputes every remembered answer from nothing after
-  each kind of save and compares, and counts the plan's progression passes per Today open.
+  the same rule; `nothingWritten` is its signature when a read has no cheaper one. A stamp a row
+  gets for being SHOWN (`memory.last_referenced_at`, `STAMP_COLUMNS`) is tracked as its own column:
+  only a statement naming it reads it. `test/rememberedReads.test.js` (saves) and
+  `test/rememberedReadsPerson.test.js` (what a person says, and each Undo) recompute every remembered
+  answer from nothing and compare; the first counts the plan's progression passes per Today open.
 - **Fan-ins** (`src/routes/today-responses.ts`, `src/routes/screen-responses.ts`):
   `/today?surface=today` carries `responses` — the exact body of every other GET a Today
   open makes, keyed by path — and `/today?surface=session` (Session), `/horizon-race?dates=`

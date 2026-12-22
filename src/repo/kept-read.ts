@@ -10,6 +10,8 @@
 //
 // `args` must name everything the read depends on that is not in the database.
 import { offTheRecord, type ReadRecord, recordReads, replayReads } from "../readTracking.js";
+import { sqliteRollbackCount } from "../db.js";
+import { writeOdometer } from "./request-memo.js";
 import { readClockHolds, readsStillHold } from "./shared.js";
 
 export interface KeptRead<T> {
@@ -17,6 +19,14 @@ export interface KeptRead<T> {
   version: string;
   value: T;
   reads: ReadRecord;
+}
+
+/**
+ * The signature for a read with no cheaper one: it vouches only while nothing at all has been
+ * written, so what a write leaves standing is decided by the recorded tables alone.
+ */
+export function nothingWritten(): string {
+  return `${writeOdometer() ?? Math.random()}|${sqliteRollbackCount()}`;
 }
 
 /** The slot to serve: `kept` itself when it still answers `args`, else a fresh one. */

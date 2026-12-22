@@ -21,7 +21,7 @@
 //
 // Nothing here is a diagnosis or advice: it says what was read, and holds Cairn back.
 
-import { db, sqliteRollbackCount } from "../db.js";
+import { db } from "../db.js";
 import { resolvedCurrentBodyweight } from "./bodyweight.js";
 import {
   type CareStatement,
@@ -32,9 +32,9 @@ import {
   type ProteinNumber,
 } from "./food-care-words.js";
 import { canonicalMarker } from "./marker-canon.js";
-import { currentMarkerDataVersion } from "./marker-cache.js";
+import { type KeptRead, keptRead, nothingWritten } from "./kept-read.js";
 import { proteinOrigin } from "./protein-origin.js";
-import { copyDeep, requestMemo, writeOdometer } from "./request-memo.js";
+import { copyDeep, requestMemo } from "./request-memo.js";
 import { addDaysISO, daysBetweenISO, LB_PER_KG, localDateISO, stampLocalDay } from "./shared.js";
 import { registerTrainingSignature } from "./training-cache.js";
 
@@ -451,22 +451,15 @@ interface DocumentRead {
   facts: Fact[];
   labs: Pick<FoodCareFacts, "kidney_labs" | "acr">;
 }
-let documentCache: { key: string; read: DocumentRead } | null = null;
+let documentsKept: KeptRead<DocumentRead> | null = null;
 
-// Every goal read asks, and documents rarely change: kept while the marker version (moved by
-// every document write) and the table's own size both stand still, as getMarkerHistory does.
+// Every goal read asks, inside a request or not, and documents rarely change.
 function documentsRead(date: string): DocumentRead {
-  const size = rows(
-    `SELECT COUNT(*) AS n, MAX(id) AS id, TOTAL(octet_length(parsed_json)) AS p, TOTAL(octet_length(summary)) AS s FROM health_documents`
-  )[0];
-  const key = size
-    ? [date, currentMarkerDataVersion(), sqliteRollbackCount(), size.n, size.id, size.p, size.s].join("|")
-    : null;
-  if (key && documentCache?.key === key) return documentCache.read;
-  const docs = size?.n ? careDocuments(date) : [];
-  const read = { facts: documentFacts(docs), labs: kidneyLabs(docs) };
-  documentCache = key ? { key, read } : null;
-  return read;
+  documentsKept = keptRead(documentsKept, date, nothingWritten, () => {
+    const docs = careDocuments(date);
+    return { facts: documentFacts(docs), labs: kidneyLabs(docs) };
+  });
+  return documentsKept.value;
 }
 
 /**
@@ -514,7 +507,7 @@ function readFacts(date: string): FoodCareFacts {
   };
 }
 
-/** What is on record as of a date. Read once per request while nothing is written. */
+/** What is on record as of a date: kept until something it was read from is written. */
 export function foodCareFacts(date: string = localDateISO()): FoodCareFacts {
   return requestMemo(`food_care_facts:${date}`, () => readFacts(date), copyDeep);
 }
@@ -701,17 +694,13 @@ export function deficitOff(date: string = localDateISO()): boolean {
 
 // Program state, weekly stats and maintenance are cached on the profile they personalize on,
 // and none of those tables shows this.
-registerTrainingSignature(() => (deficitOffUnlessWritten() ? "no_deficit" : null));
+registerTrainingSignature(() => (deficitOffKept() ? "no_deficit" : null));
 
-// Those caches ask on every hit, so between two writes the answer costs one statement.
-let lastOff: { key: string; off: boolean } | null = null;
-function deficitOffUnlessWritten(): boolean {
-  const written = writeOdometer();
-  const key = written == null ? null : `${written}|${sqliteRollbackCount()}|${localDateISO()}`;
-  if (key && lastOff?.key === key) return lastOff.off;
-  const off = deficitOff();
-  lastOff = key ? { key, off } : null;
-  return off;
+// Those caches ask on every hit, so it is kept until something it was read from is written.
+let offKept: KeptRead<boolean> | null = null;
+function deficitOffKept(): boolean {
+  offKept = keptRead(offKept, localDateISO(), nothingWritten, () => deficitOff());
+  return offKept.value;
 }
 
 /** No calorie or protein numbers at all for this person, as of a date. */

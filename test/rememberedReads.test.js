@@ -6,75 +6,17 @@
 // remembered value served on the way is also recomputed on the spot and compared.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import express from "express";
 import { db } from "./_seed.js";
-import { api } from "../dist/api.js";
+import { serve, walkSaves, ZONE } from "./_rememberedWalk.js";
 import { seedDemo } from "../dist/demoSeed.js";
 import { runWithBrainSnapshot } from "../dist/brain/snapshot.js";
 import { readTrackingActive, recordReads, recordedTables } from "../dist/readTracking.js";
 import { resetResponseMemo } from "../dist/routes/response-memo.js";
-import { activeRequestMemoStats, auditRememberedReads, copyFlat, requestMemo } from "../dist/repo/request-memo.js";
+import { copyFlat, requestMemo } from "../dist/repo/request-memo.js";
 import { keptRead } from "../dist/repo/kept-read.js";
 import { calendarDay, localDateISO, readsStillHold, sameUntil } from "../dist/repo/shared.js";
 import { resetTrainingDataCache } from "../dist/repo/training-cache.js";
 import { runWithTimeZone } from "../dist/tz.js";
-
-const ZONE = "America/Chicago";
-
-async function serve(t) {
-  const stats = { last: null };
-  const app = express();
-  app.use(express.json());
-  app.use((req, res, next) =>
-    runWithBrainSnapshot(() =>
-      runWithTimeZone(req.get("X-Cairn-TZ"), () => {
-        const end = res.end;
-        res.end = function (...args) {
-          stats.last = activeRequestMemoStats();
-          return end.apply(this, args);
-        };
-        next();
-      })
-    )
-  );
-  app.use("/api", api);
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
-  t.after(() => new Promise((resolve) => {
-    server.closeAllConnections();
-    server.close(resolve);
-  }));
-  const base = `http://127.0.0.1:${server.address().port}/api`;
-  const ask = async (method, path, body) => {
-    const res = await fetch(base + path, {
-      method,
-      headers: { "content-type": "application/json", "X-Cairn-TZ": ZONE },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await res.text();
-    assert.ok(res.status < 400, `${method} ${path} answered ${res.status}: ${text.slice(0, 200)}`);
-    return text;
-  };
-  return { get: (path) => ask("GET", path), send: ask, stats };
-}
-
-const readsOf = (date) => [
-  `/today?date=${date}&surface=today`,
-  `/today-read?date=${date}`,
-  `/training-agenda?date=${date}`,
-  `/week-training-load?date=${date}`,
-];
-
-const answers = async (app, date) => {
-  const out = {};
-  for (const path of readsOf(date)) {
-    resetResponseMemo(); // the response memo would answer before the reads under test
-    // (A CLI's version arrives from a probe that finishes when it finishes.)
-    out[path] = (await app.get(path)).replace(/"version":(null|"[^"]*")/g, '"version":null');
-  }
-  return out;
-};
 
 test("after every kind of save, on several days, Today answers what a read from nothing answers", { timeout: 120_000 }, async (t) => {
   if (!readTrackingActive()) return t.skip("this Node cannot say which tables a statement reads");
@@ -84,18 +26,6 @@ test("after every kind of save, on several days, Today answers what a read from 
   const lift = db
     .prepare(`SELECT e.name AS name FROM plan_items pi JOIN exercises e ON e.id = pi.exercise_id ORDER BY pi.id LIMIT 1`)
     .get().name;
-
-  const differed = new Set();
-  let served = 0;
-  auditRememberedReads((key, kept, recompute) => {
-    served++;
-    try {
-      assert.deepStrictEqual(kept, recompute());
-    } catch {
-      differed.add(key);
-    }
-  });
-  t.after(() => auditRememberedReads(null));
 
   let setId = null;
   const saves = {
@@ -130,36 +60,7 @@ test("after every kind of save, on several days, Today answers what a read from 
     ["2026-11-23T05:59:00Z", ["a check-in"]], // one minute to Monday, his time
     ["2026-11-23T06:01:00Z", ["a weigh-in"]], // and Monday
   ];
-  for (const [instant, kinds] of plan) {
-    t.mock.timers.setTime(new Date(instant).getTime());
-    const date = runWithTimeZone(ZONE, () => localDateISO());
-    // The clock alone moved: what was remembered yesterday must know it.
-    for (const kind of ["the day itself", ...kinds]) {
-      if (kind !== "the day itself") await saves[kind](date);
-      // An open leaves marks (what it showed, the day's read): both start from the same rows.
-      db.exec("SAVEPOINT before_open");
-      const kept = await answers(app, date);
-      db.exec("ROLLBACK TO before_open");
-      db.exec("RELEASE before_open");
-      auditRememberedReads(null);
-      resetTrainingDataCache();
-      const fresh = await answers(app, date);
-      auditRememberedReads((key, value, recompute) => {
-        served++;
-        try {
-          assert.deepStrictEqual(value, recompute());
-        } catch {
-          differed.add(key);
-        }
-      });
-      for (const path of Object.keys(fresh)) {
-        if (kept[path] === fresh[path]) continue;
-        assert.deepEqual(JSON.parse(kept[path]), JSON.parse(fresh[path]), `${path} at ${instant}, after ${kind}`);
-        assert.fail(`${path} at ${instant}, after ${kind}: the same facts in another order`);
-      }
-      assert.deepEqual([...differed], [], `remembered values that no longer hold at ${instant}, after ${kind}`);
-    }
-  }
+  const served = await walkSaves(t, app, saves, plan);
   assert.ok(served > 1000, `the walk leaned on remembered reads (${served} served)`);
 });
 
