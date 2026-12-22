@@ -2302,7 +2302,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
     /refreshAdaptedRx\(deps: Parameters<Window\["CairnTodayProgressionController"\]\["scheduleRxRefresh"\]>\[0\]\): Promise<void>/
   );
   assert.match(clientGlobals, /CairnTodayAddExerciseController/);
-  assert.match(clientGlobals, /appendOffPlanCard\(name: string, mode: string \| null \| undefined/);
   assert.doesNotMatch(clientTsconfig, /public\/js\/date-utils\.js/);
   assert.doesNotMatch(clientTsconfig, /public\/js\/html-utils\.js/);
   assert.doesNotMatch(clientTsconfig, /public\/js\/markdown-client\.js/);
@@ -3043,14 +3042,9 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
     "today-progression-controller.js must load after training helpers and before Today"
   );
   assert.ok(
-    bootPos("/js/today-add-exercise-controller.js") > bootPos("/js/today-progression-controller.js") &&
-      bootPos("/js/today-add-exercise-controller.js") < bootPos("/js/03-today.js"),
-    "today-add-exercise-controller.js must load after Today progression controller and before Today"
-  );
-  assert.ok(
-    bootPos("/js/today-brief-client.js") > bootPos("/js/today-add-exercise-controller.js") &&
+    bootPos("/js/today-brief-client.js") > bootPos("/js/today-progression-controller.js") &&
       bootPos("/js/today-brief-client.js") < bootPos("/js/today-brief-override-client.js"),
-    "today-brief-client.js must load after Today add-exercise controller and before Today brief override helpers"
+    "today-brief-client.js must load after the Today progression controller and before Today brief override helpers"
   );
   assert.ok(
     bootPos("/js/today-brief-override-client.js") > bootPos("/js/today-brief-client.js") &&
@@ -3216,18 +3210,11 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
     "progress-volume-client.js must load before Progress Volume consumers"
   );
   assert.ok(
-    bootPos("/js/progress-energy-client.js") < bootPos("/js/05-progress.js"),
-    "progress-energy-client.js must load before Progress Energy consumers"
+    bootPos("/js/progress-energy-surface-client.js") > bootPos("/js/progress-energy-client.js"),
+    "progress-energy-surface-client.js must load after the renderers it paints with"
   );
   assert.ok(
-    bootPos("/js/progress-energy-surface-client.js") > bootPos("/js/progress-energy-client.js") &&
-      bootPos("/js/progress-energy-surface-client.js") < bootPos("/js/05-progress.js") &&
-      bootPos("/js/progress-energy-surface-client.js") < bootPos("/js/06-coach-meals.js"),
-    "progress-energy-surface-client.js must load before Progress and Meals energy consumers"
-  );
-  assert.ok(
-    bootPos("/js/progress-calendar-client.js") > bootPos("/js/progress-energy-surface-client.js") &&
-      bootPos("/js/progress-calendar-client.js") < bootPos("/js/05-progress.js"),
+    bootPos("/js/progress-calendar-client.js") < bootPos("/js/05-progress.js"),
     "progress-calendar-client.js must load before Progress Calendar consumers"
   );
   assert.ok(
@@ -4386,11 +4373,7 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(todayAddExerciseControllerSource, /type TodayAddExerciseDeps = \{/);
   assert.match(
     todayAddExerciseControllerSource,
-    /async function setupAddExercise\(deps: TodayAddExerciseDeps\): Promise<void>/
-  );
-  assert.match(
-    todayAddExerciseControllerSource,
-    /async function appendOffPlanCard\(name: string, mode: string \| null \| undefined, deps: TodayAddExerciseDeps\): Promise<void>/
+    /async function setupAddExercise\(deps: TodayAddExerciseDeps, opened = false\): Promise<void>/
   );
   assert.match(todayAddExerciseControllerSource, /CairnTodayAddExerciseController/);
   assert.match(todayBriefSource, /type ClientDayRead = import\("\.\.\/contracts\/client\.js"\)\.ClientDayRead/);
@@ -4613,7 +4596,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
     /function sessionSuggestOpOpts|function wireSuggestCard|let sessionSuggestInFlight/
   );
   assert.match(todayCompatibilityBridgesSource, /CairnTodayAddExerciseController\.setupAddExercise/);
-  assert.match(todayCompatibilityBridgesSource, /CairnTodayAddExerciseController\.appendOffPlanCard/);
   assert.doesNotMatch(
     todayScreenSource,
     /const datalist = todayView\.querySelector\("#exOptions"\)|function resetAddForm|const skippedBtn = \[\.\.\.todayView\.querySelectorAll\("#skipLine \[data-unskip\]"\)/
@@ -6004,7 +5986,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(todayProgressionController, /refreshAdaptedRx/);
   assert.match(todayProgressionController, /scheduleRxRefresh/);
   assert.match(todayAddExerciseController, /CairnTodayAddExerciseController: CAIRN_TODAY_ADD_EXERCISE_CONTROLLER/);
-  assert.match(todayAddExerciseController, /appendOffPlanCard/);
   assert.match(todayAddExerciseController, /setupAddExercise/);
   assert.match(todayBriefClient, /Object\.assign\(globalThis, \{ CairnTodayBrief: CAIRN_TODAY_BRIEF \}\)/);
   assert.match(todayBriefClient, /window\.CairnTodayBrief = CAIRN_TODAY_BRIEF/);
@@ -6756,7 +6737,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(todayCompatibilityBridges, /CairnTodayProgressionController\.invalidateTodayProgression/);
   assert.match(todayCompatibilityBridges, /CairnTodayProgressionController\.refreshAdaptedRx/);
   assert.match(todayCompatibilityBridges, /CairnTodayAddExerciseController\.setupAddExercise/);
-  assert.match(todayCompatibilityBridges, /CairnTodayAddExerciseController\.appendOffPlanCard/);
   assert.doesNotMatch(today, /let _rxRefreshTimer/);
   assert.doesNotMatch(today, /function refreshAdaptedRx\(\)\s*\{[\s\S]*const rxByEx/);
   assert.doesNotMatch(

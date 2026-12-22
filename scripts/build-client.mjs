@@ -598,7 +598,6 @@ export const BUNDLES = [
       "public/js/today-plan-selection-client.js",
       "public/js/today-training-client.js",
       "public/js/today-progression-controller.js",
-      "public/js/today-add-exercise-controller.js",
       "public/js/today-brief-voice-client.js",
       "public/js/today-brief-run-leg-client.js",
       "public/js/train-week-tomorrow-client.js",
@@ -667,11 +666,8 @@ export const BUNDLES = [
       // The welcome's first week outside the welcome (EAGER, small): Today's "coming
       // together" card and the one-shot "ready" notice, wherever the app is open.
       "public/js/first-week-client.js",
-      // Train's energy read (and the hero it paints with) stays EAGER: it owns the
-      // nutrition_checkin job reconnector, which must register at boot.
+      // The hero, empty state and short date every progress surface paints with.
       "public/js/progress-components-client.js",
-      "public/js/progress-energy-client.js",
-      "public/js/progress-energy-surface-client.js",
       // The Train overview's last-known read stays EAGER: it registers the "@train"
       // write-invalidation snapshot, whose localStorage copy a write must clear even
       // before the lazy train bundle has loaded.
@@ -1293,6 +1289,26 @@ export const BUNDLES = [
     views: [],
     routeless: true,
     inputs: ["public/js/change-receipt-client.js"],
+  },
+  {
+    output: "public/js/bundle-28-add-exercise.js",
+    label: "Add an exercise to the session",
+    // LAZY: the form behind the session's "+ Add exercise", warmed on idle after first
+    // paint and precached for offline gym use.
+    lazy: "add-exercise",
+    views: [],
+    routeless: true,
+    inputs: ["public/js/today-add-exercise-controller.js"],
+  },
+  {
+    output: "public/js/bundle-29-energy.js",
+    label: "Train's Energy read",
+    // LAZY, on top of train (whose screen it fills). Its nutrition_checkin reconnector
+    // registers when it lands and is swept by the first navigation into the Energy view,
+    // the only place a check-in can reattach.
+    lazy: "energy",
+    views: ["progress:energy"],
+    inputs: ["public/js/progress-energy-client.js", "public/js/progress-energy-surface-client.js"],
   },
 ];
 

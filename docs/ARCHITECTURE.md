@@ -8601,7 +8601,9 @@ depends on the AI sign-in panel `bundle-17-agent-login`), the first-run welcome 
 a day's glance (`bundle-18-glance`: the chip and row Today's strip draws), its view (`bundle-19-day-view`)
 and its page and peek (`bundle-12-calendar`), the journey reads (`bundle-20-journey`) and body metrics
 (`bundle-21-body`), the sheets that change today's session (`bundle-23-session-ideate`: Ideas to add,
-Adjust today), the exercise sheet a tapped name or art opens (`bundle-24-exercise-detail`; `wireGuides` stays eager),
+Adjust today), the exercise sheet a tapped name or art opens (`bundle-24-exercise-detail`; `wireGuides` stays eager), the session's "+ Add
+exercise" form (`bundle-28-add-exercise`: the tap itself opens the form eagerly, `armAddExercise`), Train's Energy read
+(`bundle-29-energy`, on top of train),
 the new-result card with You's follow-up cards (`bundle-25-health-arrival`; Today asks for it only when a result
 arrived today), plus Health / About you (`bundle-05-me-health`, depends on body metrics) are injected by `ensureBundle(name)` (`src/client/app/lazy-bundles.ts`), which
 loads the bundle and its `LAZY_BUNDLE_DEPS`, guarantees one `<script>` per bundle, resolves after

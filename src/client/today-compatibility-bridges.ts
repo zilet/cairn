@@ -28,7 +28,6 @@ type TodayCompatibilityBridgesContext = {
   invalidateTodayProgression(): void;
   refreshAdaptedRx(): Promise<void>;
   setupAddExercise(): Promise<void>;
-  appendOffPlanCard(name: any, mode: any): Promise<void>;
   garminSessionCard(value: unknown): string;
   loadWearable(isToday: unknown): Promise<void>;
   loadTableHint(): Promise<void>;
@@ -44,6 +43,53 @@ function makeTodayCompatibilityBridges(input: TodayCompatibilityBridgesInput): T
   const progressionDeps = () => deps().progression();
   const addExerciseDeps = () => deps().addExercise();
   const sideLoaderDeps = () => deps().sideLoaders();
+
+  // The add form's own code is the lazy "add-exercise" bundle. The first tap opens the form
+  // and takes the keyboard inside the gesture; what is tapped before the code is in (it is
+  // warmed on idle, so rarely) is carried out once it is.
+  function armAddExercise(add: ReturnType<typeof addExerciseDeps>): void {
+    const find = (id: string) => add.root.querySelector<HTMLElement>(id);
+    const [btn, form, input] = ["#addExBtn", "#addExForm", "#addExInput"].map(find);
+    if (!btn || !form || !input) return;
+    const open = (): void => {
+      let early = "";
+      const onTap = (event: Event): void => {
+        early = (event.target as Element | null)?.closest?.("#addExGo, #addExCancel")?.id || early;
+      };
+      const onKey = (event: KeyboardEvent): void => {
+        const id = ({ Enter: "addExGo", Escape: "addExCancel" } as Record<string, string>)[event.key];
+        if (!id) return;
+        event.preventDefault();
+        early = id;
+      };
+      const settle = (on: boolean): void => {
+        form.hidden = !on;
+        btn.hidden = on;
+      };
+      form.addEventListener("click", onTap);
+      form.addEventListener("keydown", onKey);
+      settle(true);
+      input.focus();
+      const release = (): void => {
+        form.removeEventListener("click", onTap);
+        form.removeEventListener("keydown", onKey);
+      };
+      void Promise.resolve(
+        withBundle("add-exercise", () => {
+          release();
+          if (!btn.isConnected) return; // repainted meanwhile: the new form has its own tap
+          void CairnTodayAddExerciseController.setupAddExercise(add, true);
+          if (early) find(`#${early}`)?.click();
+        })
+      ).catch(() => {
+        release();
+        settle(false);
+        btn.addEventListener("click", open, { once: true });
+        add.toast("Couldn’t open that. Check your connection and try again.");
+      });
+    };
+    btn.addEventListener("click", open, { once: true });
+  }
 
   return {
     briefDeps,
@@ -108,7 +154,7 @@ function makeTodayCompatibilityBridges(input: TodayCompatibilityBridgesInput): T
 
     async setupAddExercise() {
       const addDeps = addExerciseDeps();
-      await CairnTodayAddExerciseController.setupAddExercise(addDeps);
+      armAddExercise(addDeps);
       const removeAddedCard = async (exercise: string, card: HTMLElement | null) => {
         const sess = sessionDeps();
         const res = (await sess.api("/daily-session/items", {
@@ -155,10 +201,6 @@ function makeTodayCompatibilityBridges(input: TodayCompatibilityBridgesInput): T
           });
         });
       }
-    },
-
-    async appendOffPlanCard(name: any, mode: any) {
-      await CairnTodayAddExerciseController.appendOffPlanCard(name, mode, addExerciseDeps());
     },
 
     garminSessionCard(value: unknown) {
