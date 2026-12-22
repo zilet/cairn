@@ -1,5 +1,5 @@
-import { notePersonPlanEdit } from "./person-plan-edits.js";
 import { db } from "../db.js";
+import { notePersonPlanEdit } from "./person-plan-edits.js";
 import { installingCounters } from "../readTracking.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { emitBrainEvent } from "../brainEvents.js";

@@ -1,3 +1,4 @@
+import { legacyDraft } from "./_seed.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -411,6 +412,7 @@ test("the thaw rebases a bounded draft that only TRAINING drift made stale, inst
   repo.setSettings({ lead_mode: "lead" });
   seedPlanDay();
   const proposal = trainingDraft("A bench step held for review");
+  legacyDraft(proposal);
   const held = heldReviewDecision(proposal.id);
   assert.equal(held.decision.status, "review");
   repo.logSetByName({ exercise: "ZHeadsUp Press", weight: 100, reps: 8, rir: 2, date: localDateISO() });

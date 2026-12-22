@@ -85,15 +85,20 @@ export function agedRequestReason(ceilingDays: number): string {
 // ---- HOW LONG A HELD DRAFT STAYS CURRENT ------------------------------------------
 
 /** The age past which a held draft no longer describes the athlete's week: a
- * restructure gets two weeks, every other change one. A draft that carries its own premise is
- * read against it at every gate, so age is only its backstop: two weeks, or a weekly review's
- * own idea would age out in the hour before the next review says it again. */
-export function draftAgeCeilingDays(shape: { kind: string }, proposal?: { parsed?: any } | null): number {
-  return shape.kind === "training_structure" || proposalPremise(proposal?.parsed) ? 14 : 7;
+ * restructure gets two weeks, every other change one. */
+export function draftAgeCeilingDays(shape: { kind: string }): number {
+  return shape.kind === "training_structure" ? 14 : 7;
 }
 
-/** Days since a proposal was drafted, or last said again by the team (`reaffirmed_at`); NaN when its stamp is unreadable, so every
- * comparison against a ceiling is false (neither aged nor current). */
+/** The same ceiling for a draft already waiting on the person's answer. One held to its own
+ * premise gets a day more: at exactly a week it would age out in the hour before the next
+ * weekly review says the same thing again, and be replaced by its own copy. */
+export function waitingAgeCeilingDays(shape: { kind: string }, proposal: { parsed?: any } | null | undefined): number {
+  return draftAgeCeilingDays(shape) + (proposalPremise(proposal?.parsed) ? 1 : 0);
+}
+
+/** Days since a proposal was drafted, or last said again by the team (`reaffirmed_at`);
+ * NaN when its stamp is unreadable, so every comparison against a ceiling is false (neither aged nor current). */
 export function draftAgeDays(
   proposal: { created_at?: unknown; parsed?: any } | null | undefined,
   now = Date.now()

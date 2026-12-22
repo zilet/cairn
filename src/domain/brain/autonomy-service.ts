@@ -13,6 +13,7 @@ import {
   agedRequestReason,
   decisionWasTheAthletesRequest,
   draftAgeCeilingDays,
+  waitingAgeCeilingDays,
   draftAgeDays,
   newRequestTellBudget,
   plainApplyRefusal,
@@ -1583,7 +1584,7 @@ const TIER_LOUDNESS: Record<string, number> = { quiet_apply: 0, observe: 0, anno
 
 // THE SAME IDEA TWICE IS ONE ASK. The team keeps reading the same person, so it keeps having
 // the same good idea; each new copy used to replace the one the person was looking at. A new
-// draft that says what an open one already says (same lifts, same direction, within a step) is
+// draft that says what an open one already says (same lifts, same direction, less than a step apart) is
 // folded into it: the standing ask keeps its place, its words and its answer, and its age
 // starts again from today. Never when the new copy must be held harder than the old one (a
 // clinical or safety floor, a louder tier): then the new one stands and the old one retires.
@@ -1602,7 +1603,7 @@ function foldIntoStandingAsk(proposal: any, tier: AutonomyTier, input: { floor: 
     const { proposal: standing, freshness } = readDraftOnPremise(listed, localDateISO());
     const change = freshness.premise?.change ?? null;
     if (freshness.status !== "current" && !(change === "person_edit" && decision.status === "review")) continue;
-    if (draftAgeDays(standing) > draftAgeCeilingDays(proposalShape(standing), standing)) continue;
+    if (draftAgeDays(standing) > waitingAgeCeilingDays(proposalShape(standing), standing)) continue;
     if (!sameTrainingAsk(proposal.parsed, standing.parsed)) continue;
     const held = holdOnFloor(decision, standing);
     const harder =
@@ -1836,7 +1837,9 @@ export function applyProposalWithAutonomy(
   }
   const drafted = draftAgeDays(proposal);
   const ageDays = Number.isFinite(drafted) ? Math.max(0, drafted) : Infinity;
-  const freshnessDays = draftAgeCeilingDays(shape, proposal);
+  const freshnessDays = liveReviewHoldsForProposal(proposalId).length
+    ? waitingAgeCeilingDays(shape, proposal)
+    : draftAgeCeilingDays(shape);
   if (ageDays > freshnessDays) {
     // Same ruling as the compare-and-set gate above: "this waited too long" is the
     // system's own observation about its own draft, so the answer is a fresh read, not
@@ -2577,7 +2580,7 @@ function supersedeStaleDraftOnThaw(
   tellAthleteFromSweep(
     decision,
     proposal,
-    draftAgeCeilingDays(shape, proposal),
+    waitingAgeCeilingDays(shape, proposal),
     tells,
     freshness.status === "changed"
       ? `Your ${changed || "training"} picture moved after you asked, so it no longer fit the plan as it stands.`
@@ -3150,7 +3153,7 @@ function resolveStaleSnapshotHold(
   const read = readDraftOnPremise(proposal, today);
   const { freshness } = read;
   proposal = read.proposal;
-  const ceiling = draftAgeCeilingDays(shape, proposal);
+  const ceiling = waitingAgeCeilingDays(shape, proposal);
   const aged = draftAgeDays(proposal) > ceiling;
   // Held to its own premise and that premise holds (again): it is an ordinary draft, routed
   // by today's policy at the tier it was first asked at.
@@ -3482,7 +3485,7 @@ export function thawParkedReviewDecisions(
       // question about a draft too old to apply. A producer that can read it again is
       // regenerated once; anything else is set aside with the receipt.
       const shape = proposalShape(proposal);
-      const ceilingDays = draftAgeCeilingDays(shape, proposal);
+      const ceilingDays = waitingAgeCeilingDays(shape, proposal);
       if (draftAgeDays(proposal) > ceilingDays) {
         const regenerated = attemptStaleDraftRegeneration(proposal, shape, {
           freshness,
@@ -4648,7 +4651,7 @@ export function applyDueAnnouncedDecisions(
       // budget first would let a full domain-week push a decision forward day after day
       // and never let it reach the ceiling that should retire it.
       const drafted = draftAgeDays(proposal);
-      const freshnessDays = draftAgeCeilingDays(shape, proposal);
+      const freshnessDays = draftAgeCeilingDays(shape);
       const ageDays = Number.isFinite(drafted) ? Math.max(0, drafted) : Infinity;
       if (ageDays > freshnessDays) {
         const regenerated = attemptStaleDraftRegeneration(proposal, shape, {

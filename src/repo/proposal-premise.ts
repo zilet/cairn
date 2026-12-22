@@ -11,8 +11,11 @@
 // Imports of the training reads are call-time only (a cycle through proposals.ts is harmless).
 import { db } from "../db.js";
 import { attributePain, statedPainOccasions } from "./brain/pain-reports.js";
+import { contextEventReadsAsIllness } from "./context-effect.js";
 import { normalizedExerciseKey, resolveExerciseName } from "./exercise-canon.js";
+import { withSymptomClosures } from "./injury-symptom-link.js";
 import { loadIncrement } from "./load-grid.js";
+import { painAreaLoadsExercise } from "./pain-relevance.js";
 import { personPlanEdits } from "./person-plan-edits.js";
 import { getPlan } from "./plan.js";
 import { getStandingEnduranceSchedule, getStrengthSchedule } from "./profile.js";
@@ -111,7 +114,10 @@ function exerciseId(name: string): number | null {
   }
 }
 
-function sameLift(a: { exercise: string; exercise_id: number | null }, b: { exercise: string; exercise_id: number | null }) {
+function sameLift(
+  a: { exercise: string; exercise_id: number | null },
+  b: { exercise: string; exercise_id: number | null }
+) {
   if (a.exercise_id != null && a.exercise_id === b.exercise_id) return true;
   const key = normalizedExerciseKey(a.exercise);
   return !!key && key === normalizedExerciseKey(b.exercise);
@@ -182,13 +188,27 @@ function painKeys(lifts: string[], since: string, date: string): string[] {
   );
   const start = addDaysISO(since, -PAIN_LOOKBACK_DAYS) ?? since;
   const occasions = statedPainOccasions(start, date);
-  if (occasions.length) {
+  const injuries = withSymptomClosures(
+    db
+      .prepare(
+        `SELECT id, kind, title, detail, start_date, end_date, meta_json, archived, resolved_at FROM context_events
+          WHERE kind = 'injury' AND COALESCE(archived, 0) = 0 AND resolved_at IS NULL
+            AND (start_date IS NULL OR start_date <= ?) AND (end_date IS NULL OR end_date >= ?)`
+      )
+      .all(date, since) as any[],
+    date
+  ).filter((row: any) => !row.resolved_at);
+  if (occasions.length || injuries.length) {
     const subjects = lifts.map((name) => ({
       name,
       muscle_group:
         ((db.prepare(`SELECT muscle_group FROM exercises WHERE name = ? COLLATE NOCASE`).get(name) as any)
           ?.muscle_group as string | null) ?? null,
     }));
+    for (const injury of injuries) {
+      const place = [injury.title, injury.detail, injuryArea(injury.meta_json)].filter(Boolean).join("; ");
+      if (subjects.some((exercise) => painAreaLoadsExercise(place, exercise))) keys.push(`injury:${injury.id}`);
+    }
     for (const occasion of occasions)
       if (subjects.some((exercise) => attributePain(occasion, { exercise, area: null }) === "attributed"))
         keys.push(`said:${occasion.key}`);
@@ -196,18 +216,30 @@ function painKeys(lifts: string[], since: string, date: string): string[] {
   return keys;
 }
 
+function injuryArea(meta: unknown): string {
+  try {
+    return String(JSON.parse(String(meta ?? "null"))?.area ?? "");
+  } catch {
+    return "";
+  }
+}
+
 function illnessKeys(since: string, date: string): string[] {
+  // An illness is stored as an ordinary life event in the person's words, so it is read by
+  // the shared words probe (context-effect.ts). A relative's is not theirs.
   const events = db
     .prepare(
-      `SELECT id FROM context_events
-        WHERE kind IN ('illness','sick') AND COALESCE(archived, 0) = 0
+      `SELECT id, kind, title, detail, meta_json FROM context_events
+        WHERE kind NOT IN ('injury','family_event') AND COALESCE(archived, 0) = 0
           AND (start_date IS NULL OR start_date <= ?)
           AND (end_date IS NULL OR end_date >= ?)
           AND (resolved_at IS NULL OR substr(resolved_at, 1, 10) >= ?)`
     )
     .all(date, since, since) as any[];
   return [
-    ...events.map((row) => `event:${row.id}`),
+    ...events
+      .filter((row) => ["illness", "sick"].includes(row.kind) || contextEventReadsAsIllness(row))
+      .map((row) => `event:${row.id}`),
     ...activeSystemicTrainingSymptoms(date, { seed_legacy: false }).map(
       (event: any) => `body:${event.id}:${event.recurrence_count ?? 0}`
     ),
@@ -249,7 +281,8 @@ export function captureProposalPremise(parsed: any, instruction = "", asOf = loc
       const exercise = String(change?.swap?.from ?? change?.exercise ?? "").trim();
       // A change that names no slot (a run, a malformed row) has no premise to check: the
       // whole draft keeps the ordinary gate rather than half of a narrower one.
-      if (!Number.isFinite(dayNumber) || !exercise || String(change?.kind ?? "").toLowerCase() === "cardio") return null;
+      if (!Number.isFinite(dayNumber) || !exercise || String(change?.kind ?? "").toLowerCase() === "cardio")
+        return null;
       add(dayNumber, exercise);
       if (change?.swap?.to) lifts.add(String(change.swap.to).trim());
     }
@@ -282,7 +315,8 @@ function oneStepUp(item: PremiseItem, now: Slot): boolean {
   const to = now.values.target_weight;
   if (from == null || from === to) return from === to;
   const step = loadIncrement(now.exercise, now.muscle_group);
-  if (from < 0) return (to ?? 0) > from && (to ?? 0) <= Math.max(nextAssistStep(from, now.muscle_group) ?? 0, from + step);
+  if (from < 0)
+    return (to ?? 0) > from && (to ?? 0) <= Math.max(nextAssistStep(from, now.muscle_group) ?? 0, from + step);
   return to != null && to > from && to <= Math.max(nextLoadStep(from, now.muscle_group), from + step);
 }
 
@@ -313,7 +347,9 @@ export function readProposalPremise(premise: ProposalPremise, date = localDateIS
   for (const fact of premise.facts ?? [])
     if (fact.value !== "unread" && readFact(fact.name, date) !== fact.value) return changed("fact");
   if (person_edited) return changed("person_edit");
-  return moved ? { status: "rebase", change: null, person_edited, current_items } : { status: "current", change: null, person_edited };
+  return moved
+    ? { status: "rebase", change: null, person_edited, current_items }
+    : { status: "current", change: null, person_edited };
 }
 
 // ---------- following one ordinary step ----------
@@ -324,10 +360,13 @@ type NumberSwap = Map<number, number>;
 // standing alone as a number is touched, never a rep, a set, a second or a percentage.
 function requote(text: unknown, swaps: NumberSwap): unknown {
   if (typeof text !== "string" || !swaps.size) return text;
-  return text.replace(/(?<![\d.,/-])\d+(?:\.\d+)?(?![\d.,/%-]?\d|\s?(?:%|reps?\b|sets?\b|s\b|sec|min|days?\b|weeks?\b|km\b|g\b|kcal))/gi, (token) => {
-    const to = swaps.get(Number(token));
-    return to == null ? token : String(to);
-  });
+  return text.replace(
+    /(?<![\d.,/-])\d+(?:\.\d+)?(?![\d.,/%-]?\d|\s?(?:%|reps?\b|sets?\b|s\b|sec|min|days?\b|weeks?\b|km\b|g\b|kcal))/gi,
+    (token) => {
+      const to = swaps.get(Number(token));
+      return to == null ? token : String(to);
+    }
+  );
 }
 
 function rebaseLoad(owner: any, from: number | null, now: number | null, swaps: NumberSwap): void {
@@ -347,7 +386,9 @@ function rebaseLoad(owner: any, from: number | null, now: number | null, swaps: 
  */
 export function rebaseProposalPremise(proposalId: number, read: PremiseRead): ((text: unknown) => unknown) | null {
   if (read.status !== "rebase" || !read.current_items) return null;
-  const row = db.prepare(`SELECT parsed_json FROM plan_proposals WHERE id = ? AND status = 'draft'`).get(proposalId) as any;
+  const row = db
+    .prepare(`SELECT parsed_json FROM plan_proposals WHERE id = ? AND status = 'draft'`)
+    .get(proposalId) as any;
   const parsed = row?.parsed_json ? JSON.parse(String(row.parsed_json)) : null;
   const premise = proposalPremise(parsed);
   if (!premise) return null;
@@ -362,8 +403,7 @@ export function rebaseProposalPremise(proposalId: number, read: PremiseRead): ((
       return;
     }
     const swaps: NumberSwap = new Map();
-    if (!owner?.swap && owner?.remove !== true)
-      rebaseLoad(owner, from, now, swaps);
+    if (!owner?.swap && owner?.remove !== true) rebaseLoad(owner, from, now, swaps);
     for (const field of ["reason", "note"]) if (owner?.[field]) owner[field] = requote(owner[field], swaps);
     for (const [a, b] of swaps) {
       if (all.has(a) && all.get(a) !== b) collide.add(a);

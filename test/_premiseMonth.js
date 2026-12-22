@@ -143,7 +143,9 @@ export function premiseMonth({ mode, days = 28 }) {
     }
     clockAt(date, 20);
     if (day % 7 === 2)
-      propose("case_conference", "case conference: how is the week going?", CONFERENCE_IDEAS, { requested_tier: "ask" });
+      propose("case_conference", "case conference: how is the week going?", CONFERENCE_IDEAS, {
+        requested_tier: "ask",
+      });
     if (day % 7 === 6) propose("stub", repo.AUTO_EVOLUTION_INSTRUCTION, EVOLUTION_IDEAS, {});
     look();
     clockAt(date, 23);

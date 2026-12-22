@@ -1,7 +1,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { db, repo, resetTables, seedWeight } from "./_seed.js";
+import { db, legacyDraft, repo, resetTables, seedWeight } from "./_seed.js";
 import { isPlanProposalResult } from "../dist/agent-contracts.js";
 import { applyDueAnnouncedDecisions, applyProposalWithAutonomy } from "../dist/domain/brain/autonomy-service.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
@@ -32,8 +32,9 @@ function seedPlan(name = "Temporal Bench Press") {
   repo.savePlanDay(1, "Push", "Chest", [{ exercise: name, sets: 3, rep_low: 6, rep_high: 8, target_weight: 100 }]);
 }
 
+// The fingerprint gate, which a draft without its own premise still has.
 function createFreshnessProposal(instruction = "bounded freshness") {
-  return repo.createProposal("stub", instruction, "", {
+  return legacyDraft(repo.createProposal("stub", instruction, "", {
     summary: "A bounded target step.",
     changes: [
       {
@@ -43,7 +44,7 @@ function createFreshnessProposal(instruction = "bounded freshness") {
         reason: "The current picture supports this.",
       },
     ],
-  });
+  }));
 }
 
 test("historical proposal reasons require structured provenance at agent acceptance", () => {
@@ -161,6 +162,7 @@ test("changed training evidence blocks autonomous apply with a review hold", () 
       },
     ],
   });
+  legacyDraft(proposal);
   repo.logSetByName({
     exercise: "Temporal Bench Press",
     weight: 100,
@@ -232,7 +234,7 @@ test("proposal freshness covers injury, recovery, goals, and session notes", () 
       "checkins"
     );
     seedPlan();
-    const proposal = repo.createProposal("stub", `freshness ${scenario.label}`, "", {
+    const proposal = legacyDraft(repo.createProposal("stub", `freshness ${scenario.label}`, "", {
       summary: "A bounded target step.",
       changes: [
         {
@@ -242,7 +244,7 @@ test("proposal freshness covers injury, recovery, goals, and session notes", () 
           reason: "The current picture supports this.",
         },
       ],
-    });
+    }));
     scenario.mutate();
     const freshness = repo.verifyProposalEvidenceFreshness(proposal.parsed, localDateISO());
     assert.equal(freshness.status, "changed", scenario.label);
@@ -601,6 +603,7 @@ test("changed PLAN evidence compare-and-set blocks an already announced boundary
       },
     ],
   });
+  legacyDraft(proposal);
   const scheduled = applyProposalWithAutonomy(proposal.id, { requested_tier: "announce" });
   assert.equal(scheduled.announced, true);
   // The rows this draft edits moved under it — the real premise change.
@@ -930,6 +933,7 @@ test("a stale auto-progression draft is regenerated against current evidence, no
   const exercise = seedRegroundableDay();
   const draft = repo.buildProgressionProposal(1);
   assert.equal(draft.ok, true, "the fixture produces a real auto-progression draft");
+  draft.proposal = legacyDraft(draft.proposal);
 
   // The picture moves under the waiting draft — exactly the situation that used to ask.
   repo.logSetByName({
@@ -977,6 +981,7 @@ test("a stale draft at the apply boundary regenerates, and the retired decision 
   const exercise = seedRegroundableDay();
   const draft = repo.buildProgressionProposal(1);
   assert.equal(draft.ok, true);
+  draft.proposal = legacyDraft(draft.proposal);
   const scheduled = applyProposalWithAutonomy(Number(draft.proposal.id), { requested_tier: "announce" });
   assert.equal(scheduled.announced, true);
 
@@ -1014,6 +1019,7 @@ test("churning evidence falls back to the hold: exactly one regeneration per dra
   const exercise = seedRegroundableDay();
   const draft = repo.buildProgressionProposal(1);
   assert.equal(draft.ok, true);
+  draft.proposal = legacyDraft(draft.proposal);
 
   // A live session today with logged work is what makes a quiet apply WAIT for the
   // next boundary — which is how the replacement stays a live draft to go stale again.
@@ -1023,6 +1029,8 @@ test("churning evidence falls back to the hold: exactly one regeneration per dra
   assert.equal(first.regenerated, true);
   assert.equal(first.pending, true, "the replacement waits for the next boundary");
   const replacementId = first.regenerated_proposal_id;
+
+  legacyDraft({ id: replacementId });
 
   // The picture moves AGAIN, under the replacement this time.
   repo.logSetByName({ exercise, weight: 95, reps: 9, rir: 1, set_number: 2, date: localDateISO() });
@@ -1042,6 +1050,7 @@ test("a clinical stale draft still asks — regeneration never crosses the clini
   const exercise = seedRegroundableDay();
   const draft = repo.buildProgressionProposal(1);
   assert.equal(draft.ok, true);
+  draft.proposal = legacyDraft(draft.proposal);
   repo.logSetByName({
     exercise,
     weight: 95,

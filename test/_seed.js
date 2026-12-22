@@ -35,6 +35,15 @@ export function completeMealWeek(parsed = {}) {
   return { ...parsed, daily_kcal: dailyKcal, daily_protein_g: dailyProtein, days };
 }
 
+// A draft stored before drafts carried their own premise (repo/proposal-premise.ts): the
+// whole-picture fingerprint is still its gate.
+export function legacyDraft(proposal) {
+  db.prepare(
+    `UPDATE plan_proposals SET parsed_json = json_remove(parsed_json, '$.proposal_truth.premise') WHERE id = ?`
+  ).run(Number(proposal.id));
+  return repo.getProposal(Number(proposal.id));
+}
+
 // ---- date helpers (YYYY-MM-DD) ----
 // Local frame, NOT UTC: repo day-keys and "today" checks (localDateISO,
 // canonicalWeightLogDate) run in the process zone, so a UTC slice here makes

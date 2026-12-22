@@ -5961,7 +5961,39 @@ quarantine**: `hydrateProposal` (`src/repo/proposals.ts`) catches a payload norm
 and returns the row with its raw stored payload plus a `hydration_error` marker, so a list shows and
 diagnoses the bad row instead of dying on it.
 
-Quiet/announced changes compare that fingerprint again before scheduling and at the natural apply
+**A draft is judged by its own premise (2026-12-22).** The fingerprint above is of the whole picture,
+so one logged session or sync made every waiting draft stale. `captureProposalPremise()`
+(`src/repo/proposal-premise.ts`) now stores, at `createProposal`, what a training draft actually rests
+on, in `parsed_json.proposal_truth.premise`. The server derives it from the payload; an agent's own is
+dropped. It holds the slots the draft edits with every value it read there, the lifts, the named facts
+(`mesocycle.deload_due` and `cut.pressure` for a change that adds work; `week.run_days` and
+`week.lift_days` too for a rebuilt week), the pain, injury and illness already on record, and the count
+of the person's own plan edits (`src/repo/person-plan-edits.ts`, bumped by every person-authored plan
+write). `readProposalPremise()` answers one of three at every gate:
+
+- `current`: a logged session, a sync, a check-in, or an engine step on another lift changed nothing.
+- `rebase`: the engine moved the load of an edited slot by one step. The same delta goes onto the new
+  load, the draft's words are requoted, `rebased: true` is recorded, and the apply clamps still run.
+- `changed`: an edited slot moved otherwise, a named fact reads differently, a pain, injury or illness
+  on a targeted lift's region is new, or the person edited the plan. A changed fact alone is read again
+  once (at a boundary as a fresh copy, for a waiting ask in place). Anything else, or a second change,
+  retires the draft with a receipt, and the changes feed says why in one line
+  (`PREMISE_SET_ASIDE`, `src/domain/brain/premise-words.ts`). A person's edit elsewhere in the plan
+  stops an unattended landing but leaves an ask waiting on them where it is.
+
+A recovery week, a nutrition target and any row stored before this carry no premise: the recovery week
+keeps its own read, the others keep the fingerprint gate below. An athlete's own request, a clinical or
+locked ask, and `review_everything` keep their hold instead of being retired at the boundary.
+
+**One idea, one ask.** A newer automatic draft that says the same thing as one already standing (same
+lifts, same direction, less than a load step apart: `src/repo/proposal-overlap.ts`) is folded into it
+(`foldIntoStandingAsk`, `src/domain/brain/autonomy-service.ts`): the standing row and decision stay,
+marked `reaffirmed_at`, and the new copy retires as `folded_into`. It never folds when the new copy
+earned a harder tier or a floor; then the new one stands and the old one retires. A newer team review or
+weekly evolution replaces an earlier one only where their lifts overlap. A waiting ask's age counts from
+when it was last reaffirmed, with one day past the ceiling so a weekly review can reaffirm it.
+
+For a draft without a premise, quiet/announced changes compare that fingerprint again before scheduling and at the natural apply
 boundary. A plan edit or newly logged training evidence holds the draft for review; age is only a
 secondary ceiling. Legacy drafts without a fingerprint remain explicitly/manual-applicable with an
 honest `unverified` receipt, but are never adopted autonomously. Weekly plan notes retain reusable
@@ -6472,7 +6504,7 @@ nothing open naming it (`settledPainPlaceReader`, `injury-symptom-link.ts`; writ
 the resolution) retires as `premise_gone` ("Your right flank settled on Sep 28, so this protective
 change has nothing left to protect."); a weekly team review (`TEAM_REVIEW_QUESTION_LEAD`) retires once
 the week after it was written has passed; and a case-conference draft retires as `source_superseded`
-("A newer team review replaced this one.") when a newer conference draft over the same scope
+("A newer team review replaced this one.") when a newer conference draft over the same scope and overlapping lifts
 (training vs nutrition) exists, whatever its status. Other drafts name template day numbers, never
 dates, so nothing else is aged out by date.
 Separately, `holdProposalForReview()` now looks up a draft's existing review holds by proposal id
