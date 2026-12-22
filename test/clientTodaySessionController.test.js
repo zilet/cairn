@@ -903,6 +903,23 @@ test("a reloaded staged session queues its new set behind reconciliation before 
   assert.equal(harness.stops.length, 0, "a queued write keeps the rest — the set is durably held");
 });
 
+test("a finish tapped while its session still waits in the queue is held behind it, by day", async () => {
+  const harness = loadController({
+    apiImpl: async () => { throw new Error("no direct finish"); },
+    contextOverrides: {
+      outboxSessionPrerequisite: () => ({ status: "ready", id: "prepare-local-1" }),
+      CairnOutboxReplay: { WAITING_SESSION: "waiting", replayPath: () => assert.fail("only on replay") },
+    },
+  });
+  const surface = harness.rootEl.appendChild(new FakeElement("div", { className: "plansurface" }));
+  const finish = surface.appendChild(new FakeElement("button", { id: "finishBtn" }));
+  harness.controller.wireSessionSurface({ session: null, lastSets: {}, hasLoggedSets: true }, harness.deps);
+  finish.click();
+  await flushAsync();
+  assert.deepEqual(harness.requests, []);
+  assert.deepEqual(plain(harness.outbox).map((item) => [item.kind, item.path, item.depends_on]), [["finish", "/sessions/waiting/finish", "prepare-local-1"]]);
+});
+
 test("cross-tab prepare barriers prevent a direct finish POST in every shared queue state", async () => {
   for (const state of ["pending", "prepared", "needs_attention"]) {
     const prerequisite = () => ({ status: "blocked", id: `prepare-${state}`, reason: "other_tab" });

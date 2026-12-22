@@ -1752,6 +1752,7 @@ declare global {
     painted(root: ParentNode, date: string, carried: string): void;
     liveSurface(root: ParentNode, date: string): boolean;
     claimPaint(): number;
+    followReads(seq: number, date: string, reads: Array<Promise<unknown>>, peek: (key: string) => { data: unknown } | null, repaint: () => unknown): void;
     mayPaint(seq: number): boolean;
     keepOnFailedRead(root: HTMLElement, date: string, retry: () => unknown): void;
     shellHtml(

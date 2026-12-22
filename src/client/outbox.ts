@@ -11,6 +11,7 @@
   const { queue: outbox, withLock: withOutboxRuntimeLock, enqueueUnlocked: enqueueOutboxUnlocked } = CairnOutboxRuntime;
   const {
     canonicalPreparedReplay,
+    replayPath,
     replayHasSemanticFailure,
     queuedAdaptivePreviewDrift,
     recomposedElsewhere,
@@ -150,7 +151,8 @@
           let keepsLiftedCard = false;
           let failureStatus: number | undefined;
           try {
-            const response = await api(item.path as string, {
+            const path = replayPath(item);
+            const response = await api(typeof path === "string" ? path : await path, {
               method: item.method === "DELETE" ? "DELETE" : "POST",
               headers: { "Content-Type": "application/json", "X-Idempotency-Key": item.id },
               body: JSON.stringify(item.body),

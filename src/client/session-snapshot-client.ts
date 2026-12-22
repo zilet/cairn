@@ -199,7 +199,22 @@
     root.querySelector("[data-sessretry]")?.addEventListener("click", () => void retry());
   }
 
+  /**
+   * A warm open draws the kept session first. When the reads behind it bring another one (a
+   * set logged on another device), it joins the screen, unless a newer paint already has it or
+   * the slot was emptied by a write from here.
+   */
+  function followReads(seq: number, date: string, reads: Array<Promise<unknown>>, peek: Peek, repaint: () => unknown): void {
+    const now = () => JSON.stringify(peek(`today:session:${date}`)?.data ?? null);
+    const drawn = now();
+    void Promise.all(reads).then(() => {
+      const read = now();
+      if (seq === asked && read !== "null" && read !== drawn) void repaint();
+    });
+  }
+
   const CAIRN_SESSION_SNAPSHOT = {
+    followReads,
     liveSurface,
     claimPaint,
     mayPaint,

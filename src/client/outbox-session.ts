@@ -204,9 +204,10 @@ declare const CairnOutboxSession: OutboxSessionApi;
     send: (idempotencyKey: string) => Promise<unknown>
   ): Promise<OutboxSessionMutationResult> {
     // A card drawn before anything was started becomes the session this write lands in.
-    if (typeof CairnSessionPreviewCard !== "undefined") await CairnSessionPreviewCard.prepareFirst(String(input.date || ""));
+    const date = String(input.date || "");
+    if (typeof CairnSessionPreviewCard !== "undefined" && !(await CairnSessionPreviewCard.prepareFirst(date)))
+      return { status: "storage_error", groupId: outboxSessionGroupId(date, input.identity) };
     const plan = await withOutboxRuntimeLock((): OutboxSessionMutationPlan => {
-      const date = String(input.date || "");
       const box = outbox();
       const groupId = outboxSessionGroupId(date, input.identity);
       // Allocate once, then write the complete mutation ahead of the network.
@@ -266,6 +267,7 @@ declare const CairnOutboxSession: OutboxSessionApi;
       // removed by the takeover tab while this response was in flight.
       await withOutboxRuntimeLock(() => outbox().settle(item.id, item.claim_token, "delivered"));
       CairnOutbox.renderBar();
+      if (outbox().count() > 0) void flushOutbox(); // a set tapped while this one was on the wire waits behind it
       return { status: "sent", value, groupId };
     } catch (error) {
       if (isTransientApiFailure(error)) {
