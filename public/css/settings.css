@@ -214,6 +214,11 @@
 .fbk-ft{display:flex;justify-content:flex-end;align-items:center;gap:var(--space-5);margin-top:var(--space-6)}
 .fbk-gh{text-decoration:none}
 .mcp-reveal:focus,.pair-reveal:focus{outline:none}
+.picture-key{margin-top: var(--space-6)}
+.picture-key .sess-line{margin-top: var(--space-3)}
+.picture-key .field{flex: 1 0 100%;margin: 0}
+.picture-key-actions{display: flex;flex-wrap: wrap;gap: var(--space-4);margin-top: var(--space-4)}
+.picture-key a{color: inherit}
 .set-group{margin-top:var(--space-13)}
 .set-group:first-child{margin-top:var(--space-10)}
 .set-group-sub{font-size:var(--text-sm);color:var(--muted);line-height:var(--leading);margin-top:var(--space-4)}

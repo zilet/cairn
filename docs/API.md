@@ -12,7 +12,7 @@ The OAuth 2.1 doors an AI app signs in through for `/mcp` (`/.well-known/oauth-*
 [OPERATIONS.md](OPERATIONS.md) "Connect an AI app (MCP)".
 See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 
-**440 routes** across 141 groups.
+**441 routes** across 141 groups.
 
 ## `/activities`
 
@@ -876,6 +876,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 |---|---|---|
 | GET | `/api/settings` |  |
 | PUT | `/api/settings` |  |
+| POST | `/api/settings/picture-key` | "Save and check" for the picture (Gemini) key. A key Google rejects never replaces the stored one; one that could not be checked is stored and says so. The answer carries the settings read only, never the key. |
 | POST | `/api/settings/units/detect` | The PWA's one-time first-run hint: its locale and zone. A fresh install that never chose units adopts the units they point at (unit-system.ts); anything else is a no-op that answers with the units in effect. Never overrides a choice the person made. |
 
 ## `/since-last`

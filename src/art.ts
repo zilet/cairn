@@ -34,6 +34,7 @@ import { exercisePoseFromExplanation, getCachedExerciseExplanation } from "./coa
 import { listFoodNotes, listMealPlans } from "./repo/nutrition.js";
 import { getGeminiApiKey, getSettings } from "./repo/settings.js";
 import { artCircuitOpen, noteArtFailure, noteArtSuccess, onArtCircuitClose } from "./artCircuit.js";
+import { isInvalidGeminiKeyBody, onGeminiKeyChanged, writeGeminiKeyVerdict } from "./geminiKey.js";
 import { starterAssetKey, starterFigureFor } from "./artStarter.js";
 import { log } from "./log.js";
 
@@ -466,6 +467,13 @@ onArtCircuitClose((model) => {
     for (const key of keys) if (!failed.has(key)) keys.delete(key);
     if (!keys.size) failedKeysByQuery.delete(query);
   }
+});
+
+// A different key: everything the old one failed gets another chance.
+onGeminiKeyChanged(() => {
+  failed.clear();
+  failedKeysByQuery.clear();
+  loggedErrorCodes.clear();
 });
 
 function queryFailId(kind: ArtKind, text: string): string {
@@ -1007,7 +1015,8 @@ async function geminiText(prompt: string): Promise<{ json: any; in_tokens: numbe
       }),
       signal: controller.signal,
     });
-    if (!res.ok) throw await geminiFailure(res, GEMINI_TEXT_MODEL, "canonicalize");
+    if (!res.ok) throw await geminiFailure(res, GEMINI_TEXT_MODEL, "canonicalize", apiKey);
+    noteGeminiKeyAnswer(apiKey, true);
     body = await res.json().catch(() => null);
   } finally {
     clearTimeout(timer);
@@ -1554,15 +1563,29 @@ function geminiErrorMessage(rawBody: string): string {
 }
 
 /**
+ * What a real call said about the key it used: accepted, or rejected by Google's
+ * own reason. A call made with a key since replaced says nothing. Never throws.
+ */
+export function noteGeminiKeyAnswer(usedKey: string, ok: boolean, rawBody = ""): void {
+  try {
+    if (!ok && !isInvalidGeminiKeyBody(rawBody)) return;
+    if (usedKey !== getGeminiApiKey()) return;
+    writeGeminiKeyVerdict(ok ? "works" : "invalid", getSettings().gemini_api_key_source);
+  } catch {
+    /* bookkeeping must never fail the picture call */
+  }
+}
+
+/**
  * Turn a non-OK Gemini response into a throwable Error carrying the error code,
  * logging + recording the detail exactly once per distinct (model, code).
  * `operation` is "generate" or "canonicalize".
  */
-async function geminiFailure(res: Response, model: string, operation: string): Promise<Error> {
-  const rawBody = await res
-    .text()
-    .then((t) => t.slice(0, ERROR_BODY_CHARS))
-    .catch(() => "");
+async function geminiFailure(res: Response, model: string, operation: string, apiKey: string): Promise<Error> {
+  const fullBody = await res.text().catch(() => "");
+  noteGeminiKeyAnswer(apiKey, false, fullBody);
+  // Scrubbed before anything is logged or recorded, should an upstream ever echo it.
+  const rawBody = fullBody.split(apiKey).join("[key]").slice(0, ERROR_BODY_CHARS);
   const code = geminiErrorCode(res.status, rawBody);
   const seenKey = `${model}:${operation}:${code}`;
   if (!loggedErrorCodes.has(seenKey)) {
@@ -1700,7 +1723,8 @@ async function generate(
       }),
       signal: controller.signal,
     });
-    if (!res.ok) throw await geminiFailure(res, model, "generate");
+    if (!res.ok) throw await geminiFailure(res, model, "generate", apiKey);
+    noteGeminiKeyAnswer(apiKey, true);
     body = await res.json().catch(() => null);
   } finally {
     clearTimeout(timer);

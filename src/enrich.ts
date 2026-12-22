@@ -90,6 +90,7 @@ import {
   clearArtFailures,
   enqueueExerciseArt,
   geminiTextGenerationConfig,
+  noteGeminiKeyAnswer,
   imageModelFor,
   warmExerciseArt,
 } from "./art.js";
@@ -2040,6 +2041,7 @@ async function runGeminiFoodPhoto(absPath: string, hint?: string): Promise<any |
       }),
       signal: controller.signal,
     });
+    noteGeminiKeyAnswer(apiKey, res.ok, res.ok ? "" : await res.text().catch(() => ""));
     if (!res.ok) throw new Error(`gemini food photo responded ${res.status}`);
     body = await res.json().catch(() => null);
   } finally {

@@ -51,12 +51,13 @@ class FakeElement {
       "artEnabled",
       "researchEnabled",
       "mealPlanAutoDraft",
-      "geminiApiKey",
+      "pictureKeyCard",
       "leadMode",
       "runUnits",
       "weightUnits",
       "driveCard",
     ];
+    ids.push("pictureKeyOpen", "pictureKeyRemove", "pictureKeyRemoveYes", "pictureKeyCancel", "pictureKeySave", "pictureKeyInput");
     for (const id of ids) {
       if (!new RegExp(`id="${id}"`).test(value)) continue;
       const el = id === "appleHealthCard" ? new FakeElement(id) : new FakeElement(id);
@@ -126,6 +127,7 @@ function loadSettingsSourcesAutomationController(extra = {}) {
   vm.runInNewContext(readFileSync(join(root, "public/js/settings-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/settings-surface-model.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/settings-surface-client.js"), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/settings-picture-key-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/settings-sources-automation-controller.js"), "utf8"), context);
   return context.CairnSettingsSourcesAutomationController;
 }
@@ -186,7 +188,6 @@ test("settings sources controller owns Garmin and Apple Health wiring", async ()
     enrich_enabled: false,
     art_enabled: true,
     research_enabled: false,
-    gemini_api_key: "",
     lead_mode: "lead",
   };
   const harness = baseDeps(rootEl, wm);
@@ -271,7 +272,6 @@ test("Apple Health connect polls boundedly and restores retry controls after tim
     enrich_enabled: false,
     art_enabled: false,
     research_enabled: false,
-    gemini_api_key: "",
     lead_mode: "lead",
   };
   const harness = baseDeps(rootEl, wm);
@@ -307,7 +307,6 @@ test("Apple Health connect waits for the first metrics ingest before reporting s
     enrich_enabled: false,
     art_enabled: false,
     research_enabled: false,
-    gemini_api_key: "",
     lead_mode: "lead",
   };
   const harness = baseDeps(rootEl, wm);
@@ -371,7 +370,6 @@ test("settings automation controller owns enrichment and research toggles", () =
     art_enabled: false,
     research_enabled: false,
     meal_plan_auto_draft: false,
-    gemini_api_key: "",
     lead_mode: "lead",
     run_units: "km",
     weight_units: "lb",
@@ -395,7 +393,6 @@ test("settings automation controller owns enrichment and research toggles", () =
   assert.match(rootEl.innerHTML, /id="runUnits"[\s\S]*id="weightUnits"/);
   rootEl.querySelector("#runUnits").change("mi");
   rootEl.querySelector("#weightUnits").change("kg");
-  rootEl.querySelector("#geminiApiKey").input("gemini-key");
 
   assert.equal(wm.enrich_enabled, false);
   assert.equal(wm.art_enabled, true);
@@ -409,7 +406,7 @@ test("settings automation controller owns enrichment and research toggles", () =
   assert.equal("training_drive" in wm, false);
   assert.match(rootEl.innerHTML, /id="driveCard"[^>]*data-save-ignore/);
   assert.equal(rootEl.querySelector("#driveCard").hidden, true);
-  assert.equal(wm.gemini_api_key, "gemini-key");
+  assert.equal("gemini_api_key" in wm, false, "the picture key never rides the save bar");
 });
 
 test("Settings Sync now follows the background job: a toast when it lands, the status line when it does not", async () => {
@@ -431,8 +428,7 @@ test("Settings Sync now follows the background job: a toast when it lands, the s
       enrich_enabled: false,
       art_enabled: false,
       research_enabled: false,
-      gemini_api_key: "",
-      lead_mode: "lead",
+        lead_mode: "lead",
     };
     const harness = baseDeps(rootEl, wm);
     const plainApi = harness.deps.api;
@@ -478,4 +474,52 @@ test("Settings Sync now follows the background job: a toast when it lands, the s
       assert.equal(rootEl.querySelector("#garminStatus").innerHTML, "status:failed: auth:false");
     }
   }
+});
+
+test("the picture key saves through its own door and keeps no copy", async () => {
+  const controller = loadSettingsSourcesAutomationController();
+  const rootEl = new FakeRoot("root");
+  const settings = { gemini_api_key_source: "none", gemini_key_state: "unchecked" };
+  const wm = { garmin_username: "", garmin_password: "", lead_mode: "lead" };
+  const harness = baseDeps(rootEl, wm, { settings });
+  const sent = [];
+  let written = 0;
+  let answer = { ok: false, result: "invalid", settings: {} };
+  harness.deps.onPictureKeyWrite = () => written++;
+  harness.deps.api = async (path, opts = {}) => {
+    if (opts.method) sent.push({ path, method: opts.method, body: opts.body });
+    return answer;
+  };
+  controller.renderAutomation(harness.deps);
+  const card = rootEl.querySelector("#pictureKeyCard");
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const save = async (value) => {
+    const input = card.querySelector("#pictureKeyInput");
+    input.value = value;
+    await card.querySelector("#pictureKeySave").click();
+    await settle();
+    return input;
+  };
+
+  await card.querySelector("#pictureKeyOpen").click();
+  const rejected = await save("  bad-key ");
+  assert.equal(rejected.value, "");
+  assert.match(card.innerHTML, /Nothing was changed/);
+  assert.equal(written, 0);
+
+  answer = { ok: true, result: "works", settings: { gemini_api_key_source: "settings", gemini_key_state: "works" } };
+  const accepted = await save("good-key");
+  assert.equal(accepted.value, "");
+  assert.deepEqual(sent.at(-1), { path: "/settings/picture-key", method: "POST", body: '{"key":"good-key"}' });
+  assert.match(card.innerHTML, /Saved\. Google accepted it\./);
+  assert.match(card.innerHTML, /Using the key saved here/);
+  assert.equal(written, 1);
+  assert.doesNotMatch(card.innerHTML + JSON.stringify([wm, settings]), /good-key|bad-key/);
+
+  answer = { settings: { gemini_api_key_source: "none", gemini_key_state: "unchecked" } };
+  await card.querySelector("#pictureKeyRemove").click();
+  await card.querySelector("#pictureKeyRemoveYes").click();
+  await settle();
+  assert.deepEqual(sent.at(-1), { path: "/settings", method: "PUT", body: '{"clear_gemini_api_key":true}' });
+  assert.match(card.innerHTML, /No key yet/);
 });

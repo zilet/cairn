@@ -158,7 +158,6 @@ function renderSettingsBundle(bundle: SettingsScreenBundle): void {
       run_units: wm.run_units, weight_units: wm.weight_units, lab_units: wm.lab_units,
     };
     // password / api-key fields: blank leaves the configured value intact.
-    if (wm.gemini_api_key.trim()) body.gemini_api_key = wm.gemini_api_key.trim();
     if (wm.garmin_personal_api_key.trim()) body.garmin_personal_api_key = wm.garmin_personal_api_key.trim();
     if (wm.garmin_password.trim()) body.garmin_password = wm.garmin_password.trim();
     if (wm.clear_garmin_personal_api_key) body.clear_garmin_personal_api_key = true;
@@ -229,6 +228,7 @@ function renderSettingsBundle(bundle: SettingsScreenBundle): void {
         peek: (key: string) => peekCached(key, 0)?.data ?? null,
         set: (key: string, value: unknown) => swrSet(key, value),
       },
+      onPictureKeyWrite: () => swrInvalidate(SETTINGS_SCREEN_CACHE_KEY),
       // A Settings drive write reaches exactly what the chat action saying it does (the
       // eager table has no row of its own: the eager JS budget has no room for one).
       onDriveWrite: () => {

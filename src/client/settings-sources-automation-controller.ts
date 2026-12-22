@@ -340,12 +340,8 @@
     } else if (driveCard) {
       driveCard.hidden = true;
     }
-    settingsSourcesAutomationRequired<HTMLInputElement>(deps.root, "#geminiApiKey").addEventListener(
-      "input",
-      (event) => {
-        wm.gemini_api_key = settingsSourcesAutomationInput(event).value;
-      }
-    );
+    const pictureKey = settingsSourcesAutomationOptional<HTMLElement>(deps.root, "#pictureKeyCard");
+    if (pictureKey) CairnPictureKey.mount(pictureKey, deps);
   }
 
   const CAIRN_SETTINGS_SOURCES_AUTOMATION_CONTROLLER = {
