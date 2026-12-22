@@ -272,3 +272,16 @@ test("a one-off planned day said in chat lands on the timeline and lies over its
   }
   assert.deepEqual(repo.listContextEvents({ activeOnly: true, on: "2026-10-04" }), []);
 });
+
+test("being ill is not a dated plan: a cold draws no band, a day out in the cold still does", (t) => {
+  seed(t);
+  const sat = "2026-10-03";
+  const add = (title) => repo.addContextEvent({ kind: "life_event", title, start_date: sat, end_date: sat });
+  add("Cold");
+  assert.deepEqual(datedSpansIn(sat, sat), []);
+  add("Ski day in the cold weather");
+  assert.deepEqual(
+    datedSpansIn(sat, sat).map((s) => s.title),
+    ["Ski day in the cold weather"]
+  );
+});

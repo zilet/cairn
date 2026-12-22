@@ -780,7 +780,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "drop_strength_objective", "exercise": "Barbell Row" }`,
     guidance: [
-      `Emit drop_strength_objective when they say to drop a lift goal, one action per goal; "replace my row goal with squat 300" is a drop plus a set_strength_objective. A new number on the same lift is only a set_strength_objective. It removes the goal, never the lift, its history or its place in the plan, so send no plan_update with it. If DATA.memory holds that goal as a fact, supersede it too. The server says which goal went, or asks when the name fits two: do not ask that yourself, and do not talk them out of it.`,
+      `Emit drop_strength_objective when they say to drop a lift goal, one action per goal; "replace my row goal with squat 300" is a drop plus a set_strength_objective. A new number on the same lift is only a set_strength_objective. It removes the goal, never the lift, its history or its place in the plan, so send no plan_update with it. If DATA.memory holds that goal as a fact, supersede it too. The server says which goal went, or asks when the name fits two: do not ask that yourself, and do not talk them out of it. When DATA shows no such goal, say there is none and emit nothing.`,
     ],
   },
   restore_strength_objective: {
@@ -966,7 +966,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "resolve_context_event", "id": <existing context_event id from DATA.context_events>, "date": "YYYY-MM-DD|null" }`,
     guidance: [
-      `resolve_context_event closes a healed injury / finished trip / passed life event on their timeline WITHOUT deleting it — it stays on record but stops making the plan work around it. Use it when the user confirms an injury/niggle is no longer bothering them (e.g. you gently asked about a past-window injury and they said it's fine) or says an illness is over ("the cold is gone", "I'm fine again"). Only emit it for an id that is actually in DATA.context_events, and only when they've confirmed — never guess it's healed.`,
+      `resolve_context_event closes a healed injury / finished trip / passed life event on their timeline WITHOUT deleting it — it stays on record but stops making the plan work around it. Use it when the user confirms an injury/niggle is no longer bothering them (e.g. you gently asked about a past-window injury and they said it's fine) or says an illness is over ("the cold is gone", "I'm fine again"). Only emit it for an id that is actually in DATA.context_events, and only when they've confirmed — never guess it's healed. Closing it puts the plan back to normal at once: if you advise easing back in, say the plan itself is back to normal and offer to lighten those sessions.`,
     ],
   },
   log_context_tag: {
