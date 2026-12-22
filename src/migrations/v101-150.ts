@@ -860,4 +860,13 @@ export const MIGRATIONS_101_150: Migration[] = [
       );
     },
   },
+  {
+    version: 139,
+    name: "profile-equipment-stated-on",
+    // The day the equipment words were said, so only lifting done since can add to them
+    // (repo/equipment.ts). NULL on an existing row. Two-step: also in db.ts's profile block.
+    up: (db) => {
+      if (hasTable(db, "profile")) addColumn(db, "profile", "equipment_stated_on TEXT");
+    },
+  },
 ];
