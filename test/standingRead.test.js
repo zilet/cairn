@@ -335,8 +335,9 @@ function seedPicture() {
 
 test("a whole picture: every row in a coach's order, each with honest words", () => {
   const today = seedPicture();
+  const [drawFrom, drawTo] = [isoDaysAgo(-1), isoDaysAgo(-5)];
   const path = {
-    milestones: [{ date: "2026-12-22", end_date: "2026-12-26", kind: "checkup", label: "Checkup week", detail: null }],
+    milestones: [{ date: drawFrom, end_date: drawTo, kind: "checkup", label: "Checkup week", detail: null }],
   };
   const rows = standingRead(today, LB, { movement: MOVEMENT, mobility: MOBILITY, path });
   assert.deepEqual(
@@ -373,7 +374,8 @@ test("a whole picture: every row in a coach's order, each with honest words", ()
   assert.equal(lipids.direction, "better", "LDL came back in range since the last draw");
   assert.match(lipids.move_words, /^one back in range since /);
   assert.equal(lipids.note, "drawn six weeks ago");
-  assert.match(blood.words, /lipids with markers to tighten\. Next draw Dec 22–26\.$/i);
+  assert.match(blood.words, /lipids with markers to tighten\. Next draw \w{3} \d+(?:, \d{4})? ?–[^.]+\.$/i);
+  assert.ok(blood.words.includes(`Next draw ${dateWords(drawFrom, today)}`), blood.words);
   // Never a lab value.
   const bloodText = strings([blood]).join(" | ");
   assert.doesNotMatch(bloodText, /\b(140|110|95|97|61|63)\b/, bloodText);

@@ -5,7 +5,7 @@
 // first view; a column tap peeks the day through CairnDrill; the Season lists one row
 // per lab draw (GET /api/health-docs/draws). Rendered HTML through the shared DOM
 // harness, synthetic fixtures in miles + pounds and in kilometres + kilograms.
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHost, flush, loadClientModule, renderHtml } from "./_dom.mjs";
 
@@ -716,8 +716,11 @@ test("To the race: the hero is the shared frame line, and no km/mi switch is lef
   assert.equal(bare.frame, undefined);
 });
 
-test("Season: labs read GET /health-docs/draws, one row per draw; the goal line shares the goal and milestone rows", async () => {
-  const win = load({ CairnDrill: drillStub() });
+test("Season: labs read GET /health-docs/draws, one row per draw; the goal line shares the goal and milestone rows", async (t) => {
+  // A date in another year says its year, so the calendar stands on the fixture's own day.
+  mock.timers.enable({ apis: ["Date"], now: Date.parse(`${TODAY}T14:00:00Z`) });
+  t.after(() => mock.timers.reset());
+  const win = load({ CairnDrill: drillStub(), Date });
   const host = createHost(win.document);
   host.innerHTML = win.CairnHorizon.shellHtml();
   const root = host.querySelector("[data-horizon]");

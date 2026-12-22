@@ -27,6 +27,7 @@ import {
 import { runCaseConference } from "../dist/domain/brain/case-conference.js";
 import { buildChatPrompt } from "../dist/prompt/chat.js";
 import { buildWeekComposePrompt } from "../dist/prompt/coach.js";
+import { localDateISO } from "../dist/repo/shared.js";
 import { buildOnboardPrompt } from "../dist/prompt/program.js";
 import { renderDiscipline } from "../dist/prompt/shared.js";
 import { liftingStatement } from "../dist/repo/lifting-words.js";
@@ -369,7 +370,9 @@ test("welcome, no lifting: no week is composed, nothing reads as a failure, the 
   assert.equal(out.phases.includes("building your first week"), false);
   assert.equal(out.plan + out.proposals, 0);
   assert.ok(out.r.week.length > 0 && out.r.week.every((d) => d.day_number === null && d.run), JSON.stringify(out.r.week));
-  assert.deepEqual([...new Set(out.r.week.map((d) => d.dow))].sort(), [0, 2]);
+  // The run days still ahead: from Wednesday on, this week's Tuesday has gone.
+  const tuesdayAhead = [1, 2].includes(new Date(`${localDateISO()}T12:00:00Z`).getUTCDay());
+  assert.deepEqual([...new Set(out.r.week.map((d) => d.dow))].sort(), tuesdayAhead ? [0, 2] : [0]);
   assert.equal(out.r.fuel_state, "set", "the starting food target does not depend on lifting");
   assert.doesNotMatch(out.why, /first week|training for/i);
 });

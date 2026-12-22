@@ -2150,7 +2150,7 @@ test("log_checkin stores energy 4 and 5 on the 1-5 scale", () => {
 test("log_checkin drops a non-ISO or future date so the row lands on today", () => {
   const today = localDateISO();
   const yesterday = addDaysISO(today, -1);
-  for (const date of ["yesterday", "2026-13-99", "2027-01-01"]) {
+  for (const date of ["yesterday", "2026-13-99", addDaysISO(today, 30)]) {
     applyChatActions(
       { actions: [{ type: "log_checkin", energy: 4, date }] },
       { agent: "stub", message: "I feel good" }
