@@ -179,7 +179,9 @@ export function setProfile(p: any, opts: { about_me_by?: "person" | "agent" } = 
       p.endurance_goal !== undefined
         ? p.endurance_goal == null
           ? null
-          : (serializeEnduranceGoal(p.endurance_goal) ?? cur.endurance_goal_json ?? null)
+          : ((next) => (next ? stampEnduranceGoal(next, cur.endurance_goal_json) : (cur.endurance_goal_json ?? null)))(
+              serializeEnduranceGoal(p.endurance_goal)
+            )
         : (cur.endurance_goal_json ?? null),
     // Stated run days (v101). undefined leaves intact, null clears, else it's
     // normalized (dow 0–6 + kind) and re-serialized; an unusable non-null shape
@@ -522,6 +524,34 @@ function serializeEnduranceGoal(input: any): string | null {
   return g ? JSON.stringify(g) : null;
 }
 
+// A race goal remembers where the decision ledger stood when it was set or moved, so a
+// change to the run days made after it (knowing about the race) can be told from one
+// made before (chosen-run-volume.ts). Saving the same race again keeps the old mark.
+function stampEnduranceGoal(next: string, previous: string | null | undefined): string {
+  const goal = normalizeEnduranceGoal(next);
+  if (goal?.mode !== "race") return next;
+  const before = normalizeEnduranceGoal(previous);
+  const same = before?.mode === "race" && before.date === goal.date && before.distance_km === goal.distance_km;
+  const mark = same
+    ? goalDecisionMark(previous)
+    : Number((db.prepare(`SELECT MAX(id) AS id FROM brain_decisions`).get() as any)?.id ?? 0);
+  return mark > 0 ? JSON.stringify({ ...goal, after_decision: mark }) : next;
+}
+
+/** The last ledger decision that already stood when this race was set or moved; 0 unmarked. */
+export function goalDecisionMark(json: string | null | undefined): number {
+  try {
+    return Number(JSON.parse(String(json ?? ""))?.after_decision) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** How many weeks before the day a race's build begins: longer for a long race. */
+export function raceBuildOpensWeeks(distanceKm: number | null | undefined): number {
+  return Number.isFinite(Number(distanceKm)) && Number(distanceKm) >= 15 ? 14 : 10;
+}
+
 // Deterministic read of the active endurance goal, with race timing derived for the
 // coach (weeks/days out + a coarse periodization PHASE hint). Standing goals have no
 // date, so no phase — the coach maintains rather than ramps. Returns null when unset.
@@ -560,7 +590,7 @@ function enduranceGoalRead(asOf: string): ReturnType<typeof getEnduranceGoal> {
   //   short (<15 km): past → done; ≤2wk taper; ≤4wk sharpen; ≤10wk build; else base.
   const longRace = Number.isFinite(Number(g.distance_km)) && Number(g.distance_km) >= 15;
   const sharpenTo = longRace ? 5 : 4;
-  const buildTo = longRace ? 14 : 10;
+  const buildTo = raceBuildOpensWeeks(g.distance_km);
   const phase =
     days < 0 ? "past" : weeks <= 2 ? "taper" : weeks <= sharpenTo ? "sharpen" : weeks <= buildTo ? "build" : "base";
   return { ...g, is_race: true, days_to_race: days, weeks_to_race: Math.max(0, weeks), phase };
