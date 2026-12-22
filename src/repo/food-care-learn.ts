@@ -132,6 +132,9 @@ export function recordOwnProtein(
   return file({ topic: "own_protein", state: "on", protein }, date);
 }
 
+/** The number in force while it is Cairn's: repeating it back chooses nothing. */
+const cairnProteinInForce = (): number | null => (computeGoalCheck() as any)?.protein?.in_force_g ?? null;
+
 function learnOne(statement: CareStatement, date: string): boolean {
   const { topic, state, soft } = statement;
   if (topic === "allergy") return fileAllergy(statement);
@@ -142,7 +145,10 @@ function learnOne(statement: CareStatement, date: string): boolean {
   if (topic === "food_numbers" && !foodCareFacts(date).eating_disorder) return false;
   // "I'm pregnant" again, with no weeks, says nothing new and must not restart the count.
   if (topic === "pregnancy" && statement.weeks == null && foodCareFacts(date).pregnancy) return false;
-  if (topic === "own_protein") return statement.protein ? recordOwnProtein(statement.protein, date) : false;
+  if (topic === "own_protein") {
+    if (!statement.protein || (soft && statement.protein.g_per_day === cairnProteinInForce())) return false;
+    return recordOwnProtein(statement.protein, date);
+  }
   return file(statement, date);
 }
 
@@ -152,11 +158,18 @@ const MAY_SPEAK_OF_IT =
 /**
  * Learn from words the person wrote themselves. `date` is the day they were about, `previous`
  * the text these words replace: what it already said is not news. `reply_to` is what the coach
- * had just told them, for a bare "do what you recommend". Returns what changed.
+ * had just told them, for a bare "do what you recommend". `description` marks a text about
+ * themselves: a protein target it mentions, or any in one an agent wrote, is no choice of theirs.
+ * Returns what changed.
  */
 export function learnFoodCare(
   text: string | null | undefined,
-  opts: { date?: string | null; previous?: string | null; reply_to?: string | null } = {}
+  opts: {
+    date?: string | null;
+    previous?: string | null;
+    reply_to?: string | null;
+    description?: "by_them" | "written_for_them";
+  } = {}
 ): LearnedCare[] {
   const words = String(text ?? "");
   // What they leave out or no longer do is read from the same words (food-taste.ts).
@@ -177,6 +190,8 @@ export function learnFoodCare(
     const ordered = [...said].sort((a, b) => Number(a.topic === "food_numbers") - Number(b.topic === "food_numbers"));
     for (const statement of ordered) {
       if (before.has(JSON.stringify(statement))) continue;
+      const described = opts.description === "written_for_them" || (opts.description && statement.soft);
+      if (statement.topic === "own_protein" && statement.state === "on" && described) continue;
       if (learnOne(statement, date)) learned.push({ topic: statement.topic, state: statement.state });
     }
     // The standing health directives speak of a deficit too, and today's read of all of this.

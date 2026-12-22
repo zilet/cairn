@@ -24,7 +24,7 @@ test("a check-in's protein carried through calorie edits is still Cairn's advice
       row("02-02", "user", 142, chat("keep my target at 2,310 kcal")),
       row("02-20", "user", 142, chat("let's do the recommended way"))
     ),
-    ["advised", 142, "carried_forward"]
+    ["advised", 142, "agreed"]
   );
 });
 
@@ -45,6 +45,58 @@ test("naming a number Cairn already used still makes it theirs, unless they are 
   ]);
   assert.equal(who(row("01-10", "user", 142, chat("go with your recommended 142 protein")))[0], "advised");
   assert.equal(who(row("01-10", "user", 142, chat("not your recommended number, 142 protein")))[0], "stated");
+});
+
+// Cairn's number, carried for months through words that are about calories.
+const LONG_HISTORY = [
+  row("01-06", "coach-confirmed", 158, "Agreed with the coach."),
+  row("02-03", "checkin", 158, "Calories down a little."),
+  row("03-02", "checkin", 158, "Holding steady."),
+  row("04-01", "user", 158, chat("lets eat a bit more on run days")),
+  row("04-20", "user", 158, "Moving calories up to 2,480 for the training weeks, keeping 158 g protein"),
+];
+
+test("words that only carry Cairn's number leave it Cairn's, and agreeing hands it back", () => {
+  assert.deepEqual(who(...LONG_HISTORY), ["advised", 158, "carried_forward"]);
+  const agreed = row("05-11", "user", 158, chat("ok lets do the best and recommended way"));
+  assert.deepEqual(who(...LONG_HISTORY, agreed), ["advised", 158, "agreed"]);
+  const newest = row("05-30", "user", 158, chat("keep my target at 2,390 kcal"));
+  assert.deepEqual(who(...LONG_HISTORY, agreed, newest), ["advised", 158, "agreed"]);
+  for (const words of [
+    "still 158 g protein, calories 2300",
+    "2300 kcal with 158g protein",
+    "same protein at 158, just fewer calories",
+    "I want 2300 kcal and 158 g of protein as before",
+    "I want to keep 158 g protein",
+    "set 2300 kcal no matter what, holding 158 g protein",
+    "don't lower my calories, keep protein 158",
+    "as always, 158 g protein at my usual",
+  ])
+    assert.equal(who(...LONG_HISTORY, row("05-12", "user", 158, chat(words)))[0], "advised", words);
+});
+
+test("a change to a number, or insisting on it, is theirs over the same history", () => {
+  for (const [grams, words] of [
+    [158, "I want 158 no matter what"],
+    [158, "don't lower my protein"],
+    [158, "I'd like 158 g of protein, calories down to 2300"],
+    [170, "2300 kcal, protein 170 g"],
+    [150, "keep calories, put protein at 150"],
+  ])
+    assert.deepEqual(
+      who(...LONG_HISTORY, row("05-12", "user", grams, chat(words))).slice(0, 2),
+      ["stated", grams],
+      words
+    );
+  const insisted = row("05-12", "user", 158, chat("I want 158 no matter what"));
+  assert.equal(who(...LONG_HISTORY, insisted, row("06-01", "user", 158, chat("calories 2300")))[0], "stated");
+  assert.equal(
+    who(...LONG_HISTORY, insisted, row("06-01", "user", 158, chat("ok, go the recommended way")))[0],
+    "advised"
+  );
+  // Theirs to begin with: a later yes to a calorie idea does not take it from them.
+  const own = row("01-02", "user", 163, chat("protein 163 please"));
+  assert.equal(who(own, row("02-01", "user", 163, chat("ok the recommended way")))[0], "stated");
 });
 
 test("a calorie edit after their own number moves on when Cairn later changes it", () => {

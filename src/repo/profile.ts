@@ -305,7 +305,10 @@ export function setProfile(p: any, opts: { about_me_by?: "person" | "agent" } = 
   // New words about themselves, never the ones already on file (food-care-learn.ts).
   for (const field of ["about_me", "notes"] as const) {
     if (p[field] !== undefined && merged[field] !== (cur[field] ?? null))
-      learnFoodCare(merged[field], { previous: cur[field] });
+      learnFoodCare(merged[field], {
+        previous: cur[field],
+        description: field === "about_me" && opts.about_me_by === "agent" ? "written_for_them" : "by_them",
+      });
   }
   const profileChanges = changed([
     "home_location",

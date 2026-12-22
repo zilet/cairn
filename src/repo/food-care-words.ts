@@ -279,6 +279,8 @@ const P_FRAME = new Set(
 const OWN_LEAD = new RegExp(
   String.raw`^(?:(?:(?:can|could) we |let's |lets )?(?:keep|set|make|change|lower|drop|cut|reduce|put|bring|hold) (?:my |the )?(?:daily )?protein|use|i(?:'d| would)? (?:want|prefer|rather|like|choose|chose|decided|plan)|${IM} (?:aiming|going|sticking|happy|comfortable)|my (?:daily )?(?:own )?protein (?:target|goal|number|limit)|i(?:'ll| will) (?:stick|stay|aim|go|keep|do|eat))\b`
 );
+/** "My protein target is 160 g" may only repeat the number Cairn gave them. */
+const OWN_REPORT = /^my (?:daily )?protein (?:target|goal|number|limit)\b/;
 const OWN_FRAME = new Set([
   ...words(`my the an i i'm me it is to be at of on for and a per day daily each protein intake target goal number eating
     use eat have having get keep stay stick go aim aiming set put want only about around lower reduce cut down please should
@@ -644,7 +646,7 @@ function readProtein(clause: string, clinicianSpoke: boolean, register: CareRegi
   }
   if (register === "record") return null;
   return OWN_LEAD.test(clause) && /\bprotein\b/.test(clause) && onlyWords(named.rest, OWN_FRAME)
-    ? { topic: "own_protein", state: "on", protein: named.number }
+    ? { topic: "own_protein", state: "on", protein: named.number, ...(OWN_REPORT.test(clause) ? { soft: true } : {}) }
     : null;
 }
 
