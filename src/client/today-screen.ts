@@ -459,7 +459,7 @@ async function renderToday(opts: any = {}) {
         minutes: folded.minutes,
         count: folded.count,
         lines: [folded.guardrails, folded.journey].filter(Boolean),
-        rx: window.CairnTodayBriefVoice?.prescriptionLine(prep.dailySession?.items?.length ? prep.dailySession.items : activeItems, strengthJourney?.available ? strengthJourney.objective?.exercise : null) ?? null,
+        rx: window.CairnTodayBriefVoice?.prescriptionLine(prep.dailySession?.items?.length ? prep.dailySession.items : sessionPreview?.items?.length ? sessionPreview.items : activeItems, strengthJourney?.available ? strengthJourney.objective?.exercise : null) ?? null,
         preview: sessionPreview,
         live: folded.started ? window.CairnTodayBriefVoice?.liveFacts({ name: folded.name, done: exDone, total: exTotal, items: activeItems, logged: loggedByEx }) : null,
       }
@@ -838,16 +838,14 @@ const todaySessionSuggestController = CairnTodaySessionSuggestController as type
     continuation: { session: Record<string, unknown>; daily_session: Record<string, unknown> },
     localPrepareId: string,
   ): Record<string, unknown> | null;
-  snapshotRecovery(
-    dailySession: unknown,
-    originalRequest: unknown,
-  ): { body: Record<string, unknown>; intent: Record<string, unknown> } | null;
+  snapshotRecovery(dailySession: unknown, originalRequest: unknown): { body: Record<string, unknown>; intent: Record<string, unknown> } | null;
   stagedPrepareResponse(input: {
     date: string;
     request: Record<string, unknown>;
     plan: Array<Record<string, unknown>>;
     selectedDay: number | null;
     suggestedSession?: Record<string, unknown> | null;
+    preview?: import("../contracts/client-api.js").ClientDailySessionPreview | null;
     localPrepareId: string;
   }): Record<string, unknown> | null;
 };
@@ -893,8 +891,10 @@ function sessionPrepareBusy(trigger: HTMLElement | null | undefined, busy: boole
 
 // Queue a prepare for replay when Cairn is back; its local id ("" when it could not be queued).
 async function queuePrepare(body: import("../contracts/client-api.js").ClientDailySessionPrepareRequest, intent: Record<string, unknown> | null): Promise<string> {
-  const recovery = todaySessionSuggestController.snapshotRecovery(intent, body);
-  const queued = await outboxEnqueue("daily_session_prepare", "/daily-session/prepare", body, {
+  const planDay = todayState.plan.find((day) => intent?.plan_day_id != null && Number(day.id) === Number(intent.plan_day_id));
+  const recovery = todaySessionSuggestController.snapshotRecovery(intent, { ...body, day_number: body.day_number ?? planDay?.day_number });
+  const { expected_input_fingerprint: _reviewed, ...start } = body; // started: a moved preview must not refuse the session their sets wait behind
+  const queued = await outboxEnqueue("daily_session_prepare", "/daily-session/prepare", start, {
     prepareIntent: intent,
     retryBody: recovery?.body,
     retryIntent: recovery?.intent,
@@ -1098,8 +1098,8 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
     // only this date's staged pair and latch the mounted surface until a fresh
     // server reconciliation succeeds.
     outboxBlockSessionPrerequisite(targetDate);
-    swrInvalidate(`today:session:${targetDate}`);
-    swrInvalidate(`today:daily-session:${targetDate}`);
+    swrInvalidate(`today:session:${targetDate}`, true);
+    swrInvalidate(`today:daily-session:${targetDate}`, true);
   }
   if (todaySessionSuggestController.meaningfulLegacySession(cachedSession, explicitReplacement)) {
     // An open log with sets and no composition is adopted by the plain prepare; offline it opens as saved.
@@ -1205,6 +1205,7 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
       source === "agent_suggest" && todayState.suggestedSession
         ? (todayState.suggestedSession as unknown as Record<string, unknown>)
         : null,
+    preview: source === "adaptive_plan" ? adaptivePreview : null,
   };
   const canStageOffline = todaySessionSuggestController.stagedPrepareResponse({
     ...offlineStageInput,

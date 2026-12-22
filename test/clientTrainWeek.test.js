@@ -593,3 +593,19 @@ test("Train's start action prints the server's open_session label", () => {
   const idle = renderHtml(W.nextHtml(W.nextOf(planWeek(), lookAhead()), detailToday, TODAY, strengthLine), { document: win.document });
   assert.equal(idle.querySelector("[data-twk-start]").textContent, "Start Upper back & arms", "a stale label never contradicts the line");
 });
+
+test("a recovery week is named beside This week, and the next session says why its lifts are eased", () => {
+  const win = load();
+  const W = win.CairnTrainWeek;
+  const ahead = lookAhead();
+  ahead.weeks[0].markers = [
+    { kind: "race_build", word: "Base week", note: null },
+    { kind: "recovery", word: "Recovery week", note: null },
+  ];
+  const days = renderHtml(W.daysHtml(planWeek(), ahead), { document: win.document });
+  assert.deepEqual([...days.querySelectorAll(".pahead-group-head .pahead-mark")].map((el) => el.textContent), ["Recovery week"]);
+  const eased = "Recovery week: <less> today.";
+  const detail = { ...detailToday, lift: { ...detailToday.lift, eased_line: eased } };
+  const card = renderHtml(W.nextHtml(W.nextOf(planWeek(), lookAhead()), detail, TODAY, strengthLine), { document: win.document });
+  assert.equal([...card.querySelectorAll(".twk-caveat")].filter((el) => el.textContent === eased).length, 1);
+});

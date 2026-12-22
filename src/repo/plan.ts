@@ -31,11 +31,12 @@ import { statedLiftSplit } from "./stated-split.js";
 import { readVolumeFloorContext } from "./volume-floor-context.js";
 import { type PrescriptionWriter, restampSlot, stampForWrite, stampNow } from "./prescription-authorship.js";
 import { afterSqliteCommit, withSqliteSavepoint } from "./sqlite-savepoint.js";
+import { withoutUndoWords } from "./recovery-voice.js";
 import { type ReasonProvenance, normalizeHistoricalReason, validReasonProvenance } from "./proposal-truth.js";
 import { isItemSpecificChangeReason } from "../domain/training/exercise-notes.js";
 import { orderPlanItemsForEffect, planItemsOutOfOrder } from "../domain/training/plan-item-order.js";
 import { changeMatchesPrescription, isPersonSuperseded, personSupersededMarker } from "./plan-annotation-release.js";
-import { planDayRewriteGuard, supersedePlanAdaptationsForDeletedDay } from "./plan-adaptations.js";
+import { adaptationWordsAreOver, planDayRewriteGuard, supersedePlanAdaptationsForDeletedDay } from "./plan-adaptations.js";
 
 export { PlanQualityError, pressSlotKey, validateTrainingPlan } from "./plan-quality.js";
 
@@ -228,7 +229,8 @@ registerTrainingCacheClear(() => {
 });
 
 function accountablePlanChanges(): Map<string, AccountablePlanChange> {
-  const key = accountableBackstopSignature();
+  // The day is part of the key: a scoped change stops speaking the day after it ends.
+  const key = `${localDateISO()}|${accountableBackstopSignature()}`;
   if (accountableChangesCache && accountableChangesCache.key === key) {
     return structuredClone(accountableChangesCache.value);
   }
@@ -242,6 +244,7 @@ function computeAccountablePlanChanges(): Map<string, AccountablePlanChange> {
   // A key the athlete's own save took over (plan-annotation-release.ts) is claimed by
   // no OLDER decision either: newest first, the first word on a key is final.
   const released = new Set<string>();
+  const today = localDateISO();
   try {
     const rows = db
       .prepare(
@@ -279,6 +282,12 @@ function computeAccountablePlanChanges(): Map<string, AccountablePlanChange> {
           released.add(key);
           continue;
         }
+        // An adaptation that is over keeps its claim on the key (nothing older speaks for
+        // the lift either) but puts no words on the plan.
+        if (adaptationWordsAreOver({ action, context }, change?.exercise, today)) {
+          released.add(key);
+          continue;
+        }
         const reasonProvenance = validReasonProvenance(change?.reason_provenance)
           ? change.reason_provenance
           : null;
@@ -298,7 +307,7 @@ function computeAccountablePlanChanges(): Map<string, AccountablePlanChange> {
             fallbackAsOf
           ),
           rationale: isItemSpecificChangeReason(change?.reason, row.summary)
-            ? normalizeHistoricalReason(change.reason, reasonProvenance, fallbackAsOf)
+            ? withoutUndoWords(normalizeHistoricalReason(change.reason, reasonProvenance, fallbackAsOf))
             : null,
           reason_provenance: reasonProvenance,
           reversible: !!row.reversible,
@@ -625,7 +634,7 @@ function planCacheKey(): string {
   // rewrite whose training-version bump is deferred to the apply's commit — see the
   // odometer above. Without it the post-apply quality gate re-reads a cached plan that
   // predates the mutation it is supposed to be judging.
-  return `${currentTrainingDataVersion()}|${trainingBackstopSignature()}|${accountableBackstopSignature()}|${planMutationSignature()}`;
+  return `${localDateISO()}|${currentTrainingDataVersion()}|${trainingBackstopSignature()}|${accountableBackstopSignature()}|${planMutationSignature()}`;
 }
 
 export function getPlan() {

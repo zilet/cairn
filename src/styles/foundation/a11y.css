@@ -15,13 +15,13 @@
    the Ask header's Changes pill, Today's bodyweight and context chips) and the
    '‹ You' back link (.home-back, text-height) keep their calm visual size too. */
 .feel-dot,.iconbtn,.delbtn,.ex-skip,.togglebtn,.agent-detail-link,.logbtn,.rest-btn,
-.bpsheet-x,.outbox-review-close,.edset-del,
+.bpsheet-x,.outbox-review-close,.edset-del,.sess-close,
 .pillbtn,.home-back,.stone-detail-chip,.hdr-changes,.wt-mini,.tag-chip,
 .brief-why-more,.brief-sync,.phone-coach-dismiss,.insight-act{position:relative}
 .feel-dot::before,.iconbtn::before,.delbtn::before,
 .ex-skip::before,.togglebtn::before,.agent-detail-link::before,.sheet-x::before,
 .logbtn::before,.rest-btn::before,
-.bpsheet-x::before,.outbox-review-close::before,.edset-del::before,
+.bpsheet-x::before,.outbox-review-close::before,.edset-del::before,.sess-close::before,
 .detail-x::before,.chat-jump::before,.qlmic::before,
 .pillbtn::before,.home-back::before,.stone-detail-chip::before,.hdr-changes::before,
 .wt-mini::before,.tag-chip::before,

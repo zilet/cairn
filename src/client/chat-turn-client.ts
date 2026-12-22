@@ -26,7 +26,6 @@ type ChatTurnRoot = typeof globalThis & {
 
 (() => {
   const root = globalThis as ChatTurnRoot;
-  const chatLayout = root.CairnChatLayout;
   const chatTurnRecords = root.CairnChatTurnRecords;
   const chatTurnRecord = chatTurnRecords.record;
   const chatTurnRows = chatTurnRecords.rows;
@@ -42,9 +41,9 @@ type ChatTurnRoot = typeof globalThis & {
     markdownToHtml: mdToHtml,
     getLog: () => $<HTMLElement>("#chatlog"),
   });
-  const wireChatJump = chatLayout.wireJump;
-  const autosizeChatInput = chatLayout.autosizeInput;
-  const measureChatTop = chatLayout.measureTop;
+  const wireChatJump: ChatLayoutApi["wireJump"] = (...args) => root.CairnChatLayout.wireJump(...args);
+  const autosizeChatInput: ChatLayoutApi["autosizeInput"] = (...args) => root.CairnChatLayout.autosizeInput(...args);
+  const measureChatTop: ChatLayoutApi["measureTop"] = (...args) => root.CairnChatLayout.measureTop(...args);
   const chatTurnMonitor = root.CairnChatTurnMonitor.create({
     isActive: () => state.tab === "chat",
     hasLog: () => !!document.getElementById("chatlog"),

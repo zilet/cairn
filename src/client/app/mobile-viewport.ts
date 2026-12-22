@@ -328,7 +328,7 @@
       syncChatViewport();
     };
     // Report-only evidence for a blank Session (app/viewport-probe.ts); absent, nothing changes.
-    const probeResize = (typeof CairnViewportProbe !== "undefined" ? CairnViewportProbe : undefined)?.install(vv, { softKeyboard, vvMax: () => vvMax, threshold: keyboardThreshold, visibleTop, textInput: textInputEl }) ?? (() => {});
+    const probeResize = (typeof CairnViewportProbe !== "undefined" ? CairnViewportProbe : undefined)?.install(vv, { softKeyboard, vvMax: () => vvMax, threshold: keyboardThreshold, visibleTop, visibleHeight: () => staleViewportHeight() || vv.height, textInput: textInputEl }) ?? (() => {});
     vv.addEventListener("resize", () => { sync(); probeResize(); });
     vv.addEventListener("scroll", sync); // keyboard open/close shifts offsetTop
     window.addEventListener("orientationchange", () => { vvMax = vv.height; sync(); });

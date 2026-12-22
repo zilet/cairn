@@ -6,6 +6,7 @@ import {
 } from "./recovery-week-ledger.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { easedLoad } from "./load-grid.js";
+import { recoveryItemNote } from "./recovery-voice.js";
 import { afterSqliteCommit } from "./sqlite-savepoint.js";
 import { bumpTrainingDataVersion } from "./training-cache.js";
 
@@ -504,10 +505,9 @@ export function adaptBasePlanDayForRecovery<T extends Record<string, any>>(
     }
     item.effort = "easy";
     item.recovery_overlay = true;
-    item.note = [item.note, "Recovery overlay: easy effort; stop well before strain"]
-      .filter(Boolean)
-      .join(". ")
-      .slice(0, 500);
+    // The movement's own cues only: words about the replaced dose go, and the week is
+    // said once per session, never per lift (recovery-voice.ts).
+    item.note = recoveryItemNote(item.note);
     return item;
   });
   return {

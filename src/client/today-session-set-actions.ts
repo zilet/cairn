@@ -37,9 +37,10 @@ type TodaySessionSetActionsApi = {
   // replayed the entrance stagger, and refetched the world).
   async function deleteSet(button: HTMLElement, deps: ClientTodaySessionControllerDeps): Promise<void> {
     const id = button.dataset.del;
-    if (!id || button.dataset.deleting) return;
+    if (button.dataset.deleting) return;
     const chip = button.closest<HTMLElement>(".chip");
     const card = button.closest<HTMLElement>(".ex");
+    if (!id) return void (chip?.dataset.queued && withdrawSet(chip.dataset.mutationId || "", deps));
     if (!chip || !card) {
       // Unexpected structure — fall back to the safe, correct full refresh.
       try {
@@ -78,54 +79,23 @@ type TodaySessionSetActionsApi = {
     }
   }
 
-  function bumpProgress(card: HTMLElement): void {
-    const prog = card.querySelector<HTMLElement>("[data-prog]");
-    if (!prog) return;
-    const done = card.querySelectorAll("[data-logged] .chip").length;
-    const goal = Number((prog.textContent?.match(/\/\s*(\d+)/) || [])[1] || 0);
-    prog.innerHTML = `${done}${goal ? ` / ${goal}` : ""} <span>set${done === 1 && !goal ? "" : "s"}</span>`;
-    const complete = goal && done >= goal;
-    prog.classList.toggle("done", !!complete);
-    card.classList.toggle("ex-complete", !!complete);
-    if (typeof CairnTodaySessionRepeat !== "undefined") {
-      CairnTodaySessionRepeat.syncNextPreviews(card.closest?.(".plansurface") ?? card.parentElement);
+  // Undo / × on a set still waiting in this device's outbox: it never reached the server,
+  // so taking it back is taking it out of the queue.
+  async function withdrawSet(id: string, deps: ClientTodaySessionControllerDeps): Promise<void> {
+    const box = (globalThis as { CairnOutbox?: { withdraw?(id: string): Promise<boolean> } }).CairnOutbox;
+    if (!id || !(await box?.withdraw?.(id))) {
+      deps.toast("That set is syncing right now — you can remove it once it lands.");
+      return;
     }
+    const chip = deps.root.querySelector<HTMLElement>(`.chip[data-mutation-id="${id}"]`);
+    const card = chip?.closest<HTMLElement>(".ex");
+    chip?.remove();
+    if (card) bumpProgress(card);
+    refreshFinishStat(deps);
+    if (typeof CairnTodaySessionRepeat !== "undefined") CairnTodaySessionRepeat.clearSetUndo(deps.root);
   }
 
-  // Returns true when the surface has no Finish block yet — the first set of a
-  // session brings one into existence, which only a full render can do.
-  // `repaint:false` asks the question WITHOUT triggering that render: the optimistic
-  // log path must not rebuild the surface from server truth that doesn't know about
-  // the set yet, so it defers the repaint until the write has landed.
-  function refreshFinishStat(
-    deps: ClientTodaySessionControllerDeps,
-    options: { repaint?: boolean } = {},
-  ): boolean {
-    const chips = deps.root.querySelectorAll(".ex [data-logged] .chip");
-    if (!chips.length) return false;
-    const stat = deps.root.querySelector("[data-finishstat]");
-    if (!stat) {
-      if (options.repaint !== false) {
-        deps.withViewTransition(() => Promise.resolve(deps.renderToday()).then(() => deps.viewEnter()));
-      }
-      return true;
-    }
-    let sets = 0;
-    let tonnage = 0;
-    chips.forEach((chip) => {
-      sets++;
-      const match = chip.textContent?.match(/(-?\d+(?:\.\d+)?)\s*×\s*(\d+)/);
-      if (match) {
-        const wt = Number(match[1]);
-        const reps = Number(match[2]);
-        if (wt > 0) tonnage += wt * reps;
-      }
-    });
-    const isToday = deps.state.logDate === deps.localISO();
-    const weightUnit = typeof CairnFmt !== "undefined" && typeof CairnFmt.units === "function" ? CairnFmt.units().weight : "lb";
-    stat.textContent = `${sets} sets · ${Math.round(tonnage).toLocaleString()} ${weightUnit} ${isToday ? "logged today" : "on " + CairnFmt.date(deps.state.logDate)}`;
-    return false;
-  }
+  const { bumpProgress, refreshFinishStat } = CairnTodaySessionProgress;
 
   // The optimistic chip and everything the card has to put back if the write never
   // lands: the chip itself, and the skip ✕ that a logged set retires.
@@ -169,6 +139,7 @@ type TodaySessionSetActionsApi = {
     if (live !== pending.chip) stampChipMutationId(live, id);
   }
 
+  let pendingSeq = 0;
   function appendPendingChip(
     card: HTMLElement | null,
     body: unknown,
@@ -191,11 +162,14 @@ type TodaySessionSetActionsApi = {
     const chip = tpl.content.firstElementChild as HTMLElement | null;
     if (!chip) return null;
     chip.dataset.pending = "1";
+    // Taps are drawn in order (a repaint redraws the queue in its own), so the newest
+    // pending chip says which lift is in progress before any set has a server id.
+    chip.dataset.seq = String(++pendingSeq);
     if (mutationId) stampChipMutationId(chip, mutationId);
     chip.classList.add("chip-in");
     loggedWrap.appendChild(chip);
-    // × is hidden while pending (CSS on .chip[data-pending="1"]); deleteSet also
-    // bails on the empty id so a stray tap cannot DELETE a row that doesn't exist.
+    // × is hidden while the write is on the wire; one waiting in the outbox
+    // (data-queued) keeps it, and withdrawSet takes the set back out of the queue.
     wireDeletes(deps);
     bumpProgress(card);
     const skipNode = card.querySelector<HTMLElement>(".ex-skip");
@@ -257,7 +231,8 @@ type TodaySessionSetActionsApi = {
       const pendingCount = card.querySelectorAll("[data-pending]").length;
       if (pendingCount >= items.filter((candidate) => cardOf(candidate) === card).length) continue;
       const mutationId = item.id == null ? "" : String(item.id);
-      appendPendingChip(card, ledger.bodyOf(item.body), deps, mutationId || undefined);
+      const drawn = appendPendingChip(card, ledger.bodyOf(item.body), deps, mutationId || undefined);
+      if (drawn && item.state !== "sending") drawn.chip.dataset.queued = "1";
     }
     refreshFinishStat(deps, { repaint: false });
   }
@@ -429,7 +404,10 @@ type TodaySessionSetActionsApi = {
           body: JSON.stringify(payload.body),
         });
       });
-      if (mutation.status === "queued") stampPendingMutationId(pending, mutation.item?.id, deps);
+      if (mutation.status === "queued") {
+        stampPendingMutationId(pending, mutation.item?.id, deps);
+        if (pending) livePendingChip(pending, deps).dataset.queued = "1";
+      }
       if (typeof clearTimeout === "function") clearTimeout(rearmTimer);
       rearmLog();
       if (mutation.status !== "sent") {
@@ -448,15 +426,13 @@ type TodaySessionSetActionsApi = {
           // reads server truth, which does not know about a set that is still in
           // the outbox — it would wipe the pending chip. The Finish block appears
           // on the next natural render, once the queue has drained.
-          deps.toast(mutation.item?.depends_on
+          if (typeof CairnTodaySessionRepeat !== "undefined") {
+            CairnTodaySessionRepeat.showSetUndo(card, { id: mutation.item?.id }, deps, (id) => void withdrawSet(id, deps));
+          }
+          const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+          deps.toast(mutation.item?.depends_on && !offline
             ? "Set saved — reconciling this session"
             : "Set saved — will sync when you're back online");
-        } else if (mutation.status === "blocked") {
-          deps.toast(
-            mutation.reason === "other_tab"
-              ? "This session is being prepared in another tab or view — refresh before logging more sets."
-              : "This saved session needs attention before more sets can be logged.",
-          );
         } else if (mutation.status === "storage_error") {
           deps.toast("Couldn’t save that set on this device — free storage and try again.");
         } else {

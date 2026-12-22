@@ -210,6 +210,7 @@ function loadController({ reduced = false } = {}) {
   };
   context.window = context;
   context.globalThis = context;
+  vm.runInNewContext(readFileSync(join(root, "public/js/today-plan-session-model.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/today-session-suggest-controller.js"), "utf8"), context);
   const deps = {
     root: rootEl,
@@ -519,6 +520,7 @@ test("offline recovery freezes the accepted composition and its full context as 
     body: {
       date: accepted.date,
       source: "athlete_override",
+      day_number: 2,
       session: {
         name: "Upper",
         focus: "Push",

@@ -110,6 +110,8 @@ export interface DayDetailLift {
   /** The anchor movement's name, when the day has one. */
   anchor: string | null;
   exercises: DayDetailExercise[];
+  /** Set only while a recovery week eases the day: its one plain line (recovery-voice.ts). */
+  eased_line?: string | null;
   /** Working sets across the day (mobility drills excluded). */
   total_sets: number;
   /** The day loads the legs heavily (squat / hinge / lunge work). */

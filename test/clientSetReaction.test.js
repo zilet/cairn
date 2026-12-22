@@ -162,6 +162,7 @@ function harness() {
     "public/js/today-session-set-reaction-client.js",
     "public/js/session-set-ledger.js",
     "public/js/today-session-stopwatch.js",
+    "public/js/today-session-progress-client.js",
     "public/js/today-session-set-actions.js",
   ]) {
     vm.runInNewContext(readFileSync(join(root, file), "utf8"), context);

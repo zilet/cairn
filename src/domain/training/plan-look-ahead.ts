@@ -23,7 +23,7 @@ import { raceBuild } from "../../repo/race-build.js";
 import { activeRecoveryWeek, recoveryWeekStatus } from "../../repo/recovery-week.js";
 import { RUN_KIND_LABELS } from "../../repo/run-edit.js";
 import { athleteUnits } from "../../repo/settings.js";
-import { rungStage } from "../../repo/week-stage.js";
+import { asLivedStage, rungStage } from "../../repo/week-stage.js";
 import { localDateISO } from "../../repo/shared.js";
 import { todayStrengthLine, type TodayStrengthLine } from "../../repo/today-strength-line.js";
 import type { DayDetailExercise } from "../../contracts/day-detail.js";
@@ -229,7 +229,9 @@ function weekMarkers(
   const rung = race?.available ? (race.weeks ?? []).find((w) => w.week_start === weekStart) : null;
   // The week's name is the ONE stage word (stage-words.ts), as a week tag.
   const stage = rungStage(rung);
-  if (rung && stage) {
+  // While a recovery week is the week being lived, it is the week's one name.
+  const lived = isThisWeek ? asLivedStage(stage, today) : stage;
+  if (rung && stage && !lived?.recovery) {
     const word = stage.week_word;
     out.push({ kind: "race_build", word, note: distinctNote(word, text(rung.focus_short)) });
   }

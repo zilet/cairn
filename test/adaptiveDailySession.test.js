@@ -251,6 +251,7 @@ test("adaptive preview is read-only and prepare persists that exact accepted can
     "focus",
     "input_fingerprint",
     "item_count",
+    "items",
     "kind",
     "policy_version",
     "primary_rationale",

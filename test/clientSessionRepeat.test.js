@@ -265,6 +265,7 @@ function loadSessionHarness(overrides = {}) {
     "today-session-set-reaction-client.js",
     "session-set-ledger.js",
     "today-session-stopwatch.js",
+    "today-session-progress-client.js",
     "today-session-set-actions.js",
     "today-cards-client.js",
   ]) {
