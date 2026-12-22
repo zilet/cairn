@@ -12,6 +12,7 @@ import {
   isNewBest,
   liftStrength,
   liftStrengths,
+  newBestDays,
   provesTarget,
 } from "../dist/repo/lift-strength.js";
 import { strengthWords } from "../dist/repo/lift-strength-words.js";
@@ -556,4 +557,66 @@ test("the tile's short direction is the direction when it fits a line, and never
       assert.ok(said.short.length > 0 && said.short.length <= 26, said.short);
       if (said.direction.length <= 26) assert.equal(said.short, said.direction);
     }
+});
+
+// Light work never lowers the number; weight and reps actually done can raise it.
+const recoveryWeek = (from, to) =>
+  db
+    .prepare(
+      `INSERT INTO recovery_cycles (status, effective_on, recheck_on, exit_on, overlay_json) VALUES ('active', ?, ?, ?, '{}')`
+    )
+    .run(isoDaysAgo(from), isoDaysAgo(to), isoDaysAgo(to));
+
+test("a light day whose reps as done pass the number raises it, with no reserve credited", () => {
+  log(11, 135, 10, { rir: 2 });
+  log(7, 155, 10, { rir: 4 });
+  log(7, 155, 10, { rir: 4 });
+  const read = liftStrength(LIFT);
+  const last = read.points.at(-1);
+  assert.deepEqual([last.counts, last.excluded, last.est, last.rir], [true, null, 206.7, 4]);
+  assert.deepEqual([read.now.est, read.now.date, read.now.exposures], [197.9, isoDaysAgo(7), 2]);
+  assert.equal(read.best_recent.est, 206.7);
+  assert.equal(read.exposures_28d, 2);
+  assert.notEqual(read.why, "deliberately_light");
+});
+
+test("a light day under the number on its reps as done stays out, and one level with it counts", () => {
+  log(14, 150, 5, { rir: 0 });
+  log(10, 140, 5, { rir: 5 });
+  let read = liftStrength(LIFT);
+  assert.deepEqual([read.points.at(-1).excluded, read.now.est], ["eased", 175]);
+  log(6, 150, 5, { rir: 4 });
+  read = liftStrength(LIFT);
+  assert.deepEqual([read.points.at(-1).counts, read.points.at(-1).est, read.now.est], [true, 175, 175]);
+});
+
+test("a recovery week's day counts on its reps as done too, rated or not, and never under the number", () => {
+  log(20, 150, 5, { rir: 1 });
+  recoveryWeek(12, -2);
+  log(10, 160, 5);
+  log(8, 170, 5, { rir: 4 });
+  log(6, 100, 5);
+  const read = liftStrength(LIFT);
+  assert.deepEqual(
+    read.points.slice(1).map((point) => [point.counts, point.excluded, point.est]),
+    [
+      [true, null, 186.7],
+      [true, null, 198.3],
+      [false, "recovery_week", 116.7],
+    ]
+  );
+  assert.equal(read.now.est, 186.7);
+  assert.equal(read.why, "recovery_week", "the week is still running");
+});
+
+test("a light set is a new best, and proves a goal, only on its reps as done", () => {
+  log(14, 135, 8, { rir: 0 });
+  assert.equal(isNewBest(log(10, 135, 8, { rir: 4 }).id), false);
+  assert.deepEqual(newBestDays(liftStrength(LIFT)), []);
+  assert.equal(isNewBest(log(6, 155, 8, { rir: 4 }).id), true);
+  assert.deepEqual(newBestDays(liftStrength(LIFT)), [isoDaysAgo(6)]);
+  const point = { weight: 135, reps: 10, est: 189, band: 13, excluded: "eased" };
+  const best = { target_est_1rm: 185, target_kind: "return_to_personal_best" };
+  assert.equal(provesTarget(point, best), false);
+  assert.equal(provesTarget({ ...point, excluded: null }, best), true);
 });

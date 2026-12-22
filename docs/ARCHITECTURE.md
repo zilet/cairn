@@ -1108,6 +1108,10 @@ which way it is going. Every surface, prompt, chat read and decision that says a
   least half its loaded sets do not exist on their usual plates); and only one way of doing the lift.
   `lift-variant.ts` reads "full depth", "paused", "tempo" and a few more off the plan and session notes;
   `logged_sets.variant_key` keeps it as the set is logged, so a deliberate change is never a loss.
+- **Lightness only ever stops a number falling.** A day left out as light, eased or a recovery week's
+  counts after all when its reps as done, no reserve credited, reach the number shown that day, and at
+  that figure (`proven`; `est` then credits none of the logged `rir`). Such a set is a new best, or proves
+  a goal, on its reps as done alone. Away equipment and another way of doing the lift stay out.
 - **Goals** (`goalStanding`): `moving`, `flat`, `back`, `untrained`, `set_aside` or `unknown` over twelve
   weeks, so a rebound is not progress (nor is climbing back under an old best, `regaining`: "Back at your May best"); the pace, and so any projection, exists only while moving. A goal is
   reached by lifting the target or by an estimate clear of it by its band; a return to a best by matching
