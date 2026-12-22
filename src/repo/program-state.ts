@@ -182,6 +182,8 @@ export interface LiftState {
   in_plan: boolean;
   // Its last step back has too little work behind it to ask for another. Omit when idle.
   just_stepped_back?: true;
+  /** Read as sliding, but the latest session matched the best of the run (reps lifts). */
+  back_at_best?: true;
   // Out of the rotation: not on the plan AND not trained inside LIFT_CURRENT_WINDOW_DAYS.
   // A resting lift keeps its row (history is history) but makes no claim: status "new",
   // a hold, no stall tells. Nothing that counts lifts as evidence counts it.
@@ -651,6 +653,10 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   else if (!topWeight && (staticCount >= STATIC_STALL_SESSIONS || grinding)) status = "plateaued";
   else status = "maintaining";
 
+  // The slope still points down, yet the latest session matched the best of the run.
+  const backAtBest =
+    status === "regressing" && judged.length > 1 && latest.best1rm >= Math.max(...judged.map((p) => p.best1rm));
+
   let suggested_action: LiftAction;
   let why: string;
   switch (status) {
@@ -693,6 +699,7 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
 
   return {
     ...(justSteppedBack ? { just_stepped_back: true as const } : {}),
+    ...(backAtBest ? { back_at_best: true as const } : {}),
     exercise: name,
     muscle_group: mg,
     mode: "reps",

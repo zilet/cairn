@@ -2531,6 +2531,7 @@ function repsPrescription(
   const lastRir = last?.rir ?? null;
   // The last card done in full at the load they are at, reps to spare, answers a downward
   // trend: that is drawn over older work, often at higher reps, and never takes load off it.
+  // So does the full load done for its sets and floor, back at the best of that same run.
   const doneInFull =
     state?.status === "regressing" &&
     repHigh != null &&
@@ -2539,7 +2540,11 @@ function repsPrescription(
     Number(last.weight) > baseWeight * (1 - DELOAD_FRAC) &&
     (lastRir == null || Number(lastRir) >= RIR_IN_RESERVE) &&
     exposureCounts(last.session_id, name) &&
-    cardDoneInFull(latestWorkingSets(name, repLow), sets, repHigh);
+    (cardDoneInFull(latestWorkingSets(name, repLow), sets, repHigh) ||
+      (state.back_at_best === true &&
+        repLow != null &&
+        Number(last.weight) >= baseWeight &&
+        cardDoneInFull(latestWorkingSets(name, repLow), sets, repLow)));
   const status = doneInFull ? "new" : statusToActOn(state);
   // PERIODIZATION. The active block's phase changes what a MAIN lift is asked for;
   // isolation/accessory work keeps plain double progression, and with no block
@@ -4118,9 +4123,9 @@ function ex_name(name: string): string {
   return resolveExerciseName(name).exercise_id != null ? resolveExerciseName(name).canonical : name;
 }
 
-/** Every set the card asked for, each at the top of its range. */
-function cardDoneInFull(done: ReadonlyArray<{ reps: number | null }>, sets: number, repHigh: number): boolean {
-  return done.length >= sets && done.every((set) => set.reps != null && set.reps >= repHigh);
+/** Every set the card asked for, each at these reps or more. */
+function cardDoneInFull(done: ReadonlyArray<{ reps: number | null }>, sets: number, least: number): boolean {
+  return done.length >= sets && done.every((set) => set.reps != null && set.reps >= least);
 }
 
 // A step back answers the stall or the slide that asked for it: the lift is read as it is,
