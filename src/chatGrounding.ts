@@ -1060,6 +1060,7 @@ function todaySessionShownFinished(applied: readonly AppliedEntry[]): boolean {
 }
 const TODAY_WORDS = /\b(?:today(?:['’]?s)?|todays|tonight|this\s+(?:morning|afternoon|evening))\b/i;
 const OUTING_TYPES: ReadonlySet<string> = new Set<string>(["plan_activity", "change_planned_activity", "cancel_planned_activity"]);
+const RUN_NAMED = /\b(?:runs?|running|tempo|intervals?|strides|fartlek|jogs?)\b/i;
 // What else can truly put an outing in their week: a weekday they keep, a dated event.
 const OUTING_ELSEWHERE: ReadonlySet<string> = new Set<string>([...PLAN_TYPES, "add_context_event", "resolve_context_event", "log_activity", "set_activity_effort"]);
 const CALLED_OFF = /\b(?:cancell?ed|cancell?ing|called|calling|off|scrapped|cleared|removed|removing)\b/i;
@@ -1328,7 +1329,9 @@ function classGrounded(
         // when one was BUILT. Opening the day's session changes none of its content.
         (todaySessionBuilt(applied) && TODAY_WORDS.test(text)) ||
         (ctx.drafts?.length ?? 0) > 0 ||
-        (any(RUN_PLAN_TYPES, false) && !namesLifting(text))
+        (any(RUN_PLAN_TYPES, false) && !namesLifting(text)) ||
+        // A ski day put down IS a change to their plan; a lift or a run named beside it is not.
+        (any(OUTING_TYPES) && !namesLifting(text) && !RUN_NAMED.test(text))
       );
     case "session":
       return todaySessionBuilt(applied);
