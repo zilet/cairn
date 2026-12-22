@@ -11,6 +11,7 @@ import type {
 } from "../../../contracts/week-read.js";
 import { markerOptimalTrusted } from "../../health/marker-public.js";
 import { sinceWords } from "../../../repo/display-words.js";
+import { awaitedBloodResults } from "../../../repo/blood-draw.js";
 import { healthFocus } from "../../../repo/health-focus.js";
 import { markerGroupRank, optimalDistance, type OptimalZone } from "../../../repo/propagation-data.js";
 import { prioritizeMarkers } from "../../../repo/propagation.js";
@@ -159,9 +160,11 @@ export function bloodMarkerMoves(
   return out;
 }
 
-/** The checkup the path already read ("next draw Dec 22–26"); null with none dated. */
+/** The draw whose results are awaited, else the checkup the path already read ("next draw Dec 22–26"). */
 function nextDrawWords(path: TodayPath | null | undefined, today: string): string | null {
-  const m = (path?.milestones ?? []).find((x) => x.kind === "checkup" && x.date);
+  const awaited = awaitedBloodResults(today);
+  if (awaited) return `results awaited from the ${compactRangeWords(awaited.drawn_on, null, today)} draw`;
+  const m = (path?.milestones ?? []).find((x) => x.kind === "checkup" && x.date && !/· DEXA scan$/.test(x.label));
   return m ? `next draw ${compactRangeWords(m.date, m.end_date ?? null, today)}` : null;
 }
 

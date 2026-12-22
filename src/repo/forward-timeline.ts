@@ -20,6 +20,7 @@ import { getMarkerHistory } from "./health.js";
 import { normalizedExerciseKey } from "./exercise-canon.js";
 import { currentLiftCapacities } from "./performance.js";
 import { strengthBenchmarkMilestones, type StrengthMilestoneInput } from "./training-milestones.js";
+import { awaitedBloodResults, coveredByAwaitedDraw } from "./blood-draw.js";
 import { doctorLoopItems, loopPolicySentence, type DoctorLoopItem } from "./doctor-loop.js";
 import { dexaRescanWindow, latestDexaDate } from "./dexa-window.js";
 import { addDaysISO, clipText, daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
@@ -328,8 +329,11 @@ export function forwardTimeline(today = localDateISO(), opts: ForwardTimelineOpt
   } catch {
     loopItems = [];
   }
+  // A blood draw they said already happened is not a re-check ahead (awaitedBloodResults).
+  const awaited = awaitedBloodResults(today);
   const recheckItems = loopItems
     .filter((item) => item.kind !== "dexa" && inHorizon(item.next_due, today))
+    .filter((item) => !awaited || !coveredByAwaitedDraw(item, today))
     .slice(0, MAX_RECHECKS);
   for (const item of recheckItems) {
     dated.push({
