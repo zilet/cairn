@@ -98,14 +98,14 @@ test("GET /train-home answers each view's reads, each exactly as its own route d
     assert.equal(cc, "private, no-cache");
     await assertMirrorsRoutes(body.responses);
   }
-  // Train's landing: the week, the look-ahead, and the next session's day detail — the day
+  // Train's landing: the big lifts, the week, the look-ahead, and the next session's day detail — the day
   // trainWeekNextDate reads off those same two bodies. Lifting every weekday puts the week
   // on the calendar, with today's lift still to do.
   repo.setProfile({ strength_schedule: { days: [0, 1, 2, 3, 4, 5, 6].map((dow) => ({ dow })), source: "athlete", updated_at: date } });
   const week =await get(`/api/train-home?view=week&date=${date}`);
   const next = trainWeekNextDate(week.body.responses["/plan/week"], week.body.responses["/plan/look-ahead"], date);
   assert.ok(next, "the seeded lifting day is still to do");
-  assert.deepEqual(Object.keys(week.body.responses).sort(), ["/plan/look-ahead", "/plan/week", `/plan/day-detail?date=${next}`].sort());
+  assert.deepEqual(Object.keys(week.body.responses).sort(), ["/muscle-trajectory", "/plan/look-ahead", "/plan/week", `/plan/day-detail?date=${next}`].sort());
   await assertMirrorsRoutes(week.body.responses);
   // Fuel without a usable hour asks its ideas without one, exactly as the card would.
   const hourless = await get(`/api/train-home?view=fuel&date=${date}&hour=25`);

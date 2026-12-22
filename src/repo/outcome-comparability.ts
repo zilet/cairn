@@ -246,7 +246,18 @@ export interface ChallengeAchieved {
   sets_detail: ChallengeSet[];
 }
 
-const epleyLoad = (weight: number, reps: number): number => weight * (1 + reps / 30);
+/**
+ * How one set's work is compared with another's: a load at so many reps, said as a single.
+ * For PRESCRIPTIONS and for ranking the sets of one lift, every rep counted. How strong a
+ * lift is, is a different question with its own owner (lift-strength.ts `estimateMax`).
+ */
+export const epleyLoad = (weight: number, reps: number): number => weight * (1 + reps / 30);
+/** The same over a query's own columns. */
+export const epleyLoadSql = (weight: string, reps: string): string => `${weight} * (1 + ${reps} / 30.0)`;
+/** The load that single is worth at `reps`. */
+export const loadAtReps = (single: number, reps: number): number => single / (1 + reps / 30);
+/** The reps that single is worth at `load`. */
+export const repsAtLoad = (single: number, load: number): number => 30 * (single / load - 1);
 
 /**
  * One logged set against the prescription. A set at (or above) the target with the

@@ -441,6 +441,9 @@ export interface CoachContextEnvelope {
   week_training_load?: CoachRecord | null;
   progression: CoachRecord[];
   strength_journey: CoachRecord | null;
+  // Where each planned (or goal) lift stands, its best and which way it is going
+  // (src/repo/lift-strength.ts), in the words every surface prints.
+  lift_strength?: CoachRecord[];
   program_adjustments: CoachAdjustment[];
   run_zones: CoachRecord | null;
   // The PERSONAL heart-rate model: observed max, threshold, the zone bands in

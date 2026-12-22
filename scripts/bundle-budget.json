@@ -313,6 +313,17 @@
         "brotli": 7168
       }
     },
+    "public/js/bundle-30-tidy-suggestions.js": {
+      "lazy": "tidy-suggestions",
+      "measured": {
+        "raw": 4804,
+        "brotli": 1279
+      },
+      "budget": {
+        "raw": 7168,
+        "brotli": 4096
+      }
+    },
     "public/styles.css": {
       "measured": {
         "raw": 538313,

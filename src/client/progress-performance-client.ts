@@ -36,7 +36,7 @@ function pctClamp(value: unknown): number {
 function capacityRowHtml(capacity: PerformanceCapacity, sexWord: string): string {
   const sub: string[] = [];
   if (capacity.exercise) sub.push(escHtml(capacity.exercise));
-  if (capacity.est_1rm) sub.push(`~${escHtml(String(capacity.est_1rm))} lb 1RM`);
+  if (capacity.est_1rm) sub.push(`~${CairnFmt.est(capacity.est_1rm)} 1RM`);
   // Speak the strength-standards ladder word — never a population-percentile
   // number (VISION.md Amendment 2). The percentile still feeds levelForPercentile
   // on the server; it just never prints.

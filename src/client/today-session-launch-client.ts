@@ -89,7 +89,7 @@ type SessionLaunchFacts = {
         ? "Anchor milestone rebuilt · consolidate it calmly today."
         : opts.strengthJourney?.phase === "protecting"
           ? "Anchor day · hold or ease; the relevant safety signal leads."
-          : `Anchor day · ${String(anchorName)}${Number(opts.strengthJourney?.gap_lb) > 0 ? ` · ${Number(opts.strengthJourney?.gap_lb).toFixed(1)} lb estimated 1RM gap` : ""}`
+          : `Anchor day · ${String(anchorName)}${Number(opts.strengthJourney?.gap_lb) > 0 ? ` · ${CairnFmt.weight(opts.strengthJourney?.gap_lb)} estimated 1RM gap` : ""}`
       : "";
     // How many lifts the session holds, for the NOW card's idle bars (one per lift).
     const count = previewCount != null ? Number(previewCount) || 0 : Number(opts.exTotal) || 0;

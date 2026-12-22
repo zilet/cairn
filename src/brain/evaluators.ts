@@ -35,6 +35,7 @@ import { canonicalMarker } from "../repo/marker-canon.js";
 import { robustWeightEvidence } from "../repo/weight-evidence.js";
 import { verifiedTopSetInWindow } from "../repo/calibration.js";
 import { normalizedExerciseKey, resolveExerciseName } from "../repo/exercise-canon.js";
+import { countedEstimates, loadedStrength, standingEstimate } from "../repo/lift-strength.js";
 import { getBrainRollback } from "../repo/brain-decisions.js";
 import { coerceFinite as finite } from "../lib/numbers.js";
 import { INCONCLUSIVE_REASON_TEXT } from "./inconclusive-reasons.js";
@@ -722,7 +723,7 @@ const EST1RM_ANNOTATION_KEYS = new Set([
   "tolerance_lb",
 ]);
 
-function est1rmAliasComparison(expectation: BrainExpectation, best: number | null): MetricObservation["comparison"] {
+function est1rmAliasComparison(expectation: BrainExpectation, now: number | null): MetricObservation["comparison"] {
   const target = expectation.target ?? {};
   if (EST1RM_STANDARD_KEYS.some((key) => finite(target[key]) != null)) return undefined;
   const floorKey =
@@ -730,7 +731,7 @@ function est1rmAliasComparison(expectation: BrainExpectation, best: number | nul
     (["at_least", "increase"].includes(expectation.direction) && finite(target.est_1rm_lb) != null
       ? "est_1rm_lb"
       : null);
-  if (!floorKey || best == null) return undefined;
+  if (!floorKey || now == null) return undefined;
   const floor = Number(finite(target[floorKey]));
   const unchecked = Object.keys(target).filter(
     (key) =>
@@ -739,7 +740,7 @@ function est1rmAliasComparison(expectation: BrainExpectation, best: number | nul
       key !== "est_1rm_lb" &&
       !EST1RM_ANNOTATION_KEYS.has(key)
   );
-  if (best < floor) return { aligned: false };
+  if (now < floor) return { aligned: false };
   if (unchecked.length) {
     return {
       aligned: null,
@@ -752,32 +753,25 @@ function est1rmAliasComparison(expectation: BrainExpectation, best: number | nul
 function exerciseEst1rmObservation(context: EvaluatorContext): MetricObservation {
   const { expectation } = context;
   const read = exerciseSets(context);
-  const bestByDate = new Map<string, number>();
-  for (const row of read.rows) {
-    const weight = finite(row.weight);
-    const reps = finite(row.reps);
-    if (weight == null || reps == null || weight <= 0 || reps <= 0) continue;
-    const estimate = weight * (1 + reps / 30);
-    bestByDate.set(row.date, Math.max(bestByDate.get(row.date) ?? 0, estimate));
-  }
-  const points = [...bestByDate.entries()].map(([date, value]) => ({ date, value }));
-  const first = points[0]?.value ?? null;
-  const last = points.at(-1)?.value ?? null;
-  // The claim being checked is "this load step should HOLD" — did the lift's estimate
-  // stay at or above where it stood when the step was made. That is a question about
-  // the window's best exposure, not about its last one. Reading `points.at(-1)` made a
-  // planned deload landing as the final session of the window look like a regression:
-  // an easy last day flipped the verdict to not_aligned, which both eased the
-  // progression step and filed a "that change hasn't landed" note about a change that
-  // had in fact worked. `last_est_1rm` is kept beside it as provenance.
-  const best = points.length ? Math.max(...points.map((point) => point.value)) : null;
-  const delta = first != null && best != null ? rounded(best - first) : null;
+  // The lift's own counted days inside the window (lift-strength.ts), less the ones a context
+  // event speaks for: a planned light day, a warm-up or a deliberate change is no evidence.
+  const days = new Set(read.rows.map((row) => row.date));
+  const name = expectation.subject_key ? resolveExerciseName(expectation.subject_key).canonical : "";
+  const points = countedEstimates(loadedStrength(name, windowEnd(context))).filter((point) => days.has(point.date));
+  const first = points[0]?.est ?? null;
+  const last = points.at(-1)?.est ?? null;
+  // The claim being checked is "this load step should HOLD": where the lift stands when the
+  // window closes, the median of its last sessions there. One easy last day cannot flip it,
+  // and one lucky first day cannot carry it.
+  const now = standingEstimate(points, windowEnd(context));
+  const best = points.length ? Math.max(...points.map((point) => point.est)) : null;
+  const delta = first != null && now != null ? rounded(now - first) : null;
   // WHAT VERIFICATION CHANGES HERE, AND WHAT IT DELIBERATELY DOES NOT.
   //
   // It does not move the verdict. The tempting version of this — letting a
   // marginal miss off an unverified baseline stay inconclusive — is wrong twice
   // over. The hold expectation's target is ALREADY `baseline * 0.97`: the 3%
-  // Epley-noise allowance has been subtracted once, at write time, and
+  // allowance for noise has been subtracted once, at write time, and
   // subtracting a second one here would quietly double the tolerance the writer
   // chose and turn a real regression into silence. And the caution it was
   // reaching for already exists in the right place — `estimateConfidenceFor`
@@ -785,23 +779,21 @@ function exerciseEst1rmObservation(context: EvaluatorContext): MetricObservation
   // hold-plus-test over an automatic deload on an unverified lift. Spending one
   // pattern on two levers is the double-count this module refuses elsewhere.
   //
-  // So the root fix lives at write time (buildLiftProgressionExpectations rebases
-  // the baseline onto a verified top set when one exists, so the claim is made
-  // against a number the athlete actually stood under), and what belongs HERE is
-  // provenance: the verdict records whether it was measured against a confirmed
+  // The claim is written against the same statistic read here
+  // (buildLiftProgressionExpectations), and what belongs HERE is provenance: the verdict records whether it was measured against a confirmed
   // number, and a confirming set is carried as an evidence row in its own right —
   // the single strongest piece of evidence behind any claim about a lift's
   // ceiling, and the thing that makes a stored evaluation still readable years
   // later as "this was measured" rather than "this was extrapolated".
   const verification = est1rmVerification(context);
-  const comparison = est1rmAliasComparison(expectation, best);
+  const comparison = est1rmAliasComparison(expectation, now);
 
   return {
     actual:
       delta == null
         ? null
         : {
-            value: rounded(best!),
+            value: rounded(now!),
             delta,
             first_est_1rm: rounded(first!),
             best_est_1rm: rounded(best!),

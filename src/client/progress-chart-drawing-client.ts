@@ -67,8 +67,18 @@ function drawProgressChartBase(
   const y = model.y;
   ctx.clearRect(0, 0, width, height);
   ctx.font = CHART_AXIS_FONT;
-  for (let grid = 0; grid <= 3; grid++) {
-    const value = min + ((max - min) * grid) / 3;
+  // The series stays in stored pounds; `per` is pounds a shown unit, so kg gets its own round ticks.
+  const per = options.per || 1;
+  const shown = (value: number) => (per === 1 ? Math.round(value) : Math.round((value / per) * 10) / 10);
+  let first = min;
+  let step = (max - min) / 3;
+  if (per !== 1) {
+    const rough = (max - min) / 4 / per;
+    const unit = 10 ** Math.floor(Math.log10(rough));
+    step = unit * [1, 2, 2.5, 5, 10].find((m) => m * unit >= rough)! * per;
+    first = Math.ceil(min / step) * step;
+  }
+  for (let value = first; value <= max + step / 100; value += step) {
     const yy = y(value);
     ctx.strokeStyle = withAlpha(colors.line2, 0.55);
     ctx.lineWidth = 1;
@@ -78,7 +88,7 @@ function drawProgressChartBase(
     ctx.stroke();
     ctx.fillStyle = colors.label;
     ctx.textAlign = "right";
-    ctx.fillText(String(Math.round(value)), padL - 7, yy + 3);
+    ctx.fillText(String(shown(value)), padL - 7, yy + 3);
   }
   ctx.textAlign = "left";
   if (options.goal != null) {
@@ -94,7 +104,7 @@ function drawProgressChartBase(
     ctx.restore();
     ctx.fillStyle = colors.sage;
     ctx.font = CHART_AXIS_FONT;
-    ctx.fillText(`GOAL ${options.goal}`, padL + 3, goalY - 5);
+    ctx.fillText(`GOAL ${shown(Number(options.goal))}`, padL + 3, goalY - 5);
   }
   if (count > 1) {
     progressChartTracePath(ctx, xs, ys, slopes, count);
@@ -114,9 +124,18 @@ function drawProgressChartBase(
     ctx.stroke();
     ctx.fillStyle = colors.accent;
     for (let index = 0; index < count - 1; index++) {
+      // A day left out of the number is an open grey ring: shape as well as colour.
+      const off = points[index].off;
       ctx.beginPath();
-      ctx.arc(xs[index], ys[index], 2, 0, 7);
-      ctx.fill();
+      ctx.arc(xs[index], ys[index], off ? 3 : 2, 0, 7);
+      if (off) {
+        ctx.fillStyle = colors.card;
+        ctx.strokeStyle = colors.label;
+        ctx.lineWidth = 1.4;
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = colors.accent;
+      } else ctx.fill();
     }
   }
   if (options.peak && count > 1) {
@@ -162,14 +181,16 @@ function drawProgressChartHighlight(ctx: CanvasRenderingContext2D, args: Progres
   ctx.fill();
   ctx.beginPath();
   ctx.arc(hx, hy, radius, 0, 7);
-  ctx.fillStyle = colors.accent;
+  const off = points[index].off;
+  ctx.fillStyle = off ? colors.label : colors.accent;
   ctx.fill();
   ctx.beginPath();
   ctx.arc(hx, hy, radius, 0, 7);
   ctx.strokeStyle = colors.card;
   ctx.lineWidth = 1.6;
   ctx.stroke();
-  const badgeText = withDate ? `${formatValue(vals[index])} · ${fmtShortDate(points[index].date)}` : formatValue(vals[index]);
+  const value = off ? `${formatValue(vals[index])} · ${off}` : formatValue(vals[index]);
+  const badgeText = withDate ? `${value} · ${fmtShortDate(points[index].date)}` : value;
   ctx.font = "600 11px system-ui, sans-serif";
   const textWidth = ctx.measureText(badgeText).width;
   const badgeX = Math.min(Math.max(hx - textWidth / 2 - 8, padL), width - padR - textWidth - 16);

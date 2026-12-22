@@ -46,7 +46,7 @@ function liftBestFig(lift: ProgramLift | null | undefined): string {
   const row = asProgramLift(lift);
   if (!row) return "";
   if (row.mode === "timed" && row.best_seconds != null) return fmtDur(row.best_seconds);
-  if (row.est_1rm != null) return `${Math.round(Number(row.est_1rm))} lb`;
+  if (row.est_1rm != null) return CairnFmt.est(row.est_1rm);
   return "";
 }
 

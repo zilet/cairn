@@ -32,15 +32,16 @@
 //    `resolveExerciseName`, never raw. A lift with no pattern and no region forms no unit
 //    and is absent, never guessed.
 // 2. SERIES. Per variant, one exposure per comparable session
-//    (`sessionCountsTowardLiftTrajectory`): the best Epley of the session. Bodyweight work
+//    (`sessionCountsTowardLiftTrajectory`), off the one strength read (lift-strength.ts):
+//    its estimate, no warm-ups, one way of doing the lift. Bodyweight work
 //    (pull-ups, dips, assisted work) reads on effective load, bodyweight plus added load
 //    minus assist, so less assist is harder (CLAUDE.md "Assist is a sign"). An exposure
 //    that was lighter ON PURPOSE (`exposureLighterOnPurpose`, a running recovery week, a
 //    post-race window) is set aside for direction. Hard sets: a working set at
 //    HARD_SET_LOAD_FRACTION of that session's working load (`sessionWorkingLoad`) or more
 //    that reached the rep floor, RIR four or less or not logged.
-// 3. CHANGE. A variant's capacity envelope (`capacityEnvelopeAsOf`) now against the one
-//    a window earlier, movement-standing's thresholds. With no earlier window: its last
+// 3. CHANGE. Where a variant stands (that read's median of three) now against where it
+//    stood six weeks earlier, movement-standing's thresholds. With no earlier window: its last
 //    three exposures against its first three (four or more exposures), else a transfer
 //    from a sibling (variant-transfer.ts), else nothing: the variant contributes nothing
 //    yet and the unit carries on from its other contributors.
@@ -65,7 +66,7 @@
 import { ladderUnitKey, movedUpALadder } from "./bodyweight-progress.js";
 import { db } from "../db.js";
 import { runWithBrainSnapshot } from "../brain/snapshot.js";
-import { finite, plausibleRir } from "../lib/numbers.js";
+import { finite, median, plausibleRir } from "../lib/numbers.js";
 import type {
   CapabilityContributor,
   CapabilityMuscle,
@@ -111,9 +112,10 @@ import { activeRecoveryWeekLedger, completedRecoveryWeekLedger } from "./recover
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { getTrainingIntent, isStrengthLedIntent } from "./training-intent.js";
-import { capacityEnvelopeAsOf, type StrengthExposure } from "./strength-objectives.js";
+import { compareStandings, estimateMax, liftStrength, standingExposures } from "./lift-strength.js";
+import type { StrengthExposure } from "./strength-objectives.js";
 import { currentTrainingDataVersion } from "./training-cache.js";
-import { variantTransfer } from "./variant-transfer.js";
+import { asEstimates, variantTransfer } from "./variant-transfer.js";
 import { exposureLighterOnPurpose, lighterOnPurposeReader } from "./whole-person-trajectory.js";
 import { MIN_WORKING_REPS, sessionWorkingLoad } from "./working-load.js";
 
@@ -121,14 +123,16 @@ import { MIN_WORKING_REPS, sessionWorkingLoad } from "./working-load.js";
 
 /** How far back the read looks: four windows of four weeks. */
 export const CAPABILITY_READ_DAYS = 112;
-/** One window: the capacity envelope's own freshness span (movement-standing's MOVEMENT_WINDOW_DAYS). */
+/** Trained now, and its volume: four weeks (movement-standing's MOVEMENT_WINDOW_DAYS). */
 export const CAPABILITY_WINDOW_DAYS = 28;
+/** How far back a change is measured (movement-standing's MOVEMENT_CHANGE_DAYS). */
+export const CAPABILITY_CHANGE_DAYS = 42;
 // Direction thresholds, the same size and asymmetry as movement-standing's
 // MOVEMENT_BETTER_CHANGE / MOVEMENT_WORSE_CHANGE (a test pins the equality). Declared
 // here, not read from that module at load time: a top-level read of a cycle-mate's
 // binding breaks a load order (test/moduleLoadOrder.test.js).
-export const CAPABILITY_CLIMBING_CHANGE = 0.01;
-export const CAPABILITY_SLIPPING_CHANGE = -0.015;
+export const CAPABILITY_CLIMBING_CHANGE = 0.02;
+export const CAPABILITY_SLIPPING_CHANGE = -0.03;
 /**
  * A slide is said only when at least this many honest SESSIONS in the current window sit
  * below the earlier value (counted once per session, however many of the unit's variants
@@ -361,7 +365,7 @@ type CapSet = {
   rir: number | null;
 };
 
-type Exposure = StrengthExposure & { session_id: number; aside: boolean };
+type Exposure = StrengthExposure & { rir: number | null; session_id: number; aside: boolean };
 
 type HardSet = { date: string; exercise: string; muscle_group: string | null };
 
@@ -385,6 +389,8 @@ type Variant = {
 };
 
 type VariantRead = {
+  /** Read from where the lift itself stood weeks ago, not from its first sessions or a sibling. */
+  spanned?: true;
   change: number | null;
   /** The earlier value the change is read against (own, or transferred). */
   reference: number | null;
@@ -400,8 +406,10 @@ type Evidence = { sessions: number; sessionsNow: number; declines: number };
 
 type ReadContext = {
   date: string;
-  /** One window back: the day the earlier envelope is read as of (never named `then`: a thenable). */
+  /** One window back: the day the current window opens (never named `then`: a thenable). */
   earlier: string;
+  /** The day a change is measured from. */
+  changeFrom: string;
   prevFrom: string;
   cut: boolean;
   recovery: boolean;
@@ -532,8 +540,6 @@ function rankLoad(set: CapSet, bodyweight: boolean, bw: number | null): number |
   return load > 0 ? load : null;
 }
 
-const epley = (load: number, reps: number) => load * (1 + reps / 30);
-
 // ---------- context reads (each fail-soft: a failed read is an absent qualifier) ----------
 
 function safe<T>(read: () => T, fallback: T): T {
@@ -649,6 +655,33 @@ type AsideReads = {
 
 // ---------- per-variant series ----------
 
+type DayBest = Omit<Exposure, "session_id">;
+
+/** A loaded lift's days, from the one read of its strength: the way it is done now. */
+function loadedExposures(name: string, date: string): Map<string, DayBest> {
+  const read = liftStrength(name, date);
+  const out = new Map<string, DayBest>();
+  for (const { date: day, weight, reps, rir, est, counts, variant_key } of read.points) {
+    if (est == null || weight <= 0 || variant_key !== read.variant_key) continue;
+    out.set(day, { date: day, top_weight: weight, top_reps: reps, rir, est_1rm: est, aside: !counts });
+  }
+  return out;
+}
+
+// Bodyweight work is one scale here, help and added load alike (the body plus the plates),
+// so a first weighted pull-up is a step up its movement.
+function bodyweightExposure(sets: readonly CapSet[], bw: number | null): DayBest | null {
+  let best: DayBest | null = null;
+  for (const set of sets) {
+    const load = estimateLoad(set, true, bw);
+    if (load == null) continue;
+    const est = estimateMax(load, set.reps, set.rir);
+    if (!best || est > best.est_1rm)
+      best = { date: set.date, top_weight: load, top_reps: set.reps, rir: set.rir, est_1rm: est, aside: false };
+  }
+  return best;
+}
+
 function buildVariant(variant: Variant, bw: number | null, ctx: ReadContext, aside: AsideReads): void {
   const bySession = new Map<number, CapSet[]>();
   for (const set of variant.sets) {
@@ -656,6 +689,7 @@ function buildVariant(variant: Variant, bw: number | null, ctx: ReadContext, asi
     if (list) list.push(set);
     else bySession.set(set.session_id, [set]);
   }
+  const byDay = variant.bodyweight ? null : loadedExposures(variant.name, ctx.date);
   for (const [sessionId, sets] of bySession) {
     const date = sets[0].date;
     // Hard sets: volume is volume, whatever the session's comparability.
@@ -672,13 +706,7 @@ function buildVariant(variant: Variant, bw: number | null, ctx: ReadContext, asi
       }
     }
     if (!sessionCountsTowardLiftTrajectory(sessionId)) continue;
-    let best: StrengthExposure | null = null;
-    for (const set of sets) {
-      const load = estimateLoad(set, variant.bodyweight, bw);
-      if (load == null) continue;
-      const est = epley(load, set.reps);
-      if (!best || est > best.est_1rm) best = { date, top_weight: load, top_reps: set.reps, est_1rm: est };
-    }
+    const best = variant.bodyweight ? bodyweightExposure(sets, bw) : byDay!.get(date);
     if (!best) continue;
     // The session counts (not a compliant recovery session), so what remains of
     // exposureLighterOnPurpose is the card's own ask: only a carded session can have one (a
@@ -687,18 +715,15 @@ function buildVariant(variant: Variant, bw: number | null, ctx: ReadContext, asi
     // one query), with the recovery-dose read skipped because the line above just did it.
     const lighter =
       aside.onDate(date) ||
-      ((aside.carded == null || aside.carded.has(sessionId)) && safe(() => aside.lighter(sessionId, variant.name), false)) ||
+      ((aside.carded == null || aside.carded.has(sessionId)) &&
+        safe(() => aside.lighter(sessionId, variant.name), false)) ||
       safe(() => !exposureCounts(sessionId, variant.name), false);
-    variant.exposures.push({ ...best, session_id: sessionId, aside: lighter });
+    variant.exposures.push({ ...best, session_id: sessionId, aside: lighter || best.aside });
   }
   variant.exposures.sort((a, b) => a.date.localeCompare(b.date) || a.session_id - b.session_id);
 }
 
-const honestOf = (v: Variant): StrengthExposure[] => v.exposures.filter((e) => !e.aside);
-
-function bestOf(points: StrengthExposure[]): StrengthExposure | null {
-  return points.reduce<StrengthExposure | null>((best, p) => (!best || p.est_1rm > best.est_1rm ? p : best), null);
-}
+const honestOf = (v: Variant): Exposure[] => v.exposures.filter((e) => !e.aside);
 
 function longestGapDays(points: StrengthExposure[]): number {
   let longest = 0;
@@ -707,6 +732,12 @@ function longestGapDays(points: StrengthExposure[]): number {
     if (gap > longest) longest = gap;
   }
   return longest;
+}
+
+// Where a variant stood six weeks ago; one that young, where it stood four weeks ago.
+function stoodThen(honest: StrengthExposure[], ctx: ReadContext) {
+  const then = standingExposures(asEstimates(honest), ctx.changeFrom);
+  return then.length ? then : standingExposures(asEstimates(honest), ctx.earlier);
 }
 
 function declinesBelow(v: Variant, reference: number, ctx: ReadContext): number[] {
@@ -760,40 +791,43 @@ function finishRead(
 // A variant's change: its own two windows, its own last three against its first three,
 // a transfer from a sibling, or nothing.
 function readVariant(v: Variant, siblings: Variant[], ctx: ReadContext): VariantRead {
-  const all: StrengthExposure[] = v.exposures;
   const honest = honestOf(v);
-  const rawNow = capacityEnvelopeAsOf(all, ctx.date);
   // Not trained in the current window: no "now", contributes nothing.
-  if (!rawNow) return NO_READ;
-  const rawThen = capacityEnvelopeAsOf(all, ctx.earlier);
-  const honestNow = capacityEnvelopeAsOf(honest, ctx.date);
-  const honestThen = rawThen && rawThen.est_1rm > 0 ? capacityEnvelopeAsOf(honest, ctx.earlier) : null;
-  // Only the earlier window's HONEST envelope is a baseline: an earlier window that was all
-  // lighter on purpose (a deload) is none, so a climb is never measured against it and the
-  // next rule reads instead.
-  if (honestThen && honestThen.est_1rm > 0) {
-    if (honestNow)
-      return finishRead(v, honestNow.est_1rm / honestThen.est_1rm - 1, honestThen.est_1rm, "own", ctx);
+  if (!v.exposures.some((e) => e.date >= ctx.earlier)) return NO_READ;
+  const inWindow = honest.some((e) => e.date >= ctx.earlier);
+  const now = standingExposures(asEstimates(honest), ctx.date);
+  const then = stoodThen(honest, ctx);
+  const between = (from: typeof now, to: typeof now) => {
+    const move = compareStandings(from, to);
+    const reference = median(from.map((e) => e.est));
+    return move && reference ? { change: move.share, reference } : null;
+  };
+  // Only HONEST work is a baseline: an earlier window that was all lighter on purpose (a
+  // deload) is none, so a climb is never measured against it and the next rule reads instead.
+  if (then.length) {
+    if (inWindow) {
+      const own = between(then, now);
+      if (own) return { ...finishRead(v, own.change, own.reference, "own", ctx), spanned: true };
+    }
     // The CURRENT window was all lighter on purpose: the raw change counts only upward,
     // so a deload never reads as a slide.
-    return finishRead(v, Math.max(0, rawNow.est_1rm / honestThen.est_1rm - 1), honestThen.est_1rm, "own", ctx);
+    const raw = between(then, standingExposures(asEstimates(v.exposures), ctx.date));
+    return raw ? { ...finishRead(v, Math.max(0, raw.change), raw.reference, "own", ctx), spanned: true } : NO_READ;
   }
-  if (!honestNow) return NO_READ;
+  if (!inWindow) return NO_READ;
   if (honest.length >= FALLBACK_MIN_EXPOSURES) {
     // A lift back after a break starts fresh (program state's rule): a series with a gap
     // longer than the current window would compare today with numbers from before the
     // rest, so it gives no read, never a slide off stale sessions.
     if (longestGapDays(honest) > LIFT_CURRENT_WINDOW_DAYS) return NO_READ;
-    const first = bestOf(honest.slice(0, 3));
-    const last = bestOf(honest.slice(-3));
-    if (first && last && first.est_1rm > 0)
-      return finishRead(v, last.est_1rm / first.est_1rm - 1, first.est_1rm, "own", ctx);
+    const own = between(asEstimates(honest.slice(0, 3)), asEstimates(honest.slice(-3)));
+    if (own) return finishRead(v, own.change, own.reference, "own", ctx);
   }
-  // Chain-link across a swap: a sibling's earlier envelope, through a ratio.
+  // Chain-link across a swap: where a sibling stood earlier, through a ratio.
   const candidates = siblings
     .map((s) => ({ s, honest: honestOf(s) }))
-    .map((c) => ({ ...c, earlierEnv: capacityEnvelopeAsOf(c.honest, ctx.earlier) }))
-    .filter((c) => c.earlierEnv && c.earlierEnv.est_1rm > 0)
+    .map((c) => ({ ...c, earlier: median(stoodThen(c.honest, ctx).map((e) => e.est)) ?? 0 }))
+    .filter((c) => c.earlier > 0)
     .sort((a, b) => a.s.tier - b.s.tier || b.s.hardPrev - a.s.hardPrev || a.s.name.localeCompare(b.s.name));
   // A learned ratio from the first sibling that has one, else the first table edge: asked
   // in candidate order and stopped at the first learned ratio (the bridge search is the
@@ -810,10 +844,10 @@ function readVariant(v: Variant, siblings: Variant[], ctx: ReadContext): Variant
     if (t.kind === "table" && !table) table = { c, t };
   }
   pick ??= table;
-  if (!pick || pick.t.kind === "none" || !pick.c.earlierEnv) return NO_READ;
-  const reference = pick.c.earlierEnv.est_1rm * pick.t.ratio;
+  if (!pick || pick.t.kind === "none") return NO_READ;
+  const reference = pick.c.earlier * pick.t.ratio;
   if (!(reference > 0)) return NO_READ;
-  let change = honestNow.est_1rm / reference - 1;
+  let change = median(now.map((e) => e.est))! / reference - 1;
   // The table's ratios sit at the low end of the usual range, so its estimate of the
   // earlier value is low: it may confirm a hold or show a slide, never manufacture a climb.
   if (pick.t.kind === "table") change = Math.min(0, change);
@@ -1056,7 +1090,14 @@ function buildUnit(identity: UnitIdentity, variants: Variant[], ctx: ReadContext
         ctx
       );
       reads.set(v.id, read);
-      if (read.change == null || !Number.isFinite(read.change)) continue;
+    }
+    const spanned = [...reads.values()].some((read) => read.spanned);
+    for (const v of variants) {
+      const read = reads.get(v.id);
+      if (read?.change == null || !Number.isFinite(read.change)) continue;
+      // A lift that only began lately and has held since says nothing about the weeks before
+      // it: beside one read over the whole span it never waters that lift's climb down.
+      if (spanned && !read.spanned && read.direction === "holding") continue;
       const weight = Math.max(v.hardNow, MIN_VOTE_SETS) * CAPABILITY_TIER_WEIGHT[v.tier];
       weighted += read.change * weight;
       weights += weight;
@@ -1315,6 +1356,7 @@ function computeCapabilityRead(d: string, opts: CapabilityReadOpts): StrengthCap
   const ctx: ReadContext = {
     date: d,
     earlier: then,
+    changeFrom: addDaysISO(d, -CAPABILITY_CHANGE_DAYS) ?? d,
     prevFrom,
     cut: safe(() => cutReaffirmation(d).source !== "not_a_cut", false),
     recovery: safe(() => activeRecoveryWeek(d) != null, false),

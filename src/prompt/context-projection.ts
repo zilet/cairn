@@ -71,11 +71,12 @@ const PERSON = [
 
 // What they actually LOGGED plus what's planned — the floor of any training read.
 const TRAINING_LOG = ["plan", "recent_sessions", "recent_activities", "training_signals", "progression"] as const;
-// + the deterministic program read (per-lift trend/stalls, mesocycle position), and the
+// + the deterministic program read (per-lift trend/stalls, mesocycle position), how strong
+// each lift is and which way it is going (`lift_strength`, the one read of both), and the
 // athlete's stated LIFTING weekdays — the calendar the plan's days are laid onto. That
 // last one rides at exactly the sites its run-day sibling rides at (the ENDURANCE bundle
 // below), because the two answer one question between them: which weekday carries what.
-const TRAINING_CORE = [...TRAINING_LOG, "program_block", "program_state", "strength_schedule"] as const;
+const TRAINING_CORE = [...TRAINING_LOG, "program_block", "program_state", "lift_strength", "strength_schedule"] as const;
 // + capacity, balance, adaptations due and the long arc — the full plan-shaping set.
 // `week_training_load` is THE whole-week picture (every sport plus the lifting, key-run
 // spacing, the cross-training day, the next 48 hours) and replaces the two-day
@@ -288,6 +289,7 @@ export const CHAT_CORE_MOVED_KEYS: Readonly<Partial<Record<PromptContextKey, Coa
   program_balance: "read_strength_progress",
   program_adjustments: "read_strength_progress",
   strength_journey: "read_strength_progress",
+  lift_strength: "read_strength_progress",
   groups_trajectory: "read_strength_progress",
   test_week: "read_strength_progress",
   performance: "read_strength_progress",
@@ -580,6 +582,7 @@ export const PROMPT_CONTEXT_SITES = {
       "endurance_goal",
       "endurance_schedule",
       "program_state",
+      "lift_strength",
       "acute_gates",
     ],
     sessions: 0,
@@ -894,8 +897,9 @@ export const PROMPT_CONTEXT_SITES = {
       "road_ahead",
       ...PERSON,
       ...TRAINING_CORE,
+      // Not `trajectory`, the arc in one line: road_ahead, race_build and
+      // whole_person_trajectory say it here, and the snapshot keeps only 50 keys.
       "strength_journey",
-      "trajectory",
       "endurance_goal",
       "endurance_schedule",
       "race_build",
@@ -951,7 +955,7 @@ export const PROMPT_CONTEXT_SITES = {
   // DROPPED: every training/fuel/health/recovery read — the review is about a goal
   // that is DONE, and today's state would only pull the story off its facts.
   goal_review: {
-    keys: [...PERSON, "endurance_goal", "endurance_schedule", "strength_journey", "journey"],
+    keys: [...PERSON, "endurance_goal", "endurance_schedule", "strength_journey", "lift_strength", "journey"],
     sessions: 0,
   },
 } as const satisfies Record<string, PromptSiteSpec>;

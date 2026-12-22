@@ -146,8 +146,8 @@ test("a swap from one pulldown to its sibling, with bridge sessions, reads as on
   // reps), then climbs: three exposures, too few for an own-history read.
   logLift("Wide Grip Lat Pulldown", "back", [
     [-27, 100, 8],
-    [-24, 100, 8],
-    [-3, 110, 8],
+    [-24, 105, 8],
+    [-3, 112, 8],
   ]);
   const unit = unitOf("vertical-pull");
   assert.equal(unit.verdict, "climbing");
@@ -289,7 +289,14 @@ test("strength-led: rising weekly running never explains a leg lift away", () =>
   });
   let n = 0;
   const run = (delta, km) =>
-    repo.addActivity({ date: day(delta), type: "run", distance_km: km, duration_min: km * 6, source: "garmin", external_id: `srun-${n++}` });
+    repo.addActivity({
+      date: day(delta),
+      type: "run",
+      distance_km: km,
+      duration_min: km * 6,
+      source: "garmin",
+      external_id: `srun-${n++}`,
+    });
   for (const w of [1, 2, 3, 4]) {
     run(-(7 * w + 1), 10);
     run(-(7 * w + 3), 10);

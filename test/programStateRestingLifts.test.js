@@ -203,13 +203,15 @@ test("an on-plan lift untrained for 40 days awaits a fresh exposure, never a sta
   assert.ok(!st.adaptations_due.some((a) => /Leg Extension/.test(a)));
 });
 
-test("an on-plan climb untrained for five weeks keeps its grade (only a stall or slide awaits)", () => {
+test("an on-plan climb untrained for five weeks awaits a fresh exposure too", () => {
   const w = [135, 140, 145, 152, 160];
   [63, 56, 49, 42, 35].forEach((d, i) => repo.logSetByName({ exercise: "Bench Press", weight: w[i], reps: 5, rir: 2, date: back(d) }));
   savePlanDaySettled(1, "Push", "Push", [planItem("Bench Press", 160)]);
   const bench = repo.getProgramState(REF).lifts.find((l) => l.exercise === "Bench Press");
   assert.equal(bench.resting, false);
-  assert.equal(bench.status, "progressing");
+  assert.equal(bench.status, "new", "nobody knows where it stands after five weeks off");
+  assert.equal(bench.est_1rm, 188, "the number stays, as it stood then");
+  assert.ok(AWAITING_EXPOSURE_WHY_VARIANTS.includes(bench.why), bench.why);
 });
 
 test("a plan that cannot be read fails toward silence: a stale lift rests, a current one is graded", () => {

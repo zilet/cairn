@@ -24,6 +24,8 @@ type ExerciseDetailRenderView = {
   heroTxt: string;
   sparkVals: unknown[];
   hasPR: boolean;
+  about: boolean;
+  words: string;
   appears: string;
   recentLines: string;
 };
@@ -58,7 +60,8 @@ function exerciseDetailModalHtml(
       <div class="detail-art"><div class="detail-art-zoom">${deps.artImg("exercise", displayName, "artile-xl", svg)}</div></div>
       <h2 class="detail-title">${deps.escapeHtml(displayName)}</h2>
       <div class="detail-ctx lbl">${deps.escapeHtml(row.muscle_group || "exercise")}${view.hasPR ? ` <span class="prbadge">PR</span>` : ""}</div>
-      ${view.heroVal ? `<div class="detail-kcal"><span class="numeral detail-num" ${view.timed ? "" : `data-cu="${view.heroVal}"`}>${view.timed ? view.heroTxt : "0"}</span><span class="detail-unit lbl">${view.heroLbl}</span></div>` : ""}
+      ${view.heroVal ? `<div class="detail-kcal">${view.about ? `<span class="detail-unit" aria-hidden="true">~</span><span class="sr-only">about </span>` : ""}<span class="numeral detail-num" ${view.timed ? "" : `data-cu="${view.heroVal}"`}>${view.timed ? view.heroTxt : "0"}</span><span class="detail-unit lbl">${view.heroLbl}</span></div>` : ""}
+      ${view.words ? `<p class="detail-strength">${deps.escapeHtml(view.words)}</p>` : ""}
       ${view.sparkVals.length > 1 ? `<div class="detail-spark">${deps.sparklineSvg(view.sparkVals)}</div>` : ""}
       ${row.constraint_note ? `<div class="ex-flag">${deps.escapeHtml(row.constraint_note)}</div>` : ""}
       ${explanationHtml}

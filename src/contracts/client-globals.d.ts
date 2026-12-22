@@ -136,11 +136,13 @@ declare global {
   type ProgressRecord = Record<string, unknown>;
   type ProgressExercise = ProgressRecord & { name: string };
   type ProgressWeightRow = ProgressRecord & { date?: string; weight_lb?: number | null };
-  type ProgressChartPoint = { date: string; v: number };
+  type ProgressChartPoint = { date: string; v: number; off?: string };
   type ProgressLineChartOptions = {
     goal?: number | null;
     fmt?: (value: number) => string;
     peak?: boolean;
+    /** Pounds in one shown unit (more than 1 on kg), for the axis and goal words; the series stays in pounds. */
+    per?: number;
   };
   type ProgressChartPalette = {
     accent: string;
@@ -409,13 +411,12 @@ declare global {
     invalidateSessionTruth(deps: ClientTodaySessionControllerDeps): void;
     invalidateSetTruth(deps: ClientTodaySessionControllerDeps): void;
     logPayloadFromRow(row: HTMLElement, deps: ClientTodaySessionControllerDeps): ClientTodaySessionSetPayloadResult;
-    lastSetScore(weight: unknown, reps: unknown, durationSec: unknown): number;
+    setBeats(current: { weight: number | null; count: number }, last: { weight?: unknown; count?: unknown }): boolean;
     lastSetLineText(
       lastSet: unknown,
       deps: { fmtDur(seconds: number): string },
       opts?: { perSide?: boolean; fromSession?: boolean }
     ): string;
-    currentSetScoreFromRow(row: HTMLElement, deps: Pick<ClientTodaySessionControllerDeps, "parseDur">): number | null;
     wireLastSetLine(
       row: Element | null | undefined,
       lastSet: unknown,
@@ -1374,6 +1375,7 @@ declare global {
     pace(secPerKm: unknown, units?: unknown): string;
     weight(lb: unknown, units?: unknown, bare?: boolean): string;
     toLb(value: unknown, units?: unknown): number;
+    est(lb: unknown, bare?: boolean): string;
     length(): "in" | "cm";
     setLength(unit: "in" | "cm"): "in" | "cm";
     date(iso: unknown, o?: { style?: "short" | "long" | "label" | "ago" | "age"; year?: boolean | "always"; today?: string; fmt?: Intl.DateTimeFormatOptions; utc?: boolean }): string;
@@ -1640,6 +1642,13 @@ declare global {
     pathsFor(view: "overview" | "week" | "program" | "endurance" | "goal", date: string): string[];
   };
   // Train's landing frame (train-week-frame-client.ts): the slots, or the skeleton with the deeper rows hidden.
+  type BigLiftsRead = { big_lifts?: import("./client-api.js").ClientBigLift[] };
+  declare const CairnTrainBigLifts: {
+    peek(): BigLiftsRead | null;
+    load(into: { big: BigLiftsRead | null }, landed: () => unknown): Promise<void>;
+    html(lifts: import("./client-api.js").ClientBigLift[] | null | undefined): string;
+    paint(root: ParentNode, read: BigLiftsRead): void;
+  };
   declare const CairnTrainWeekFrame: {
     frameHtml(held: boolean): string;
     slotsHtml(): string;
@@ -1997,6 +2006,12 @@ declare global {
   declare function scheduledMealPlan(plan: unknown): Record<string, unknown> | null;
   declare function mealBoundaryLabel(value: unknown): string;
   declare function mealPlanUpcomingHtml(plan: unknown, current?: unknown): string;
+  declare function showExerciseSuggestions(
+    slot: Element,
+    merges: ExerciseMergeSuggestion[],
+    renames: ExerciseRenameSuggestion[],
+    deps: ClientProgressProgramControllerDeps
+  ): void;
   declare function mergeSuggestionsInnerHtml(
     pairs: ExerciseMergeSuggestion[],
     renames?: ExerciseRenameSuggestion[]
@@ -2597,7 +2612,7 @@ declare global {
   declare function primeArtManifest(): Promise<void>;
   declare function jobReconnect(opts?: { reuseWithinMs?: number }): Promise<void>;
   /** Names of the bundles index.html does NOT load eagerly (see build-client's BUNDLES). */
-  declare type ClientLazyBundleName = "add-exercise" | "energy" | "changes" | "change-receipt" | "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
+  declare type ClientLazyBundleName = "tidy-suggestions" | "add-exercise" | "energy" | "changes" | "change-receipt" | "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
   /** Inject a lazily-loaded app-shell bundle (and its dependencies) once; resolves after they have executed. */
   declare function ensureBundle(name: ClientLazyBundleName): Promise<void>;
   declare function bundleLoaded(name: ClientLazyBundleName): boolean;
@@ -4635,7 +4650,6 @@ declare global {
       string(value: unknown): string;
       number(value: unknown, fallback?: number): number;
       numOrNull(value: unknown): number | null;
-      sessionSetScore(set: ProgressHistorySet): number;
       weekday(date: unknown): string;
       exerciseGroups(sets: ProgressHistorySet[] | null | undefined): ProgressHistoryExerciseGroup[];
       sessionCardModel(session: unknown): ProgressHistorySessionCardModel;

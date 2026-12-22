@@ -327,7 +327,7 @@ type DoneRuntimeGlobals = typeof globalThis & {
       ? row.strength_journey_movement
       : null;
     const journeyMoveHtml = journeyMove && Number(journeyMove.capacity_delta_lb) > 0
-      ? `<div class="done-journey">${escHtml(journeyMove.exercise)} estimated 1RM moved +${Number(journeyMove.capacity_delta_lb).toFixed(1)} lb${Number(journeyMove.gap_closed_lb) > 0 ? ` · ${Number(journeyMove.gap_closed_lb).toFixed(1)} lb of the gap closed` : ""}.</div>`
+      ? `<div class="done-journey">${escHtml(journeyMove.exercise)} estimated 1RM moved +${CairnFmt.weight(journeyMove.capacity_delta_lb)}${Number(journeyMove.gap_closed_lb) > 0 ? ` · ${CairnFmt.weight(journeyMove.gap_closed_lb)} of the gap closed` : ""}.</div>`
       : "";
     if (!highlights) scheduleDoneCardHydration(row.duration_min, sets, sid, seq);
     scheduleDoneOutcomeHydration(sid, seq);

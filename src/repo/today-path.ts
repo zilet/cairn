@@ -153,14 +153,13 @@ function weightOf(asOf: string, profile: any, units: AthleteUnits): TodayPathWei
 // ---------- the anchors ----------
 
 /**
- * A lift's ONE "now": the strength journey's own `current` (the best exact-lift estimate
- * across its latest three exposures, fresh within 28 days — strength-objectives.ts),
- * else — with no fresh exposure — its latest. The board's strength row, the anchor, the
- * week page's strength goal and Train's program card all read this one value; never a
- * single session's Epley (two reads once showed the same lift fifty pounds apart).
+ * A lift's ONE "now" (lift-strength.ts), as the journey carries it: fresh, else the same
+ * number under its own older date. The board's strength row, the anchor, the week page's
+ * strength goal and Train's program card all read this one value.
  */
 export function strengthNow(journey: StrengthJourney | null | undefined): { est_1rm: number; date: string } | null {
-  return journey?.current ?? journey?.latest ?? null;
+  const old = journey?.strength?.now;
+  return journey?.current ?? (old ? { est_1rm: old.est, date: old.date } : null) ?? journey?.latest ?? null;
 }
 
 /**
@@ -250,7 +249,10 @@ function nextLongRun(asOf: string, build: RaceBuild | null, units: AthleteUnits)
 function peakWeek(asOf: string, build: RaceBuild | null, units: AthleteUnits): TodayPathMilestone | null {
   const week = build?.weeks?.find((w) => w.kind === "peak" && (addDaysISO(w.week_start, 6) ?? w.week_start) >= asOf);
   if (!week) return null;
-  const detail = [week.long_km ? `Long run ${distanceWords(week.long_km, units.distance)}.` : "", week.with_lifting || ""]
+  const detail = [
+    week.long_km ? `Long run ${distanceWords(week.long_km, units.distance)}.` : "",
+    week.with_lifting || "",
+  ]
     .filter(Boolean)
     .join(" ");
   return {
@@ -556,9 +558,7 @@ function weightRow(
     goal_text: lbText(goal),
     progress,
     reached,
-    note:
-      movedWords ??
-      (weight.trend_lb_wk != null ? weightRateWords(weight.trend_lb_wk, units.weight) : null),
+    note: movedWords ?? (weight.trend_lb_wk != null ? weightRateWords(weight.trend_lb_wk, units.weight) : null),
     moved_words: movedWords,
     direction: null,
     movement: span > 0 && weight.trend_lb_wk != null ? Math.abs(weight.trend_lb_wk * MONTH_WEEKS) / span : 0,
@@ -618,7 +618,8 @@ function strengthRow(journey: StrengthJourney, units: AthleteUnits): TodayPathBo
   const now = nowRead.est_1rm;
   const goal = objective.target_est_1rm;
   const start = num(journey.baseline?.est_1rm) ?? num(objective.baseline_est_1rm);
-  const reached = now >= goal;
+  // Reached is the goal's own word (a set that proves it), never the estimate brushing the line.
+  const reached = objective.status === "completed";
   const span = start != null ? goal - start : 0;
   const progress = start == null || span <= 0 ? (reached ? 1 : null) : clamp01((now - start) / span);
   const lbWk = num(journey.trend?.est_1rm_lb_per_week);
@@ -729,8 +730,7 @@ export function todayPath(
   const asOf = dayOf(date) ?? localDateISO();
   const units = athleteUnits();
   const profile = attempt(() => getProfile(), null);
-  const build =
-    opts.build !== undefined ? opts.build : attempt(() => raceBuild(asOf, { describeRunning: true }), null);
+  const build = opts.build !== undefined ? opts.build : attempt(() => raceBuild(asOf, { describeRunning: true }), null);
   const frame = attempt(() => weekFrameLine(asOf, { build }), null);
   const race = attempt(() => raceOf(build, asOf, units), null);
   const weight = attempt(() => weightOf(asOf, profile, units), null);

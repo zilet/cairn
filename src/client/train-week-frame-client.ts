@@ -8,6 +8,8 @@
 //
 // LAZY ("train" bundle, ahead of train-week-client.js). Caller text is escaped.
 {
+  const BIG = `<div class="twk-big" role="group" aria-label="Big lifts" data-twk-big hidden></div>`;
+
   /** The cold skeleton: the next session's card, then the week's label and its seven rows. */
   function skeletonHtml(): string {
     const rows = Array.from({ length: 7 }, () => `<div class="hshimmer pahead-skel-row"></div>`).join("");
@@ -16,9 +18,9 @@
     return `<div class="twk-skel" aria-busy="true" aria-label="This week">${card}<div class="pahead-skel"><div class="hshimmer pahead-skel-k"></div>${rows}</div></div>`;
   }
 
-  /** The landing's three slots: the next session, the week's days, next week. */
+  /** The landing's slots: the next session, the big lifts, the week's days, next week. */
   function slotsHtml(): string {
-    return `<div class="twk-next-slot" data-twk-next></div>
+    return `<div class="twk-next-slot" data-twk-next></div>${BIG}
     <div data-twk-days></div>
     <div class="twk-week pahead-group" data-twk-ahead hidden></div>`;
   }

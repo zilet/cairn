@@ -420,3 +420,32 @@ test("a payload without the explanation field falls back to GET, then serves reo
   assert.match(harness.mounted.innerHTML, /server setup/);
   assert.equal(harness.requests.filter((row) => row.path.endsWith("/explanation")).length, 1);
 });
+
+test("the sheet's figure is the server's read, about when it is rough, in reps for a bodyweight lift", () => {
+  const context = { Object, String, Number, Array, Math };
+  context.window = context;
+  for (const script of ["ui-format.js", "exercise-detail-data-client.js"])
+    vm.runInNewContext(readFileSync(join(root, "public/js", script), "utf8"), context);
+  const deps = { escapeHtml, fmtDur: (s) => `${s}s`, fmtWeight: (w) => `${w}` };
+  const read = (scale, now, words) => ({
+    progress: {
+      strength: { scale, now, words: { now: "", best: "", direction: "", ...words } },
+      points: [{ best1rm: 260 }, { best1rm: 190, counts: false }, { best1rm: 250 }],
+    },
+  });
+  const view = (row) => context.CairnExerciseDetailData.view(row, deps);
+  const top = { weight: 225, reps: 5 };
+
+  const loaded = view(read("load", { est: 232.4, confidence: "stale", top }, { now: "About 230 lb", direction: "Holding" }));
+  assert.equal(loaded.heroVal, 230);
+  assert.equal(loaded.heroLbl, "est 1RM · lb");
+  assert.equal(loaded.about, true);
+  assert.equal(loaded.words, "About 230 lb. Holding.");
+  assert.deepEqual([...loaded.sparkVals], [260, 250]);
+
+  const pull = view(read("bodyweight", { est: 232, confidence: "good", top: { weight: -20, reps: 7 } }));
+  assert.deepEqual([pull.heroVal, pull.heroLbl, pull.about], [7, "reps with help", false]);
+
+  // Nothing counted yet: no figure, rather than one worked out here.
+  assert.equal(view(read("load", null)).heroVal, 0);
+});

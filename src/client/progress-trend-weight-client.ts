@@ -1,54 +1,13 @@
 // @ts-check
 // Progress trend and bodyweight presentation helpers.
 
-// A one-lb noise band: a session-to-session wobble under this reads as "holding",
-// never a false climb/slide.
-const ONE_RM_FLAT_BAND_LB = 2;
-
-const ONE_RM_CLIMB_VARIANTS = [
-  "{name} is climbing steadily{sessions}.",
-  "{name} keeps trending up{sessions}.",
-  "{name} is on the rise{sessions}.",
-];
-const ONE_RM_HOLD_VARIANTS = [
-  "{name} is holding steady{sessions}.",
-  "{name}'s holding right where it's been{sessions}.",
-  "{name} is level for now{sessions}.",
-];
-const ONE_RM_SLIDE_VARIANTS = [
-  "{name} has eased back a touch{sessions}.",
-  "{name} has drifted down recently{sessions}.",
-  "{name} is a little lighter than its peak{sessions}.",
-];
-const ONE_RM_THIN_VARIANTS = [
-  "Just getting started with {name} — a few more sessions and there'll be a real trend to read.",
-  "Still early for {name} — the trend comes into focus after a few more sessions.",
-];
-
-// ONE lead sentence for the est-1RM trend (Amendment 2: read before chart). Pure
-// over the same points array the chart already draws — no new payload needed.
-// `pts` is oldest-first, one best-set-of-the-day per entry.
-function oneRmReadLine(name: string, pts: Array<{ date: string; v: number }>): string {
-  const label = String(name || "this lift");
-  if (pts.length < 2) {
-    return pickDayVariant(ONE_RM_THIN_VARIANTS, pts[0]?.date, `1rm-lead:thin:${label}`).replace(/\{name\}/g, label);
-  }
-  const latestDate = pts[pts.length - 1].date;
-  const delta = pts[pts.length - 1].v - pts[0].v;
-  // "This month" = the trailing 30 days off the latest logged date, so the count
-  // reads honestly against a routed past date too, not just today.
-  const cutoff = new Date(`${latestDate}T00:00:00Z`);
-  cutoff.setUTCDate(cutoff.getUTCDate() - 30);
-  const cutoffISO = cutoff.toISOString().slice(0, 10);
-  const monthCount = pts.filter((p) => p.date >= cutoffISO).length;
-  const sessions = monthCount > 0 ? ` — ${monthCount} best-set${monthCount === 1 ? "" : "s"} this month` : "";
-  const variants =
-    delta > ONE_RM_FLAT_BAND_LB ? ONE_RM_CLIMB_VARIANTS : delta < -ONE_RM_FLAT_BAND_LB ? ONE_RM_SLIDE_VARIANTS : ONE_RM_HOLD_VARIANTS;
-  const dirKey = delta > ONE_RM_FLAT_BAND_LB ? "up" : delta < -ONE_RM_FLAT_BAND_LB ? "down" : "flat";
-  return pickDayVariant(variants, latestDate, `1rm-lead:${dirKey}:${label}`)
-    .replace(/\{name\}/g, label)
-    .replace("{sessions}", sessions);
-}
+// Why a day is left out of where a lift stands (lift-strength.ts), in two or three words.
+const ONE_RM_LEFT_OUT: Record<string, string> = {
+  recovery_week: "recovery week",
+  eased: "kept light",
+  away: "other equipment",
+  other_variant: "done another way",
+};
 
 // The 1RM picker lists loaded lifts: mobility drills, core work and timed holds have
 // no one-rep max to chart. It opens on the lift trained most recently, never on the
@@ -70,7 +29,7 @@ function lastTrainedExercise(exercises: ProgressExercise[]): string | undefined 
   return best?.name ?? exercises[0]?.name;
 }
 
-// The chosen lift's series (/progress/<name>) carries the hero line above the chart,
+// The chosen lift's series (/progress/<name>) carries the hero above the chart,
 // so the body paints once it is in hand: from its SWR peek at once on a warm open,
 // else after the read (the skeleton holds). Painting the shell first and the hero
 // later pushed the picker and chart down under the athlete's thumb.
@@ -131,7 +90,7 @@ function weightToGoal(last: number, goal: number, profile: ProgressRecord, first
   return Math.max(0, Math.round((gaining ? goal - last : last - goal) * 10) / 10);
 }
 
-function trendValues(label: string, rows: { date: string; value: string; set?: string }[], summary = ""): string {
+function trendValues(label: string, rows: { date: string; value: string; set?: string; off?: string }[], summary = ""): string {
   if (!rows.length) return "";
   const sets = rows.some((r) => r.set);
   const firstDate = fmtShortDate(rows[0].date);
@@ -141,7 +100,7 @@ function trendValues(label: string, rows: { date: string; value: string; set?: s
   return `<details class="trend-values"><summary>View values · ${escHtml(range)}</summary>
     ${summaryHtml}<table><caption>${escHtml(label)} · ${escHtml(range)} · newest first</caption>
     <thead><tr><th scope="col">Date</th>${sets ? '<th scope="col">Set</th>' : ""}<th scope="col">${escHtml(label)}</th></tr></thead>
-    <tbody>${rows.slice().reverse().map((r) => `<tr><th scope="row">${escHtml(fmtShortDate(r.date))}</th>${sets ? `<td>${escHtml(r.set || "—")}</td>` : ""}<td>${escHtml(r.value)}</td></tr>`).join("")}</tbody></table></details>`;
+    <tbody>${rows.slice().reverse().map((r) => `<tr${r.off ? ' class="is-off"' : ""}><th scope="row">${escHtml(fmtShortDate(r.date))}</th>${sets ? `<td>${escHtml(r.set || "—")}</td>` : ""}<td>${escHtml(r.value)}</td></tr>`).join("")}</tbody></table></details>`;
 }
 
 function paintWeightBody(rows: ProgressWeightRow[], profile: ProgressRecord): void {
@@ -182,7 +141,7 @@ function paintWeightBody(rows: ProgressWeightRow[], profile: ProgressRecord): vo
     trendValues("Weight", pts.map(p => ({ date: p.date, value: w(p.v) })), tableSummary);
   wireSeg(PROGRESS_HANDLERS);
   runCountUps(view);
-  drawLineChart($<HTMLCanvasElement>("#chart"), pts, { goal: goalW ?? null, fmt: (v) => w(v) });
+  drawLineChart($<HTMLCanvasElement>("#chart"), pts, { goal: goalW ?? null, fmt: (v) => w(v), per: CairnFmt.toLb(1000) / 1000 });
 }
 
 async function drawProgress(name: string): Promise<void> {
@@ -196,56 +155,55 @@ function paintOneRm(name: string, data: unknown): void {
   const canvas = $<HTMLCanvasElement>("#chart"), stats = $<HTMLElement>("#pstats"), heroWrap = $<HTMLElement>("#trendHero");
   if (!canvas || !canvas.isConnected) return; // navigated away mid-fetch
   const rows = CairnProgressData.rows<ProgressRecord>(row.points);
+  const rawUnit = String(row.unit || "lb");
+  const unit = rawUnit === "lb" ? CairnFmt.units().weight : rawUnit;
+  const load = (n: number) => rawUnit === "lb" ? CairnFmt.est(n) : n + " " + unit;
+  // The one read of where the lift stands, in the server's words; no sum of the points here.
+  const read = row.strength as import("../contracts/client-api.js").ClientLiftStrength | null | undefined;
+  const words = read?.words;
+  // A best that IS the current number would only say the headline again.
+  const repeats = !!read?.best && !!read.now && read.best.variant_key === read.variant_key && CairnFmt.est(read.best.est) === CairnFmt.est(read.now.est);
+  const leftOut = (p: ProgressRecord) => p.counts === false ? ONE_RM_LEFT_OUT[String(p.excluded)] || "not counted" : "";
   const pts = rows.filter(p => p.best1rm != null && Number(p.best1rm) > 0).map((p) => ({
     date: CairnProgressData.string(p.date),
     v: CairnProgressData.number(p.best1rm),
+    off: leftOut(p),
   }));
-  const rawUnit = String(row.unit || "lb");
-  const unit = rawUnit === "lb" ? CairnFmt.units().weight : rawUnit;
-  const load = (n: number) => rawUnit === "lb" ? CairnFmt.weight(n) : n + " " + unit;
   const mappedRows = rows.map((p) => {
     const reps = Number(p.topReps);
     const hasWeight = p.topWeight != null;
     const weight = hasWeight ? Number(p.topWeight) : 0;
-    const set = !hasWeight || weight === 0 ? "Bodyweight" : weight < 0 ? load(-weight) + " assist" : load(weight);
+    const set = !hasWeight || weight === 0 ? "Bodyweight" : weight < 0 ? CairnFmt.weight(-weight) + " assist" : CairnFmt.weight(weight);
+    const off = leftOut(p);
     return {
       date: CairnProgressData.string(p.date),
-      value: Number(p.best1rm) > 0 ? load(Number(p.best1rm)) : "—",
+      value: (Number(p.best1rm) > 0 ? load(Number(p.best1rm)) : "—") + (off ? ` · ${off}` : ""),
       set: p.topReps != null && Number.isFinite(reps) && reps > 0 ? set + " × " + reps : undefined,
+      off,
     };
   });
+  if (heroWrap) {
+    heroWrap.innerHTML = progressHero("Estimated 1RM", [], words ? { line: words.now, fact: words.direction, meta: repeats ? "" : words.best.replace(/\.$/, "") } : null);
+  }
+  const count = pts.length || mappedRows.length;
+  const span = mappedRows.length ? `${count} session${count === 1 ? "" : "s"}.` : "";
+  const values = trendValues("Est. 1RM", mappedRows, span);
   if (!pts.length) {
-    if (heroWrap) heroWrap.innerHTML = progressHero("Estimated 1RM", []);
     canvas.style.display = "none";
-    const emptySummary = mappedRows.length ? `${mappedRows.length} logged session${mappedRows.length === 1 ? "" : "s"}.` : "";
-    const values = trendValues("Est. 1RM", mappedRows, emptySummary);
     if (stats) stats.innerHTML = values || emptyStateHtml(art("exercise", name), `No data for ${name} yet.`);
     return;
   }
   canvas.style.display = "";
-  // The read IS the voice line; one fact carries the number it is about.
-  const first = pts[0].v, last = pts[pts.length - 1].v;
-  const delta = Math.round((last - first) * 10) / 10;
-  const tableSummary = pts.length === 1
-    ? `1 session on ${fmtShortDate(pts[0].date)}: est. 1RM ${load(last)}.`
-    : `${pts.length} sessions (${fmtShortDate(pts[0].date)} – ${fmtShortDate(pts[pts.length - 1].date)}): est. 1RM ${load(first)} to ${load(last)} (${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${load(Math.abs(delta))}).`;
-  const values = trendValues("Est. 1RM", mappedRows, tableSummary);
   canvas.setAttribute?.("aria-label", name + " estimated one-rep maximum");
-  if (heroWrap) {
-    heroWrap.innerHTML = progressHero("Estimated 1RM", [], {
-      line: oneRmReadLine(name, pts),
-      fact: `est. 1RM ${load(last)}${pts.length > 1 ? ` · ${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${load(Math.abs(delta))} since the first` : ""}`,
-    });
-  }
-  drawLineChart(canvas, pts, { peak: true, fmt: load });
-  if (stats) stats.innerHTML = `<div class="chart-foot lbl">Epley est. · best set per day · ${escHtml(unit)} · ▲ all-time peak</div>` + values;
+  drawLineChart(canvas, pts, { peak: true, fmt: load, per: rawUnit === "lb" ? CairnFmt.toLb(1000) / 1000 : 1 });
+  const open = pts.some((p) => p.off) ? " · open rings not counted" : "";
+  if (stats) stats.innerHTML = `<div class="chart-foot lbl">Estimated 1RM · best set per day · ${escHtml(unit)} · ▲ peak${open}</div>` + values;
 }
 
 const CAIRN_PROGRESS_TREND_WEIGHT = {
   paintProgressBody,
   paintWeightBody,
   drawProgress,
-  oneRmReadLine,
 };
 
 Object.assign(globalThis, {
@@ -253,7 +211,6 @@ Object.assign(globalThis, {
   paintProgressBody,
   paintWeightBody,
   drawProgress,
-  oneRmReadLine,
 });
 
 if (typeof window !== "undefined") {
@@ -262,6 +219,5 @@ if (typeof window !== "undefined") {
     paintProgressBody,
     paintWeightBody,
     drawProgress,
-    oneRmReadLine,
   });
 }

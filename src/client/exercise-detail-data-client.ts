@@ -10,13 +10,14 @@ type ExerciseDetailDataSetRow = ExerciseDetailDataRecord & {
   rir?: number | string | null;
   pr?: boolean;
 };
-type ExerciseDetailDataProgressPoint = ExerciseDetailDataRecord & { best1rm?: number | string | null };
+type ExerciseDetailDataProgressPoint = ExerciseDetailDataRecord & { best1rm?: number | string | null; counts?: boolean };
+type ExerciseDetailDataStrength = import("../contracts/client-api.js").ClientLiftStrength | null;
 type ExerciseDetailDataPlanAppearance = ExerciseDetailDataRecord & { day_number?: number | string; day_name?: string };
 type ExerciseDetailDataRow = ExerciseDetailDataRecord & {
   mode?: string;
   unit?: string;
   recent?: ExerciseDetailDataSetRow[];
-  progress?: { points?: ExerciseDetailDataProgressPoint[] };
+  progress?: { points?: ExerciseDetailDataProgressPoint[]; strength?: ExerciseDetailDataStrength };
   appears?: ExerciseDetailDataPlanAppearance[];
 };
 type ExerciseDetailDataDeps = {
@@ -31,6 +32,8 @@ type ExerciseDetailViewModel = {
   heroTxt: string;
   sparkVals: unknown[];
   hasPR: boolean;
+  about: boolean;
+  words: string;
   appears: string;
   recentLines: string;
 };
@@ -52,7 +55,9 @@ function exerciseDetailView(row: ExerciseDetailDataRow, deps: ExerciseDetailData
   const recent = exerciseDetailDataRows<ExerciseDetailDataSetRow>(row.recent);
   const timed = row.mode === "timed" || recent.some((set) => set.duration_sec != null);
   const points = exerciseDetailDataRows<ExerciseDetailDataProgressPoint>(row.progress?.points);
-  const latest = points.slice(-1)[0];
+  // Where the lift stands is the server's one read; nothing is estimated here.
+  const strength = row.progress?.strength;
+  const now = strength?.now;
   const hasPR = recent.some((set) => set.pr);
 
   let heroVal = 0;
@@ -66,11 +71,18 @@ function exerciseDetailView(row: ExerciseDetailDataRow, deps: ExerciseDetailData
     heroLbl = "best duration";
     heroTxt = deps.fmtDur(best);
     sparkVals = durations.slice().reverse();
-  } else if (latest) {
-    heroVal = exerciseDetailDataNumber(latest.best1rm);
-    heroLbl = `est 1RM · ${deps.escapeHtml(row.unit || "lb")} · epley`;
-    sparkVals = points.map((point) => point.best1rm);
+  } else if (now) {
+    const reps = strength.scale === "bodyweight";
+    heroVal = reps ? now.top.reps : Number(CairnFmt.est(now.est, true));
+    const help = reps && now.top.weight < 0 ? " with help" : "";
+    heroLbl = reps ? `reps${help || " at bodyweight"}` : `est 1RM · ${CairnFmt.units().weight}`;
+    sparkVals = points.filter((point) => point.counts !== false).map((point) => point.best1rm);
   }
+  const about = !timed && (now?.confidence === "rough" || now?.confidence === "stale");
+  const words = timed || !strength ? "" : [strength.words.now, strength.words.direction, strength.words.best]
+    .filter(Boolean)
+    .map((text) => text.replace(/\.?$/, "."))
+    .join(" ");
 
   const appears = exerciseDetailDataRows<ExerciseDetailDataPlanAppearance>(row.appears)
     .map((appearance) => `D${appearance.day_number} ${deps.escapeHtml(appearance.day_name)}`)
@@ -83,7 +95,7 @@ function exerciseDetailView(row: ExerciseDetailDataRow, deps: ExerciseDetailData
     return `<div class="detail-setline"><span>${deps.escapeHtml(set.date || "")}</span><span class="numeral">${fig}${set.pr ? ` <span class="prbadge">PR</span>` : ""}</span></div>`;
   }).join("");
 
-  return { timed, heroVal, heroLbl, heroTxt, sparkVals, hasPR, appears, recentLines };
+  return { timed, heroVal, heroLbl, heroTxt, sparkVals, hasPR, about, words, appears, recentLines };
 }
 
 const CAIRN_EXERCISE_DETAIL_DATA = {

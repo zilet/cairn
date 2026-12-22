@@ -82,6 +82,7 @@ type MemoEntry = {
  */
 const OUTLIVES_WRITES: ReadonlySet<string> = new Set([
   // The log, lift by lift and session by session.
+  "lift_strength", "lift_set_rows", "lift_strength_plan", "lift_way_notes", "lift_trips", "lift_bodyweight", "lift_recovery_week", "lift_goals",
   "exercise_catalog", "resolve_exercise_name", "dose_exercise_identity", "progress",
   "grade_reps_lift", "recent_working_weight", "recent_working_seconds", "recent_movement_response",
   "recovery_session_dose", "stored_doses", "dosed_outcomes", "exercise_input", "strength_objective_history", "session_lifts", "session_day_candidates", "open_session",

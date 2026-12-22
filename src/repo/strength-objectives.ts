@@ -29,10 +29,19 @@ import { classifyConstraint, movementKey, normalizedExerciseKey, resolveExercise
 import { classifyPattern, type Equipment, type MovementPattern } from "./exercise-variations.js";
 import { injuryAffectsExercise, listContextEvents } from "./health.js";
 import { availableEquipment } from "./equipment.js";
+import {
+  goalLiftStrength,
+  goalStanding,
+  loadedStrength,
+  LONG_WINDOW_DAYS,
+  NOW_WINDOW_DAYS,
+  provesTarget,
+  type StrengthGoalRead,
+} from "./lift-strength.js";
+import { strengthSummary, type StrengthSummary } from "./lift-strength-words.js";
 import { nextPrescription, recentAutoregulation, type Prescription } from "./progression.js";
 import { painAreaLoadsExercise } from "./pain-relevance.js";
 import { getProgramState, type LiftState, type ProgramState } from "./program-state.js";
-import { copyRows, requestMemo } from "./request-memo.js";
 import { localDateISO } from "./shared.js";
 import { strengthObjectiveCarry, type StrengthObjectiveCarry } from "./strength-objective-carry.js";
 import {
@@ -162,6 +171,10 @@ export interface StrengthJourney {
   // same-pattern variant, so `exercise` is the lift now trained and counted, `from` the
   // objective's own, `since` the swap day. Null (or absent) while the goal reads its own lift.
   tracked?: { exercise: string; from: string; since: string } | null;
+  /** The one read of the lift that carries this goal (lift-strength.ts), with its words. */
+  strength?: StrengthSummary;
+  /** How the goal is going on it, over twelve weeks where there are twelve. */
+  goal?: StrengthGoalRead;
   // Set only on a bodyweight_reps goal; then latest/current/best/baseline/gap_lb are null.
   reps?: StrengthRepsJourney | null;
   // Every anchor the athlete currently holds, newest first — the journey above reads
@@ -236,7 +249,9 @@ export function listActiveStrengthObjectives(): StrengthObjective[] {
 export function listArchivedStrengthObjectives(): StrengthObjective[] {
   const seen = new Set<string>();
   return (
-    db.prepare(`SELECT * FROM strength_objectives WHERE status = 'archived' ORDER BY updated_at DESC, id DESC`).all() as any[]
+    db
+      .prepare(`SELECT * FROM strength_objectives WHERE status = 'archived' ORDER BY updated_at DESC, id DESC`)
+      .all() as any[]
   )
     .map(asObjective)
     .filter((row): row is StrengthObjective => !!row && !seen.has(row.exercise_key) && !!seen.add(row.exercise_key));
@@ -271,10 +286,6 @@ export function getActiveStrengthObjectiveForExercise(exercise: string): Strengt
   );
 }
 
-function epley(weight: number, reps: number): number {
-  return round1(weight * (1 + reps / 30));
-}
-
 function objectiveExerciseName(raw: unknown): {
   exercise: string;
   key: string;
@@ -305,48 +316,18 @@ function objectiveExerciseName(raw: unknown): {
   };
 }
 
-// Exact normalized-exercise history. This intentionally does NOT use movementKey:
-// "Incline DB Press" cannot contribute to "Incline Barbell Bench Press" here.
+/**
+ * The loaded days of one exact lift, from the one read (lift-strength.ts), its best set each.
+ * This intentionally does NOT use movementKey: "Incline DB Press" cannot contribute to
+ * "Incline Barbell Bench Press" here.
+ */
 export function strengthObjectiveHistory(exercise: string): StrengthExposure[] {
-  if (typeof exercise !== "string") return strengthObjectiveHistoryRead(exercise);
-  return requestMemo(`strength_objective_history:${exercise}`, () => strengthObjectiveHistoryRead(exercise), copyRows);
-}
-
-function strengthObjectiveHistoryRead(exercise: string): StrengthExposure[] {
-  const key = normalizedExerciseKey(exercise);
-  if (!key) return [];
-  const resolvedId = resolveExerciseName(exercise).exercise_id;
-  const ids =
-    resolvedId != null
-      ? [Number(resolvedId)]
-      : (db.prepare(`SELECT id, name FROM exercises`).all() as Array<{ id: number; name: string }>)
-          .filter((row) => normalizedExerciseKey(row.name) === key)
-          .map((row) => Number(row.id));
-  if (!ids.length) return [];
-  const placeholders = ids.map(() => "?").join(",");
-  const rows = db
-    .prepare(
-      `SELECT s.date AS date, ls.weight AS weight, ls.reps AS reps
-       FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-      WHERE ls.exercise_id IN (${placeholders}) AND ls.weight > 0 AND ls.reps > 0
-      ORDER BY s.date, ls.id`
-    )
-    .all(...ids) as any[];
   const byDate = new Map<string, StrengthExposure>();
-  for (const row of rows) {
-    const weight = Number(row.weight);
-    const reps = Number(row.reps);
-    if (!(weight > 0) || !(reps > 0)) continue;
-    const point: StrengthExposure = {
-      date: String(row.date),
-      top_weight: weight,
-      top_reps: reps,
-      est_1rm: epley(weight, reps),
-    };
-    const current = byDate.get(point.date);
-    if (!current || point.est_1rm > current.est_1rm) byDate.set(point.date, point);
+  for (const point of loadedStrength(exercise).points) {
+    if (point.est == null || point.est <= (byDate.get(point.date)?.est_1rm ?? 0)) continue;
+    byDate.set(point.date, { date: point.date, top_weight: point.weight, top_reps: point.reps, est_1rm: point.est });
   }
-  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return [...byDate.values()];
 }
 
 /**
@@ -379,7 +360,11 @@ export function setStrengthObjective(input: {
   const { exercise, key, mode, exercise_id } = objectiveExerciseName(input.exercise);
   if (mode === "timed") throw new Error("strength objectives require a reps-based exercise with estimated-1RM history");
   const targetKind = String(input.target_kind ?? "") as StrengthObjectiveTargetKind;
-  if (targetKind !== "return_to_personal_best" && targetKind !== "explicit_est_1rm" && targetKind !== BODYWEIGHT_REPS_KIND)
+  if (
+    targetKind !== "return_to_personal_best" &&
+    targetKind !== "explicit_est_1rm" &&
+    targetKind !== BODYWEIGHT_REPS_KIND
+  )
     throw new Error("target_kind must be return_to_personal_best, explicit_est_1rm or bodyweight_reps");
   const lift = goalLiftRead(exercise_id, exercise);
   if (targetKind === BODYWEIGHT_REPS_KIND) {
@@ -394,23 +379,29 @@ export function setStrengthObjective(input: {
       `${exercise} is done at bodyweight, so its goal counts reps rather than an estimated max. Set a reps goal instead (for example 12 reps, or 3 × 10).`
     );
   const history = strengthObjectiveHistory(exercise);
-  const latest = history.at(-1) ?? null;
-  const allTimeBest = history.reduce<StrengthExposure | null>(
-    (best, point) => (!best || point.est_1rm > best.est_1rm ? point : best),
-    null
-  );
+  const read = loadedStrength(exercise);
   let target: number;
   if (targetKind === "return_to_personal_best") {
-    if (!allTimeBest) throw new Error("return_to_personal_best requires logged history for that exact exercise");
-    target = allTimeBest.est_1rm;
+    if (!read.best) throw new Error("return_to_personal_best requires logged history for that exact exercise");
+    target = read.best.est;
   } else {
     target = Number(input.target_est_1rm);
     if (!Number.isFinite(target) || target <= 0 || target > 5000)
       throw new Error("target_est_1rm must be a positive realistic number");
     target = round1(target);
   }
-  const reached = capacityEnvelope(history);
-  const alreadyReached = !!reached && reached.est_1rm >= target;
+  // The start line is where the lift stands, not one day's best; the latest day dates it.
+  const latest = history.at(-1) ?? null;
+  const baseline = read.now?.est ?? latest?.est_1rm ?? null;
+  const today = localDateISO();
+  const goal = { target_est_1rm: target, target_kind: targetKind };
+  const reached =
+    read.points
+      .filter((point) => point.counts && dayNumber(today) - dayNumber(point.date) <= 28)
+      .slice(-3)
+      .filter((point) => provesTarget(point, goal))
+      .at(-1) ?? null;
+  const alreadyReached = reached != null;
   db.exec("BEGIN IMMEDIATE");
   try {
     // Per-lift supersede: naming a new squat target retires the old SQUAT objective
@@ -432,11 +423,11 @@ export function setStrengthObjective(input: {
         key,
         targetKind,
         target,
-        latest?.est_1rm ?? null,
+        baseline,
         latest?.date ?? null,
         alreadyReached ? "completed" : "active",
         alreadyReached ? new Date().toISOString() : null,
-        alreadyReached ? reached.est_1rm : null,
+        alreadyReached ? reached.est : null,
         alreadyReached ? reached.date : null
       );
     db.exec("COMMIT");
@@ -456,7 +447,9 @@ function insertRepsObjective(exercise: string, key: string, goal: RepsGoal): Str
   const history = strengthRepsHistory(exercise);
   const latest = history.at(-1) ?? null;
   const today = localDateISO();
-  const fresh = history.filter((point) => point.date <= today && dayNumber(today) - dayNumber(point.date) <= 28).slice(-3);
+  const fresh = history
+    .filter((point) => point.date <= today && dayNumber(today) - dayNumber(point.date) <= 28)
+    .slice(-3);
   const met = [...fresh].reverse().find((point) => repsGoalMet(point, goal)) ?? null;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -527,17 +520,6 @@ export function setStrengthObjectiveStatus(
 
 function dayNumber(iso: string): number {
   return Math.floor(new Date(`${iso}T00:00:00Z`).getTime() / 864e5);
-}
-
-function slopePerWeek(points: StrengthExposure[]): number | null {
-  if (points.length < 2) return null;
-  const base = dayNumber(points[0].date);
-  const xy = points.map((point) => ({ x: dayNumber(point.date) - base, y: point.est_1rm }));
-  const mx = xy.reduce((sum, point) => sum + point.x, 0) / xy.length;
-  const my = xy.reduce((sum, point) => sum + point.y, 0) / xy.length;
-  const numerator = xy.reduce((sum, point) => sum + (point.x - mx) * (point.y - my), 0);
-  const denominator = xy.reduce((sum, point) => sum + (point.x - mx) ** 2, 0);
-  return denominator === 0 ? null : round1((numerator / denominator) * 7);
 }
 
 type PlannedExercise = {
@@ -713,39 +695,6 @@ function plannedSupportFor(exercise: string, recentPain: string | null): Strengt
   return out;
 }
 
-// Current capacity is the best exact-lift estimate across the latest three
-// exposures, provided that evidence is still fresh. This small rolling envelope
-// keeps a deliberate light technique/deload session from masquerading as lost
-// capacity while still aging out quickly enough to require a new checkpoint.
-function capacityEnvelope(history: StrengthExposure[]): StrengthExposure | null {
-  return bestOfLatestThree(history.filter((point) => dayNumber(localDateISO()) - dayNumber(point.date) <= 28));
-}
-
-/**
- * The same envelope as it stood on `asOf` (exposures on or before it): the ONE
- * definition of a lift's "now", read back in time — the week page's "four weeks ago"
- * ring for a strength goal reads this, never a single day's Epley.
- */
-export function capacityEnvelopeAsOf(history: StrengthExposure[], asOf: string): StrengthExposure | null {
-  const day = dayNumber(asOf);
-  return bestOfLatestThree(history.filter((point) => point.date <= asOf && day - dayNumber(point.date) <= 28));
-}
-
-function bestOfLatestThree(eligible: StrengthExposure[]): StrengthExposure | null {
-  const fresh = eligible.slice(-3);
-  return fresh.reduce<StrengthExposure | null>(
-    (best, point) => (!best || point.est_1rm > best.est_1rm ? point : best),
-    null
-  );
-}
-
-function envelopeSeries(history: StrengthExposure[]): StrengthExposure[] {
-  return history.map((_point, index) => {
-    const window = history.slice(Math.max(0, index - 2), index + 1);
-    return window.reduce((best, point) => (point.est_1rm > best.est_1rm ? point : best));
-  });
-}
-
 // A lift whose newer goal they dropped has no journey: the milestone before it stays in
 // the history, and never steps back in to keep that lift on the page.
 const NOT_DROPPED_SINCE = `NOT EXISTS (SELECT 1 FROM strength_objectives later
@@ -787,6 +736,11 @@ function exactLiftState(exercise: string, programState: ProgramState): LiftState
 function leftThePlan(lift: LiftState | null, programState: ProgramState): boolean {
   return lift?.in_plan === false && (programState.lifts || []).some((other) => other.in_plan);
 }
+
+const CAPACITY_BASIS = "The middle estimate of the last three sessions that count, inside six weeks.";
+/** Under this share of where the goal started, the lift is on its way back to it. */
+const REBUILDING_UNDER = 0.98;
+const TREND_OF = { rising: "rising", holding: "stable", falling: "falling", unknown: null } as const;
 
 export function getStrengthJourney(
   opts: { programState?: ProgramState; exercise?: string | null; activeObjectives?: StrengthObjective[] } = {}
@@ -831,36 +785,17 @@ export function getStrengthJourney(
   const trained = carry?.exercise ?? objective.exercise;
   const history = strengthObjectiveTrackedHistory(objective, carry);
   const latestPoint = history.at(-1) ?? null;
-  let currentPoint = capacityEnvelope(history);
-  // Completion is a durable milestone, not a claim that every later set must be
-  // equally strong. Keep the verified achievement as the capacity floor while
-  // retaining a later light/technique exposure separately in `latest`.
-  if (
-    objective.achieved_est_1rm != null &&
-    objective.achieved_date &&
-    (!currentPoint || objective.achieved_est_1rm > currentPoint.est_1rm)
-  ) {
-    currentPoint = {
-      date: objective.achieved_date,
-      top_weight: 0,
-      top_reps: 0,
-      est_1rm: objective.achieved_est_1rm,
-    };
-  }
-  const bestPoint = history.reduce<StrengthExposure | null>(
-    (best, point) => (!best || point.est_1rm > best.est_1rm ? point : best),
-    null
-  );
-  const recent = envelopeSeries(history).slice(-8);
+  // Where it stands, which way it is going and how the goal is going: one read (lift-strength.ts).
+  const read = goalLiftStrength(objective);
+  const goal = goalStanding(objective);
+  const today = localDateISO();
+  const now = read.now && read.now.confidence !== "stale" ? read.now : null;
+  const bestPoint = carry
+    ? history.reduce<StrengthExposure | null>((best, p) => (!best || p.est_1rm > best.est_1rm ? p : best), null)
+    : read.best && { est_1rm: read.best.est, date: read.best.date };
+  const recent = read.points.filter((p) => p.counts && dayNumber(today) - dayNumber(p.date) < LONG_WINDOW_DAYS);
   const spanDays = recent.length > 1 ? dayNumber(recent.at(-1)!.date) - dayNumber(recent[0].date) : 0;
-  const latestAgeDays = latestPoint ? Math.max(0, dayNumber(localDateISO()) - dayNumber(latestPoint.date)) : null;
-  const trendPerWeek = slopePerWeek(recent);
-  const lastFourTrend = slopePerWeek(recent.slice(-4));
-  const lastFour = recent.slice(-4);
-  const stableRecentSteps =
-    lastFour.length >= 4 && lastFour.slice(1).every((point, index) => point.est_1rm >= lastFour[index].est_1rm - 0.5);
-  const direction =
-    trendPerWeek == null ? null : trendPerWeek >= 0.5 ? "rising" : trendPerWeek <= -0.75 ? "falling" : "stable";
+  const latestAgeDays = latestPoint ? Math.max(0, dayNumber(today) - dayNumber(latestPoint.date)) : null;
   const state = opts.programState ?? getProgramState();
   const liftState = exactLiftState(trained, state);
   const ex = (db
@@ -875,63 +810,45 @@ export function getStrengthJourney(
     .map((event) => String(event.title || event.detail || "active injury").trim())
     .filter(Boolean)
     .slice(0, 3);
-  // ProgramState's latest-set regression signal is useful only when the rolling
-  // exact-lift capacity envelope also falls. A deliberate technique/deload set
-  // therefore cannot erase demonstrated capacity or create a false regression.
-  const stalledOrRegressing = liftState?.status === "plateaued" || liftState?.status === "regressing";
-  const gap = currentPoint ? round1(Math.max(0, objective.target_est_1rm - currentPoint.est_1rm)) : null;
+  // Standing still for a quarter or going back: said, and no range is projected through it.
+  const slipping = goal.state === "back" || read.direction === "falling";
+  const stalledOrRegressing = slipping || goal.state === "flat";
+  const completed = objective.status === "completed";
+  const gap = completed ? 0 : now ? goal.gap : null;
   // A lift set aside (off the plan, or not trained lately) is resting: no trend claim on it.
   const offPlan = leftThePlan(liftState, state);
-  const quiet = direction === "falling" && (offPlan || (latestAgeDays != null && latestAgeDays > 28));
+  const quiet = read.direction === "falling" && offPlan;
 
   let phase: StrengthJourney["phase"];
   // Safety state dominates milestone state. Reaching the snapped target does not
   // authorize another prescription while a load constraint or fresh pain signal is
   // active; the journey can celebrate it after the brake clears.
-  if (loadConstraint || relevantPain || activeInjuryLabels.length || stalledOrRegressing) phase = "protecting";
-  else if (objective.status === "completed") phase = "reached";
-  else if (recent.length < 4 || spanDays < 21) phase = "establishing";
-  else if (
-    objective.baseline_est_1rm != null &&
-    currentPoint &&
-    currentPoint.est_1rm < objective.baseline_est_1rm - 0.5
-  )
+  if (loadConstraint || relevantPain || activeInjuryLabels.length || (slipping && !offPlan)) phase = "protecting";
+  else if (completed) phase = "reached";
+  else if (read.direction === "unknown" && goal.state !== "moving" && goal.state !== "flat") phase = "establishing";
+  else if (objective.baseline_est_1rm != null && now && now.est < objective.baseline_est_1rm * REBUILDING_UNDER)
     phase = "rebuilding";
-  else if (direction === "rising") phase = "building";
+  else if (read.direction === "rising" || goal.state === "moving") phase = "building";
   else phase = "consolidating";
 
   let projection: StrengthJourneyProjection | null = null;
   let withheld: string | null = null;
-  const stablePositive =
-    recent.length >= 4 &&
-    spanDays >= 21 &&
-    (trendPerWeek ?? 0) >= 0.5 &&
-    (lastFourTrend ?? 0) > 0 &&
-    stableRecentSteps &&
-    latestAgeDays != null &&
-    latestAgeDays <= 28 &&
-    !stalledOrRegressing &&
-    !loadConstraint &&
-    !relevantPain &&
-    !activeInjuryLabels.length &&
-    objective.status === "active";
   if (latestAgeDays != null && latestAgeDays > 28)
     withheld =
       "Log a current anchor-lift exposure before projecting; the latest exact-lift set is more than 28 days old.";
-  else if (gap == null || !currentPoint) withheld = "Log the anchor lift before projecting the path forward.";
-  else if (gap <= 0)
+  else if (gap == null || !now) withheld = "Log the anchor lift before projecting the path forward.";
+  else if (completed)
     withheld = "The snapped target has already been reached; consolidate it before choosing the next objective.";
+  else if (gap <= 0) withheld = "The estimate is at the target; one clear set at or past it settles the goal.";
   else if (loadConstraint) withheld = "Projection is paused while this lift carries a load-limiting constraint.";
   else if (activeInjuryLabels.length)
     withheld = "Projection is paused while an active injury context is relevant to this lift.";
   else if (relevantPain) withheld = "Projection is paused while recent pain feedback is relevant to this lift.";
   else if (stalledOrRegressing) withheld = "Projection is paused while the exact lift is stalled or moving backward.";
-  else if (recent.length < 4 || spanDays < 21)
-    withheld = "At least four exact-lift exposures across 21 days are needed for a useful range.";
-  else if (!stablePositive)
-    withheld = "The recent exact-lift trend is not yet positive and stable enough for a useful range.";
+  else if (goal.state !== "moving" || !(goal.pace_lb_wk! > 0))
+    withheld = "A few more sessions of this lift are needed before a range means anything.";
   else {
-    const pace = trendPerWeek!;
+    const pace = goal.pace_lb_wk!;
     const earliest = Math.max(1, Math.ceil(gap / (pace * 1.25)));
     const latest = Math.max(earliest + 1, Math.ceil(gap / (pace * 0.6)));
     if (latest > 24) withheld = "The current trend puts the target beyond a useful 24-week projection window.";
@@ -939,26 +856,21 @@ export function getStrengthJourney(
       projection = {
         earliest_weeks: earliest,
         latest_weeks: latest,
-        basis: `${recent.length} exact-lift exposures across ${spanDays} days, trending about ${trendPerWeek} lb/week.`,
+        basis: `${recent.length} exact-lift exposures across ${spanDays} days, trending about ${pace} lb/week.`,
         caveat: "A wide planning range, not a promise; recovery, pain, and future logged sets can change it.",
       };
     }
   }
 
   const states = new Map((state.lifts || []).map((lift) => [lift.exercise.toLowerCase(), lift]));
-  const next =
-    phase === "protecting" || objective.status === "completed"
-      ? null
-      : nextPrescription(trained, states, { autoreg });
+  const next = phase === "protecting" || completed ? null : nextPrescription(trained, states, { autoreg });
   const plannedSupport =
-    loadConstraint || relevantPain || activeInjuryLabels.length
-      ? []
-      : plannedSupportFor(trained, recentPain);
+    loadConstraint || relevantPain || activeInjuryLabels.length ? [] : plannedSupportFor(trained, recentPain);
   return {
     available: true,
     objective,
     latest: latestPoint ? { est_1rm: latestPoint.est_1rm, date: latestPoint.date } : null,
-    current: currentPoint ? { est_1rm: currentPoint.est_1rm, date: currentPoint.date } : null,
+    current: now ? { est_1rm: now.est, date: now.date } : null,
     best: bestPoint ? { est_1rm: bestPoint.est_1rm, date: bestPoint.date } : null,
     baseline:
       objective.baseline_est_1rm == null
@@ -967,8 +879,8 @@ export function getStrengthJourney(
     gap_lb: gap,
     off_plan: offPlan,
     trend: {
-      direction: quiet ? null : direction,
-      est_1rm_lb_per_week: quiet ? null : trendPerWeek,
+      direction: quiet ? null : TREND_OF[read.direction],
+      est_1rm_lb_per_week: goal.pace_lb_wk,
       exposures: recent.length,
       span_days: spanDays,
     },
@@ -985,18 +897,19 @@ export function getStrengthJourney(
       relevant_active_injuries: activeInjuryLabels,
       stalled_or_regressing: stalledOrRegressing,
     },
-    capacity_basis: currentPoint
+    capacity_basis: now
       ? carry
-        ? `Best estimated 1RM across the latest three exposures within 28 days; ${carry.exercise} carries this goal since the plan swapped it in for ${carry.from} on ${carry.since}.`
-        : "Best exact-lift estimated 1RM across the latest three exposures, refreshed within 28 days."
+        ? `${CAPACITY_BASIS} ${carry.exercise} carries this goal since the plan swapped it in for ${carry.from} on ${carry.since}.`
+        : CAPACITY_BASIS
       : null,
     tracked: carry ? { exercise: carry.exercise, from: carry.from, since: carry.since } : null,
+    strength: strengthSummary(read, today),
+    goal,
     active_objectives: activeObjectives,
   };
 }
 
-const REPS_PROJECTION_WITHHELD =
-  "A reps goal has no planning range; it reads the sets you log at bodyweight.";
+const REPS_PROJECTION_WITHHELD = "A reps goal has no planning range; it reads the sets you log at bodyweight.";
 
 function withText(point: RepsPoint | null, goal: RepsGoal): (RepsPoint & { text: string }) | null {
   return point ? { ...point, text: repsNowText(point, goal) } : null;
@@ -1080,7 +993,15 @@ function repsJourney(
     // The reps move over four weeks in the journey's own words (no lb/week: there is no load).
     off_plan: offPlan,
     trend: {
-      direction: quiet ? null : direction === "toward" ? "rising" : direction === "back" ? "falling" : direction ? "stable" : null,
+      direction: quiet
+        ? null
+        : direction === "toward"
+          ? "rising"
+          : direction === "back"
+            ? "falling"
+            : direction
+              ? "stable"
+              : null,
       est_1rm_lb_per_week: null,
       exposures: exposures.length,
       span_days: spanDays,
@@ -1228,28 +1149,23 @@ export function suggestAnchorObjectives(
     if (!exercise) continue;
     const key = normalizedExerciseKey(exercise);
     if (!key || seen.has(key) || droppedLately.has(movementKey(exercise))) continue;
-    const history = strengthObjectiveHistory(exercise);
-    if (history.length < 4) continue;
-    const latest = history.at(-1)!;
-    if (todayNum - dayNumber(latest.date) > ANCHOR_HISTORY_FRESH_DAYS) continue;
-    const best = history.reduce<StrengthExposure | null>(
-      (b, point) => (!b || point.est_1rm > b.est_1rm ? point : b),
-      null
-    );
-    const current = capacityEnvelope(history);
-    if (!best || !current) continue;
-    const regression = round1(best.est_1rm - current.est_1rm);
-    if (regression < PB_REGRESSION_MIN_LB) continue;
+    const read = loadedStrength(exercise, today);
+    // Their best at the way they do it now, from before what their "now" rests on.
+    const own = read.points.filter((point) => point.est != null && point.variant_key === read.variant_key);
+    if (own.length < 4 || !read.now || todayNum - dayNumber(own.at(-1)!.date) > ANCHOR_HISTORY_FRESH_DAYS) continue;
+    const best = own.reduce((top, point) => (point.est! > top.est! ? point : top));
+    const regression = round1(best.est! - read.now.est);
+    if (regression < PB_REGRESSION_MIN_LB || todayNum - dayNumber(best.date) <= NOW_WINDOW_DAYS) continue;
     if (todayNum - dayNumber(best.date) > PB_BEST_MAX_AGE_DAYS) continue;
     seen.add(key);
     out.push({
       exercise,
       target_kind: "return_to_personal_best",
-      target_est_1rm: round1(best.est_1rm),
-      current_est_1rm: round1(current.est_1rm),
+      target_est_1rm: best.est!,
+      current_est_1rm: read.now.est,
       gap_lb: regression,
       title: `Rebuild your ${exercise} to its best`,
-      detail: `You've reached about ${round1(best.est_1rm)} lb estimated 1RM on ${exercise} before and you're near ${round1(current.est_1rm)} lb now — a clear comeback to train toward.`,
+      detail: `You've reached about ${best.est!} lb estimated 1RM on ${exercise} before and you're near ${read.now.est} lb now — a clear comeback to train toward.`,
       basis: "a level you have reached before",
       priority: 120 + Math.min(40, regression),
     });

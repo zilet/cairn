@@ -37,6 +37,7 @@ import { withSqliteSavepoint } from "./sqlite-savepoint.js";
 import { bumpTrainingDataVersion } from "./training-cache.js";
 import { copyFlat, memoKey, requestMemo } from "./request-memo.js";
 import { exposureCounts, exposureEasing, fellShortOfStepBack } from "./lift-comparability.js";
+import { epleyLoad, epleyLoadSql, loadAtReps } from "./outcome-comparability.js";
 import { sessionWorkingLoad } from "./working-load.js";
 
 // ---------- exercises ----------
@@ -1494,7 +1495,7 @@ function recentWorkingWeightRead(
       for (const s of sets) {
         const w = Number(s.weight);
         const reps = Number(s.reps) || 0;
-        const score = w < 0 ? w + reps / 30 : w * (1 + reps / 30);
+        const score = w < 0 ? w + reps / 30 : epleyLoad(w, reps);
         if (score > bestScore) { bestScore = score; topW = w; }
       }
     }
@@ -1561,7 +1562,7 @@ export function achievableWorkingWeight(name: string, repLow: number, date: stri
   // window there is no evidence of a ceiling.
   const rows = db
     .prepare(
-      `SELECT s.id AS id, MAX(ls.weight * (1 + ls.reps / 30.0)) AS e1rm
+      `SELECT s.id AS id, MAX(${epleyLoadSql("ls.weight", "ls.reps")}) AS e1rm
          FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
         WHERE ls.exercise_id = ? AND s.date >= ? AND s.date <= ? AND ls.weight > 0 AND ls.reps > 0
         GROUP BY s.id ORDER BY e1rm DESC`
@@ -1570,7 +1571,7 @@ export function achievableWorkingWeight(name: string, repLow: number, date: stri
   const spoken = rows.some((row) => exposureEasing(row.id, name) !== "eased");
   const e1rm = spoken ? Number(rows[0]?.e1rm) : 0;
   if (!(e1rm > 0)) return null;
-  const load = Math.floor(e1rm / (1 + repLow / 30) / 2.5) * 2.5;
+  const load = Math.floor(loadAtReps(e1rm, repLow) / 2.5) * 2.5;
   return load > 0 ? load : null;
 }
 
@@ -1602,7 +1603,7 @@ export function recentLiftEvidence(
   const best = since
     ? (db
         .prepare(
-          `SELECT MAX(ls.weight * (1 + (ls.reps + MIN(COALESCE(ls.rir, 0), ?)) / 30.0)) AS e1rm
+          `SELECT MAX(${epleyLoadSql("ls.weight", "(ls.reps + MIN(COALESCE(ls.rir, 0), ?))")}) AS e1rm
              FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
             WHERE ls.exercise_id IN (${inIds}) AND s.date >= ? AND s.date <= ? AND ls.weight > 0 AND ls.reps > 0`
         )

@@ -188,9 +188,9 @@ test("a load step on a lift with loaded history predicts its est-1RM holds", () 
   assert.equal(lift.subject_key, "Barbell Bench Press");
   assert.equal(lift.direction, "at_least");
   assert.equal(lift.evaluator, "exercise_est_1rm");
-  // Epley on the best set: 185 x 8 -> 234.3, floor at 97% of it.
+  // The middle of its last three sessions, 180 x 8; the floor is 97% of it.
   const baseline = JSON.parse(lift.baseline_json).est_1rm;
-  assert.ok(Math.abs(baseline - 234.3) < 0.2, `unexpected baseline ${baseline}`);
+  assert.ok(Math.abs(baseline - 228) < 0.2, `unexpected baseline ${baseline}`);
   assert.ok(JSON.parse(lift.target_json).value < baseline);
   const spanDays = Math.round(
     (Date.parse(`${lift.window_end}T00:00:00Z`) - Date.parse(`${lift.window_start}T00:00:00Z`)) / 864e5
@@ -370,7 +370,7 @@ test("an est-1RM that regresses past the floor reads as not aligned, not as nois
   assert.equal(verdict.verdict, "not_aligned", JSON.stringify(verdict.confounders));
 });
 
-test("a planned deload as the last exposure is not a regression — the window's BEST answers the claim", () => {
+test("a planned deload as the last exposure is not a regression — where the lift stands answers the claim", () => {
   // The claim this expectation makes is "the step should HOLD": did the lift's estimate
   // stay at or above where it stood. Reading the LAST exposure made an easy final
   // session look like a miss, which both eased the progression step and filed a "that
@@ -392,8 +392,8 @@ test("a planned deload as the last exposure is not a regression — the window's
   );
   const verdict = evaluateExpectation(lift.expectation, lift.decision, "2026-01-25");
   assert.equal(verdict.verdict, "aligned", JSON.stringify(verdict));
-  assert.ok(verdict.actual.best_est_1rm > verdict.actual.last_est_1rm, "both are reported; the best is what is judged");
-  assert.equal(verdict.actual.value, verdict.actual.best_est_1rm);
+  assert.equal(verdict.actual.value, 245, "the middle of the window's last three: neither its best day nor its easy one");
+  assert.ok(verdict.actual.best_est_1rm > verdict.actual.last_est_1rm, "both are reported beside it");
 });
 
 // ---- deferred conference predictions ----------------------------------------
@@ -658,15 +658,14 @@ test("block recording never takes periodization down with it", () => {
   assert.equal(blockDecisions().length, 1, "recording resumes once the ledger is back");
 });
 
-// A verified top set rebases the baseline the hold expectation is written against
+// What a hold expectation is written against, and what a verified top set adds to it
 // (src/repo/calibration.ts verifiedStrengthAnchor -> liftProgressionSubjects).
 //
-// The claim "this load step should hold" is only worth making against a number the
-// athlete has actually stood under. An Epley estimate extrapolated from sets of
-// five is a ceiling nobody has tested, and a plan progressing off it writes a hold
-// expectation that can miss forever — easing the step, teaching the ledger a false
-// lesson about the lift, and shrinking the program on evidence that was never real.
-test("a confirmed heavy set is what the hold prediction is written against, not the formula's reach", () => {
+// The claim "this load step should hold" compares one statistic with itself: where the lift
+// stood when the step was made against where it stands when the window closes. A number only
+// one good day reached would be a bar the lift can miss forever. Whether a heavy set stood
+// behind it is provenance, carried beside.
+test("a hold is claimed against where the lift stands, and says when a heavy set last stood behind it", () => {
   const exercise = repo.upsertExercise({ name: "Overhead Press", muscle_group: "shoulders" });
   for (const [daysAgo, weight, reps] of [
     [20, 100, 5], // running estimate 116.7
@@ -681,19 +680,17 @@ test("a confirmed heavy set is what the hold prediction is written against, not 
 
   const [subject] = liftProgressionSubjects(["Overhead Press"], today);
   assert.equal(subject.baseline_basis, "verified_top_set");
-  assert.equal(subject.baseline_est_1rm, 121, "the confirmed 121, not the unconfirmed 133");
+  assert.equal(subject.baseline_est_1rm, 121, "the middle of the last three, not the 133 one good day reached for");
   assert.equal(subject.verified_on, isoDaysAgo(15));
 
   const [expectation] = buildLiftProgressionExpectations([subject], today);
   assert.equal(expectation.baseline.est_1rm, 121);
   assert.equal(expectation.baseline.basis, "verified_top_set");
   assert.equal(expectation.baseline.verified_on, isoDaysAgo(15));
-  // The 3% floor is applied to the CONFIRMED number, so the lift is held to a bar
-  // it has actually cleared rather than one only the formula ever reached.
   assert.equal(expectation.target.value, 117.4);
 });
 
-test("a lift no heavy set has confirmed keeps the estimated baseline it always had", () => {
+test("a lift no heavy set has confirmed says so, and stands where its last sessions put it", () => {
   const exercise = repo.upsertExercise({ name: "Incline Press", muscle_group: "chest" });
   for (const [daysAgo, weight, reps] of [
     [20, 100, 5],
@@ -707,7 +704,7 @@ test("a lift no heavy set has confirmed keeps the estimated baseline it always h
   const [subject] = liftProgressionSubjects(["Incline Press"], localDateISO());
   assert.equal(subject.baseline_basis, "estimated");
   assert.equal(subject.verified_on, null);
-  assert.equal(subject.baseline_est_1rm, 116.7, "the Epley best, exactly as before");
+  assert.equal(subject.baseline_est_1rm, 70, "never the one old day it has not been near since");
 });
 
 // The evaluator does NOT let verification move the verdict — the hold target is

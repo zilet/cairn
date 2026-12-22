@@ -114,7 +114,7 @@ importing everything from `./repo.js` unchanged.
   client state and threaded through `today-brief-client.ts`/`today-brief-controller.ts` so a later
   Brief-only repaint (`upgradeBriefInPlace`) withholds "Start session" exactly like the initial paint,
   instead of re-deriving an approximation of the rule from the DOM.
-- Epley est-1RM (`getProgress`) and PR detection (in `logSetByName`, returns `pr`/`est_1rm` — for
+- Est-1RM (`getProgress`, off `lift-strength.ts`) and PR detection (in `logSetByName`, returns `pr`/`est_1rm` — for
   `mode:'timed'` exercises a PR is load × time via `isTimedPr` and `est_1rm` stays null).
 - **Loaded timed work (the timed-exercise law).** A timed item is a TIME and, optionally, a LOAD —
   a carry or weighted hold (`target_weight` beside `target_seconds`; negative = assist, null =
@@ -1072,8 +1072,51 @@ reserve — a 140 × 8 at RIR 1 is strong only under a dated push stance, and th
 back-offs works at the top set's load. The ramp-in opener still fills a missing set in the dose verdict
 and is never evidence for the next load. Assisted (negative), bodyweight and timed work have no working load
 of this kind and keep their long-standing picks (assist ranked on `(w, reps)`, the larger signed value
-harder). Est-1RM (Epley on the best set per day) is a different question — trends, PRs, records,
-program-state status, `achievableWorkingWeight` — and stays Epley.
+harder). How strong the lift is, is a different question with its own owner ("One read of a lift's
+strength", below). Comparing two prescriptions, or ranking sets, is a third: `epleyLoad` in
+`outcome-comparability.ts`, every rep counted, read by `achievableWorkingWeight` and the step rules.
+
+### One read of a lift's strength
+
+`liftStrength(exercise, asOf?)` (`src/repo/lift-strength.ts`) answers where a lift stands, its best and
+which way it is going. Every surface, prompt, chat read and decision that says any of the three asks it
+(`test/liftStrengthOneTruth.test.js` compares the payloads and allows the formula in one file).
+
+- **The estimate** (`estimateMax`): the load by the reps done plus at most three of the reserve they
+  rated, held at 12 reps. `estimateBand` says how wide it is.
+- **Now** is the median of the last three counted sessions inside 42 days, so no old peak falling out of
+  the window makes a cliff and no single day owns the number. With nothing for 28 days it is `stale` and
+  said with its date; after 84 there is none.
+- **Direction** compares that number with itself six weeks earlier: +2% rising, -3% falling (two sessions
+  under), and a difference inside the estimate's own band across rep ranges is none. At one load the reps
+  speak for themselves, and reserve counts only when every compared set was rated. A young lift is read
+  first sessions against last, and with four or five only past the estimate's error. Otherwise `unknown`,
+  with a `why`.
+- **A change of rep range**: fewer pounds for four or more extra reps, or many more pounds for as many fewer,
+  is no change at all inside the estimate's band (`compareStandings` answers 0).
+- **In a lighter week a lift holds instead of backing off** when its "slide" was only a new way of doing it or
+  work kept far from the limit: neither is counted, so there is no slide to answer (fixture in
+  `test/liftStrength.test.js`). This is where a prescription can differ from the old read's.
+- **The big lifts** (`bigLifts`, `big_lifts` beside `GET /api/muscle-trajectory`'s groups): at most one lift for
+  the squat, deadlift, bench and overhead press, the planned one first, then a goal's, then the last trained;
+  a machine lift under its own name, or reps on the bodyweight ladders; `state` says what may be claimed.
+- **Beside it, in program state**: more reps at a load that sat still is `reps_climbing` (the step rules act
+  on it; a stall is counted from that gain), and a load just stepped up to is no stall. After a step back a
+  slide is judged on the work since, or stands when that work was rated near the limit and is no better.
+- **What counts**: not a warm-up, a day made lighter (`exposureEasing`), a recovery week or an all-easy
+  day; not borrowed equipment on a trip (it may be a labelled best; a session is away as a whole, when at
+  least half its loaded sets do not exist on their usual plates); and only one way of doing the lift.
+  `lift-variant.ts` reads "full depth", "paused", "tempo" and a few more off the plan and session notes;
+  `logged_sets.variant_key` keeps it as the set is logged, so a deliberate change is never a loss.
+- **Goals** (`goalStanding`): `moving`, `flat`, `back`, `untrained`, `set_aside` or `unknown` over twelve
+  weeks, so a rebound is not progress (nor is climbing back under an old best, `regaining`: "Back at your May best"); the pace, and so any projection, exists only while moving. A goal is
+  reached by lifting the target or by an estimate clear of it by its band; a return to a best by matching
+  it. v141 put the numbers goals already kept on this scale.
+- **A new best** (`isNewBest`) clears the old one, same way of doing it, by more than half the band.
+- **Words** are `strengthWords` (`lift-strength-words.ts`); prompts carry `lift_strength`.
+- Movement standing and the capability read use this estimate, median, six weeks and thresholds
+  (`moveBetween`, `compareStandings`), so a movement never says another thing than its only lift. Lift expectations claim and check the same number.
+- It prescribes nothing: the working load, the peak week's top set and the starting loads do not read it.
 
 The session-level `recovery` flag is now STRUCTURED, never a regex over stored decision prose.
 `structuredRecovery(date, composition)` is true only for an active/recheck `recovery_cycles` row at
@@ -6925,8 +6968,8 @@ stale quantity is actually steering a live decision (a dated race for the run zo
 unverified target raises for a lift's est-1RM). Tests are **detected from logged work**
 (`calibration_events`, ref-id idempotent), conservatively: an ordinary run anchors nothing, because
 a false anchor poisons every band for months. A heavy top set (≥92% of the est-1RM the plan was
-already using) verifies the extrapolation it was tested against; est-1RM itself stays owned by the
-Epley path. Suggestions rotate variant sets, pass the reading grammar, are capped at two, and gate
+already using) verifies the extrapolation it was tested against; where the lift stands is
+`lift-strength.ts`'s. Suggestions rotate variant sets, pass the reading grammar, are capped at two, and gate
 nothing — pull, never push. Surfaces: `GET /api/calibration/status` + the `get_calibration_status`
 MCP tool, one quiet freshness line on Endurance, and coach-context keys projected at the `day_read`
 and `session` sites only.
@@ -7498,7 +7541,7 @@ seeded demo (`test/readStatementBudget.test.js`).
 
 **A lift goal is theirs to drop, and to have back.** `dropStrengthObjective` / `restoreStrengthObjective` (`src/repo/strength-objective-drop.ts`; `POST /api/strength-objectives/drop` and `/restore`, the MCP tools and the chat actions `drop_strength_objective` / `restore_strength_objective`, "Drop this goal" with Undo on the Progress anchor card) archive the row and make the SAME row active again, so its target and baseline are the originals. Nothing is deleted, a completed goal is never re-labelled, the lift and the plan do not move, and a goal set on the lift since the drop stays (`held_by`). A target reached while the goal was dropped closes at the restore. An older milestone on that lift does not step back in as its journey, and the anchor suggestion leaves the lift alone for the same 60 days a dismissal does. In chat, WHICH goal is read from the person's words (`src/strengthGoalWords.ts`) against the goals on file (`src/chatStrengthGoal.ts`), never from the model's pick: a question, a "maybe" or a new number drops nothing, a name that fits two goals gets one short question, and a lift with no goal is said to have none. `groundReply` holds "I've dropped your row goal" to the goals on file.
 
-**Strength by movement and by muscle group.** `movementStanding()` (`src/repo/movement-standing.ts`) reads the six big patterns (squat, hinge, push, press, row, pull) from their compound lifts; isolation lifts are never members, whatever the swap-family table says. Each lift's "now" is the strength journey's capacity envelope (`capacityEnvelopeAsOf`), compared with the same envelope four weeks earlier. The pattern's direction is the working-set and tier weighted mean of the lifts comparable in both windows, so a lift rotated in has no earlier reading and adds nothing, and a lift dropped has no "now". An exposure lighter on purpose (a recovery-dose session, a met card that asked for less) is set aside through `exposureLighterOnPurpose`, the same law as the whole-person strength read. Bodyweight lifts read reps and assist through effective load at today's bodyweight. Thresholds are +1% / -1.5% (`MOVEMENT_BETTER_CHANGE` / `MOVEMENT_WORSE_CHANGE`), the lift row's +2 / -3 lb. `muscleGroupTrajectory()` credits every trained lift to every group `muscleCreditFor` names, weighted by share and role; a group is led by its heaviest-credited compound and stalls only when that compound does or the weighted majority does. Its vary menu stays inside the stalled lift's own region (`sameVaryRegion`), so a leg curl is never offered a deadlift.
+**Strength by movement and by muscle group.** `movementStanding()` (`src/repo/movement-standing.ts`) reads the six big patterns (squat, hinge, push, press, row, pull) from their compound lifts; isolation lifts are never members, whatever the swap-family table says. Each lift's "now" is `liftStrength`'s, compared with the same statistic six weeks earlier (`moveBetween`). The pattern's direction is the working-set and tier weighted mean of the lifts comparable in both windows, so a lift rotated in has no earlier reading and adds nothing, and a lift dropped has no "now". An exposure lighter on purpose (a recovery-dose session, a met card that asked for less) is set aside through `exposureLighterOnPurpose`, the same law as the whole-person strength read. Bodyweight lifts read reps and assist through effective load at today's bodyweight. Thresholds are +2% / -3% (`MOVEMENT_BETTER_CHANGE` / `MOVEMENT_WORSE_CHANGE`), the lift's own. `muscleGroupTrajectory()` credits every trained lift to every group `muscleCreditFor` names, weighted by share and role; a group is led by its heaviest-credited compound and stalls only when that compound does or the weighted majority does. Its vary menu stays inside the stalled lift's own region (`sameVaryRegion`), so a leg curl is never offered a deadlift.
 
 **Where you stand (whole person).** `standingRead(today, units, deps)` (`src/domain/training/standing-read.ts`, builders in `standing/*.ts`; `GET /api/week` `standing`) gives Horizon's Week landing one row per area a coach reads: strength, endurance, mobility, body, blood, blood pressure, recovery. It is a read over reads, never a second engine. Strength is `movementStanding()`; mobility is `mobilityStanding()`. Endurance is the race build's or the watch's predictor trend, rolling weekly run distance against four weeks back, the longest run taken well (`demonstratedRunCapacity`) and VO2max as a reading; a week a race's taper or recovery touches is not compared for volume, and the whole-person endurance verdict is never echoed. Body is the one `bodyFatEstimate` (central value, likely range, basis; lean mass and bone in words only off a DEXA). Blood is panel counts over `prioritizeMarkers()` and `healthFocus()`, with bands gated by `markerOptimalTrusted`. Blood pressure is `bloodPressureNow()` (`propagation.ts`), the same read the marker row uses. Recovery is `getRecoverySummary`'s 7-day median against its 30-day median, judged by `recoveryTrendBars` and gated by sensor freshness. Directions come from one table (`STANDING_DIRECTION_WORDS`: Building/Holding/Slipping for capacity, Improving/Steady/Drifting for health), and `better` always means better for the athlete. Every string passes `violatesReadingGrammar`; nothing shows a score, percentile, level word or lab value. Each row is guarded on its own and omitted when it has nothing honest to say; a row with nothing measured still appears when it carries an invite.
 
@@ -7801,10 +7844,10 @@ stalled.
   `get_strength_capability`) judges strength by movement unit and muscle group, so a swap between
   variants never silences or splits the read. A compound's unit is its movement pattern (horizontal
   push split by press slot); an isolation lift's unit is its movement region (every pushdown is one
-  unit). Each variant keeps its own estimate (best Epley per comparable session, effective load for
+  unit). Each variant keeps its own estimate (`liftStrength`'s days, one way of doing it; effective load for
   bodyweight work, lighter-on-purpose / recovery-week / post-race exposures set aside), and only
-  its relative change carries across: its own two 28-day envelopes, else its last three exposures
-  against its first three, else a ratio to a sibling's earlier envelope (`variant-transfer.ts`) —
+  its relative change carries across: where it stands against six weeks ago (four when it is that young), else its last three exposures
+  against its first three, else a ratio to where a sibling stood (`variant-transfer.ts`) —
   learned from at least two bridge pairs that agree within five percent, or the conservative
   `RELATED_LIFT_RATIOS`, downward only and never as a climb. Histories are never merged and a ratio
   is never stored or printed. A unit's verdict is the hard-set- and tier-weighted mean of those

@@ -281,8 +281,9 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   ceiling first, then one load step with the seconds reset, never both (`docs/ARCHITECTURE.md`
   "Loaded timed work"). A timed item never takes reps. A mobility item never carries a load target or
   an RIR; what a log row asks for (and "/ side") is `exerciseInputFor()`, `src/repo/exercise-input.ts`.
-- Est-1RM is Epley on the best set per day — but the load a step is judged AT is not the Epley-best
-  set: a session's working load has ONE definition, `sessionWorkingLoad` (`src/repo/working-load.ts`:
+- **How strong a lift is, its best and which way it is going have ONE read**, `liftStrength()`
+  (`src/repo/lift-strength.ts`); never compute an est-1RM elsewhere (`docs/ARCHITECTURE.md` "One read of
+  a lift's strength"). The load a step is judged AT is a different question: a session's working load has ONE definition, `sessionWorkingLoad` (`src/repo/working-load.ts`:
   the heaviest load at which a set reached the rep floor), read by `recentWorkingWeight` and progression's
   top-set reads alike. Details: `docs/ARCHITECTURE.md` "The working load".
 - **Sensor age and acute muscle fatigue each have exactly one source of truth**: `src/repo/sensor-freshness.ts`

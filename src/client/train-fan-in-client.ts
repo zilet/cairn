@@ -18,7 +18,7 @@ type TrainFanInView = "overview" | "week" | "program" | "endurance" | "goal";
     const q = encodeURIComponent;
     // Train's landing (train-week-client.ts): the week and the look-ahead. The server adds
     // the next session's /plan/day-detail?date=… itself — the date is read off these two.
-    if (view === "week") return ["/plan/week", "/plan/look-ahead"];
+    if (view === "week") return ["/plan/week", "/plan/look-ahead", "/muscle-trajectory"];
     if (view === "program") {
       return [
         "/coaching-focus", "/program-state", "/strength-capability", "/strength-journeys", "/strength-journey", "/performance",

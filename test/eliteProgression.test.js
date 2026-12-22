@@ -125,7 +125,7 @@ test("C5: a long-tenure STEADY lift reaches the 'introduce' action with same-pat
   planWith(1, { exercise: "Back Squat", sets: 3, rep_low: 8, rep_high: 8, target_weight: 203, focus: "Legs" });
   // ~14 weeks of steady work: a tiny end bump keeps it 'maintaining' (not plateaued,
   // not progressing) so the proactive-variety path — not a measured plateau — fires.
-  const plan = [[98, 200], [70, 200], [42, 200], [21, 200], [0, 203]];
+  const plan = [[98, 200], [84, 200], [70, 200], [56, 200], [42, 200], [28, 200], [14, 200], [0, 203]];
   for (const [d, w] of plan) logSet("Back Squat", isoDaysAgo(d), { weight: w, reps: 8, rir: 2 });
 
   // The engine's own rotation, read without the plateau ladder (`ladder: null`); the
@@ -152,7 +152,7 @@ test("C5: a lift is never rotated into its own other spelling", async () => {
   );
   assert.ok(sameLiftName("DB Bicep Curl", "Dumbbell Biceps Curl"), "the resolver knows they are one lift");
   planWith(1, { exercise: "Dumbbell Biceps Curl", sets: 3, rep_low: 8, rep_high: 8, target_weight: 43, focus: "Arms" });
-  const plan = [[98, 40], [70, 40], [42, 40], [21, 40], [0, 43]];
+  const plan = [[98, 40], [84, 40], [70, 40], [56, 40], [42, 40], [28, 40], [14, 40], [0, 43]];
   for (const [d, w] of plan) logSet("Dumbbell Biceps Curl", isoDaysAgo(d), { weight: w, reps: 8, rir: 2 });
 
   const p = nextPrescription("Dumbbell Biceps Curl", undefined, { ladder: null });

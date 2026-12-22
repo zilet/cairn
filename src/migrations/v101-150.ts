@@ -10,6 +10,8 @@
 // live repo module — see the header of `v051-100.ts`.
 
 import { log } from "../log.js";
+import { rescaleStrengthGoals } from "./frozen/v141-goal-scale.js";
+import { backfillSetVariants } from "./frozen/v141-set-variants.js";
 import { addColumn, hasTable, type Migration } from "./helpers.js";
 import { repairExerciseIdentity } from "./frozen/v103-exercise-identity-repair.js";
 import { repairStrengthObjectiveIdentity } from "./frozen/v108-strength-objective-identity.js";
@@ -883,6 +885,21 @@ export const MIGRATIONS_101_150: Migration[] = [
       addColumn(db, "agent_runs", "api_equivalent_cost_usd REAL");
       addColumn(db, "agent_runs", "usage_partial INTEGER");
       addColumn(db, "agent_runs", "prompt_parts_json TEXT");
+    },
+  },
+  {
+    version: 141,
+    name: "logged-set-variant",
+    // The way the plan asked for a lift when a set was logged (repo/lift-variant.ts), so a
+    // deliberate change (full depth, a pause) is not read as a loss of strength. Backfilled
+    // once from the cards and the plan notes in force; NULL = the usual way. Two-step: also
+    // in db.ts's logged_sets block.
+    up: (db) => {
+      if (!hasTable(db, "logged_sets")) return;
+      addColumn(db, "logged_sets", "variant_key TEXT");
+      backfillSetVariants(db);
+      // Goals keep numbers read with the old estimate; put them on the new one's scale.
+      rescaleStrengthGoals(db);
     },
   },
 ];

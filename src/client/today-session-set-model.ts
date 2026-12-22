@@ -17,9 +17,8 @@ type TodaySessionSetModelApi = {
   invalidateSessionTruth(deps: ClientTodaySessionControllerDeps): void;
   invalidateSetTruth(deps: ClientTodaySessionControllerDeps): void;
   logPayloadFromRow(row: HTMLElement, deps: ClientTodaySessionControllerDeps): TodaySessionSetPayloadResult;
-  lastSetScore(weight: unknown, reps: unknown, durationSec: unknown): number;
+  setBeats(current: { weight: number | null; count: number }, last: { weight?: unknown; count?: unknown }): boolean;
   lastSetLineText(lastSet: TodayLastSetData, deps: ClientTodaySessionControllerDeps, opts?: TodayLastSetTextOpts): string;
-  currentSetScoreFromRow(row: HTMLElement, deps: Pick<ClientTodaySessionControllerDeps, "parseDur">): number | null;
   wireLastSetLine(
     row: Element | null | undefined,
     lastSet: TodayLastSetData,
@@ -152,14 +151,6 @@ type TodaySessionSetModelApi = {
     };
   }
 
-  // Timed: raw duration. Loaded (weight>0): Epley est-1RM. Bodyweight/assisted: reps alone.
-  function lastSetScore(weight: unknown, reps: unknown, durationSec: unknown): number {
-    if (durationSec != null) return Number(durationSec) || 0;
-    const w = Number(weight);
-    const r = Number(reps);
-    return w > 0 && r ? w * (1 + r / 30) : r || 0;
-  }
-
   function fmtAssistLoad(weight: number): string {
     const abs = Math.abs(weight);
     const unit = typeof CairnFmt !== "undefined" && typeof CairnFmt.units === "function"
@@ -200,14 +191,17 @@ type TodaySessionSetModelApi = {
     return dateIso && !opts.fromSession ? `${base} · ${humanDate(dateIso)}` : base;
   }
 
-  function timedSetBeats(
-    current: { weight: number | null; seconds: number },
-    last: { weight?: unknown; duration_sec?: unknown },
+  // A typed set beats the last one when it is more of one and no less of the other: load, then
+  // reps or seconds. It waits on no server and estimates nothing, so a trade of load for reps
+  // says nothing either way. Less help on an assisted lift is more load.
+  function setBeats(
+    current: { weight: number | null; count: number },
+    last: { weight?: unknown; count?: unknown },
   ): boolean {
-    const lastSec = Number(last.duration_sec) || 0;
-    const lastW = last.weight == null ? 0 : Number(last.weight) || 0;
+    const lastCount = Number(last.count) || 0;
+    const lastW = Number(last.weight) || 0;
     const w = current.weight ?? 0;
-    return (w >= lastW && current.seconds > lastSec) || (w > lastW && current.seconds >= lastSec);
+    return (w >= lastW && current.count > lastCount) || (w > lastW && current.count >= lastCount);
   }
 
   function currentTimedSetFromRow(
@@ -221,18 +215,11 @@ type TodaySessionSetModelApi = {
     return { weight, seconds: sec };
   }
 
-  function currentSetScoreFromRow(row: HTMLElement, deps: Pick<ClientTodaySessionControllerDeps, "parseDur">): number | null {
-    if (row.dataset.mode === "timed") {
-      const sec = deps.parseDur(row.querySelector<HTMLInputElement>(".in-dur")?.value || "");
-      return sec != null && sec > 0 ? lastSetScore(null, null, sec) : null;
-    }
-    const repsRaw = row.querySelector<HTMLInputElement>(".in-r")?.value ?? "";
-    if (repsRaw === "") return null;
-    const reps = Number(repsRaw);
+  function currentRepSetFromRow(row: HTMLElement): { weight: number | null; count: number } | null {
+    const reps = Number(row.querySelector<HTMLInputElement>(".in-r")?.value || "");
     if (!Number.isFinite(reps) || reps <= 0) return null;
-    const weightRaw = row.querySelector<HTMLInputElement>(".in-w")?.value ?? "";
-    const weight = weightRaw === "" ? null : Number(weightRaw);
-    return lastSetScore(weight, reps, null);
+    const raw = row.querySelector<HTMLInputElement>(".in-w")?.value ?? "";
+    return { weight: raw === "" ? null : Number(raw), count: reps };
   }
 
   // Live "beat this" affirmation + one-tap Repeat button (via CairnTodaySessionRepeat).
@@ -249,7 +236,6 @@ type TodaySessionSetModelApi = {
     if (!lineEl || lineEl.dataset.wired) return;
     lineEl.dataset.wired = "1";
     const data = responseRecord(resolved);
-    const baseline = lastSetScore(data.weight, data.reps, data.duration_sec);
     const baseText = lineEl.textContent || "";
     const timed = row.dataset.mode === "timed";
     const inputs = timed
@@ -259,14 +245,12 @@ type TodaySessionSetModelApi = {
       CairnTodaySessionRepeat.appendRepeatButton(lineEl, row, data, baseText, deps);
     }
     const update = () => {
-      let beats: boolean;
+      let current: { weight: number | null; count: number } | null;
       if (timed) {
-        const current = currentTimedSetFromRow(row, deps);
-        beats = current != null && timedSetBeats(current, data);
-      } else {
-        const current = currentSetScoreFromRow(row, deps);
-        beats = current != null && current > baseline;
-      }
+        const hold = currentTimedSetFromRow(row, deps);
+        current = hold && { weight: hold.weight, count: hold.seconds };
+      } else current = currentRepSetFromRow(row);
+      const beats = current != null && setBeats(current, { weight: data.weight, count: timed ? data.duration_sec : data.reps });
       lineEl.textContent = beats ? "That beats last time" : baseText;
       lineEl.classList.toggle("ex-lastset-beat", beats);
     };
@@ -338,9 +322,8 @@ type TodaySessionSetModelApi = {
     invalidateSessionTruth,
     invalidateSetTruth,
     logPayloadFromRow,
-    lastSetScore,
+    setBeats,
     lastSetLineText,
-    currentSetScoreFromRow,
     wireLastSetLine,
     weightCheckLine,
     showWeightCheck,

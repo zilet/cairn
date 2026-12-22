@@ -102,6 +102,7 @@ test("progress trend helper escapes API text and draws the peak chart", async ()
       apiPaths.push(path);
       return {
         unit: "lb<script>",
+        strength: { words: { now: "About <Press> <script>", best: "", direction: "" } },
         points: [
           { date: "2026-06-01", best1rm: 200 },
           { date: "2026-06-15", best1rm: 215.5 },
@@ -119,8 +120,7 @@ test("progress trend helper escapes API text and draws the peak chart", async ()
   await trendWeight.drawProgress("Bench <Press>");
 
   assert.deepEqual(apiPaths, ["/progress/Bench%20%3CPress%3E"]);
-  assert.match(hero.innerHTML, /Bench &lt;Press&gt;/);
-  assert.match(hero.innerHTML, /lb&lt;script&gt;/);
+  assert.match(hero.innerHTML, /About &lt;Press&gt; &lt;script&gt;/);
   assert.doesNotMatch(hero.innerHTML, /<Press>|lb<script>/);
   assert.match(stats.innerHTML, /lb&lt;script&gt;/);
   assert.doesNotMatch(stats.innerHTML, /lb<script>/);
@@ -128,33 +128,42 @@ test("progress trend helper escapes API text and draws the peak chart", async ()
   const chartCall = calls.find((call) => call[0] === "drawLineChart");
   assert.equal(chartCall?.[1], canvas);
   assert.equal(JSON.stringify(chartCall?.[2]), JSON.stringify([
-    { date: "2026-06-01", v: 200 },
-    { date: "2026-06-15", v: 215.5 },
+    { date: "2026-06-01", v: 200, off: "" },
+    { date: "2026-06-15", v: 215.5, off: "" },
   ]));
-  assert.equal(JSON.stringify(chartCall?.[3]), JSON.stringify({ peak: true }));
+  assert.equal(JSON.stringify(chartCall?.[3]), JSON.stringify({ peak: true, per: 1 }));
 });
 
-test("progress trend helper speaks the read as the hero's voice line, with one fact", async () => {
-  const { elements, trendWeight } = loadTrendWeight({
+test("the hero is the server's read in its words, and a day left out is marked with why", async () => {
+  const { calls, elements, trendWeight } = loadTrendWeight({
     api: async () => ({
       unit: "lb",
+      strength: { words: { now: "About 215 lb, from two recent sessions.", best: "Best: 230 lb, March.", direction: "Holding" } },
       points: [
-        { date: "2026-06-01", best1rm: 200 },
-        { date: "2026-06-15", best1rm: 215.5 },
+        { date: "2026-06-01", best1rm: 216.4, counts: true },
+        { date: "2026-06-08", best1rm: 190, counts: false, excluded: "recovery_week" },
+        { date: "2026-06-15", best1rm: 213.1, counts: true },
       ],
     }),
   });
   const canvas = { isConnected: true, style: {} };
+  const stats = { innerHTML: "" };
   const hero = { innerHTML: "" };
   elements.set("#chart", canvas);
-  elements.set("#pstats", { innerHTML: "" });
+  elements.set("#pstats", stats);
   elements.set("#trendHero", hero);
 
   await trendWeight.drawProgress("Bench Press");
 
-  assert.match(hero.innerHTML, /class="phero-line">[^<]*Bench Press/);
-  assert.match(hero.innerHTML, /class="phero-fact lbl">est\. 1RM 215\.5 lb · \+15\.5 lb since the first</);
-  assert.doesNotMatch(hero.innerHTML, /phero-stats|behind|low/i);
+  assert.match(hero.innerHTML, /class="phero-line">About 215 lb, from two recent sessions\.</);
+  assert.match(hero.innerHTML, /class="phero-fact lbl">Holding</);
+  assert.match(hero.innerHTML, /class="phero-meta lbl">Best: 230 lb, March</);
+  // No sum of the points: no last-minus-first, and each point rounds as the words do.
+  assert.doesNotMatch(hero.innerHTML + stats.innerHTML, /since the first|[+−]\d/);
+  assert.match(stats.innerHTML, /<tr class="is-off">[\s\S]*190 lb · recovery week/);
+  assert.match(stats.innerHTML, /215 lb/);
+  const [, , points] = calls.find((call) => call[0] === "drawLineChart");
+  assert.equal(JSON.stringify(points.map((p) => p.off)), JSON.stringify(["", "recovery week", ""]));
 });
 
 test("progress trend helper shows the plain title when there's no data for the exercise", async () => {
@@ -169,49 +178,6 @@ test("progress trend helper shows the plain title when there's no data for the e
 
   assert.match(hero.innerHTML, /Estimated 1RM/);
   assert.doesNotMatch(hero.innerHTML, /phero-line/);
-});
-
-test("oneRmReadLine: thin data reads as early, never a fabricated trend", () => {
-  const { trendWeight } = loadTrendWeight();
-  const line = trendWeight.oneRmReadLine("Deadlift", [{ date: "2026-06-01", v: 300 }]);
-  assert.match(line, /Deadlift/);
-  assert.match(line, /early|getting started/i);
-});
-
-test("oneRmReadLine: a real climb, hold, and slide each read distinctly and name the count this month", () => {
-  const { trendWeight } = loadTrendWeight();
-  const climb = trendWeight.oneRmReadLine("Bench", [
-    { date: "2026-06-01", v: 200 },
-    { date: "2026-06-10", v: 205 },
-    { date: "2026-06-20", v: 210 },
-  ]);
-  assert.match(climb, /Bench/);
-  assert.match(climb, /climbing|rise|trending up/i);
-  assert.match(climb, /3 best-sets this month/);
-
-  const hold = trendWeight.oneRmReadLine("Squat", [
-    { date: "2026-06-01", v: 300 },
-    { date: "2026-06-20", v: 300.5 },
-  ]);
-  assert.match(hold, /holding|level/i);
-
-  const slide = trendWeight.oneRmReadLine("Overhead Press", [
-    { date: "2026-05-01", v: 120 },
-    { date: "2026-06-20", v: 110 },
-  ]);
-  assert.match(slide, /eased back|drifted down|lighter/i);
-  assert.doesNotMatch(slide, /behind|low\b/i);
-});
-
-test("oneRmReadLine escapes an exercise name safely at the render site", () => {
-  const { trendWeight, context } = loadTrendWeight();
-  const line = trendWeight.oneRmReadLine("Bench <Press>", [
-    { date: "2026-06-01", v: 200 },
-    { date: "2026-06-10", v: 205 },
-  ]);
-  const html = context.escHtml(line);
-  assert.doesNotMatch(html, /<Press>/);
-  assert.match(html, /&lt;Press&gt;/);
 });
 
 test("the 1RM picker lists loaded lifts and opens on the one trained last", async () => {
@@ -263,7 +229,11 @@ test("the bodyweight line measures 'to go' in the goal's own direction", () => {
 });
 
 test("a warm 1RM series paints the picker, hero and chart in one write; a cold one waits for the read", async () => {
-  const series = { points: [{ date: "2026-06-01", best1rm: 200 }, { date: "2026-06-10", best1rm: 210 }], unit: "lb" };
+  const series = {
+    points: [{ date: "2026-06-01", best1rm: 200 }, { date: "2026-06-10", best1rm: 210 }],
+    unit: "lb",
+    strength: { words: { now: "About 210 lb.", best: "", direction: "Holding" } },
+  };
   const exercises = [{ name: "Bench", muscle_group: "chest", last_logged: "2026-06-10" }];
   const state = { tab: "progress", progressSeg: "trend" };
 

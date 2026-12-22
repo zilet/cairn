@@ -123,3 +123,27 @@ test("progress line chart draws and wires one canvas", () => {
   canvas._setTarget(1, true);
   assert.ok(calls.some((call) => call[0] === "fillText" && String(call[1]).includes("190 lb · short 2026-06-08")));
 });
+
+test("a kg chart reads in kilograms: round ticks and the goal, over a series kept in pounds", () => {
+  const chart = loadProgressChart();
+  const { canvas, calls } = fakeCanvas();
+  const per = 2.2046226;
+
+  chart.drawLineChart(
+    canvas,
+    [
+      { date: "2026-06-01", v: 100 * per },
+      { date: "2026-06-08", v: 112 * per },
+    ],
+    { goal: 120 * per, per, fmt: (value) => `${value} lb` },
+  );
+
+  const words = calls.filter((call) => call[0] === "fillText").map((call) => String(call[1]));
+  const ticks = words.filter((word) => /^[\d.]+$/.test(word)).map(Number);
+  assert.ok(ticks.length >= 2);
+  assert.ok(
+    ticks.every((tick) => tick >= 90 && tick <= 130 && tick % 5 === 0),
+    ticks.join(" ")
+  );
+  assert.ok(words.includes("GOAL 120"));
+});

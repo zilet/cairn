@@ -143,6 +143,7 @@ const MODULES = [
   "program-week-model",
   "program-week-client",
   "today-open-session-client",
+  "train-big-lifts-client",
   "train-week-frame-client",
   "train-week-client",
 ];
@@ -460,7 +461,7 @@ test("a cold landing paints a skeleton with nothing under it, then the whole lan
   assert.equal(win.view.querySelectorAll(".pahead-skel-row").length, 7, "…over the week's seven rows");
   assert.equal(win.view.querySelector("[data-twk-next]"), null);
   assert.ok(win.view.querySelector("[data-train-deeper-slot]").hasAttribute("hidden"), "the deeper rows wait under the skeleton");
-  assert.deepEqual(calls.map((c) => [...c]), [["prime", "week"], ["cachedApi", "/plan/week"], ["cachedApi", "/plan/look-ahead"]], "the fan-in is primed before any read asks; the detail waits for the week");
+  assert.deepEqual(calls.map((c) => [...c]), [["prime", "week"], ["cachedApi", "/plan/week"], ["cachedApi", "/plan/look-ahead"], ["cachedApi", "/muscle-trajectory"]], "the fan-in is primed before any read asks; the detail waits for the week");
   release();
   await done;
   await flush();

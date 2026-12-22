@@ -66,16 +66,16 @@ function strengthJourneyCardHtml(value: unknown): string {
   const currentDate = reps ? reps.date : journey.current?.date ? String(journey.current.date) : null;
   // Recency reads relative, precise on hover — never a bare YYYY-MM-DD (DESIGN.md).
   const currentText = reps ? reps.current : Number.isFinite(Number(current))
-    ? `${Number(current).toFixed(1)} lb estimated 1RM`
+    ? `${CairnFmt.est(current)} estimated 1RM`
     : "Estimated 1RM not established yet";
   const currentWhen = currentDate ? ` · ${sjourneyWhenHtml(currentDate)}` : "";
-  const targetText = reps ? reps.target : `${Number(objective.target_est_1rm).toFixed(1)} lb estimated 1RM target`;
+  const targetText = reps ? reps.target : `${CairnFmt.weight(objective.target_est_1rm)} estimated 1RM target`;
   const gap = journey.gap_lb;
   const completed = objective.status === "completed";
   const gapText = completed
     ? "milestone complete"
     : reps ? reps.gap : Number.isFinite(Number(gap)) && Number(gap) > 0
-      ? `${Number(gap).toFixed(1)} lb to rebuild`
+      ? `${CairnFmt.weight(gap)} to rebuild`
       : current == null && journey.latest
         ? "resting"
         : "at the target";
@@ -84,7 +84,7 @@ function strengthJourneyCardHtml(value: unknown): string {
   // Not trained lately: the lift is resting, so no old slope is read out as a present one.
   const trendText = !reps && current == null && journey.latest ? "Not trained lately, so there's no trend to read yet" :
     trend?.direction === "rising" && Number.isFinite(Number(trend.est_1rm_lb_per_week))
-      ? `${trend.direction} · about ${Number(trend.est_1rm_lb_per_week).toFixed(1)} lb/week from ${Number(trend.exposures) || 0} exact-lift exposures`
+      ? `${trend.direction} · about ${CairnFmt.weight(trend.est_1rm_lb_per_week)}/week from ${Number(trend.exposures) || 0} exact-lift exposures`
       : trend?.direction
         ? `${trend.direction} · ${Number(trend.exposures) || 0} exact-lift exposures`
         : `${Number(trend?.exposures) || 0} exact-lift exposures logged`;
@@ -123,7 +123,7 @@ function sjourneyRowState(journey: ProgressStrengthJourney): string {
   if (journey.objective?.status === "completed") return "milestone complete";
   if (journey.phase === "protecting") return "protected for now";
   const gap = Number(journey.gap_lb);
-  if (Number.isFinite(gap) && gap > 0) return `${gap.toFixed(1)} lb to go`;
+  if (Number.isFinite(gap) && gap > 0) return `${CairnFmt.weight(gap)} to go`;
   // No exposure yet means there is no estimate to compare — an anchor chosen
   // this morning must not read as one already standing at its target.
   if (!Number.isFinite(Number(journey.current?.est_1rm))) return CairnTodaySessionJourney.repsWords(journey)?.gap ?? (journey.latest ? "not trained lately" : "no exposure logged yet");
@@ -153,9 +153,9 @@ function sjourneyAnchorRowHtml(journey: ProgressStrengthJourney): string {
   const target = Number(objective.target_est_1rm);
   const route = journey.reps ? (CairnTodaySessionJourney.repsWords(journey)?.route ?? "") :
     Number.isFinite(current) && Number.isFinite(target)
-      ? `${current.toFixed(1)} → ${target.toFixed(1)} lb`
+      ? `${CairnFmt.est(current, true)} → ${CairnFmt.weight(target)}`
       : Number.isFinite(target)
-        ? `${target.toFixed(1)} lb target`
+        ? `${CairnFmt.weight(target)} target`
         : "";
   return `<button class="sjourney-other" type="button" data-sjanchor="${escAttr(objective.exercise)}">
     <span class="sjourney-other-main">
@@ -709,11 +709,10 @@ async function tidyExerciseNames(btn: Element, deps: ClientProgressProgramContro
   const suggested = Array.isArray(row.suggested) ? (row.suggested as ExerciseMergeSuggestion[]) : [];
   const renames = Array.isArray(row.rename_suggested) ? (row.rename_suggested as ExerciseRenameSuggestion[]) : [];
   const suggestSlot = deps.view.querySelector("#progMergeSuggestSlot");
-  if (suggestSlot) {
-    suggestSlot.innerHTML = suggested.length || renames.length ? mergeSuggestionsInnerHtml(suggested, renames) : "";
-    if (suggested.length) wireMergeSuggestions(suggestSlot, suggested, deps);
-    if (renames.length) wireRenameSuggestions(suggestSlot, renames, deps);
-  }
+  if (suggestSlot) suggestSlot.innerHTML = "";
+  if (suggestSlot && (suggested.length || renames.length))
+    await Promise.resolve(withBundle("tidy-suggestions", () => showExerciseSuggestions(suggestSlot, suggested, renames, deps)))
+      .catch(() => deps.toast("Couldn't show the suggestions — check your connection"));
 
   if (tidied || merged || groupsFixed) {
     deps.invalidate("progress:program");

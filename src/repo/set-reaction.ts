@@ -16,6 +16,7 @@
 import { db } from "../db.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { sameLiftName } from "./exercise-canon.js";
+import { isNewBest } from "./lift-strength.js";
 import { RIR_IN_RESERVE, nextPrescription } from "./progression.js";
 import { getActiveDailySession, getActiveDailySessionForSession } from "./adaptive-session.js";
 import { plausibleRir } from "../lib/numbers.js";
@@ -445,9 +446,8 @@ export function withSetReaction<T extends Record<string, unknown>>(result: T): T
   return reaction ? { ...result, reaction } : result;
 }
 
-/** Whether a set beat every earlier set of its lift: the set write's own PR rule. */
-export type SetBeatsPrior = (
-  mode: "reps" | "timed",
+/** Whether a hold beat every earlier one: the set write's own rule (reps ask `isNewBest`). */
+export type TimedSetBeatsPrior = (
   set: { weight: number | null; reps: number | null; duration_sec: number | null },
   prior: Array<{ weight: any; reps: any; duration_sec: any }>
 ) => boolean;
@@ -463,7 +463,7 @@ export type SetBeatsPrior = (
 export function standingSetReactions(
   sessionId: number,
   date: string,
-  beatsPrior: SetBeatsPrior
+  beatsTimed: TimedSetBeatsPrior
 ): Map<number, SetReaction> {
   const out = new Map<number, SetReaction>();
   try {
@@ -493,10 +493,11 @@ export function standingSetReactions(
       const mode = ex.mode === "timed" ? "timed" : "reps";
       for (let k = sets.length - 1; k >= 0; k--) {
         const setId = Number(sets[k].id);
-        const prior = db
-          .prepare(`SELECT weight, reps, duration_sec FROM logged_sets WHERE exercise_id = ? AND id < ?`)
-          .all(exerciseId, setId) as Array<{ weight: any; reps: any; duration_sec: any }>;
-        const best = beatsPrior(mode, toReactionSet(sets[k]), prior);
+        const priorHolds = () =>
+          db
+            .prepare(`SELECT weight, reps, duration_sec FROM logged_sets WHERE exercise_id = ? AND id < ?`)
+            .all(exerciseId, setId) as Array<{ weight: any; reps: any; duration_sec: any }>;
+        const best = mode === "timed" ? beatsTimed(toReactionSet(sets[k]), priorHolds()) : (isNewBest(setId) ?? true);
         const reaction = reactionAtSet(ex, sessionId, date, setId, best, card);
         if (reaction) {
           out.set(Number(sets[sets.length - 1].id), reaction);

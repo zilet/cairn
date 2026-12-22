@@ -13,6 +13,7 @@ function loadPerformanceClient() {
   context._progFocusCard = "";
   vm.runInNewContext(readFileSync(join(root, "public/js/html-utils.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/ui-reads.js"), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/ui-format.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/progress-performance-client.js"), "utf8"), context);
   return context;
 }

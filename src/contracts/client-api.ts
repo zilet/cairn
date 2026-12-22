@@ -2168,6 +2168,20 @@ export interface ClientMuscleGroupTrajectory {
   available: boolean;
   headline: string;
   groups: ClientMuscleGroupRead[];
+  /** At most one lift per big pattern, in the order to show them; empty when there are fewer than two. */
+  big_lifts?: ClientBigLift[];
+}
+
+/** One big lift. Print `exercise`, never `pattern`; only `state: "ok"` stands behind a direction. */
+export interface ClientBigLift {
+  pattern: "squat" | "deadlift" | "bench" | "overhead_press" | "pull_up" | "chin_up" | "push_up" | "dip";
+  exercise: string;
+  kind: "benchmark" | "machine" | "bodyweight";
+  state: "too_early" | "new_variant" | "off_plan" | "away" | "lighter_week" | "ok";
+  strength: ClientLiftStrength;
+  goal: ClientStrengthGoalRead | null;
+  /** Bodyweight lifts only: reps at `weight` (0 bodyweight, negative help). */
+  reps: { now: number; weight: number; date: ISODateString | string } | null;
 }
 
 export interface ClientTestWeekDue {
@@ -2807,6 +2821,53 @@ export interface ClientStrengthRepsJourney {
   start_assist_lb: number | null;
 }
 
+/**
+ * The one read of a lift's strength (src/repo/lift-strength.ts): where it stands now, its best
+ * and which way it is going, with the words to print. Every payload that says any of the
+ * three carries this, so no two screens can differ.
+ */
+export interface ClientLiftStrength {
+  exercise: string;
+  variant_key: string;
+  /** What the number is of: the plates, the person (with help taken off), or seconds. */
+  scale: "load" | "bodyweight" | "timed";
+  now: {
+    est: number;
+    low: number;
+    high: number;
+    date: ISODateString | string;
+    confidence: "measured" | "good" | "rough" | "stale";
+    exposures: number;
+    top: { weight: number; reps: number };
+  } | null;
+  best: { est: number; date: ISODateString | string; variant_key: string; away: boolean } | null;
+  best_recent: { est: number; date: ISODateString | string; away: boolean } | null;
+  direction: "rising" | "holding" | "falling" | "unknown";
+  change: { lb: number; pct: number; from: ISODateString | string; to: ISODateString | string } | null;
+  change_long: { lb: number; pct: number; from: ISODateString | string; to: ISODateString | string } | null;
+  why:
+    | "recovery_week"
+    | "layoff"
+    | "variant_changed"
+    | "away_equipment"
+    | "off_plan"
+    | "too_few"
+    | "deliberately_light"
+    | null;
+  exposures_28d: number;
+  last_trained: ISODateString | string | null;
+  in_plan: boolean;
+  words: { now: string; best: string; direction: string; short: string };
+}
+
+/** How a lift goal is going, over twelve weeks where there are twelve. */
+export interface ClientStrengthGoalRead {
+  target: number;
+  gap: number;
+  pace_lb_wk: number | null;
+  state: "moving" | "flat" | "back" | "untrained" | "set_aside" | "unknown";
+}
+
 export interface ClientAnchorObjectiveSuggestion {
   exercise: string;
   target_kind: ClientStrengthObjectiveTargetKind;
@@ -2837,6 +2898,9 @@ export interface ClientStrengthJourney {
   off_plan?: boolean;
   /** Set only while a recorded plan swap carries the goal: the lift now trained and counted. */
   tracked?: { exercise: string; from: string; since: ISODateString | string } | null;
+  /** The one read of the lift that carries the goal, and the goal on it; absent on a reps goal. */
+  strength?: ClientLiftStrength;
+  goal?: ClientStrengthGoalRead;
   /** Set only on a bodyweight_reps goal; every est-1RM field above is then null. */
   reps?: ClientStrengthRepsJourney | null;
   next_prescription: {
@@ -2949,6 +3013,10 @@ export interface ClientPerformanceCapacity {
   label: string;
   exercise: string;
   est_1rm: number;
+  best_est_1rm?: number | null;
+  direction?: ClientLiftStrength["direction"];
+  why?: ClientLiftStrength["why"];
+  confidence?: "measured" | "good" | "rough" | "stale" | null;
   ratio: number;
   percentile: number;
   reference_percentile: number;

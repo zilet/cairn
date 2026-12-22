@@ -25,9 +25,9 @@ import { getActiveBlock } from "./program-blocks.js";
 import { coachBlockSummary, nextWeekScheduledDeloadRuns } from "./block-phase.js";
 import { goalPace } from "./goal-pace.js";
 import { getProgramState, programStateSignalKey, type ProgramState } from "./program-state.js";
-import { comparableLiftDates } from "./lift-comparability.js";
 import { capabilityPromptView } from "./capability-consumers.js";
 import { unitPlateauForCoach } from "./unit-plateau.js";
+import { liftStrengthForCoach } from "./lift-strength-words.js";
 import { getStrengthJourney } from "./strength-objectives.js";
 import { performanceStanding } from "./performance.js";
 import { thisWeekPlanDayMap } from "./plan-selection.js";
@@ -109,7 +109,8 @@ import { sensorAgeDays } from "./sensor-freshness.js";
 import { sampleSd, STRESS_WINDOW_DAYS, trainingConstraintsRead } from "./recovery-science.js";
 import { readAdherenceModel, withMorningReadiness } from "./brain/read-adherence.js";
 import { readinessBand } from "./readiness-bands.js";
-import { getProgress, getRecentSessions, typicalTrainingHour, vouchedRunCompliance, weekWins } from "./sessions.js";
+import { liftStrength } from "./lift-strength.js";
+import { getRecentSessions, typicalTrainingHour, vouchedRunCompliance, weekWins } from "./sessions.js";
 import { sessionLogContradictsLowRating } from "./session-dose-log.js";
 import { recordSymptomReport } from "./symptom-reports.js";
 import { symptomAreaKey } from "./symptom-area.js";
@@ -454,18 +455,10 @@ export function trainingSignals(
           repHigh != null
             ? `${ready ? "hit" : "last"} ${topReps}/${repHigh} reps${rirTxt}${stale ? " (a while ago)" : ""}`
             : `last ${topReps} reps${rirTxt}`;
-        // Bounded to the day being read for the same reason the sessions above are:
-        // the trend is the last two points, so an unbounded history hands a read of
-        // last Tuesday a direction derived from sets logged after it.
-        const counted = comparableLiftDates(name, historical ? asOf : "9999-12-31");
-        const pts = (((getProgress(name, historical ? { through: asOf } : {}) as any).points || []) as any[]).filter((p) =>
-          counted.has(String(p.date))
-        );
-        if (pts.length >= 2) {
-          const a = pts[pts.length - 2].best1rm,
-            b = pts[pts.length - 1].best1rm;
-          trend = b > a * 1.005 ? "up" : b < a * 0.995 ? "down" : "flat";
-        }
+        // The one read's direction, bounded to the day being read; null while it cannot know.
+        trend = { rising: "up", falling: "down", holding: "flat", unknown: null }[
+          liftStrength(name, historical ? asOf : undefined).direction
+        ] as ProgressionSignal["est_1rm_trend"];
       }
     }
     return {
@@ -674,6 +667,7 @@ interface CoachContextSignals {
   acuteLoad: any;
   fullProgramState: ProgramState;
   strengthJourneyView: any;
+  liftStrengthView: any;
   runZonesView: any;
   runPlanView: any;
   strengthScheduleView: any;
@@ -930,6 +924,7 @@ function buildTrainingSlice(
   | "week_training_load"
   | "progression"
   | "strength_journey"
+  | "lift_strength"
   | "program_adjustments"
   | "groups_trajectory"
   | "test_week"
@@ -946,6 +941,7 @@ function buildTrainingSlice(
     acuteLoad,
     fullProgramState,
     strengthJourneyView,
+    liftStrengthView,
     performanceView,
     programAdjustmentsView,
     groupsTrajectoryView,
@@ -1076,6 +1072,7 @@ function buildTrainingSlice(
     // read owns exact-exercise history, safety gates and projection eligibility;
     // recovery/signal-state still outrank it in every plan-shaping prompt.
     strength_journey: strengthJourneyView,
+    lift_strength: liftStrengthView,
     // The calm "what changed & why" digest — the handful of concrete adaptations
     // due right now (lifts to push/hold/deload, groups due, missing-pattern gaps).
     program_adjustments: programAdjustmentsView,
@@ -1545,9 +1542,20 @@ function* coachContextSteps(): Generator<CoachContextSignals["coachingFocusView"
   yield null;
   const strengthJourneyView = brainSignal("strength_journey", () => {
     try {
-      return getStrengthJourney({ programState: fullProgramState });
+      // The lift's own numbers are `lift_strength`'s: carried once.
+      const { strength: _strength, latest: _latest, best: _best, trend: _trend, ...journey } = getStrengthJourney({
+        programState: fullProgramState,
+      });
+      return journey;
     } catch {
       return null;
+    }
+  });
+  const liftStrengthView = brainSignal(`lift_strength:${today}`, () => {
+    try {
+      return liftStrengthForCoach(today);
+    } catch {
+      return [];
     }
   });
   // The active periodization block, computed ONCE and threaded into the run plan +
@@ -2030,6 +2038,7 @@ function* coachContextSteps(): Generator<CoachContextSignals["coachingFocusView"
     acuteLoad,
     fullProgramState,
     strengthJourneyView,
+    liftStrengthView,
     runZonesView,
     runPlanView,
     strengthScheduleView,

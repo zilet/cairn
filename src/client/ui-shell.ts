@@ -361,6 +361,7 @@ const CAIRN_UI_SHELL_GLOBALS = {
   toast,
   armDelete,
   wireGuides,
+  openExerciseDetail,
   gotoChatWith,
   homeBackHtml,
   wireHomeBack,

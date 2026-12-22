@@ -95,7 +95,7 @@ const journey = {
 test("selected anchor day annotates exact anchor and exact plan-backed support only", () => {
   const items = render(1, journey);
   assert.equal(items[0].journey_role, "anchor");
-  assert.match(items[0].journey_line, /160\.0 lb estimated 1RM on Jul 7(, 2026)?/);
+  assert.match(items[0].journey_line, /160 lb estimated 1RM on Jul 7(, 2026)?/);
   assert.equal(items[1].journey_role, "support");
   assert.match(items[1].journey_line, /upper back for Barbell Bench Press — Builds the press shelf/);
   assert.equal(items[2].journey_role, undefined, "unrelated planned work stays silent");

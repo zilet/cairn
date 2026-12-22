@@ -7,6 +7,7 @@ import { HARD_EFFORT } from "./heavy-load.js";
 import { liftTrainedRecently } from "./program-state.js";
 import { strengthDeclineIsMeaningful } from "./whole-person-trajectory.js";
 import { strengthStrainUnitTally } from "./capability-consumers.js";
+import { travelWindowDates } from "./trip-window.js";
 import { completedIntakeWindow, type CompletedIntakeDay } from "./intake-window.js";
 import { vouchedRunCompliance } from "./sessions.js";
 import { sessionLogContradictsLowRating } from "./session-dose-log.js";
@@ -185,44 +186,7 @@ function hasAthleteResponse(families: Set<CausalFamily>): boolean {
 // window ends at the EARLIER of `end_date` and `resolved_at`). An open-ended trip with
 // neither is capped at `OPEN_TRIP_MAX_DAYS` from its start, so a trip nobody closed
 // cannot blind the recovery read forever.
-export const OPEN_TRIP_MAX_DAYS = 21;
-export function tripWindowEnd(row: any): string | null {
-  const start = row?.start_date ? String(row.start_date) : null;
-  const ends = [row?.end_date, row?.resolved_at].filter(Boolean).map(String);
-  if (!ends.length) return start ? addDaysISO(start, OPEN_TRIP_MAX_DAYS) : null;
-  return ends.sort()[0];
-}
-export function tripRows(from: string, to: string): any[] {
-  try {
-    return db
-      .prepare(
-        `SELECT title, meta_json, start_date, end_date, resolved_at FROM context_events
-          WHERE kind = 'trip' AND (archived IS NULL OR archived = 0)
-            AND (start_date IS NULL OR start_date <= ?)
-            AND (end_date IS NULL OR end_date >= ?)
-            AND (resolved_at IS NULL OR resolved_at >= ?)`
-      )
-      .all(to, from, from) as any[];
-  } catch {
-    return [];
-  }
-}
-export function tripCoversDay(iso: string): boolean {
-  return tripRows(iso, iso).some((row) => {
-    const end = tripWindowEnd(row);
-    return end == null || end >= iso;
-  });
-}
-function travelWindowDates(since: string, today: string): Set<string> {
-  const out = new Set<string>();
-  for (const row of tripRows(since, today)) {
-    const from = row.start_date && String(row.start_date) > since ? String(row.start_date) : since;
-    const end = tripWindowEnd(row);
-    const to = end && end < today ? end : today;
-    for (let d: string | null = from; d && d <= to; d = addDaysISO(d, 1)) out.add(d);
-  }
-  return out;
-}
+export { OPEN_TRIP_MAX_DAYS, tripCoversDay, tripRows, tripWindowEnd } from "./trip-window.js";
 
 // Consecutive calendar days ending YESTERDAY with nothing trained. A run, a ride, a
 // logged set, a finished or rated session, or a Garmin-reconciled one closes the span;

@@ -363,6 +363,24 @@ with "4 runs · plan 19.5 km" in place of the plan focus, and the server's adapt
 "With your lifting", one line per run of weeks; then the estimate's basis and the paces. No chart
 there: the terrain is Horizon's, the ladder its table.
 
+### The big lifts (Train's top)
+
+`.twk-big` of `.bl-t` tiles (`train-big-lifts-client.ts`, `styles/train/program.css`): the big
+compound lifts between "Next · today" and the week, under one small-caps line that says what the
+numbers are ("Big lifts · estimated max"; "· reps" when every tile counts reps; nothing after
+"Big lifts" when they are mixed, so it is never untrue), two across (an odd last tile takes the row),
+one row from 600px, every tile the same height. Each tile is one button that opens the lift's sheet:
+short name, the estimate in the display face (`CairnFmt.est`, the nearest 5 lb / 2.5 kg), and at
+most two lines. Line one is the direction in the server's `words.short` (one line on a phone); line
+two the goal, else a best that says something and fits (for reps, what they are counted at). A shaky
+estimate wears `~` and a muted numeral, an off-plan lift is muted and says so: words or a mark beside
+the colour, never colour alone. No arrows, percentiles or grades; fewer than two lifts draws nothing.
+Nothing is reserved while it loads.
+
+**One strength number.** Every surface prints the server's `liftStrength()` read through
+`CairnFmt.est`; no client computes its own estimate. On Lift trends a session the number does not
+count is an open grey ring with its reason in the table, and there is no first-to-last delta.
+
 ## Stylesheet ownership
 
 `public/styles.css` is **generated** — `scripts/build-styles.mjs` concatenates `src/styles/**` in

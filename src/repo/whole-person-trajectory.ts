@@ -7,6 +7,7 @@ import { copyDeep, requestMemo } from "./request-memo.js";
 import { withSymptomClosures } from "./injury-symptom-link.js";
 import { getMarkerHistory, lsqSlopePerDay } from "./health.js";
 import { completedIntakeRange } from "./intake-window.js";
+import { changeOver, countedEstimates, liftStrength, type LiftStrength } from "./lift-strength.js";
 import { comparableLiftDates, exposureEasing, sessionCountsTowardLiftTrajectory } from "./lift-comparability.js";
 import { latestNutritionTargetRaise, nutritionTargetKcalByDay } from "./nutrition.js";
 import { painAreaLoadsExercise } from "./pain-relevance.js";
@@ -781,6 +782,8 @@ export function exposureLighterOnPurpose(
   return lighterByCard(storedDosesForSession(sessionId), exercise, safeIdentity) || easedByUs(sessionId, exercise);
 }
 
+const LIFT_VERDICT = { rising: "better", holding: "holding", falling: "worse" } as const;
+
 function strengthRead(start: string, end: string, parked: boolean): WholePersonDomainRead {
   const rows = db
     .prepare(
@@ -836,8 +839,9 @@ function strengthRead(start: string, end: string, parked: boolean): WholePersonD
     );
     return dose ? cardAskedForLess(dose) : false;
   };
-  const byLift = new Map<string, Map<string, number>>();
-  const honestByLift = new Map<string, Map<string, number>>();
+  // Per lift, the days inside the window, and those the card itself made lighter.
+  const byLift = new Set<string>();
+  const lighterDays = new Map<string, Set<string>>();
   const muscleGroups = new Map<string, string | null>();
   const lastTrained = new Map<string, string>();
   // Recency is TRAINED, not comparable: a recovery-week exposure still says the
@@ -848,25 +852,20 @@ function strengthRead(start: string, end: string, parked: boolean): WholePersonD
     if (!lastTrained.has(key) || date > String(lastTrained.get(key))) lastTrained.set(key, date);
   }
   for (const row of comparableRows) {
-    const estimate = Number(row.weight) * (1 + Number(row.reps) / 30);
     const key = `${row.exercise_id}|${row.exercise}`;
-    const date = String(row.date);
-    const dates = byLift.get(key) ?? new Map<string, number>();
-    dates.set(date, Math.max(dates.get(date) ?? 0, estimate));
-    byLift.set(key, dates);
+    byLift.add(key);
     muscleGroups.set(key, row.muscle_group == null ? null : String(row.muscle_group));
-    if (!cardBounded(row)) {
-      const honest = honestByLift.get(key) ?? new Map<string, number>();
-      honest.set(date, Math.max(honest.get(date) ?? 0, estimate));
-      honestByLift.set(key, honest);
-    }
+    if (cardBounded(row))
+      lighterDays.set(key, (lighterDays.get(key) ?? new Set<string>()).add(String(row.date).slice(0, 10)));
   }
-  const grade = (dates: Map<string, number> | undefined): WholePersonVerdict => {
-    const points = [...(dates ?? new Map<string, number>()).entries()].map(([date, value]) => ({ date, value }));
-    if (points.length < 4) return "unknown";
-    const split = halves(points);
-    const tolerance = Math.max(1.5, Math.abs(split.first ?? 0) * 0.01);
-    return compare(split.first, split.last, tolerance);
+  // Which way the lift is going is the one strength read's (lift-strength.ts), less any day its
+  // card asked for less; `raw` is the same question over every day, so a slide that was all
+  // prescribed can be said as one.
+  const grade = (read: LiftStrength, lighter: ReadonlySet<string> | undefined, honest: boolean): WholePersonVerdict => {
+    const points = countedEstimates(read, { eased: !honest }).filter((point) => !honest || !lighter?.has(point.date));
+    const direction =
+      honest && !lighter?.size ? read.direction : changeOver(points, end, undefined, { shortHistory: true })?.direction;
+    return direction == null || direction === "unknown" ? "unknown" : LIFT_VERDICT[direction];
   };
   type LiftRead = {
     exercise: string;
@@ -876,8 +875,9 @@ function strengthRead(start: string, end: string, parked: boolean): WholePersonD
   };
   let notRecent = 0;
   const comparable: LiftRead[] = [];
-  for (const [key, dates] of byLift.entries()) {
-    const raw = grade(dates);
+  for (const key of byLift) {
+    const read = liftStrength(key.split("|").slice(1).join("|"), end);
+    const raw = grade(read, undefined, false);
     if (raw === "unknown") continue;
     // A lift untrained inside the current window has no present trend — the
     // same guard program-state and the performance channel apply.
@@ -885,13 +885,13 @@ function strengthRead(start: string, end: string, parked: boolean): WholePersonD
       notRecent++;
       continue;
     }
-    const honest = grade(honestByLift.get(key));
+    const honest = grade(read, lighterDays.get(key), true);
     const prescribedLower = raw === "worse" && honest !== "worse";
     comparable.push({
       exercise: key.split("|").slice(1).join("|"),
       muscle_group: muscleGroups.get(key) ?? null,
       // Too few exposures left once the card's dips are set aside reads as held.
-      verdict: prescribedLower ? (honest === "better" ? "better" : "holding") : raw,
+      verdict: honest === "unknown" ? "holding" : honest,
       prescribed_lower: prescribedLower,
     });
   }

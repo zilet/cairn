@@ -20,8 +20,8 @@
 //             for the sets the goal names. The goal is met when one session has N
 //             sets at or above the target reps — exactly when the measure is N × target.
 //
-// "Now" is the same envelope every lift goal uses: the best measure across the latest
-// three exposures within 28 days (strength-objectives.ts `capacityEnvelope`).
+// "Now" is reps actually done, never an estimate: the best measure across the latest three
+// exposures within 28 days.
 //
 // Depends only on the DB and the exercise-name resolver, so the set-logging ledger
 // (strength-objective-ledger.ts) can read it without the coaching graph.

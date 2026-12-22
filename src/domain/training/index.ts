@@ -12,6 +12,7 @@ export * from "./exercise-guide-use-case.js";
 export * from "../../repo/exercise-variations.js";
 export * from "../../repo/exercises.js";
 export * from "../../repo/muscle-trajectory.js";
+export * from "./muscle-trajectory-read.js";
 export * from "../../repo/performance.js";
 export * from "../../repo/plan.js";
 export * from "../../repo/plan-selection.js";

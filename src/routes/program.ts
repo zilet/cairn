@@ -26,7 +26,7 @@ import {
   getProgramState,
   listBlocks,
   listProposals,
-  muscleGroupTrajectory,
+  muscleTrajectoryRead,
   performanceStanding,
   planDayProgression,
   programAdjustments,
@@ -348,7 +348,7 @@ programRouter.get("/calibration/status", (req, res) => {
 // Per-canonical-muscle-group advance/stall trajectory + the cadenced strength
 // test-week read. Plain words, no scores; quiet to {available:false}/{due:false}.
 programRouter.get("/muscle-trajectory", (req, res) =>
-  res.json(muscleGroupTrajectory(req.query.date ? String(req.query.date) : undefined))
+  res.json(muscleTrajectoryRead(req.query.date ? String(req.query.date) : undefined))
 );
 // Strength progress per movement unit and per muscle group, the single lift as evidence.
 // Directional words only, never a score; each in-plan unit the plateau ladder covers

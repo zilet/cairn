@@ -24,17 +24,19 @@ test("return-to-best snaps the exact target and does not move it after a new bes
     exercise: "Barbell Bench Press",
     target_kind: "return_to_personal_best",
   });
-  assert.equal(objective.target_est_1rm, 215.8);
-  assert.equal(objective.baseline_est_1rm, 215.8);
+  assert.equal(objective.target_est_1rm, 228.2);
+  assert.equal(objective.baseline_est_1rm, 228.2);
 
   log("Barbell Bench Press", 205, 5, 0);
   const stored = repo.getStrengthObjective(objective.id);
   assert.equal(stored.id, objective.id);
-  assert.equal(stored.target_est_1rm, 215.8, "the snapped finish line is immutable");
+  assert.equal(stored.target_est_1rm, 228.2, "the snapped finish line is immutable");
   assert.equal(stored.status, "completed", "a later verified exact-lift log closes the objective");
-  assert.equal(stored.achieved_est_1rm, 239.2);
+  assert.equal(stored.achieved_est_1rm, 252.8);
   assert.equal(repo.getActiveStrengthObjective(), null, "completion never creates a replacement goal");
-  assert.equal(repo.getStrengthJourney().current.est_1rm, 239.2);
+  const journey = repo.getStrengthJourney();
+  assert.equal(journey.best.est_1rm, 252.8);
+  assert.equal(journey.gap_lb, 0, "and it stays reached whatever the next sessions read");
 });
 
 // The one-resolver law: an anchor typed "Bench Press" is the athlete's Barbell Bench
@@ -43,9 +45,13 @@ test("an objective named the way the athlete says it anchors on the lift the res
   log("Barbell Bench Press", 135, 8, 10);
   log("Dumbbell Bench Press", 60, 10, 10);
   repo.setExerciseAlias("bench press", "Barbell Bench Press", "test");
-  const objective = repo.setStrengthObjective({ exercise: "Bench Press", target_kind: "explicit_est_1rm", target_est_1rm: 207 });
+  const objective = repo.setStrengthObjective({
+    exercise: "Bench Press",
+    target_kind: "explicit_est_1rm",
+    target_est_1rm: 207,
+  });
   assert.equal(objective.exercise, "Barbell Bench Press");
-  assert.equal(objective.baseline_est_1rm, 171, "its history is the barbell lift's — and only the barbell's");
+  assert.equal(objective.baseline_est_1rm, 180, "its history is the barbell lift's — and only the barbell's");
   assert.ok(repo.getStrengthJourney().latest, "so the journey reads real exposure, not none");
 });
 
@@ -112,7 +118,7 @@ test("exact-lift history never merges dumbbell and barbell incline presses", () 
     exercise: "Incline Bench Press",
     target_kind: "return_to_personal_best",
   });
-  assert.equal(objective.target_est_1rm, 157.5, "only the barbell history sets the target");
+  assert.equal(objective.target_est_1rm, 166.5, "only the barbell history sets the target");
   const history = repo.strengthObjectiveHistory("Incline Bench Press");
   assert.deepEqual(
     history.map((point) => point.top_weight),
@@ -131,17 +137,17 @@ test("journey math is exact and only emits a wide projection after the evidence 
   repo.setStrengthObjective({
     exercise: "Barbell Bench Press",
     target_kind: "explicit_est_1rm",
-    target_est_1rm: 150,
+    target_est_1rm: 160,
   });
   const journey = repo.getStrengthJourney();
-  assert.equal(journey.current.est_1rm, 134.2);
-  assert.equal(journey.best.est_1rm, 134.2);
-  assert.equal(journey.baseline.est_1rm, 134.2);
-  assert.equal(journey.gap_lb, 15.8);
+  assert.equal(journey.current.est_1rm, 135.7, "the middle of the last three sessions");
+  assert.equal(journey.best.est_1rm, 141.8);
+  assert.equal(journey.baseline.est_1rm, 135.7);
+  assert.equal(journey.gap_lb, 24.3);
   assert.equal(journey.trend.exposures, 4);
   assert.equal(journey.trend.span_days, 28);
   assert.equal(journey.trend.direction, "rising");
-  assert.equal(journey.trend.est_1rm_lb_per_week, 4.3);
+  assert.equal(journey.trend.est_1rm_lb_per_week, 4.1);
   assert.ok(journey.projection, "positive stable trend unlocks a range");
   assert.ok(journey.projection.latest_weeks > journey.projection.earliest_weeks, "projection is a range, not a date");
 });
@@ -151,7 +157,7 @@ test("projection stays withheld for thin history, stalls, constraints, and recen
   repo.setStrengthObjective({ exercise: "Barbell Bench Press", target_kind: "explicit_est_1rm", target_est_1rm: 200 });
   let journey = repo.getStrengthJourney();
   assert.equal(journey.projection, null);
-  assert.match(journey.projection_withheld_reason, /four exact-lift exposures across 21 days/i);
+  assert.match(journey.projection_withheld_reason, /few more sessions/i);
 
   const bench = repo.listExercises().find((exercise) => exercise.name === "Barbell Bench Press");
   repo.updateExercise(bench.id, { constraint_note: "Sharp shoulder pain — keep it light" });
@@ -228,12 +234,12 @@ test("a light technique exposure stays latest without erasing demonstrated capac
   log("Barbell Bench Press", 80, 5, 0, 6);
   repo.setStrengthObjective({ exercise: "Barbell Bench Press", target_kind: "explicit_est_1rm", target_est_1rm: 180 });
   const journey = repo.getStrengthJourney();
-  assert.equal(journey.latest.est_1rm, 93.3, "latest exposure remains transparent");
+  assert.equal(journey.latest.est_1rm, 101.3, "latest exposure remains transparent");
   assert.equal(journey.latest.date, back(0));
-  assert.equal(journey.current.est_1rm, 140, "the conservative recent envelope retains demonstrated capacity");
+  assert.equal(journey.current.est_1rm, 135.7, "an easy day on purpose never moves where the lift stands");
   assert.equal(journey.current.date, back(7));
   assert.notEqual(journey.trend.direction, "falling");
-  assert.match(journey.capacity_basis, /latest three exposures/i);
+  assert.match(journey.capacity_basis, /last three sessions that count/i);
 });
 
 test("completion is durable after a later weak set and never invents a next objective", () => {
@@ -248,13 +254,15 @@ test("completion is durable after a later weak set and never invents a next obje
   const stored = repo.getStrengthObjective(objective.id);
   const journey = repo.getStrengthJourney();
   assert.equal(stored.status, "completed");
-  assert.equal(stored.achieved_est_1rm, 134.2);
+  assert.equal(stored.achieved_est_1rm, 141.8);
   assert.equal(stored.achieved_date, back(35));
   assert.equal(journey.objective.id, objective.id);
   assert.equal(journey.objective.status, "completed");
   assert.equal(journey.gap_lb, 0);
-  assert.equal(journey.current.est_1rm, 134.2, "the later weak exposure cannot erase the verified milestone");
-  assert.equal(journey.latest.est_1rm, 93.3, "the later light exposure remains visible separately");
+  assert.equal(journey.current, null, "an easy day is no fresh read of the lift");
+  assert.equal(journey.strength.now.confidence, "stale");
+  assert.equal(journey.best.est_1rm, 141.8, "the later weak exposure cannot erase the verified milestone");
+  assert.equal(journey.latest.est_1rm, 101.3, "the later light exposure remains visible separately");
   assert.equal(journey.next_prescription, null, "completed journeys do not prescribe toward an automatic next goal");
   assert.equal(repo.getActiveStrengthObjective(), null);
   assert.equal(repo.listStrengthObjectives().length, 1);
@@ -272,7 +280,7 @@ test("set corrections complete or reopen the current exact objective from durabl
   repo.updateSet(set.id, { weight: 120 });
   let stored = repo.getStrengthObjective(objective.id);
   assert.equal(stored.status, "completed", "an upward correction past the target closes the objective");
-  assert.equal(stored.achieved_est_1rm, 140);
+  assert.equal(stored.achieved_est_1rm, 148);
 
   repo.updateSet(set.id, { weight: 100 });
   stored = repo.getStrengthObjective(objective.id);
@@ -289,7 +297,7 @@ test("return-to-best ignores the old PB as completion evidence after sub-target 
     target_kind: "return_to_personal_best",
   });
   assert.equal(objective.status, "active");
-  assert.equal(objective.target_est_1rm, 215.8);
+  assert.equal(objective.target_est_1rm, 228.2);
 
   const comebackSet = log("Barbell Bench Press", 150, 5, 0);
   assert.equal(
@@ -342,7 +350,7 @@ test("set correction preserves alternate evidence and never rewrites superseded 
   repo.updateSet(firstHit.id, { weight: 100 });
   const stored = repo.getStrengthObjective(objective.id);
   assert.equal(stored.status, "completed", "another exact supporting set keeps the objective complete");
-  assert.equal(stored.achieved_est_1rm, 145.8);
+  assert.equal(stored.achieved_est_1rm, 154.2);
   assert.equal(stored.achieved_date, back(0));
 
   const superseded = repo.setStrengthObjective({
@@ -375,10 +383,10 @@ test("finished anchor session reports bounded capacity movement only when capaci
   const finished = repo.finishSession(moved.session_id);
   assert.deepEqual(finished.strength_journey_movement, {
     exercise: "Barbell Bench Press",
-    current_est_1rm: 140,
+    current_est_1rm: 135.7,
     current_date: back(0),
-    capacity_delta_lb: 23.3,
-    gap_closed_lb: 23.3,
+    capacity_delta_lb: 12.4,
+    gap_closed_lb: 12.4,
   });
 });
 
@@ -402,7 +410,7 @@ test("old exact-lift history cannot unlock a current projection", () => {
   repo.setStrengthObjective({ exercise: "Barbell Bench Press", target_kind: "explicit_est_1rm", target_est_1rm: 180 });
   const journey = repo.getStrengthJourney();
   assert.equal(journey.trend.exposures, 4);
-  assert.equal(journey.trend.direction, "rising");
+  assert.equal(journey.trend.direction, null, "a climb nobody has added to in six weeks is not going anywhere now");
   assert.equal(journey.projection, null);
   assert.match(journey.projection_withheld_reason, /more than 28 days old/i);
 });
@@ -470,7 +478,7 @@ test("chat writes the objective only from explicit goal intent and verifies serv
     "readback verifies the exact row whether creation leaves it active or already completed"
   );
   const reply = reconcileStrengthObjectiveReply("Got it — we'll build back deliberately.", explicit, applied.applied);
-  assert.match(reply, /saved and verified: Barbell Bench Press to 215\.8 lb estimated 1RM/i);
+  assert.match(reply, /saved and verified: Barbell Bench Press to 228\.2 lb estimated 1RM/i);
 });
 
 test("natural lift-goal commands are explicit and false success prose is removed when no write persisted", () => {

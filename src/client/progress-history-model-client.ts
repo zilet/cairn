@@ -20,11 +20,12 @@ function progressHistoryNumOrNull(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-function progressHistorySessionSetScore(set: ProgressHistorySet): number {
-  if (set.duration_sec != null) return Number(set.duration_sec) || 0;
-  const weight = Number(set.weight);
-  const reps = Number(set.reps);
-  return weight > 0 && reps ? weight * (1 + reps / 30) : reps || 0;
+// The set a history line shows first: the longest hold, else the heaviest load and then the
+// most reps (on assisted work, less help). An order of sets, never an estimate of the lift.
+function progressHistoryOutranks(set: ProgressHistorySet, than: ProgressHistorySet): boolean {
+  if (set.duration_sec != null || than.duration_sec != null) return Number(set.duration_sec) > (Number(than.duration_sec) || 0);
+  const by = (Number(set.weight) || 0) - (Number(than.weight) || 0);
+  return by ? by > 0 : (Number(set.reps) || 0) > (Number(than.reps) || 0);
 }
 
 function progressHistoryWeekday(date: unknown): string {
@@ -40,7 +41,7 @@ function progressHistoryExerciseGroups(sets: ProgressHistorySet[] | null | undef
   return Object.entries(byExercise).map(([exercise, groupedSets]) => {
     let bestIndex = 0;
     groupedSets.forEach((set, setIndex) => {
-      if (progressHistorySessionSetScore(set) > progressHistorySessionSetScore(groupedSets[bestIndex] ?? {})) {
+      if (progressHistoryOutranks(set, groupedSets[bestIndex])) {
         bestIndex = setIndex;
       }
     });
@@ -101,7 +102,6 @@ const CAIRN_PROGRESS_HISTORY_MODEL = {
   string: progressHistoryString,
   number: progressHistoryNumber,
   numOrNull: progressHistoryNumOrNull,
-  sessionSetScore: progressHistorySessionSetScore,
   weekday: progressHistoryWeekday,
   exerciseGroups: progressHistoryExerciseGroups,
   sessionCardModel: progressHistorySessionCardModel,

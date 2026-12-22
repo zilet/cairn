@@ -248,7 +248,7 @@ function twkDaysHtml(week: TwkWeek | null, ahead: TwkAhead | null): string {
 }
 
 /** The view's paint over whatever has landed: each slot rewritten only on a change. */
-function twkPaint(reads: { week: TwkWeek | null; ahead: TwkAhead | null; detail: TwkDetail | null }, loaded: boolean): void {
+function twkPaint(reads: { week: TwkWeek | null; ahead: TwkAhead | null; detail: TwkDetail | null; big: BigLiftsRead | null }, loaded: boolean): void {
   const root = view.querySelector<HTMLElement>("[data-twk]");
   if (!root) return;
   const { week, ahead } = reads;
@@ -262,6 +262,7 @@ function twkPaint(reads: { week: TwkWeek | null; ahead: TwkAhead | null; detail:
     const el = root.querySelector<HTMLElement>(sel);
     if (el && el.innerHTML !== html) el.innerHTML = html;
   };
+  if (reads.big) CairnTrainBigLifts.paint(root, reads.big);
   if (!week && !ahead) {
     set("[data-twk-days]", `<p class="pahead-empty" role="status">This week couldn't be read just now.</p>`);
     return;
@@ -339,7 +340,7 @@ async function renderTrainWeek(): Promise<void> {
   const reads = {
     week: twkFresh(twkRecord<TwkWeek>(peekCached(TWK_WEEK[1])?.data)),
     ahead: twkFresh(twkRecord<TwkAhead>(peekCached(TWK_AHEAD[1])?.data)),
-    detail: null as TwkDetail | null,
+    detail: null as TwkDetail | null, big: CairnTrainBigLifts.peek(),
   };
   const held = !!(reads.week || reads.ahead);
   const heldNext = held ? twkNextOf(reads.week, reads.ahead) : null;
@@ -384,7 +385,7 @@ async function renderTrainWeek(): Promise<void> {
       (value) => land(which, value),
       () => land(which, null)
     );
-  await Promise.all([ask(TWK_WEEK, "week"), ask(TWK_AHEAD, "ahead")]);
+  await Promise.all([ask(TWK_WEEK, "week"), ask(TWK_AHEAD, "ahead"), CairnTrainBigLifts.load(reads, () => current() && (reads.week || reads.ahead) && twkPaint(reads, false))]);
 }
 
 const CAIRN_TRAIN_WEEK = {
