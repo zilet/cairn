@@ -3,11 +3,9 @@
 // Node's built-in WebSocket. Shared by the browser smoke (scripts/smoke-browser.mjs),
 // the screenshot harness (scripts/capture-screens.mjs) and the perf gate
 // (scripts/check-perf.mjs); none is part of `npm test`.
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { dropFolder, endChild, spawnKept, tempFolder } from "./leave-nothing.mjs";
 import { root, sleep } from "./smoke-server.mjs";
 
 const DEBUG_PORT_MIN = 25000;
@@ -88,7 +86,7 @@ export async function launchChrome({ windowSize = "390,844", profilePrefix = "ca
   const explicitPort = process.env.SMOKE_CHROME_PORT ? debugPort() : 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     const port = explicitPort ? explicitPort + attempt : await freeDebugPort();
-    const profileDir = mkdtempSync(path.join(tmpdir(), profilePrefix));
+    const profileDir = tempFolder(profilePrefix);
     const args = [
       `--remote-debugging-port=${port}`,
       `--user-data-dir=${profileDir}`,
@@ -104,7 +102,7 @@ export async function launchChrome({ windowSize = "390,844", profilePrefix = "ca
       "about:blank",
     ];
     if (process.env.CAIRN_CHROME_NO_SANDBOX === "1") args.unshift("--no-sandbox");
-    const child = spawn(bin, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawnKept(bin, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     child.stdout.on("data", (d) => { log += d.toString(); });
     child.stderr.on("data", (d) => { log += d.toString(); });
@@ -113,8 +111,8 @@ export async function launchChrome({ windowSize = "390,844", profilePrefix = "ca
       return { bin, child, port, profileDir, log: () => log };
     } catch (error) {
       lastError = error;
-      try { child.kill("SIGKILL"); } catch {}
-      try { rmSync(profileDir, { recursive: true, force: true }); } catch {}
+      await endChild(child);
+      dropFolder(profileDir);
       if (process.env.SMOKE_CHROME_PORT) break;
     }
   }
@@ -123,20 +121,9 @@ export async function launchChrome({ windowSize = "390,844", profilePrefix = "ca
 
 export async function stopChrome(ctx) {
   try {
-    if (ctx?.child && ctx.child.exitCode == null && ctx.child.signalCode == null) {
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 1500);
-        ctx.child.once("exit", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-        ctx.child.kill("SIGKILL");
-      });
-    }
+    await endChild(ctx?.child);
   } finally {
-    if (ctx?.profileDir) {
-      try { rmSync(ctx.profileDir, { recursive: true, force: true }); } catch {}
-    }
+    if (ctx?.profileDir) dropFolder(ctx.profileDir);
   }
 }
 
