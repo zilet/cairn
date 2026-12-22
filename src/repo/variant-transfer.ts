@@ -11,7 +11,7 @@
 //   - LEARNED, from this athlete's own log. A bridge pair is the two variants trained
 //     within BRIDGE_MAX_GAP_DAYS of each other at top-set reps within BRIDGE_MAX_REP_GAP,
 //     each exposure used at most once (closest dates first). Each pair's ratio is the two
-//     capacity envelopes as they stood on those days. With at least BRIDGE_MIN_PAIRS
+//     estimates (lift-strength.ts) on those very days. With at least BRIDGE_MIN_PAIRS
 //     pairs whose ratios agree within BRIDGE_AGREEMENT (the highest over the lowest), the
 //     median is the ratio. Pairs that disagree are rejected: they say the two lifts did not move
 //     together, so no learned ratio stands.
@@ -27,7 +27,8 @@
 import { median } from "../lib/numbers.js";
 import { daysBetweenISO } from "./shared.js";
 import { classifyLiftSlot, RELATED_LIFT_RATIOS } from "./related-lift.js";
-import { capacityEnvelopeAsOf, type StrengthExposure } from "./strength-objectives.js";
+import type { EstimatePoint } from "./lift-strength.js";
+import type { StrengthExposure } from "./strength-objectives.js";
 
 /** Two exposures this close in time bridge the variants. */
 export const BRIDGE_MAX_GAP_DAYS = 10;
@@ -41,7 +42,7 @@ export const BRIDGE_AGREEMENT = 0.05;
 export interface BridgePair {
   variant_date: string;
   sibling_date: string;
-  /** variant envelope / sibling envelope on those days. Internal; never printed. */
+  /** variant's estimate / sibling's on those days. Internal; never printed. */
   ratio: number;
 }
 
@@ -49,6 +50,16 @@ export type VariantTransfer =
   | { kind: "learned"; ratio: number; pairs: number }
   | { kind: "table"; ratio: number }
   | { kind: "none"; reason: "no_bridge" | "pairs_disagree" | "no_table_edge" };
+
+/** A series as the one strength read's rules take it (lift-strength.ts). */
+export const asEstimates = (exposures: readonly (StrengthExposure & { rir?: number | null })[]): EstimatePoint[] =>
+  exposures.map((one) => ({
+    date: one.date,
+    load: one.top_weight,
+    reps: one.top_reps,
+    rir: one.rir ?? null,
+    est: one.est_1rm,
+  }));
 
 const gapDays = (a: string, b: string): number => Math.abs(daysBetweenISO(a, b) ?? Number.POSITIVE_INFINITY);
 
@@ -74,12 +85,11 @@ export function bridgePairs(variant: readonly StrengthExposure[], sibling: reado
   const pairs: BridgePair[] = [];
   for (const c of candidates) {
     if (usedV.has(c.vi) || usedS.has(c.si)) continue;
-    const ve = capacityEnvelopeAsOf(v, v[c.vi].date);
-    const se = capacityEnvelopeAsOf(s, s[c.si].date);
-    if (!ve || !se || !(ve.est_1rm > 0) || !(se.est_1rm > 0)) continue;
+    const [ve, se] = [v[c.vi].est_1rm, s[c.si].est_1rm];
+    if (!(ve > 0) || !(se > 0)) continue;
     usedV.add(c.vi);
     usedS.add(c.si);
-    pairs.push({ variant_date: v[c.vi].date, sibling_date: s[c.si].date, ratio: ve.est_1rm / se.est_1rm });
+    pairs.push({ variant_date: v[c.vi].date, sibling_date: s[c.si].date, ratio: ve / se });
   }
   return pairs.sort((a, b) => a.variant_date.localeCompare(b.variant_date));
 }

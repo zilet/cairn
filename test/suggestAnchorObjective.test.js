@@ -35,16 +35,16 @@ test("suggests a reachable next strength standard from injected capacities", () 
 });
 
 test("suggests a return to a personal best when a lift has slipped", () => {
-  logLift("Barbell Bench Press", 205, 5, 60); // best ~239 est-1RM
-  for (const d of [5, 2, 0]) logLift("Barbell Bench Press", 175, 5, d); // now ~204
+  logLift("Barbell Bench Press", 205, 5, 60); // best ~253 est-1RM, two reps in reserve
+  for (const d of [5, 2, 0]) logLift("Barbell Bench Press", 175, 5, d); // now ~216
 
   const suggestions = repo.suggestAnchorObjectives({ programState: repo.getProgramState() });
   const pb = suggestions.find((s) => s.target_kind === "return_to_personal_best");
   assert.ok(pb, "a clear regression from a personal best becomes a comeback suggestion");
   assert.equal(pb.exercise, "Barbell Bench Press");
-  assert.equal(pb.target_est_1rm, 239.2, "the target is the demonstrated personal best");
-  assert.equal(pb.current_est_1rm, 204.2);
-  assert.equal(pb.gap_lb, 35);
+  assert.equal(pb.target_est_1rm, 252.8, "the target is the demonstrated personal best");
+  assert.equal(pb.current_est_1rm, 215.8);
+  assert.equal(pb.gap_lb, 37);
 });
 
 test("surfaces a comeback even when only capacities are passed (the surface path)", () => {

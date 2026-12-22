@@ -27,7 +27,6 @@ import { findExercise } from "./exercises.js";
 import { getProfile, listWeight } from "./profile.js";
 import { type LiftState, getProgramState, type ProgramState } from "./program-state.js";
 import { type ProgramBalance, programBalance } from "./progression.js";
-import { capacityEnvelopeAsOf, strengthObjectiveHistory } from "./strength-objectives.js";
 import { daysBetweenISO, localDateISO } from "./shared.js";
 // Running re-tests + the cadenced strength test week + the DEXA lever. Imported for
 // types + a lazy compute (called only inside performanceStanding/performanceLever,
@@ -401,30 +400,13 @@ export function liftCapacities(
 // bodyweight/sex/age — the lightweight slice of performanceStanding that callers
 // outside the Standing read (the forward timeline, anchor-lift suggestions) reuse
 // without paying for the full endurance/DEXA/lever assembly.
-// A lift's "now" has ONE definition: the capacity envelope (strength-objectives.ts — the
-// best exact-lift estimate across its latest three exposures inside 28 days), the same
-// number the strength journey and Horizon read. LiftState.est_1rm is the LATEST session
-// alone, so a deliberate light or technique day read here as lost capacity while the
-// journey still showed the higher number. A lift with no fresh exposure keeps its latest.
-export function liftsAtCapacityNow(lifts: LiftState[], today = localDateISO()): LiftState[] {
-  return (lifts || []).map((l) => {
-    if (l.mode === "timed" || l.est_1rm == null || l.est_1rm <= 0) return l;
-    try {
-      const now = capacityEnvelopeAsOf(strengthObjectiveHistory(l.exercise), today);
-      return now && now.est_1rm > 0 ? { ...l, est_1rm: Math.round(now.est_1rm) } : l;
-    } catch {
-      return l;
-    }
-  });
-}
-
 export function currentLiftCapacities(opts: { programState?: ProgramState } = {}): LiftCapacity[] {
   const profile = getProfile();
   const sex = sexOf(profile);
   const age = profile?.age != null ? Number(profile.age) : null;
   const bodyweight = currentBodyweight(profile);
   const programState = opts.programState ?? getProgramState();
-  return liftCapacities(liftsAtCapacityNow(programState.lifts || []), bodyweight, sex, age);
+  return liftCapacities(programState.lifts || [], bodyweight, sex, age);
 }
 
 /**
@@ -848,12 +830,18 @@ export function performanceStanding(
   const balance = opts?.balance ?? programBalance();
 
   const lifts = programState.lifts || [];
-  const capacities = liftCapacities(liftsAtCapacityNow(lifts), bodyweight, sex, age);
+  const capacities = liftCapacities(lifts, bodyweight, sex, age);
   const endurance = enduranceCapacity(programState, recovery, sex, age);
   const imbalances = strengthImbalances(capacities);
   // A strong DEXA signal (low BMD, low-ALMI lean) can be the highest-leverage focus
   // — let the lever consider it. Null-safe; falls back to the strength laggard.
-  const dexa = (() => { try { return dexaTargeting({ profile }); } catch { return null; } })();
+  const dexa = (() => {
+    try {
+      return dexaTargeting({ profile });
+    } catch {
+      return null;
+    }
+  })();
   const lever = performanceLever(capacities, imbalances, balance, endurance, dexa);
   const tests_due = testsDue(capacities, lifts, d);
   // Add "log a true X" benchmark prompts for patterns trained only through a
@@ -874,7 +862,9 @@ export function performanceStanding(
       if (tests_due.length >= 6) break;
       tests_due.push(t);
     }
-  } catch { /* endurance tests unavailable → skip */ }
+  } catch {
+    /* endurance tests unavailable → skip */
+  }
   const milestones = benchmarkMilestoneCandidates({
     capacities,
     endurance,

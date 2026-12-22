@@ -206,6 +206,8 @@ export function standingEstimate(points: readonly EstimatePoint[], asOf: string)
 }
 
 export interface StandingChange extends StrengthChange {
+  /** The move as an unrounded share of where it was. */
+  share: number;
   /** What it has to pass before a young lift's few sessions say anything. */
   error: number;
   direction: Exclude<StrengthDirection, "unknown">;
@@ -235,6 +237,7 @@ export function compareStandings(then: readonly EstimatePoint[], now: readonly E
   return {
     lb: round1(to - from),
     pct: round1(share * 100),
+    share,
     from: then.at(-1)!.date,
     to: now.at(-1)!.date,
     error: sameLoad ? SAME_LOAD_ERROR : Math.max(...[...then, ...now].map((p) => estimateBand(p.reps, p.rir))),
@@ -276,6 +279,14 @@ function youngChange(points: readonly EstimatePoint[], asOf: string): StandingCh
   if (side === NOW_EXPOSURES && (daysBetweenISO(change.to, change.from) ?? 0) >= SHORT_HISTORY_DAYS) return change;
   if ((daysBetweenISO(change.to, first[0].date) ?? 0) < EARLY_HISTORY_DAYS) return null;
   return Math.abs(change.pct) / 100 > change.error && change.direction !== "holding" ? change : null;
+}
+
+/**
+ * Where a series stood on two days, compared: what a movement or a muscle adds up from several
+ * lifts. One exposure a side is enough here, because the caller weighs the evidence.
+ */
+export function moveBetween(points: readonly EstimatePoint[], from: string, to: string): StandingChange | null {
+  return compareStandings(standingExposures(points, from), standingExposures(points, to));
 }
 
 /** A change as pounds a week, over the days it really spans. */
@@ -679,9 +690,7 @@ function read(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
   const newest = counted.at(-1) ?? null;
   const alive = newest != null && newest.date >= dead;
   // Quiet for a month or more: the last three as they stood then, said with their date.
-  const standing = alive
-    ? standingExposures(counted, newest.date >= fresh ? asOf : newest.date)
-    : [];
+  const standing = alive ? standingExposures(counted, newest.date >= fresh ? asOf : newest.date) : [];
   const stale = !alive || newest.date < fresh;
   const other = all.some((day) => day.est != null && !sameVariant(day, current));
 
@@ -826,9 +835,20 @@ export interface GoalObjective {
   status?: string | null;
 }
 
+/** A lift read on its added weight alone: what a goal in pounds is a goal of. */
+export const loadedStrength = (exercise: string, asOf?: string): LiftStrength =>
+  strengthOf(String(exercise ?? ""), dayOf(asOf), true);
+
+/** The days from `since` on that a set of this lift was done at `load` or more. */
+export function daysLiftedAt(exercise: string, load: number, since = ""): string[] {
+  const lift = theLift(exercise);
+  const rows = lift ? setRows(lift).filter((row) => Number(row.weight) >= load && row.date >= since) : [];
+  return [...new Set(rows.map((row) => row.date))];
+}
+
 /** The lift a goal is read on: its own, or the one a recorded swap put in its place. In pounds on the bar. */
 export function goalLiftStrength(objective: GoalObjective, asOf?: string): LiftStrength {
-  return strengthOf(strengthObjectiveCarry(objective)?.exercise ?? objective.exercise, dayOf(asOf), true);
+  return loadedStrength(strengthObjectiveCarry(objective)?.exercise ?? objective.exercise, asOf);
 }
 
 /** Under this many exposures of a lift the week does not carry, its goal is not being trained. */
@@ -890,9 +910,19 @@ function liftGoal(lift: LiftStrength, asOf: string): StrengthGoalRead | null {
   return goal ? goalStanding(goal, asOf) : null;
 }
 
-/** Does this day prove the goal? The weight itself was lifted, or the estimate clears it with room to spare. */
-export function provesTarget(point: Pick<LiftStrengthPoint, "weight" | "est" | "band">, target: number): boolean {
-  return point.weight >= target || (point.est != null && point.est - (point.band ?? 0) >= target);
+/**
+ * Does this day prove the goal? The weight itself was lifted, or the estimate clears it with
+ * room to spare. A return to their own best is matched by doing it again: that target was an
+ * estimate to begin with.
+ */
+export function provesTarget(
+  point: Pick<LiftStrengthPoint, "weight" | "est" | "band">,
+  objective: Pick<GoalObjective, "target_est_1rm" | "target_kind">
+): boolean {
+  const target = Number(objective.target_est_1rm);
+  if (point.weight >= target) return true;
+  const room = objective.target_kind === "return_to_personal_best" ? 0 : (point.band ?? 0);
+  return point.est != null && point.est - room >= target;
 }
 
 // ---------- a new best ----------

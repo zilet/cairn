@@ -4,74 +4,46 @@
 // set logging can close an objective without importing the larger coaching /
 // progression graph back into sessions.ts.
 import { db } from "../db.js";
-import { normalizedExerciseKey } from "./exercise-canon.js";
-import { localDateISO } from "./shared.js";
+import { normalizedExerciseKey, sameLiftName } from "./exercise-canon.js";
+import { daysLiftedAt, goalLiftStrength, loadedStrength, provesTarget } from "./lift-strength.js";
+import { addDaysISO } from "./shared.js";
+import { epleyLoad } from "./outcome-comparability.js";
 import { strengthObjectiveCarry } from "./strength-objective-carry.js";
 import { repsGoalMet, repsGoalOf, repsMeasure, strengthRepsHistory } from "./strength-reps.js";
 import { round1 } from "../lib/numbers.js";
 
-type LedgerExposure = { date: string; est_1rm: number };
-
-function dayNumber(iso: string): number {
-  return Math.floor(new Date(`${iso}T00:00:00Z`).getTime() / 864e5);
-}
-
-function epley(weight: number, reps: number): number {
-  return round1(weight * (1 + reps / 30));
-}
-
-function exactExerciseIds(exerciseKey: string): number[] {
-  if (!exerciseKey) return [];
-  return (db.prepare(`SELECT id, name FROM exercises`).all() as Array<{ id: number; name: string }>)
-    .filter((row) => normalizedExerciseKey(row.name) === exerciseKey)
-    .map((row) => Number(row.id));
-}
-
-function exactHistory(exerciseKey: string): LedgerExposure[] {
-  const ids = exactExerciseIds(exerciseKey);
-  if (!ids.length) return [];
-  const rows = db
-    .prepare(
-      `SELECT s.date, ls.weight, ls.reps
-       FROM logged_sets ls JOIN sessions s ON s.id=ls.session_id
-      WHERE ls.exercise_id IN (${ids.map(() => "?").join(",")})
-        AND ls.weight > 0 AND ls.reps > 0
-      ORDER BY s.date, ls.id`
-    )
-    .all(...ids) as Array<{ date: string; weight: number; reps: number }>;
-  const byDate = new Map<string, LedgerExposure>();
-  for (const row of rows) {
-    const point = { date: String(row.date), est_1rm: epley(Number(row.weight), Number(row.reps)) };
-    const current = byDate.get(point.date);
-    if (!current || point.est_1rm > current.est_1rm) byDate.set(point.date, point);
-  }
-  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-}
+/** `stands`: it cleared the target when every rep counted, which keeps a goal reached then reached. */
+type LedgerExposure = { date: string; est_1rm: number; proves: boolean; stands: boolean };
 
 /**
- * The history an objective is judged on (the ledger's mirror of
- * strengthObjectiveTrackedHistory): its own exact lift, plus the sets of the lift carrying
- * the goal from the swap day onward while a recorded swap holds it out of the plan.
+ * The days an objective is judged on (one read, lift-strength.ts): its own lift, plus the
+ * sets of the lift carrying the goal from the swap day onward while a recorded swap holds it
+ * out of the plan. A day the target itself was lifted proves it whatever its best estimate.
  */
-function trackedHistory(objective: { exercise: string; exercise_key: string }): LedgerExposure[] {
-  const own = exactHistory(objective.exercise_key);
+function trackedHistory(objective: TrackedObjective): LedgerExposure[] {
+  const byDate = new Map<string, LedgerExposure>();
+  const add = (exercise: string, since: string) => {
+    for (const point of loadedStrength(exercise).points) {
+      if (point.date < since || point.est == null) continue;
+      const proves = provesTarget(point, objective);
+      const stands = Math.max(point.est, epleyLoad(point.weight, point.reps)) >= Number(objective.target_est_1rm);
+      const held = byDate.get(point.date);
+      if (!held) byDate.set(point.date, { date: point.date, est_1rm: point.est, proves, stands });
+      else {
+        held.proves ||= proves;
+        held.stands ||= stands;
+        held.est_1rm = Math.max(held.est_1rm, point.est);
+      }
+    }
+    for (const date of daysLiftedAt(exercise, Number(objective.target_est_1rm), since)) {
+      const held = byDate.get(date);
+      if (held) held.proves = true;
+    }
+  };
+  add(objective.exercise, "");
   const carry = strengthObjectiveCarry(objective);
-  if (!carry) return own;
-  const byDate = new Map(own.map((point) => [point.date, point]));
-  for (const point of exactHistory(carry.exercise_key)) {
-    if (point.date < carry.since) continue;
-    const current = byDate.get(point.date);
-    if (!current || point.est_1rm > current.est_1rm) byDate.set(point.date, point);
-  }
+  if (carry) add(carry.exercise, carry.since);
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-}
-
-function capacityEnvelope(history: LedgerExposure[], today = localDateISO()): LedgerExposure | null {
-  const fresh = history.filter((point) => dayNumber(today) - dayNumber(point.date) <= 28).slice(-3);
-  return fresh.reduce<LedgerExposure | null>(
-    (best, point) => (!best || point.est_1rm > best.est_1rm ? point : best),
-    null
-  );
 }
 
 type TrackedObjective = {
@@ -148,7 +120,8 @@ export function reconcileStrengthObjectiveFromLoggedSets(input: { exercise: stri
   const key = normalizedExerciseKey(input.exercise);
   const objective = currentTrackedObjective(key) ?? carriedObjectiveFor(key);
   if (!objective) return { completed: false, reopened: false };
-  if (objective.target_kind === "bodyweight_reps") return reconcileRepsObjective(objective, input.preferred_date ?? null);
+  if (objective.target_kind === "bodyweight_reps")
+    return reconcileRepsObjective(objective, input.preferred_date ?? null);
 
   const history = trackedHistory(objective);
   const eligible = !objective.baseline_date
@@ -159,7 +132,11 @@ export function reconcileStrengthObjectiveFromLoggedSets(input: { exercise: stri
           (point.date === objective.baseline_date && point.est_1rm > Number(objective.baseline_est_1rm ?? 0)) ||
           (objective.status === "completed" && point.date === objective.achieved_date)
       );
-  const supporting = eligible.filter((point) => point.est_1rm >= Number(objective.target_est_1rm));
+  // A goal already reached keeps the day that reached it, as long as that work still stands.
+  const supporting = eligible.filter(
+    (point) =>
+      point.proves || (objective.status === "completed" && point.date === objective.achieved_date && point.stands)
+  );
   if (objective.status === "active") {
     if (!supporting.length) return { completed: false, reopened: false };
     const evidence = supporting.find((point) => point.date === input.preferred_date) ?? supporting.at(-1)!;
@@ -287,6 +264,13 @@ export interface StrengthJourneySessionMovement {
 export function strengthJourneySessionMovement(sessionId: number): StrengthJourneySessionMovement | null {
   const session = db.prepare(`SELECT date FROM sessions WHERE id=?`).get(sessionId) as { date: string } | undefined;
   if (!session) return null;
+  const setsOfSession = (
+    db
+      .prepare(
+        `SELECT DISTINCT e.name AS name FROM logged_sets ls JOIN exercises e ON e.id = ls.exercise_id WHERE ls.session_id = ?`
+      )
+      .all(sessionId) as Array<{ name: string }>
+  ).map((row) => row.name);
   // Every anchor the athlete holds, newest first. With several active at once the
   // session's own sets decide which one this read is about — taking the newest row
   // unconditionally would report silence on a session that moved a different anchor.
@@ -300,28 +284,20 @@ export function strengthJourneySessionMovement(sessionId: number): StrengthJourn
     // This read is in estimated-1RM pounds; a reps goal has no such movement to report.
     if (objective.target_kind === "bodyweight_reps") continue;
     const carry = strengthObjectiveCarry(objective);
-    const ids = [...exactExerciseIds(objective.exercise_key), ...(carry ? exactExerciseIds(carry.exercise_key) : [])];
-    if (!ids.length) continue;
-    const hit = db
-      .prepare(
-        `SELECT 1 FROM logged_sets WHERE session_id=? AND exercise_id IN (${ids.map(() => "?").join(",")}) LIMIT 1`
-      )
-      .get(sessionId, ...ids);
+    const names = carry ? [objective.exercise, carry.exercise] : [objective.exercise];
+    const hit = setsOfSession.some((name) => names.some((one) => sameLiftName(one, name)));
     if (!hit) continue;
-    const history = trackedHistory(objective);
-    const current = capacityEnvelope(history, session.date);
-    const before = capacityEnvelope(
-      history.filter((point) => point.date !== session.date),
-      session.date
-    );
-    if (!current || !before) continue;
-    const delta = round1(current.est_1rm - before.est_1rm);
+    // Where the lift stands with this session and as it stood the day before it.
+    const current = goalLiftStrength(objective, session.date).now;
+    const before = goalLiftStrength(objective, addDaysISO(session.date, -1) ?? session.date).now;
+    if (!current || !before || before.confidence === "stale") continue;
+    const delta = round1(current.est - before.est);
     if (!(delta > 0)) continue;
-    const priorGap = Math.max(0, Number(objective.target_est_1rm) - before.est_1rm);
-    const currentGap = Math.max(0, Number(objective.target_est_1rm) - current.est_1rm);
+    const priorGap = Math.max(0, Number(objective.target_est_1rm) - before.est);
+    const currentGap = Math.max(0, Number(objective.target_est_1rm) - current.est);
     return {
       exercise: carry?.exercise ?? objective.exercise,
-      current_est_1rm: current.est_1rm,
+      current_est_1rm: current.est,
       current_date: current.date,
       capacity_delta_lb: delta,
       gap_closed_lb: round1(Math.max(0, priorGap - currentGap)),

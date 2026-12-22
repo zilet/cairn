@@ -62,7 +62,12 @@ import {
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
 import { canonicalBodyweightSeries } from "../../repo/bodyweight.js";
 import { goalReviewRecords, type RaceReviewFacts } from "../../repo/goal-reviews.js";
-import { optionalLongRunWords, getProfile, getStandingEnduranceSchedule, getStrengthSchedule } from "../../repo/profile.js";
+import {
+  optionalLongRunWords,
+  getProfile,
+  getStandingEnduranceSchedule,
+  getStrengthSchedule,
+} from "../../repo/profile.js";
 import { fmtClock, raceBuild, type RaceBuild } from "../../repo/race-build.js";
 import { finishedRacesBetween, latestFinishedRace } from "../../repo/race-recovery.js";
 import { raceRunActivity } from "../../repo/race-results.js";
@@ -70,12 +75,8 @@ import { RUN_KIND_LABELS } from "../../repo/run-edit.js";
 import { athleteUnits } from "../../repo/settings.js";
 import { localDateISO, stampLocalDay } from "../../repo/shared.js";
 import { buildMarkFor } from "../../repo/performance.js";
-import {
-  capacityEnvelopeAsOf,
-  getStrengthJourneys,
-  strengthObjectiveTrackedHistory,
-  type StrengthJourney,
-} from "../../repo/strength-objectives.js";
+import { goalLiftStrength, NOW_WINDOW_DAYS } from "../../repo/lift-strength.js";
+import { getStrengthJourneys, type StrengthJourney } from "../../repo/strength-objectives.js";
 import {
   assistWords,
   repsDirection,
@@ -725,14 +726,7 @@ function weightThread(
   };
 }
 
-/**
- * A lift's move over the track's own four weeks, in lb of estimated 1RM: the journey's
- * weekly thresholds (rising at +0.5 lb a week, falling at -0.75, strength-objectives.ts)
- * over AGO_DAYS. The word is read off the SAME two marks the track draws (the ring and
- * the now dot), so a ring left of the dot can never sit under "Drifting back".
- */
-const LIFT_TOWARD_LB = 2;
-const LIFT_BACK_LB = 3;
+const LIFT_WORDS = { rising: "toward", holding: "holding", falling: "back", unknown: null } as const;
 
 /** "Next session: 3 × 5–8 at 145 lb": a loaded reps prescription only (never assisted, bodyweight or timed). */
 function prescriptionWords(journey: StrengthJourney, units: AthleteUnits): string | null {
@@ -771,11 +765,10 @@ function strengthCarriedWords(journey: StrengthJourney | null, today: string): s
 
 /**
  * The strength row's thread over the lift's own journey: its one "now" (strengthNow),
- * its starting estimate and the same envelope four weeks back (capacityEnvelopeAsOf).
- * The direction is the move between those two drawn marks (LIFT_TOWARD_LB / LIFT_BACK_LB);
- * with no reading four weeks back it is the journey's own trend call. A lift with no
- * exposure inside the envelope's window makes no call: it says when it was last trained.
- * History is the objective's TRACKED history, so a goal carried through a swap reads the
+ * its starting estimate and the same number six weeks back. The direction is the one
+ * strength read's (lift-strength.ts), which compares exactly those two drawn marks, so a
+ * ring left of the dot can never sit under "Drifting back". A lift with no recent session
+ * makes no call: it says when it was last trained. A goal carried through a swap reads the
  * lift now trained.
  */
 function strengthThread(
@@ -791,13 +784,14 @@ function strengthThread(
   const startLb = journey?.baseline?.est_1rm ?? objective?.baseline_est_1rm ?? null;
   const startDate = journey?.baseline?.date ?? objective?.baseline_date ?? null;
   const goal = objective?.target_est_1rm ?? null;
-  const agoDay = addDaysISO(today, -AGO_DAYS) ?? today;
-  const ago = objective ? capacityEnvelopeAsOf(strengthObjectiveTrackedHistory(objective), agoDay) : null;
+  const agoDay = addDaysISO(today, -NOW_WINDOW_DAYS) ?? today;
+  const agoNow = objective ? goalLiftStrength(objective, agoDay).now : null;
+  const ago = agoNow ? { est_1rm: agoNow.est, date: agoNow.date } : null;
   const agoWords = ago ? dateWords(agoDay, today) : null;
   const lbWk = journey?.trend?.est_1rm_lb_per_week ?? null;
-  const call = journey?.trend?.direction ?? null;
+  const read = journey?.strength?.direction ?? "unknown";
   const load = (lb: number) => weightWords(lb, units.weight, { whole: true });
-  // No exposure inside the envelope's window: `now` is the last one, however old.
+  // Nothing recent: `now` is the last there is, however old.
   const stale = !!journey && !journey.current && !!journey.latest;
   // The next standard above this lift for the athlete's own sex, age and bodyweight: a
   // waypoint, said as a load. Only from a fresh reading, and only while it is still ahead.
@@ -809,25 +803,16 @@ function strengthThread(
   let move: string | null = null;
   if (row.reached) direction = "reached";
   else if (stale) words = lastTrainedWords(journey?.latest?.date, goal != null ? load(goal) : null, today);
-  else if (journey?.off_plan && ago && now && now.est_1rm - ago.est_1rm <= -LIFT_BACK_LB)
+  else if (journey?.off_plan && read === "falling")
     // A lift taken off the plan cannot drift back: it is resting, and says only that.
     words = offPlanWords(goal != null ? load(goal) : null);
-  else if (ago && now) {
-    const delta = now.est_1rm - ago.est_1rm;
-    direction = delta >= LIFT_TOWARD_LB ? "toward" : delta <= -LIFT_BACK_LB ? "back" : "holding";
-    const abs = Math.abs(delta);
-    move = abs < 0.5 ? `level since ${agoWords}` : `${load(abs)} ${delta > 0 ? "up" : "down"} since ${agoWords}`;
-  } else {
-    direction = call === "rising" ? "toward" : call === "falling" ? "back" : call === "stable" ? "holding" : null;
-    if (lbWk != null && Number.isFinite(lbWk)) {
-      const abs = Math.abs(lbWk);
-      if (abs < 0.05) move = "level";
-      else {
-        const perWeek = `${weightWords(abs, units.weight)} a week`;
-        // Holding is the journey's call; the measure still says which way it leans.
-        move = direction === "holding" ? `${perWeek} ${lbWk > 0 ? "up" : "down"}` : perWeek;
-      }
-    }
+  else {
+    direction = LIFT_WORDS[read];
+    const delta = ago && now ? now.est_1rm - ago.est_1rm : null;
+    if (delta != null) {
+      if (Math.abs(delta) >= 0.5) move = `${load(Math.abs(delta))} ${delta > 0 ? "up" : "down"} since ${agoWords}`;
+      else if (direction === "holding") move = `level since ${agoWords}`;
+    } else if (lbWk != null && lbWk >= 0.05) move = `${weightWords(lbWk, units.weight)} a week`;
   }
   return {
     id: row.id,
@@ -1769,7 +1754,10 @@ export function weekRead(start?: string, opts: { today?: string; build?: RaceBui
     summary: summaryOf(frame.stage?.week_word ?? null, totals, stillOpen, when),
     totals,
     days,
-    layout_note: [when !== "past" ? optionalLongRunWords(asOf) : null, week && !week.layout.clean ? week.layout.suggestion : null].filter(Boolean).join(" ") || null,
+    layout_note:
+      [when !== "past" ? optionalLongRunWords(asOf) : null, week && !week.layout.clean ? week.layout.suggestion : null]
+        .filter(Boolean)
+        .join(" ") || null,
     still_open: stillOpen,
     next_milestones: milestonesBeyond(path, weekEnd),
     goals,

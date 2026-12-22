@@ -10,6 +10,7 @@
 // live repo module — see the header of `v051-100.ts`.
 
 import { log } from "../log.js";
+import { rescaleStrengthGoals } from "./frozen/v140-goal-scale.js";
 import { backfillSetVariants } from "./frozen/v140-set-variants.js";
 import { addColumn, hasTable, type Migration } from "./helpers.js";
 import { repairExerciseIdentity } from "./frozen/v103-exercise-identity-repair.js";
@@ -881,6 +882,8 @@ export const MIGRATIONS_101_150: Migration[] = [
       if (!hasTable(db, "logged_sets")) return;
       addColumn(db, "logged_sets", "variant_key TEXT");
       backfillSetVariants(db);
+      // Goals keep numbers read with the old estimate; put them on the new one's scale.
+      rescaleStrengthGoals(db);
     },
   },
 ];

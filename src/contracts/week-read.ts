@@ -239,17 +239,17 @@ export interface WeekReadGoalLift {
   id: string;
   /** "Front Squat". */
   label: string;
-  /** The lift's one "now" (the capacity envelope): "150 lb". */
+  /** The lift's one "now" (lift-strength.ts): "150 lb". */
   now_text: string;
   /** "200 lb"; null with no target. */
   goal_text: string | null;
-  /** start / four weeks ago / now / goal, as on a goal row; null when undrawable. */
+  /** start / the earlier number / now / goal, as on a goal row (a loaded lift looks six weeks back, what its direction compares). */
   track: WeekReadGoalTrack | null;
   /** The journey's own trend call, in the goal row's vocabulary; null when unreadable. */
   direction: WeekReadGoalDirection | null;
   /** The direction finished with the goal: "Moving toward 200 lb" / "Holding, 200 lb is the goal" / "Drifting back from 200 lb" / "Reached 200 lb" (a reps goal: "Moving toward 3 × 8"); "Last trained Oct 3, goal 200 lb" (direction null) with no fresh exposure. */
   direction_words: string | null;
-  /** "4 lb up since Oct 25"; "1.2 lb a week up" with no reading four weeks back; null when unreadable. */
+  /** "4 lb up since Oct 25"; "1.2 lb a week" with no earlier reading; null when unreadable. */
   move_words: string | null;
   /** "Carries your Pendlay Row goal since Nov 13"; null unless a recorded swap carries the goal. */
   carried_words?: string | null;

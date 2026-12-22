@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { rescaleStrengthGoals } from "../dist/migrations/frozen/v140-goal-scale.js";
 import { backfillSetVariants } from "../dist/migrations/frozen/v140-set-variants.js";
 import {
   estimateBand,
@@ -297,9 +298,12 @@ test("a goal: moving, flat after a rebound, back, untrained, set aside, or too e
 });
 
 test("a goal is proven by the weight itself, or an estimate that clears it with room", () => {
-  assert.equal(provesTarget({ weight: 200, est: 206, band: 8 }, 200), true);
-  assert.equal(provesTarget({ weight: 180, est: 206, band: 8 }, 200), false);
-  assert.equal(provesTarget({ weight: 185, est: 212, band: 8 }, 200), true);
+  const explicit = { target_est_1rm: 200, target_kind: "explicit_est_1rm" };
+  assert.equal(provesTarget({ weight: 200, est: 206, band: 8 }, explicit), true);
+  assert.equal(provesTarget({ weight: 180, est: 206, band: 8 }, explicit), false);
+  assert.equal(provesTarget({ weight: 185, est: 212, band: 8 }, explicit), true);
+  const best = { target_est_1rm: 206, target_kind: "return_to_personal_best" };
+  assert.equal(provesTarget({ weight: 180, est: 206, band: 8 }, best), true, "their best, done again, is their best");
 });
 
 test("a new best clears the old one by more than the guesswork, or is plainly more", () => {
@@ -347,5 +351,40 @@ test("v140 stamps logged sets from their card and the standing plan note, once, 
   assert.deepEqual(stamped(), [null, "box", "full-depth+paused", null, null]);
   backfillSetVariants(old);
   assert.deepEqual(stamped(), [null, "box", "full-depth+paused", null, null]);
+  old.close();
+});
+
+test("v140 puts a goal's own numbers on the new scale, once, and leaves a named target alone", () => {
+  const old = new DatabaseSync(":memory:");
+  old.exec(`
+    CREATE TABLE exercises (id INTEGER PRIMARY KEY, name TEXT);
+    CREATE TABLE sessions (id INTEGER PRIMARY KEY, date TEXT);
+    CREATE TABLE logged_sets (id INTEGER PRIMARY KEY, session_id INTEGER, exercise_id INTEGER, weight REAL, reps INTEGER, rir REAL);
+    CREATE TABLE strength_objectives (id INTEGER PRIMARY KEY, exercise_key TEXT, target_kind TEXT, target_est_1rm REAL,
+      baseline_est_1rm REAL, baseline_date TEXT, achieved_est_1rm REAL, achieved_date TEXT, created_at TEXT);
+    INSERT INTO exercises VALUES (1, 'Back Squat');
+    INSERT INTO sessions VALUES (1, '2030-01-01'), (2, '2030-02-01'), (3, '2030-03-01');
+    INSERT INTO logged_sets VALUES (1, 1, 1, 200, 5, 2), (2, 2, 1, 150, 20, NULL), (3, 3, 1, 180, 5, 1);
+    INSERT INTO strength_objectives VALUES
+      (1, 'back squat', 'return_to_personal_best', 250, 250, '2030-02-01', NULL, NULL, '2030-02-02 10:00:00'),
+      (2, 'back squat', 'explicit_est_1rm', 240, 250, '2030-02-01', 250, '2030-02-01', '2030-02-02 10:00:00'),
+      (3, 'back squat', 'return_to_personal_best', 300, 111, '2030-02-01', NULL, NULL, '2030-02-02 10:00:00');
+  `);
+  const rows = () =>
+    old
+      .prepare(
+        `SELECT target_est_1rm AS t, baseline_est_1rm AS b, achieved_est_1rm AS a FROM strength_objectives ORDER BY id`
+      )
+      .all()
+      .map((r) => [r.t, r.b, r.a]);
+  const want = [
+    [246.7, 210, null],
+    [240, 210, 250], // reached when it was reached: never written under its own target
+    [300, 111, null], // the log no longer shows where these came from
+  ];
+  assert.equal(rescaleStrengthGoals(old), 2);
+  assert.deepEqual(rows(), want);
+  assert.equal(rescaleStrengthGoals(old), 0);
+  assert.deepEqual(rows(), want);
   old.close();
 });

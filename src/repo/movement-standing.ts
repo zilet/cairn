@@ -11,9 +11,8 @@
 //   - Lead: the best-ranked member trained inside the current window (a benchmark-standard
 //     free-weight compound, then any free-weight compound, then a machine), the one with
 //     the most working sets there.
-//   - Capacity: a lift's "now" is THE capacity envelope (capacityEnvelopeAsOf over
-//     strengthObjectiveHistory: the best Epley of its latest three exposures inside 28
-//     days), read today and as it stood one window earlier. Never re-derived here.
+//   - Capacity: a lift's "now" is the one strength read's (lift-strength.ts), compared with
+//     the same statistic one window earlier. Never re-derived here.
 //   - Direction is the PATTERN's, not one lift's: each member comparable in both windows
 //     contributes its relative change, weighted by its working sets now and by its rank
 //     (compounds above machines). A lift with no reading in the earlier window is new and
@@ -32,12 +31,8 @@ import { isKnownBodyweightMovement, isMobility, isPlaceholderExerciseName } from
 import { classifyPattern, inferEquipment, type MovementPattern } from "./exercise-variations.js";
 import { isAccessoryRegion, movementRegionKey } from "./movement-region.js";
 import { athleteBodyweightLb, isBenchmarkLiftForPattern } from "./performance.js";
-import {
-  capacityEnvelopeAsOf,
-  listStrengthObjectives,
-  type StrengthExposure,
-  strengthObjectiveHistory,
-} from "./strength-objectives.js";
+import { countedEstimates, estimateMax, type EstimatePoint, liftStrength, moveBetween } from "./lift-strength.js";
+import { listStrengthObjectives } from "./strength-objectives.js";
 import { strengthObjectiveTrackedExercise } from "./strength-objective-carry.js";
 import { normalizedExerciseKey } from "./exercise-canon.js";
 import { exposureLighterOnPurpose } from "./whole-person-trajectory.js";
@@ -82,7 +77,7 @@ export interface MovementStanding {
 
 // ---------- the knobs ----------
 
-/** One window: the capacity envelope's own freshness span, and the lift row's "four weeks ago". */
+/** One window: the lift row's "four weeks ago". */
 export const MOVEMENT_WINDOW_DAYS = 28;
 
 // Direction thresholds, relative to the earlier envelope. The strength journey calls a
@@ -159,7 +154,7 @@ type Member = {
 };
 
 type MemberRead = {
-  now: number | null; // envelope today (lb for loaded; effective-load units for bodyweight)
+  now: number | null; // where it stands today (lb for loaded; effective-load units for bodyweight)
   change: number | null; // relative change, set-asides honoured; null when not comparable
   nowReps: number | null;
   /** Bodyweight work: the best recent set when it carried added load (+) or assist (-). */
@@ -215,57 +210,29 @@ function setAsideDates(member: Member): Set<string> {
   return out;
 }
 
-// One member's change across the window. A lift with no earlier reading is NEW (null),
-// a lift with no current reading is no longer trained (null). When setting aside the
-// lighter-on-purpose exposures leaves too little to compare, a dip still never reads as
-// a slide: the raw change counts only upward (the whole-person read's "held").
-function compareEnvelopes(
-  history: StrengthExposure[],
-  aside: Set<string>,
-  today: string,
-  then: string
-): { now: number | null; change: number | null } {
-  const rawNow = capacityEnvelopeAsOf(history, today);
-  const rawThen = capacityEnvelopeAsOf(history, then);
-  if (!rawNow || !rawThen || !(rawThen.est_1rm > 0)) return { now: rawNow?.est_1rm ?? null, change: null };
-  const honest = aside.size ? history.filter((point) => !aside.has(point.date)) : history;
-  const honestNow = capacityEnvelopeAsOf(honest, today);
-  const honestThen = capacityEnvelopeAsOf(honest, then);
-  if (honestNow && honestThen && honestThen.est_1rm > 0)
-    return { now: rawNow.est_1rm, change: honestNow.est_1rm / honestThen.est_1rm - 1 };
-  return { now: rawNow.est_1rm, change: Math.max(0, rawNow.est_1rm / rawThen.est_1rm - 1) };
-}
-
 function readLoaded(member: Member, today: string, then: string): MemberRead {
-  let history: StrengthExposure[] = [];
-  try {
-    history = strengthObjectiveHistory(member.name);
-  } catch {
-    history = [];
-  }
-  const { now, change } = compareEnvelopes(history, setAsideDates(member), today, then);
-  return { now, change, nowReps: null, nowAdded: null };
+  const read = liftStrength(member.name, today);
+  const aside = setAsideDates(member);
+  const points = countedEstimates(read).filter((point) => !aside.has(point.date));
+  const move = points.some((point) => point.date >= then) ? moveBetween(points, then, today) : null;
+  return { now: read.now?.est ?? null, change: move?.share ?? null, nowReps: null, nowAdded: null };
 }
 
-// Bodyweight work as an exposure series: effective load = bodyweight + added load (assist
-// is negative, so more assist is less load), Epley on that. Bodyweight is held at TODAY's
-// value for both windows, so a cut never reads as a weaker pull-up. Without a known
-// bodyweight only plain bodyweight sets compare (the bodyweight cancels out of the ratio).
-function bodyweightHistory(member: Member, bodyweight: number | null): StrengthExposure[] {
-  const byDate = new Map<string, StrengthExposure>();
+// Bodyweight work as one scale, help and added load alike: the body plus the plates (assist is
+// negative, so more assist is less load). Bodyweight is held at TODAY's value for both windows,
+// so a cut never reads as a weaker pull-up. Without a known bodyweight only plain bodyweight
+// sets compare (the bodyweight cancels out of the ratio).
+function bodyweightHistory(member: Member, bodyweight: number | null): EstimatePoint[] {
+  const byDate = new Map<string, EstimatePoint>();
   for (const row of member.sets) {
     const added = row.weight ?? 0;
     if (bodyweight == null && added !== 0) continue;
     const load = (bodyweight ?? 1) + added;
     if (!(load > 0)) continue;
-    const point: StrengthExposure = {
-      date: row.date,
-      top_weight: load,
-      top_reps: row.reps,
-      est_1rm: load * (1 + row.reps / 30),
-    };
-    const current = byDate.get(point.date);
-    if (!current || point.est_1rm > current.est_1rm) byDate.set(point.date, point);
+    const est = estimateMax(load, row.reps);
+    const held = byDate.get(row.date);
+    if (!held || est > held.est || (est === held.est && row.reps > held.reps))
+      byDate.set(row.date, { date: row.date, load, reps: row.reps, rir: null, est });
   }
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -274,8 +241,16 @@ function bodyweightHistory(member: Member, bodyweight: number | null): StrengthE
 // record (is +25 lb for 6 a better set than 12 at bodyweight?). Never shown, never compared.
 const RANKING_BODYWEIGHT_LB = 170;
 
-function readBodyweight(member: Member, today: string, then: string, bodyweight: number | null, nowFrom: string): MemberRead {
-  const { change } = compareEnvelopes(bodyweightHistory(member, bodyweight), setAsideDates(member), today, then);
+function readBodyweight(
+  member: Member,
+  today: string,
+  then: string,
+  bodyweight: number | null,
+  nowFrom: string
+): MemberRead {
+  const aside = setAsideDates(member);
+  const points = bodyweightHistory(member, bodyweight).filter((point) => !aside.has(point.date));
+  const change = points.some((point) => point.date >= then) ? (moveBetween(points, then, today)?.share ?? null) : null;
   let nowReps: number | null = null;
   // The best recent set by effective load (bodyweight plus added, minus assist), so the
   // "now" quotes the hardest thing done, whatever the set mix.
@@ -287,8 +262,9 @@ function readBodyweight(member: Member, today: string, then: string, bodyweight:
     if (added === 0 && (nowReps == null || row.reps > nowReps)) nowReps = row.reps;
     const load = rankBodyweight + added;
     if (!(load > 0)) continue;
-    const effective = load * (1 + row.reps / 30);
-    if (!best || effective > best.effective + 1e-9) best = { lb: added, reps: row.reps, effective };
+    const effective = estimateMax(load, row.reps);
+    if (!best || effective > best.effective + 1e-9 || (added === best.lb && row.reps > best.reps))
+      best = { lb: added, reps: row.reps, effective };
   }
   const nowAdded = best && best.lb !== 0 ? { lb: best.lb, reps: best.reps } : null;
   return { now: null, change, nowReps, nowAdded };

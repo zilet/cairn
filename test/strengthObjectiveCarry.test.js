@@ -12,7 +12,8 @@ import { renderStrengthJourney } from "../dist/prompt/shared.js";
 import { localDateISO } from "../dist/repo/shared.js";
 
 const back = (n) => new Date(new Date(`${localDateISO()}T00:00:00Z`).getTime() - n * 864e5).toISOString().slice(0, 10);
-const log = (exercise, weight, reps, daysAgo) => repo.logSetByName({ exercise, weight, reps, rir: 2, date: back(daysAgo) });
+const log = (exercise, weight, reps, daysAgo) =>
+  repo.logSetByName({ exercise, weight, reps, rir: 2, date: back(daysAgo) });
 const PENDLAY = "Pendlay Row";
 const BENT = "Barbell Bent Over Row";
 
@@ -21,7 +22,11 @@ function seedRowGoal(days = [60, 50, 40, 30, 20]) {
   repo.upsertExercise({ name: PENDLAY, muscle_group: "back", mode: "reps" });
   repo.upsertExercise({ name: BENT, muscle_group: "back", mode: "reps" });
   for (const n of days) log(PENDLAY, 145, 10, n);
-  const objective = repo.setStrengthObjective({ exercise: PENDLAY, target_kind: "explicit_est_1rm", target_est_1rm: 207 });
+  const objective = repo.setStrengthObjective({
+    exercise: PENDLAY,
+    target_kind: "explicit_est_1rm",
+    target_est_1rm: 207,
+  });
   repo.savePlanDay(1, "Pull", "Back", [{ exercise: PENDLAY, sets: 3, rep_low: 8, rep_high: 10 }]);
   return objective;
 }
@@ -55,8 +60,8 @@ test("a recorded same-pattern swap carries the goal: the replacement's sets coun
   assert.equal(journey.objective.status, "active");
   assert.deepEqual(journey.tracked, { exercise: BENT, from: PENDLAY, since: back(10) });
   assert.equal(journey.latest.date, back(3), "the latest exposure is the replacement's");
-  assert.equal(journey.latest.est_1rm, 191.2);
-  assert.equal(journey.best.est_1rm, 193.3, "the pre-swap bent-over set is not in the goal's history");
+  assert.equal(journey.latest.est_1rm, 201.5);
+  assert.equal(journey.best.est_1rm, 203, "the pre-swap bent-over set is not in the goal's history");
   assert.match(journey.capacity_basis, /Barbell Bent Over Row carries this goal/);
   assert.match(renderStrengthJourney({ strength_journey: journey }), /goal FOLLOWS THE MOVEMENT/);
 
@@ -80,7 +85,7 @@ test("a set on the lift carrying the goal can reach it", () => {
   log(BENT, 180, 8, 0);
   const stored = repo.getStrengthObjective(objective.id);
   assert.equal(stored.status, "completed");
-  assert.equal(stored.achieved_est_1rm, 228);
+  assert.equal(stored.achieved_est_1rm, 240);
   assert.equal(stored.achieved_date, back(0));
 });
 
@@ -98,7 +103,11 @@ test("a bodyweight lift swapped for a loaded one carries nothing: they are not o
   repo.upsertExercise({ name: "Weighted Pull-Up", muscle_group: "back", mode: "reps" });
   repo.upsertExercise({ name: "Lat Pulldown", muscle_group: "back", mode: "reps" });
   for (const n of [40, 30, 20]) log("Weighted Pull-Up", 25, 6, n);
-  const objective = repo.setStrengthObjective({ exercise: "Weighted Pull-Up", target_kind: "explicit_est_1rm", target_est_1rm: 60 });
+  const objective = repo.setStrengthObjective({
+    exercise: "Weighted Pull-Up",
+    target_kind: "explicit_est_1rm",
+    target_est_1rm: 60,
+  });
   repo.savePlanDay(1, "Pull", "Back", [{ exercise: "Weighted Pull-Up", sets: 3, rep_low: 5, rep_high: 8 }]);
   swap("Weighted Pull-Up", "Lat Pulldown", 10);
   log("Lat Pulldown", 150, 8, 0);
