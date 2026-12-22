@@ -3,6 +3,17 @@
 All notable changes to Cairn are documented here. The project follows [Semantic
 Versioning](https://semver.org/) for tagged releases.
 
+## [2.9.1] — 2026-12-22
+
+### Added
+
+- **Check your picture key in Settings.** Settings, Automation now has a Picture key card. It shows which Gemini key is in use and whether Google accepts it. "Save and check" asks Google first, and a rejected key never replaces the one you have. You can also remove a saved key.
+
+### Changed
+
+- **Pictures resume right after a new key.** Attempts that failed with the old key no longer hold new ones back.
+- **A saved key that can't be read says so.** Cairn asks you to add it again instead of quietly using the server's own key.
+
 ## [2.9.0] — 2026-12-22
 
 Your big lifts in large numbers, a coach that keeps its word, and safer rules for eating less and for coming back to running.
