@@ -1043,6 +1043,8 @@ export interface ClientPlanWeekDay {
   extra?: boolean;
   missed?: boolean;
   activity?: { family: string; label: string } | null;
+  /** A cross-training day still ahead with nothing else on it, in the server's one label. */
+  cross?: { label: string; short: string };
   /** Today's cell only: the day read's suggestion, from the one strength line. */
   suggestion?: { kind: "easy" | "rest"; label: string; caveat: string | null };
 }
@@ -1196,6 +1198,8 @@ export interface ClientPlanLookAheadDay {
   run: ClientPlanLookAheadRun | null;
   rest: boolean;
   hard: boolean;
+  /** A cross-training day's one label, when nothing else is on the day. */
+  cross?: string;
 }
 
 export interface ClientPlanLookAheadMarker {
@@ -2779,6 +2783,8 @@ export interface ClientStrengthJourney {
     span_days: number;
   };
   phase: ClientStrengthJourneyPhase | null;
+  /** The goal's lift is no longer on the plan. */
+  off_plan?: boolean;
   /** Set only while a recorded plan swap carries the goal: the lift now trained and counted. */
   tracked?: { exercise: string; from: string; since: ISODateString | string } | null;
   /** Set only on a bodyweight_reps goal; every est-1RM field above is then null. */

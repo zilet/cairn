@@ -1,4 +1,5 @@
 import { db } from "../db.js";
+import { activityLoadFamily } from "./endurance-sports.js";
 import { emitBrainEvent } from "../brainEvents.js";
 import { estimateExpenditure, measuredRmrWeightAdjustment, type ExpenditureEstimate } from "./expenditure.js";
 import { lsqSlopePerDay } from "./health.js";
@@ -569,7 +570,19 @@ export type EnduranceScheduleDay = {
  * in its own field so no run-day consumer (isStatedRunDay, the run engine's slots, the
  * agenda's scheduled weekdays) can ever read it as a run. `sport` is a family key.
  */
-export const CROSS_TRAINING_SPORTS = ["ride", "swim", "walk", "row", "paddle", "other"] as const;
+export const CROSS_TRAINING_SPORTS = [
+  "ride",
+  "swim",
+  "walk",
+  "row",
+  "paddle",
+  "ski",
+  "snow",
+  "climb",
+  "court",
+  "combat",
+  "other",
+] as const;
 export type CrossTrainingSport = (typeof CROSS_TRAINING_SPORTS)[number];
 export type EnduranceScheduleCrossTraining = {
   dow: 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sunday
@@ -680,7 +693,10 @@ function crossTrainingSportKey(raw: unknown): CrossTrainingSport | null {
   if (/\b(?:walk\w*|hik\w*|trek\w*)\b/.test(word)) return "walk";
   if (/\b(?:row\w*|erg)\b/.test(word)) return "row";
   if (/\b(?:paddl\w*|kayak\w*|canoe\w*|sup|stand[\s_-]*up)\b/.test(word)) return "paddle";
-  return null;
+  // Skiing, climbing, court and snow sports: the load table's own families, so the
+  // sport the athlete named is stored rather than folded into "other".
+  const family = activityLoadFamily(word).family;
+  return (CROSS_TRAINING_SPORTS as readonly string[]).includes(family) ? (family as CrossTrainingSport) : null;
 }
 
 // One stated cross-training entry, or null. `kind` is accepted beside `sport` so the

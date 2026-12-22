@@ -75,6 +75,34 @@ export function crossTrainingNoun(family: string, label?: string | null): string
   return FAMILY_NOUN[family] ?? "session";
 }
 
+/** How a week surface names a day that holds a cross-training slot: the one label. */
+export interface CrossTrainingLabel {
+  /** "Ride", "Ski", "Climb"; "Cross-training" when no sport is known. */
+  label: string;
+  /** The column-width form ("Ride", "Cross"). */
+  short: string;
+}
+
+const FAMILY_LABEL: Record<string, string> = {
+  ride: "Ride",
+  swim: "Swim",
+  walk: "Walk",
+  row: "Row",
+  paddle: "Paddle",
+  ski: "Ski",
+  snow: "Snow",
+  climb: "Climb",
+  court: "Game",
+  combat: "Combat",
+};
+
+export function crossTrainingLabel(day: { sport_family: string; label?: string | null }): CrossTrainingLabel {
+  // The walk family speaks as its own log does (a hike, golf).
+  const own = day.sport_family === "walk" ? /\b(hike|golf)/i.exec(String(day.label ?? ""))?.[1] : null;
+  const label = own ? own[0].toUpperCase() + own.slice(1).toLowerCase() : FAMILY_LABEL[day.sport_family];
+  return label ? { label, short: label } : { label: "Cross-training", short: "Cross" };
+}
+
 // Families whose usual outing loads the run's prime movers. Upper-body days
 // (swim, paddle, row) and an unnamed session do not.
 const LEG_LOAD_FAMILIES = new Set(["ride", "walk", "snow", "court", "ski"]);

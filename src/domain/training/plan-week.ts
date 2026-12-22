@@ -24,6 +24,7 @@ import {
   type WeekdayPlanDayRole,
 } from "../../repo/plan-selection.js";
 import { planDayTitle } from "../../repo/session-day.js";
+import { crossTrainingDays, crossTrainingLabel, type CrossTrainingDay, type CrossTrainingLabel } from "../../repo/cross-training-day.js";
 import {
   sessionForDate,
   strengthLineDayNumber,
@@ -150,6 +151,11 @@ export interface PlanWeekDay {
   extra: boolean;
   missed: boolean;
   activity: PlanWeekOutcome["activity"];
+  /**
+   * A cross-training day still ahead (or today, nothing logged) with no lift and no run
+   * on it, in the server's one label (cross-training-day.ts). Absent on every other cell.
+   */
+  cross?: CrossTrainingLabel;
   /**
    * TODAY's cell only: the day read's suggestion, carried from the one strength line
    * so the strip and the Brief say the same thing about one day ("Pull · lighter
@@ -552,6 +558,14 @@ export function planWeek(date?: string): PlanWeek {
   // rest. Template mode would have no rows to walk, and an empty strip reads as nothing
   // planned rather than as the running week it is.
   const runningOnly = template.length === 0 && (runDows.length > 0 || intents.length > 0 || runLog.length > 0);
+  // The known cross-training weekdays, read as of the day before this week (the same read
+  // day-energy makes), so nothing logged this week adds or removes one.
+  let crossDays: CrossTrainingDay[] = [];
+  try {
+    crossDays = crossTrainingDays(addDaysISO(weekStart, -1) ?? weekStart);
+  } catch {
+    crossDays = [];
+  }
   if (map.size > 0 || runningOnly) {
     // Calendar mode — one cell per weekday Mon→Sun.
     for (let offset = 0; offset < 7; offset++) {
@@ -635,11 +649,13 @@ export function planWeek(date?: string): PlanWeek {
         extraRun: extraRunDates.has(cellDate) || run?.kind === "logged",
         activity: dayActivity(impacts, cellDate),
       });
+      const crossDay = restDay && !outcome.activity && cellDate >= asOf ? crossDays.find((d) => d.dow === dow) : null;
       days.push({
         date: cellDate,
         weekday: shortWeekday(dow),
         dow,
         ...outcome,
+        ...(crossDay ? { cross: crossTrainingLabel(crossDay) } : {}),
         status: covered
           ? "open"
           : statusForCell({ date: cellDate, asOf, planDay: plan_day, session, run, todayDayNumber, restDay }),

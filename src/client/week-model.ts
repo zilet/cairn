@@ -75,6 +75,7 @@
     const load = record(chip.load);
     const height = Math.max(0, Math.min(1, Number(load?.height) || 0));
     const doseWord = text(load?.word);
+    const cross = record(chip.cross);
     const words = text(chip.words) || (stones.length ? "" : "Rest");
     const when = text(chip.date_words) || `Day ${index + 1}`;
     const aria = [
@@ -89,11 +90,11 @@
       weekday: (text(chip.weekday) || "Day").slice(0, 3).toUpperCase(),
       num: date ? CairnFmt.date(date, { fmt: { day: "numeric" } }) : String(index + 1),
       // The tag names the lift; a run-only day names its run, in the run's own stone.
-      tag: tagOf(text(chip.lift?.title)) || (run ? tagOf(text(run.label)) : ""),
-      tag_stone: chip.lift ? "strength" : run ? "endurance" : "strength",
+      tag: tagOf(text(chip.lift?.title)) || (run ? tagOf(text(run.label)) : text(cross?.short)),
+      tag_stone: chip.lift ? "strength" : run || cross ? "endurance" : "strength",
       today: chip.today === true,
       done,
-      rest: !stones.length,
+      rest: !stones.length && !cross,
       key_open: chip.hard === true && ahead && stones.length > 0,
       missed,
       stones,
