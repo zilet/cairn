@@ -665,9 +665,12 @@ test("a body-weight figure grounds by log_weight only outside a lift sentence", 
 });
 
 // ── the end date in the reply ────────────────────────────────────────────────
-// The action saved an end day; a reply that names one a day or three off says the saved one.
-const endsOn = (reply, { until = "2027-01-04", proposedReply = reply, applied } = {}) =>
-  ground(reply, applied ?? [ok("set_equipment", { ok: true, until })], { today: "2026-12-22", proposedReply }).reply;
+// The action saved an end day; a sentence about that change naming one a day or three off says
+// the saved one. A date about anything else stays as written.
+const GEAR = (until = "2027-01-04") => ok("set_equipment", { ok: true, until });
+const PUSH = (until) => ok("set_training_drive", { ok: true, read: { stance: { until } } });
+const endsOn = (reply, { until, proposedReply = reply, applied, message } = {}) =>
+  ground(reply, applied ?? [GEAR(until)], { today: "2026-12-22", proposedReply, message }).reply;
 
 test("an end date a few days off the saved one is rewritten in the same style", () => {
   for (const [said, meant, until] of [
@@ -681,9 +684,6 @@ test("an end date a few days off the saved one is rewritten in the same style", 
     ["until Tuesday, January 5", "until Monday, January 4"],
     ["until Tue 01/05", "until Mon 01/04"],
     ["through January 5 (Tuesday)", "through January 4 (Monday)"],
-    ["It ends on January 6", "It ends on January 4"],
-    ["It ends Jan 2", "It ends Jan 4"],
-    ["with the hotel setup ending January 5", "with the hotel setup ending January 4"],
     ["through **January 5**", "through **January 4**"],
     ["through January 2", "through December 31", "2026-12-31"],
     ["through January 1, 2027", "through December 31, 2026", "2026-12-31"],
@@ -693,21 +693,70 @@ test("an end date a few days off the saved one is rewritten in the same style", 
     assert.equal(endsOn(`Band work ${said}.`, { until }), `Band work ${meant}.`, said);
 });
 
+test("the sentence about the change, and one that plainly continues it, are corrected", () => {
+  for (const [reply, meant] of [
+    ["Your dumbbells are saved. That runs through January 5.", "Your dumbbells are saved. That runs through January 4."],
+    ["I set the hotel setup. It ends on January 6.", "I set the hotel setup. It ends on January 4."],
+    ["Bands only it is. It ends Jan 2.", "Bands only it is. It ends Jan 4."],
+    ["The hotel setup is in, ending January 5.", "The hotel setup is in, ending January 4."],
+    ["Until January 5 it's dumbbells only.", "Until January 4 it's dumbbells only."],
+  ])
+    assert.equal(endsOn(reply), meant, reply);
+});
+
+test("a date about anything else stays as written", () => {
+  for (const reply of [
+    "Your trip ends January 5.",
+    "The race block runs through January 5.",
+    "Your dumbbell limit is saved. Your trip ends January 5.",
+    "Your dumbbell limit is saved, and your trip ends January 5.",
+    "Your dumbbell limit is saved. The race block runs through January 5.",
+    "Your dumbbell limit is saved. Sam's gym pass ends January 5.",
+    "Your dumbbell limit is saved. Your partner's dumbbells are away until January 5.",
+    "Your dumbbell limit is saved, and the pool is closed through January 5.",
+    "Your dumbbell limit is saved. The pool stays shut. That runs through January 5.",
+    "It ends on January 5.",
+  ])
+    assert.equal(endsOn(reply), reply, reply);
+});
+
+test("a date their own message named stays", () => {
+  const reply = "Band work through January 5.";
+  for (const message of ["Dumbbells only until Jan 5", "only bands through 1/5", "bands till 5 January"])
+    assert.equal(endsOn(reply, { message }), reply, message);
+  assert.equal(endsOn(reply, { message: "Dumbbells only until the 4th" }), "Band work through January 4.");
+});
+
+test("two saved changes with different ends each get only their own", () => {
+  const applied = [GEAR("2027-01-04"), PUSH("2027-01-11")];
+  assert.equal(
+    endsOn("Band work through January 5. I'll keep pushing you through January 12.", { applied }),
+    "Band work through January 4. I'll keep pushing you through January 11."
+  );
+  const near = [GEAR("2027-01-04"), PUSH("2027-01-06")];
+  assert.equal(
+    endsOn("Band work through January 5. The push runs through January 5.", { applied: near }),
+    "Band work through January 4. The push runs through January 6."
+  );
+  const both = "Pushing on the bands through January 5.";
+  assert.equal(endsOn(both, { applied: near }), both);
+  const session = "Your push day stays on until January 5.";
+  assert.equal(endsOn(session, { applied: [PUSH("2027-01-04")] }), session);
+});
+
 test("a day that is true, ambiguous or too far off stays as written", () => {
   for (const reply of [
-    "You're back on January 5.",
+    "You're back on the bands January 5.",
     "Full gym from January 5.",
-    "Normal training resumes after January 5.",
     "You won't be back to the barbell until January 5.",
     "No barbell until January 5.",
-    "The race on January 9 still stands.",
     "Band work through January 9.",
     "Band work through January 4.",
     "Band work through January 5 or 6.",
     "Band work through January 5-7.",
     "Band work through January 5, Tuesday included.",
     "Band work until Tuesday.",
-    "You're through 1/5 of the block.",
+    "Band work through 1/5 of the block.",
     "Band work through January 5, 2028.",
     "Band work through 13/5.",
     "Band work through February 30.",
@@ -723,8 +772,7 @@ test("only the model's words, after an action that succeeded and saved an ISO en
     [ok("set_equipment", { ok: false, until: "2027-01-04" })],
     [ok("set_equipment", { ok: true, until: null })],
     [ok("set_equipment", { ok: true, until: "next Monday" })],
-    // Two saved ends near the written day: which one it means is not known.
-    [ok("set_equipment", { until: "2027-01-04" }), ok("set_training_drive", { until: "2027-01-06" })],
+    [ok("add_memory", { ok: true, until: "2027-01-04" })],
   ])
     assert.equal(endsOn(reply, { applied }), reply, JSON.stringify(applied));
   assert.equal(endsOn(reply, { proposedReply: "Band work for now." }), reply);

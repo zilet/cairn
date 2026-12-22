@@ -2070,7 +2070,9 @@ const RECEIPT_JOIN = "\n\n";
 // An action that saved an end day ("until") is the record. The model counts days its own
 // way, so an end date it wrote one to three days off the saved one is rewritten in the same
 // style. Only a date right after an end cue is read: "back on <date>" is the day after and
-// true. Anything ambiguous (a range, two saved ends nearby, a negated "until") stays.
+// true. Only a sentence about the saved change itself (or one plainly continuing it) is
+// judged: turning a true date about something else false is worse than the slip. Anything
+// ambiguous (a range, two saved ends nearby, a negated "until", their own date) stays.
 const END_DAY = String.raw`monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun`;
 const END_MONTH = String.raw`january|february|march|april|may|june|july|august|september|october|november|december|sept|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec`;
 const END_DATE = new RegExp(
@@ -2096,10 +2098,56 @@ const weekdayLike = (iso: string, like: string) => {
 const FULL_MONTHS = "january february march april may june july august september october november december".split(" ");
 const ordinal = (n: number) => (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
 
+// The saved changes that carry an end day, and the words a sentence about each one uses.
+type EndingChange = { type: string; until: (result: any) => unknown; about: RegExp };
+const ENDING_CHANGES: readonly EndingChange[] = [
+  {
+    type: "set_equipment",
+    until: (result) => result?.until,
+    about:
+      /\b(?:equipment|set-?up|kit|gear|dumbbells?|barbells?|kettlebells?|bands?|bench|rack|cables?|machines?|plates?|bodyweight|weights?|gym|\d+\s*(?:lbs?|kg))\b/i,
+  },
+  {
+    type: "set_training_drive",
+    until: (result) => result?.read?.stance?.until,
+    about: /\bpush(?:ing|ed)?\b(?!-|\s*(?:day|session|workout|press(?:es)?|ups?|pull|[ab12]\b))/i,
+  },
+];
+const ANOTHER_SUBJECT =
+  /\b(?:trip|travel\w*|race|marathon|half|block|vacation|holiday|visit|conference|wedding|class|course|membership|pass|offer|sale|registration|subscription|challenge|program(?:me)?|phase|deload|cut|friend|partner)\b/i;
+const END_CLAUSE_BREAK = /[;.!?—–]|,?\s+(?:and|but|so|while|because|then|though)\s+|,\s+/i;
+// Words that bring no subject of their own: "That runs", "which", or nothing at all.
+const NO_NEW_SUBJECT =
+  /^[\s*_>•-]*(?:(?:that|it|this|which)(?:['’]s)?(?:\s+(?:all|now))?(?:\s+(?:runs|lasts|holds|stands|applies|stays(?:\s+(?:in\s+place|that\s+way|on))?|continues|goes|carries|will\s+(?:run|last|hold|apply|stay)|is\s+(?:set|in\s+place|on)|set|in\s+place|on))?[\s*_]*)?$/i;
+const THEIR_DATE = new RegExp(
+  String.raw`\b(${END_MONTH})\b\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b|\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(${END_MONTH})\b|\b\d{4}-(\d{2})-(\d{2})\b|\b(\d{1,2})\/(\d{1,2})\b`,
+  "gi"
+);
+
+const monthNumber = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase() as (typeof MONTHS)[number]) + 1;
+const clausesOf = (text: string) => text.split(END_CLAUSE_BREAK).filter((part) => part.trim());
+const namedDates = (message: string) =>
+  new Set(
+    [...message.matchAll(THEIR_DATE)].map((m) =>
+      m[1]
+        ? `${monthNumber(m[1])}-${Number(m[2])}`
+        : m[4]
+          ? `${monthNumber(m[4])}-${Number(m[3])}`
+          : `${Number(m[5] ?? m[7])}-${Number(m[6] ?? m[8])}`
+    )
+  );
+const anothersSentence = (text: string) => ANOTHER_SUBJECT.test(text) || namesOtherPerson(text);
+
+// The saved ends a stretch of words is about; none when it speaks of something else.
+function endsSpokenOf(words: string, saved: ReadonlyArray<{ until: string; about: RegExp }>): string[] {
+  return [...new Set(saved.filter((one) => one.about.test(words)).map((one) => one.until))];
+}
+
 // The saved end the written date means, or null when it is right, far off or unclear.
-function meantEnd(g: Record<string, string | undefined>, untils: readonly string[]): string | null {
-  const month = g.month ? MONTHS.indexOf(g.month.slice(0, 3).toLowerCase() as (typeof MONTHS)[number]) + 1 : Number(g.m);
+function meantEnd(g: Record<string, string | undefined>, untils: readonly string[], theirs: ReadonlySet<string>): string | null {
+  const month = g.month ? monthNumber(g.month) : Number(g.m);
   const day = Number(g.day ?? g.d);
+  if (theirs.has(`${month}-${day}`)) return null;
   const year = g.year ?? (g.y?.length === 2 ? `20${g.y}` : g.y);
   const near: string[] = [];
   for (const until of untils) {
@@ -2138,32 +2186,54 @@ function writtenLike(g: Record<string, string | undefined>, until: string): stri
 function groundEndDates(
   reply: string,
   applied: readonly AppliedEntry[],
-  modelAuthored: (unit: string) => boolean
+  modelAuthored: (unit: string) => boolean,
+  message: string | null | undefined
 ): { reply: string; notes: GroundingNote[] } {
   const notes: GroundingNote[] = [];
-  const untils = [
-    ...new Set(
-      applied.flatMap((entry) => {
-        const until = landed(entry) ? (entry.result as Record<string, unknown> | undefined)?.until : null;
-        return typeof until === "string" && isoDate(until) === until ? [until] : [];
-      })
-    ),
-  ];
-  if (!untils.length) return { reply, notes };
-  const fix = (unit: string) =>
-    unit.replace(END_DATE, (said: string, ...rest: any[]) => {
-      const g = rest[rest.length - 1] as Record<string, string | undefined>;
-      const at = rest[rest.length - 3] as number;
-      if (END_DATE_RUNS_ON.test(unit.slice(at + said.length))) return said;
-      const clause = unit.slice(0, at).split(/[,;:.!?(—–]/).pop() ?? "";
-      if (/til/i.test(g.cue ?? "") && NOT_AN_END.test(clause)) return said;
-      const until = meantEnd(g, untils);
-      if (!until) return said;
-      notes.push({ kind: "end_date", sentence: unit.trim(), said, until });
-      return writtenLike(g, until);
-    });
+  const saved = applied.flatMap((entry) => {
+    const change = ENDING_CHANGES.find((one) => one.type === entry.type);
+    const until = change && landed(entry) ? change.until(entry.result) : null;
+    return change && typeof until === "string" && isoDate(until) === until ? [{ until, about: change.about }] : [];
+  });
+  if (!saved.length) return { reply, notes };
+  const theirs = namedDates(String(message ?? ""));
+  // What the sentence before was about: the only thing a "That runs through ..." can mean.
+  let before: string[] = [];
+  const fix = (unit: string, authored: boolean) => {
+    const others = anothersSentence(unit);
+    // What the words ahead of a date are about: their own clause, or the one they continue.
+    const spokenOf = (at: number, after: string): string[] => {
+      const ahead = unit.slice(0, at).split(END_CLAUSE_BREAK);
+      while (ahead.length && NO_NEW_SUBJECT.test(ahead[ahead.length - 1])) ahead.pop();
+      if (ahead.length) return endsSpokenOf(ahead[ahead.length - 1], saved);
+      const own = endsSpokenOf(clausesOf(after)[0] ?? "", saved);
+      return own.length ? own : before;
+    };
+    const fixed = !authored
+      ? unit
+      : unit.replace(END_DATE, (said: string, ...rest: any[]) => {
+          const g = rest[rest.length - 1] as Record<string, string | undefined>;
+          const at = rest[rest.length - 3] as number;
+          const after = unit.slice(at + said.length);
+          if (others || END_DATE_RUNS_ON.test(after)) return said;
+          const clause = unit.slice(0, at).split(/[,;:.!?(—–]/).pop() ?? "";
+          if (/til/i.test(g.cue ?? "") && NOT_AN_END.test(clause)) return said;
+          const until = meantEnd(g, spokenOf(at, after), theirs);
+          if (!until) return said;
+          notes.push({ kind: "end_date", sentence: unit.trim(), said, until });
+          return writtenLike(g, until);
+        });
+    const last = clausesOf(unit).pop() ?? "";
+    const carried = NO_NEW_SUBJECT.test(last.replace(new RegExp(END_DATE.source, "i"), ""));
+    before = others ? [] : carried ? before : endsSpokenOf(last, saved);
+    return fixed;
+  };
   const lines = reply.split("\n").map((line) =>
-    unitsOf(line).reduce((out, unit) => (modelAuthored(unit) ? out.replace(unit, () => fix(unit)) : out), line)
+    unitsOf(line).reduce((out, unit) => {
+      if (!unit.trim()) return out;
+      const fixed = fix(unit, modelAuthored(unit));
+      return fixed === unit ? out : out.replace(unit, () => fixed);
+    }, line)
   );
   return { reply: lines.join("\n"), notes };
 }
@@ -2503,7 +2573,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
     out = out ? `${out}${RECEIPT_JOIN}${schedule.line}` : schedule.line;
     changed = true;
   }
-  const ends = groundEndDates(out, applied, modelAuthored);
+  const ends = groundEndDates(out, applied, modelAuthored, ctx.message);
   if (ends.notes.length) {
     notes.push(...ends.notes);
     out = ends.reply;
