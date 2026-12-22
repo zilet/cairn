@@ -646,9 +646,12 @@ export function reconcileChatPlanReply(
   factKept = false
 ): string {
   const out = reconcilePlanReplyCore(reply, message, applied, drafts, explicitPlanEdit, factKept);
-  const receipts = [...datedPlanChangeReceipts(applied), ...todaySessionReceipts(applied)].filter(
-    (line) => !out.includes(line)
-  );
+  const plans = applied.filter((entry) => entry.type === "plan_update").map((entry) => recordOrNull(entry.result) ?? {});
+  const receipts = [
+    ...datedPlanChangeReceipts(applied),
+    ...todaySessionReceipts(applied),
+    ...plans.filter((result) => result.persisted === true).flatMap((result) => repo.sameLiftSwapLines(result.applied)),
+  ].filter((line) => !out.includes(line));
   return receipts.length ? appendReceipt(out, receipts.join(" ")) : out;
 }
 

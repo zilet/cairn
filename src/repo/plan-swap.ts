@@ -218,7 +218,7 @@ export function buildAndApplySwap(
   const draft = buildSwapProposal(day, from, to);
   if (!draft.ok) return draft;
   try {
-    const applied = applyProposal(draft.proposal.id) as { ok?: boolean; error?: string; skipped?: Array<{ error?: string }> };
+    const applied = applyProposal(draft.proposal.id, { byPersonSwap: true }) as { ok?: boolean; error?: string; skipped?: Array<{ error?: string }> };
     if (!applied || applied.ok === false) {
       setProposalStatus(draft.proposal.id, "discarded");
       // Prefer the per-change error (e.g. '"X" is not on day N to swap out') over

@@ -5725,6 +5725,14 @@ Machine" through fifty enrichment passes. Three kinds of new name now have three
 | a rewording of the same lift | "Squat" → "Back Squat" | the same key or one name's tokens inside the other's, changing the words the person typed — an agent's proposal is PARKED on `exercises.suggested_name` for a yes/no; a person's rename always lands |
 | an unrelated name | "Abs Crunch Rope Pull Overhead" → "Cable Crunch" | no structural tie: two lifts. An agent's proposal changes nothing and records nothing (no parked question, no alias) |
 
+**A person's swap to another implement is a lift of its own.** When a person asks for a swap
+(`byPersonRequest`, or a tap on "swap now", `byPersonSwap`) and the new name is the slot's movement on another
+implement (same `movementKey`, different `normalizedExerciseKey`), the resolver still decides first; only if
+it finds no row does `findOrCreateExercise` skip its station-word fold (`apartFrom`) and create the lift. The new
+row declines the old name (`refused_name`), so `keptApart` stops a later agent pass folding the two. An
+agent's own draft keeps the fold. A swap whose new name resolves to the slot's own lift (`same_lift`) changed
+nothing: `sameLiftSwapLines` says so, and it never verifies as a landed swap.
+
 A parked name is pull-only housekeeping: it appears on the lift's own detail sheet ("Call it that" /
 "Keep") and in the Tidy result list, never on Today, as a badge or in a count. The detail read
 (`getExerciseDetail`) shows it only while it is still a structural rewording of the current name

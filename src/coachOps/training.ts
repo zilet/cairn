@@ -14,7 +14,7 @@ import { getDailySessionOutcome } from "../repo/daily-reconciliation.js";
 import { dayRead, weekAheadPlan } from "../repo/day-read.js";
 import { weekAheadRaceLine } from "../repo/day-read-prose.js";
 import { MUSCLE_GROUPS, cleanExerciseName, normalizeExerciseName, normalizedExerciseKey, planExerciseAliases, resolveExerciseName, planExerciseRenames, setExerciseAlias, shouldAutoApplyMerge, validateExerciseMergePlan } from "../repo/exercise-canon.js";
-import { applyAgentMuscleGroup, correctExerciseGroups, distinctExerciseNames, findExercise, findExerciseExact, getExerciseDetail, loggedDayCount, mergeExercises, normalizeExerciseTitles, renameExercise } from "../repo/exercises.js";
+import { applyAgentMuscleGroup, correctExerciseGroups, distinctExerciseNames, findExercise, findExerciseExact, getExerciseDetail, keptApart, loggedDayCount, mergeExercises, normalizeExerciseTitles, renameExercise } from "../repo/exercises.js";
 import { listContextEvents } from "../repo/health.js";
 import { getLocationContext } from "../repo/location-context.js";
 import { recordSuggestion } from "../repo/memory.js";
@@ -1789,6 +1789,10 @@ export async function reconcileExercises(
     const pairKey = `${Number(fromRow.id)}=>${Number(intoRow.id)}`;
     if (seenPair.has(pairKey)) continue;
     seenPair.add(pairKey);
+    if (keptApart(fromRow, intoRow)) {
+      skipped.push({ from: String(fromRow.name), into: String(intoRow.name), reason: "kept as two lifts" });
+      continue;
+    }
     const verdict = validateExerciseMergePlan(
       { name: fromRow.name, group: fromRow.muscle_group, mode: fromRow.mode, days: daysOf(fromRow) },
       { name: intoRow.name, group: intoRow.muscle_group, mode: intoRow.mode, days: daysOf(intoRow) }

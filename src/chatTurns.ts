@@ -1545,7 +1545,17 @@ function verifyPlanUpdateReadback(changes: unknown[], result: any): any {
               repo.normalizeExerciseName(String(swap.from ?? "")))
       );
       if (selfSwap) {
-        return { day_number: Number(change.day_number), kind: "swap", ok: true, from: swap.from, to: swap.to, mismatches: [] };
+        // Under another name it is no landed swap: nothing they asked for is in the plan.
+        const renamed = repo.sameLiftSwapLines([selfSwap]).length > 0;
+        return {
+          day_number: Number(change.day_number),
+          kind: "swap",
+          ok: !renamed,
+          ...(renamed ? { no_change: true } : {}),
+          from: swap.from,
+          to: swap.to,
+          mismatches: [],
+        };
       }
       const receipt = receipts.find(
         (entry: any) =>
@@ -1616,7 +1626,8 @@ function verifyPlanUpdateReadback(changes: unknown[], result: any): any {
     };
   });
   return {
-    ok: checks.length > 0 && checks.every((check) => check.ok),
+    // A part that changed nothing is said beside the receipt; it does not unverify the rest.
+    ok: checks.some((check) => check.ok) && checks.every((check) => check.ok || (check as any).no_change === true),
     checks,
     days: days.map((day: any) => ({
       day_number: day.day_number,
