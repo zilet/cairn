@@ -10,7 +10,14 @@ import { runWithBrainSnapshot } from "../dist/brain/snapshot.js";
 import { readTrackingActive, statementReadStats } from "../dist/readTracking.js";
 import { recordClientTimeZone } from "../dist/repo/client-tz.js";
 import { getCoachContext, getCoachingFocus, resetCoachContextMemo } from "../dist/repo/coach.js";
-import { getCachedDayRead, owedDayReadChecks, settleDayReadChecks } from "../dist/repo/day-read-cache.js";
+import { morningBrakes } from "../dist/repo/push-offer.js";
+import { todayStones } from "../dist/domain/today/today-stones.js";
+import { decideDailySession } from "../dist/repo/daily-decision.js";
+import { dayPlanningSignalState, dayRead, recentDayReads } from "../dist/repo/day-read.js";
+import { getCachedDayRead } from "../dist/repo/day-read-cache.js";
+import { owedDayReadChecks, owingDayReadChecks, settleDayReadChecks } from "../dist/repo/day-read-owed.js";
+import { selectAdaptivePlanDay } from "../dist/repo/plan-selection.js";
+import { logSetByName } from "../dist/repo/sessions.js";
 import { localDateISO } from "../dist/repo/shared.js";
 import { resetTrainingDataCache } from "../dist/repo/training-cache.js";
 import { resetResponseMemo } from "../dist/routes/response-memo.js";
@@ -26,7 +33,7 @@ async function athlete(t) {
   mock.timers.enable({ apis: ["Date"], now: NOW });
   buildRealSize();
   recordClientTimeZone(ZONE);
-  const app = await serve(t);
+  const app = await serve(t, { settles: false });
   const date = runWithTimeZone(ZONE, () => localDateISO());
   const open = async () => {
     resetResponseMemo();
@@ -128,4 +135,66 @@ test("a set is answered before the day read is checked, and nobody meets the rea
   await set(7);
   assert.equal(settleDayReadChecks(), true, "the server settles it after the answer, too");
   assert.equal(settleDayReadChecks(), false);
+});
+
+test("a check left owing by a dropped connection is settled by whoever reads the day next", { timeout: 60_000 }, async (t) => {
+  const { date, open } = await athlete(t);
+  const stands = () => {
+    const row = db.prepare(`SELECT json_extract(signals, '$._day_read_meta.stale') AS stale FROM day_reads WHERE date = ?`).get(date);
+    return !!row && !row.stale;
+  };
+  const tomorrow = runWithTimeZone(ZONE, () => localDateISO(new Date(Date.now() + 86_400_000)));
+  // No server around these: a scheduler tick, a chat turn, a script.
+  const readers = {
+    "the last few reads": () => recentDayReads(tomorrow),
+    "the plan day": () => selectAdaptivePlanDay(date),
+    "the cached read": () => getCachedDayRead(date),
+    "a job opening its scope": () => runWithBrainSnapshot(() => null),
+  };
+  for (const [name, read] of Object.entries(readers)) {
+    db.exec("SAVEPOINT one_reader");
+    await open();
+    assert.ok(stands(), "the open left today's read behind");
+    runWithTimeZone(ZONE, () => {
+      owingDayReadChecks(() => logSetByName({ date, exercise: "Back Squat", weight: 185, reps: 6, rir: 2 }));
+      assert.equal(owedDayReadChecks(), 1);
+      assert.ok(stands(), "the answer went out (or nowhere) before anybody looked");
+      read();
+    });
+    assert.equal(owedDayReadChecks(), 0, `${name} settled it`);
+    assert.equal(stands(), false, `${name} never met the read that set retired`);
+    db.exec("ROLLBACK TO one_reader");
+    db.exec("RELEASE one_reader");
+  }
+});
+
+test("the day's signal state is one state, whoever asks for it first", async (t) => {
+  const { app, date } = await athlete(t);
+  await app.send("POST", "/activities", { date, type: "resort_skiing", duration_min: 240 });
+  await app.send("POST", "/sets", { date, exercise: "Back Squat", weight: 185, reps: 6, rir: 2 });
+  const askers = {
+    "nobody else": () => null,
+    "the day read": () => dayRead(date),
+    "the daily decision": () => decideDailySession(date),
+    "the coach context": () => getCoachContext(),
+    "the stones": () => todayStones(date),
+    "the push offer": () => morningBrakes(date),
+  };
+  const states = {};
+  runWithTimeZone(ZONE, () => {
+    for (const [name, ask] of Object.entries(askers)) {
+      resetCoachContextMemo();
+      resetTrainingDataCache();
+      states[name] = runWithBrainSnapshot(() => {
+        ask();
+        return JSON.parse(JSON.stringify(dayPlanningSignalState(date)));
+      });
+    }
+  });
+  const alone = states["nobody else"];
+  assert.ok(
+    alone.dimensions.training_load_tolerance.evidence.some((item) => item.field === "completed_today"),
+    "a ski day with lifting in it is work done"
+  );
+  for (const [name, state] of Object.entries(states)) assert.deepEqual(state, alone, `${name} asked first`);
 });

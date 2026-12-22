@@ -256,6 +256,7 @@ import {
   quietOrdinal,
   weekAheadDayNote,
 } from "./day-read-prose.js";
+import { settleDayReadChecks } from "./day-read-owed.js";
 import { stripCalendarClaims } from "./plan-day-focus.js";
 
 // ---------- T1: day intelligence ----------
@@ -327,6 +328,7 @@ export interface PriorDayRead {
 // The most recent cached reads STRICTLY BEFORE `date`, newest first. Never throws.
 export function recentDayReads(date: string, limit = 3): PriorDayRead[] {
   const want = Math.max(1, Math.min(14, Math.trunc(Number(limit) || 3)));
+  settleDayReadChecks();
   try {
     const rows = db
       .prepare(
@@ -994,10 +996,12 @@ function finalizeDeterministicRead(
 //
 // Every producer is probed INDIVIDUALLY behind try/catch: dayRead() is on the
 // morning-open path and must ALWAYS return, so a thrower degrades that one input
-// rather than failing the whole read. A caller may pass a value it already holds
-// (all of these are expensive); the memo makes the first caller in a request
-// authoritative, and every caller derives them from the same producers for the
-// same date, so which one lands first does not change the decision.
+// rather than failing the whole read.
+//
+// The shared state is a function of the DATE alone: nobody hands it an input, so it cannot
+// matter who asks first. (It used to take the first caller's own `completedToday` and views,
+// and which caller came first moved with what was already remembered.) A caller that must
+// scope the state to inputs of its own passes `provided` and gets a build nobody shares.
 export interface DayPlanningSignalInputs {
   recovery?: any;
   checkin?: any;
@@ -1007,7 +1011,6 @@ export interface DayPlanningSignalInputs {
   underfueling?: any;
   context?: any;
   contextEvents?: any[];
-  completedToday?: boolean;
   runIntensity?: any;
   directives?: any[];
   harmYesterday?: string | null;
@@ -1021,114 +1024,206 @@ function signalInput<T>(compute: () => T, fallback: T): T {
   }
 }
 
-export function dayPlanningSignalState(date: string, provided: DayPlanningSignalInputs = {}): UnifiedSignalState {
-  return brainSignal(`signal_state:${date}`, () => {
-    // Recovery is NOT memoized under getCoachContext's `recovery:14` key: that key
-    // holds a summary built over an explicitly-passed Garmin window, and silently
-    // seeding it from here would let a differently-scoped fetch win the race.
-    const recovery =
-      provided.recovery ??
-      signalInput(() => withMorningReadiness(getRecoverySummary(14, undefined, date), date), null);
-    // Today keeps the BARE memo keys below — they ARE getCoachContext's, and sharing
-    // them is what keeps one Brief request from building these expensive producers
-    // twice no matter which consumer asks first. A read of an EARLIER date gets its
-    // own keys and its own date-bounded inputs, because "the twenty newest sessions"
-    // and "the last 21 completed days" are both measured from NOW: unscoped, a read
-    // of last Tuesday was derived from work logged after it, and called every lift
-    // stale by today's calendar. Same class of bug as the program-state one below.
-    const isLiveDate = date === localDateISO();
-    const trainingSignalsView =
-      provided.trainingSignals ??
-      signalInput(
-        () =>
-          brainSignal(isLiveDate ? "training_signals" : `training_signals:${date}`, () =>
-            trainingSignals(
-              brainSignal(isLiveDate ? "recent_sessions:20" : `recent_sessions:20:${date}`, () =>
-                getRecentSessions(20, isLiveDate ? {} : { through: date })
-              ) as any[],
-              date
-            )
-          ),
-        null
-      );
-    // Keyed to the date being READ, not to "now". getCoachContext only ever asks
-    // for today, so today keeps its bare `program_state` key and stays shared; a
-    // read of an earlier date gets that date's mesocycle instead of one measured
-    // from today (which would tell a day inside an applied recovery week that a
-    // reset was months overdue). getProgramState defaults to today for `undefined`,
-    // so passing the date through is equivalent for the common case. The key is
-    // programStateSignalKey's, so a partial state (read while a capability pass is in
-    // flight) is never shared under the finished state's key.
-    const programState =
-      provided.programState ??
-      signalInput(
-        () => brainSignal(programStateSignalKey(date), () => getProgramState(date, recovery)),
-        null
-      );
-    const expenditure =
-      provided.expenditure ??
-      signalInput(
-        () =>
-          brainSignal(isLiveDate ? "expenditure:21" : `expenditure:21:${date}`, () =>
-            estimateExpenditure(21, isLiveDate ? {} : { asOf: date })
-          ),
-        null
-      );
-    const checkin = provided.checkin ?? signalInput(() => getCheckinByDate(date), null);
-    // Yesterday's harm evidence corroborates a felt check-in brake into a rest day
-    // (FELT_REST_CORROBORATION, signal-state.ts). Read only on a morning that HAS a
-    // felt brake — it decides nothing on any other.
-    const feltBrake =
-      checkin != null &&
-      ((checkin.energy != null && Number(checkin.energy) <= 2) ||
-        (checkin.sleep_feel != null && Number(checkin.sleep_feel) <= 2));
-    const yesterday = addDaysISO(date, -1);
-    const harmYesterday =
-      provided.harmYesterday !== undefined
-        ? provided.harmYesterday
-        : feltBrake && yesterday
-          ? signalInput(() => harmEvidenceOnDay(yesterday)?.kind ?? null, null)
-          : null;
-    return planningSignalState({
-      date,
-      recovery,
-      harmYesterday,
-      checkin,
-      trainingSignals: trainingSignalsView,
-      programState,
-      expenditure,
-      underfueling: provided.underfueling ?? signalInput(() => currentUnderfuelingRead(date), null),
-      // Keyed to the date being read for the same reason program state is: the window
-      // is measured backwards from THAT day, and a read of last Tuesday must not be
-      // handed the fortnight that ends today. Memoized so the signal state and
-      // `run_variety` (which carries the same read's compact form) build it once.
-      runIntensity:
-        provided.runIntensity ??
-        signalInput(() => brainSignal(`run_intensity:${date}`, () => runIntensityDiscipline(date)), null),
-      // The active directive set, so the morning read brakes on the same finding the
-      // run builder caps the week with. Memoized under a bare key: it is a whole-table
-      // read of what the athlete is acting on RIGHT NOW, with no date window of its own,
-      // so a read of an earlier date sees the same rows (the alternative — reconstructing
-      // which directives were active last Tuesday — is not something the table records).
-      directives: provided.directives ?? signalInput(() => brainSignal("active_directives", listActiveDirectives), []),
-      context: provided.context ?? signalInput(() => activeContextEffect(date), null),
-      contextEvents: provided.contextEvents ?? signalInput(() => planningContextEvents(date), []),
-      // "Today's planned work is already complete" is false on a lifting weekday whose
-      // lift is still open — a run is not the lifting (the same law as the day read's
-      // `liftDayStillOpen` and the done rule). Asked HERE, once, so the Brief's state and
-      // getCoachContext's (whichever builds the memoized state first) agree about it.
-      completedToday: (provided.completedToday ?? false) && !signalInput(() => liftStillOpenOn(date), false),
-    });
+export function dayPlanningSignalState(date: string, provided?: DayPlanningSignalInputs): UnifiedSignalState {
+  if (provided) return buildDayPlanningSignalState(date, provided);
+  return brainSignal(`signal_state:${date}`, () => buildDayPlanningSignalState(date, {}));
+}
+
+function buildDayPlanningSignalState(date: string, provided: DayPlanningSignalInputs): UnifiedSignalState {
+  // Recovery is NOT memoized under getCoachContext's `recovery:14` key: that key
+  // holds a summary built over an explicitly-passed Garmin window, and silently
+  // seeding it from here would let a differently-scoped fetch win the race.
+  const recovery =
+    provided.recovery ??
+    signalInput(() => withMorningReadiness(getRecoverySummary(14, undefined, date), date), null);
+  // Today keeps the BARE memo keys below — they ARE getCoachContext's, and sharing
+  // them is what keeps one Brief request from building these expensive producers
+  // twice no matter which consumer asks first. A read of an EARLIER date gets its
+  // own keys and its own date-bounded inputs, because "the twenty newest sessions"
+  // and "the last 21 completed days" are both measured from NOW: unscoped, a read
+  // of last Tuesday was derived from work logged after it, and called every lift
+  // stale by today's calendar. Same class of bug as the program-state one below.
+  const isLiveDate = date === localDateISO();
+  const trainingSignalsView =
+    provided.trainingSignals ??
+    signalInput(
+      () =>
+        brainSignal(isLiveDate ? "training_signals" : `training_signals:${date}`, () =>
+          trainingSignals(
+            brainSignal(isLiveDate ? "recent_sessions:20" : `recent_sessions:20:${date}`, () =>
+              getRecentSessions(20, isLiveDate ? {} : { through: date })
+            ) as any[],
+            date
+          )
+        ),
+      null
+    );
+  // Keyed to the date being READ, not to "now". getCoachContext only ever asks
+  // for today, so today keeps its bare `program_state` key and stays shared; a
+  // read of an earlier date gets that date's mesocycle instead of one measured
+  // from today (which would tell a day inside an applied recovery week that a
+  // reset was months overdue). getProgramState defaults to today for `undefined`,
+  // so passing the date through is equivalent for the common case. The key is
+  // programStateSignalKey's, so a partial state (read while a capability pass is in
+  // flight) is never shared under the finished state's key. A state read with a recovery
+  // view of its own (an earlier date's, a caller's) is not the one that key holds.
+  const programState =
+    provided.programState ??
+    signalInput(
+      () =>
+        isLiveDate && provided.recovery == null
+          ? brainSignal(programStateSignalKey(date), () => getProgramState(date))
+          : getProgramState(date, recovery),
+      null
+    );
+  const expenditure =
+    provided.expenditure ??
+    signalInput(
+      () =>
+        brainSignal(isLiveDate ? "expenditure:21" : `expenditure:21:${date}`, () =>
+          estimateExpenditure(21, isLiveDate ? {} : { asOf: date })
+        ),
+      null
+    );
+  const checkin = provided.checkin ?? signalInput(() => getCheckinByDate(date), null);
+  // Yesterday's harm evidence corroborates a felt check-in brake into a rest day
+  // (FELT_REST_CORROBORATION, signal-state.ts). Read only on a morning that HAS a
+  // felt brake — it decides nothing on any other.
+  const feltBrake =
+    checkin != null &&
+    ((checkin.energy != null && Number(checkin.energy) <= 2) ||
+      (checkin.sleep_feel != null && Number(checkin.sleep_feel) <= 2));
+  const yesterday = addDaysISO(date, -1);
+  const harmYesterday =
+    provided.harmYesterday !== undefined
+      ? provided.harmYesterday
+      : feltBrake && yesterday
+        ? signalInput(() => harmEvidenceOnDay(yesterday)?.kind ?? null, null)
+        : null;
+  return planningSignalState({
+    date,
+    recovery,
+    harmYesterday,
+    checkin,
+    trainingSignals: trainingSignalsView,
+    programState,
+    expenditure,
+    underfueling: provided.underfueling ?? signalInput(() => currentUnderfuelingRead(date), null),
+    // Keyed to the date being read for the same reason program state is: the window
+    // is measured backwards from THAT day, and a read of last Tuesday must not be
+    // handed the fortnight that ends today. Memoized so the signal state and
+    // `run_variety` (which carries the same read's compact form) build it once.
+    runIntensity:
+      provided.runIntensity ??
+      signalInput(() => brainSignal(`run_intensity:${date}`, () => runIntensityDiscipline(date)), null),
+    // The active directive set, so the morning read brakes on the same finding the
+    // run builder caps the week with. Memoized under a bare key: it is a whole-table
+    // read of what the athlete is acting on RIGHT NOW, with no date window of its own,
+    // so a read of an earlier date sees the same rows (the alternative — reconstructing
+    // which directives were active last Tuesday — is not something the table records).
+    directives: provided.directives ?? signalInput(() => brainSignal("active_directives", listActiveDirectives), []),
+    context: provided.context ?? signalInput(() => activeContextEffect(date), null),
+    contextEvents: provided.contextEvents ?? signalInput(() => planningContextEvents(date), []),
+    completedToday: signalInput(() => dayWorkComplete(date), false),
   });
 }
 
-// A lifting weekday (stated, or observed off the log) with no set logged on it yet.
-function liftStillOpenOn(date: string): boolean {
-  if (!liftDows(date).includes(new Date(`${date}T00:00:00Z`).getUTCDay())) return false;
-  const row = db
+// ---------- the work already logged on a day ----------
+
+/** Does cardio count as training for them, and only because they do not lift? */
+interface CardioCounts {
+  counts: boolean;
+  activity_is_training: boolean;
+}
+function cardioCounts(d: string): CardioCounts {
+  const byRole = getTrainingIntent().endurance_role !== "none";
+  const activity_is_training = !byRole && !liftingOnScreens(d);
+  return { counts: byRole || activity_is_training, activity_is_training };
+}
+
+function onlyWalkedOn(iso: string): boolean {
+  const rows = db.prepare(`SELECT type, raw_text FROM activities WHERE date = ?`).all(iso) as any[];
+  return rows.length > 0 && rows.every((row) => activityLoadFamily(row.type, row.raw_text).family === "walk");
+}
+
+/** The day read's grade of a day: `dayLoad`, with hard cardio counted for every athlete. */
+function gradeTrainingDay(
+  iso: string,
+  recoveryWeekActive: boolean,
+  cardio: CardioCounts,
+  cardioLoadMedian: ReturnType<typeof recentCardioLoadMedian>
+): TrainingLoad | "none" {
+  const base = dayLoad(iso, { countsCardio: cardio.counts, recoveryWeekActive });
+  if (base === "hard") return base;
+  if (!cardio.counts && hardCardioDay(iso, cardioLoadMedian)) return "moderate";
+  if (cardio.activity_is_training && base === "moderate" && onlyWalkedOn(iso)) {
+    return hardCardioDay(iso, cardioLoadMedian) ? "moderate" : "easy";
+  }
+  return base;
+}
+
+function sessionInProgressOn(d: string): boolean {
+  return signalInput(() => {
+    const open = db
+      .prepare(
+        `SELECT s.id FROM sessions s WHERE s.date = ? AND s.finished_at IS NULL
+           AND EXISTS (SELECT 1 FROM logged_sets l WHERE l.session_id = s.id)
+           AND NOT EXISTS (SELECT 1 FROM sessions f JOIN logged_sets fl ON fl.session_id = f.id
+                            WHERE f.date = s.date AND f.finished_at IS NOT NULL)
+         ORDER BY s.id DESC LIMIT 1`
+      )
+      .get(d) as { id: number } | undefined;
+    if (!open) return false;
+    const composition = db
+      .prepare(
+        `SELECT items_json FROM daily_session_compositions
+          WHERE session_id = ? AND status = 'active' AND superseded_at IS NULL
+          ORDER BY version DESC, id DESC LIMIT 1`
+      )
+      .get(open.id) as { items_json: string } | undefined;
+    if (!composition) return false;
+    const started = (JSON.parse(composition.items_json || "[]") as any[])
+      .filter((item) => item?.kind === "strength" && item?.exercise)
+      .map((item) => String(item.exercise));
+    const touched = [
+      ...(
+        db
+          .prepare(
+            `SELECT DISTINCT e.name AS name FROM logged_sets l JOIN exercises e ON e.id = l.exercise_id
+              WHERE l.session_id = ?`
+          )
+          .all(open.id) as any[]
+      ).map((r) => String(r.name)),
+      ...(db.prepare(`SELECT exercise AS name FROM session_skips WHERE session_id = ?`).all(open.id) as any[]).map(
+        (r) => String(r.name)
+      ),
+    ];
+    return started.some((name) => !touched.some((done) => sameLiftName(name, done)));
+  }, false);
+}
+
+function workLoggedOn(d: string) {
+  const activities = db
+    .prepare(`SELECT type, duration_min, distance_km FROM activities WHERE date = ? ORDER BY id DESC`)
+    .all(d) as any[];
+  const big_activity =
+    activities.find((a) => (a.duration_min != null && Number(a.duration_min) >= 20) || a.distance_km != null) || null;
+  const lifted = !!db
     .prepare(`SELECT 1 AS hit FROM logged_sets l JOIN sessions s ON s.id = l.session_id WHERE s.date = ? LIMIT 1`)
-    .get(date) as { hit?: number } | undefined;
-  return !row?.hit;
+    .get(d);
+  const session_in_progress = lifted && sessionInProgressOn(d);
+  return { activities, big_activity, lifted, session_in_progress, trained: lifted && !session_in_progress };
+}
+
+// "Today's planned work is already complete": work that loaded something, with no session
+// still under way — and never on a lifting weekday whose lift is still open: a run is not the
+// lifting (the same law as the day read's `liftDayStillOpen` and the done rule).
+function dayWorkComplete(d: string): boolean {
+  const work = workLoggedOn(d);
+  if (!work.trained && !work.big_activity) return false;
+  if (!work.lifted && liftDows(d).includes(new Date(`${d}T00:00:00Z`).getUTCDay())) return false;
+  const load = gradeTrainingDay(d, !!activeRecoveryWeek(d), cardioCounts(d), recentCardioLoadMedian(d));
+  return load === "hard" || load === "moderate";
 }
 
 // ---------- which rests the outcome loop may soften ----------
@@ -1699,21 +1794,11 @@ function computeDayRead(
   // their former discipline behavior through getTrainingIntent()'s derived
   // fallback, while a strength-labelled athlete with supporting endurance no
   // longer has their real rides/runs disappear from the recovery rhythm.
-  const roleCountsCardio = getTrainingIntent().endurance_role !== "none";
   // Someone who does not lift has no other rhythm: what they do is their training, so
   // their activity counts too. A walk still reads as it did (easy, unless long and hard
   // enough for the hard-cardio bar), so this never adds a rest trigger of its own.
-  const activityIsTraining = !roleCountsCardio && !liftingOnScreens(d);
-  const countsCardio = roleCountsCardio || activityIsTraining;
-
-  // Lifting-session days (a logged set) — still used for "did they train today".
-  const sessionDates = new Set(
-    (
-      db
-        .prepare(`SELECT DISTINCT s.date AS dt FROM sessions s JOIN logged_sets l ON l.session_id = s.id`)
-        .all() as any[]
-    ).map((r) => r.dt)
-  );
+  const cardio = cardioCounts(d);
+  const countsCardio = cardio.counts;
 
   // Intensity-aware earned-rest count. The old rule treated ANY logged day as a
   // hard "training day", so a 20-min mobility session (RIR 8-10, no load) or a
@@ -1742,19 +1827,8 @@ function computeDayRead(
   // alone would drop it from a streak it should extend. The recent cardio-load median
   // is computed once and threaded, avoiding a per-day re-query.
   const cardioLoadMedian = recentCardioLoadMedian(d);
-  const onlyWalked = (iso: string): boolean => {
-    const rows = db.prepare(`SELECT type, raw_text FROM activities WHERE date = ?`).all(iso) as any[];
-    return rows.length > 0 && rows.every((row) => activityLoadFamily(row.type, row.raw_text).family === "walk");
-  };
-  const gradeDay = (iso: string, recoveryWeekActive: boolean): TrainingLoad | "none" => {
-    const base = dayLoad(iso, { countsCardio, recoveryWeekActive });
-    if (base === "hard") return base;
-    if (!countsCardio && hardCardioDay(iso, cardioLoadMedian)) return "moderate";
-    if (activityIsTraining && base === "moderate" && onlyWalked(iso)) {
-      return hardCardioDay(iso, cardioLoadMedian) ? "moderate" : "easy";
-    }
-    return base;
-  };
+  const gradeDay = (iso: string, recoveryWeekActive: boolean) =>
+    gradeTrainingDay(iso, recoveryWeekActive, cardio, cardioLoadMedian);
   const loadAt = (iso: string): TrainingLoad | "none" => gradeDay(iso, !!recoveryForDate(iso));
   // Strength work only — dayLoad with cardio off. A moderate lifting session
   // still extends a strength-led streak; a moderate/easy cardio-only day does
@@ -1939,9 +2013,8 @@ function computeDayRead(
   // today it should acknowledge it, not keep suggesting a fresh session as if the
   // day were blank. A "real" activity clears a light bar (≥20 min or any logged
   // distance) so an incidental short walk doesn't suppress a genuinely-due day.
-  const todaysActivities = db
-    .prepare(`SELECT type, duration_min, distance_km FROM activities WHERE date = ? ORDER BY id DESC`)
-    .all(d) as any[];
+  const work = workLoggedOn(d);
+  const todaysActivities = work.activities;
   const todaysSetCount = Number(
     (
       db
@@ -1949,9 +2022,7 @@ function computeDayRead(
         .get(d) as any
     )?.n ?? 0
   );
-  const bigActivity =
-    todaysActivities.find((a) => (a.duration_min != null && Number(a.duration_min) >= 20) || a.distance_km != null) ||
-    null;
+  const bigActivity = work.big_activity;
 
   // Active lifestyle/context (injury, illness, travel, a late night) as of `d`. The
   // deterministic floor now READS it — an active injury isn't just prompt prose, it
@@ -2109,47 +2180,9 @@ function computeDayRead(
   // touched, and the logged work is the day's fact again — a session nobody taps Finish
   // on still closes the day once the work is in. The strength line already speaks this
   // state as `in_progress` (today-strength-line.ts).
-  const sessionInProgress =
-    sessionDates.has(d) &&
-    signalInput(() => {
-      const open = db
-        .prepare(
-          `SELECT s.id FROM sessions s WHERE s.date = ? AND s.finished_at IS NULL
-             AND EXISTS (SELECT 1 FROM logged_sets l WHERE l.session_id = s.id)
-             AND NOT EXISTS (SELECT 1 FROM sessions f JOIN logged_sets fl ON fl.session_id = f.id
-                              WHERE f.date = s.date AND f.finished_at IS NOT NULL)
-           ORDER BY s.id DESC LIMIT 1`
-        )
-        .get(d) as { id: number } | undefined;
-      if (!open) return false;
-      const composition = db
-        .prepare(
-          `SELECT items_json FROM daily_session_compositions
-            WHERE session_id = ? AND status = 'active' AND superseded_at IS NULL
-            ORDER BY version DESC, id DESC LIMIT 1`
-        )
-        .get(open.id) as { items_json: string } | undefined;
-      if (!composition) return false;
-      const started = (JSON.parse(composition.items_json || "[]") as any[])
-        .filter((item) => item?.kind === "strength" && item?.exercise)
-        .map((item) => String(item.exercise));
-      const touched = [
-        ...(
-          db
-            .prepare(
-              `SELECT DISTINCT e.name AS name FROM logged_sets l JOIN exercises e ON e.id = l.exercise_id
-                WHERE l.session_id = ?`
-            )
-            .all(open.id) as any[]
-        ).map((r) => String(r.name)),
-        ...(db.prepare(`SELECT exercise AS name FROM session_skips WHERE session_id = ?`).all(open.id) as any[]).map(
-          (r) => String(r.name)
-        ),
-      ];
-      return started.some((name) => !touched.some((done) => sameLiftName(name, done)));
-    }, false);
+  const sessionInProgress = work.session_in_progress;
   if (sessionInProgress) (signals as any).session_in_progress = true;
-  const trainedToday = sessionDates.has(d) && !sessionInProgress;
+  const trainedToday = work.trained;
   // …but a run is not the lifting. On a weekday the athlete lifts (stated, or observed
   // from the log), endurance alone leaves the plan day open, so it must not read as
   // "today's work is in" — a 25-minute easy run closed a stated Pull day that way.
@@ -2281,14 +2314,12 @@ function computeDayRead(
   // low-performance flag and a due deload while the coach prompt saw all three.
   const signalState =
     unifiedState ??
-    dayPlanningSignalState(d, {
-      recovery: rec,
-      checkin,
-      context: ctx,
-      contextEvents,
-      underfueling: fuelProtection,
-      completedToday: (trainedToday || !!bigActivity) && (todayLoad === "hard" || todayLoad === "moderate"),
-    });
+    dayPlanningSignalState(
+      d,
+      recovery === undefined && underfuelingSnapshot === undefined
+        ? undefined
+        : { recovery: rec, underfueling: fuelProtection }
+    );
   (signals as any).signal_state = signalState;
   // Nothing on record at all — every dimension empty — on the bare Brief-serving call
   // (the same gate as the thin-coverage sentence below: an override's narrower state

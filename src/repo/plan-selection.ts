@@ -28,6 +28,7 @@ import { liftDows, usualLiftDows } from "./strength-schedule.js";
 import { dowAfter, dowBefore, nearKeyRun } from "./key-run-proximity.js";
 import { lastAskedWeek } from "./asked-week.js";
 import { dayPickEvidence, dayPickStands, storedDayPick } from "./day-pick.js";
+import { settleDayReadChecks } from "./day-read-owed.js";
 import { registerHybridForwardProjection } from "./hybrid-forward-projection.js";
 import { daysBetweenISO, joinList, localDateISO } from "./shared.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
@@ -1650,6 +1651,7 @@ function heldPlanDay(
  * the live choice. The ONE chokepoint, so no two surfaces can hold two answers.
  */
 export function selectAdaptivePlanDay(date: string): AdaptivePlanDayPick | null {
+  settleDayReadChecks(); // the day's row, and the pick it holds, may be about to go
   return requestMemo(`adaptive_plan_day:${date}`, () => heldOrLivePlanDay(date), copyDeep);
 }
 

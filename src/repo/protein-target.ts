@@ -15,6 +15,7 @@ import { db } from "../db.js";
 import { finite, round5 } from "../lib/numbers.js";
 import { getAppState, setAppStateStrict } from "./app-state.js";
 import { type BodyFatAnchor, bodyFatEstimate } from "./body-fat-estimate.js";
+import { canonicalBodyweightSeries } from "./bodyweight.js";
 import { cutDeficitFor } from "./cut-deficit.js";
 import { deficitCare, type FoodCare, type FoodCareFacts, resolveFoodCare } from "./food-care.js";
 import { activeMedications } from "./health.js";
@@ -29,7 +30,7 @@ import {
   recommendProtein,
 } from "./protein-recommendation.js";
 import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
-import { daysBetweenISO, LB_PER_KG, localDateISO } from "./shared.js";
+import { addDaysISO, daysBetweenISO, LB_PER_KG, localDateISO } from "./shared.js";
 import { doesNotLift, getTrainingIntent } from "./training-intent.js";
 
 const STATE_KEY = "protein_target";
@@ -88,6 +89,8 @@ export interface ProteinTodayInput {
   facts: FoodCareFacts;
   body_fat: { measured: boolean; low: number; high: number; body_fat_pct: number } | null;
   date?: string;
+  /** The last day whose readings count, when that is not today (`asTheDayOpened`). */
+  known_through?: string;
   /** How far maintenance is measured rather than estimated, 0 to 1 (food-care.ts extra energy). */
   measured?: number;
 }
@@ -156,7 +159,7 @@ export function proteinInput(i: ProteinTodayInput): ProteinRecommendationInput {
   const date = i.date ?? localDateISO();
   const p = i.person;
   const intent = getTrainingIntent(p);
-  const estimate = i.body_fat ? bodyFatEstimate(p) : null;
+  const estimate = i.body_fat ? bodyFatEstimate(p, i.known_through) : null;
   return {
     weight_kg: Number(p.weight_lb) / LB_PER_KG,
     height_cm: p.height_cm,
@@ -167,7 +170,7 @@ export function proteinInput(i: ProteinTodayInput): ProteinRecommendationInput {
     muscle_goal: intent.source === "explicit" && intent.priorities.includes("muscle"),
     lifts: !doesNotLift(p),
     endurance: intent.endurance_role === "primary" || intent.endurance_role === "co_primary",
-    deficit_kcal: i.mode === "lose" ? cutDeficitFor(p, i.body_fat?.low ?? null, date) : 0,
+    deficit_kcal: i.mode === "lose" ? cutDeficitFor(p, i.body_fat?.low ?? null, i.known_through ?? date) : 0,
     body_fat: i.body_fat
       ? { measured: i.body_fat.measured, low: i.body_fat.low, value: i.body_fat.body_fat_pct, high: i.body_fat.high }
       : null,
@@ -175,6 +178,26 @@ export function proteinInput(i: ProteinTodayInput): ProteinRecommendationInput {
     glp1: onGlp1(),
     previous_g: proteinState().recommended_g ?? null,
   };
+}
+
+/**
+ * What the first destination counts from: the person as the day opened, by the weigh-ins and
+ * measurements dated before it. It is kept once a day by a timer (`holdProteinHeading`), and
+ * for weeks, so today's weigh-in may not decide it by landing before or after that minute.
+ * Null with no weigh-in before today: then today's own facts are all there is.
+ */
+function asTheDayOpened(i: ProteinTodayInput): ProteinTodayInput | null {
+  const date = i.date ?? localDateISO();
+  const before = addDaysISO(date, -1);
+  const weight = before ? canonicalBodyweightSeries({ through: before }).at(-1) : null;
+  if (!before || !weight) return null;
+  const person = { ...i.person, weight_lb: weight.weight_lb };
+  const fat = i.body_fat ? bodyFatEstimate(person, before) : null;
+  const body_fat =
+    i.body_fat && fat
+      ? { ...i.body_fat, body_fat_pct: fat.value, low: fat.low, high: fat.high, measured: fat.measured }
+      : null;
+  return { ...i, date, person, body_fat, known_through: before };
 }
 
 export function proteinToday(i: ProteinTodayInput): ProteinToday {
@@ -199,8 +222,10 @@ export function proteinToday(i: ProteinTodayInput): ProteinToday {
   const limit = rec.basis.limit_g;
   const age = state.recommended_on ? daysBetweenISO(date, state.recommended_on) : null;
   const kept = state.recommended_g != null && age != null && age >= 0 && age <= HEADING_DAYS;
+  const opened = kept ? null : asTheDayOpened({ ...i, date });
+  const first = opened ? recommendProtein(proteinInput(opened)) : rec;
   const heading = Math.min(
-    kept ? Number(state.recommended_g) : (rec.grams ?? formula),
+    kept ? Number(state.recommended_g) : (first.grams ?? formula),
     limit ?? Number.POSITIVE_INFINITY
   );
 
@@ -220,7 +245,7 @@ export function proteinToday(i: ProteinTodayInput): ProteinToday {
   const landed = targets.length ? targets[(before < 0 ? targets.length : before) - 1] : null;
   const from = before > 0 ? targets[before].protein_g : finite(state.in_force_g);
   const recent = landed ? daysBetweenISO(date, landed.date) : null;
-  const why = kept ? (state.why ?? null) : proteinWhy({ ...rec, grams: heading }, inForce, i.mode);
+  const why = kept ? (state.why ?? null) : proteinWhy({ ...first, grams: heading }, inForce, i.mode);
   return {
     care: resolveFoodCare(facts, p, inForce, i.measured),
     path: {

@@ -26,7 +26,7 @@ import { earlyFetchCspHash } from "./earlyFetch.js";
 import { runWithTimeZone } from "./tz.js";
 import { runWithBrainSnapshot } from "./brain/snapshot.js";
 import * as repo from "./repo.js";
-import { settleDayReadChecks } from "./repo/day-read-cache.js";
+import { settleDayReadChecks } from "./repo/day-read-owed.js";
 import { prepareTodaySoon } from "./today-prepare.js";
 import { apiDiagnosticMiddleware, registerProcessDiagnosticHandlers } from "./diagnostics.js";
 import { installSmokeLifetime } from "./smoke-lifetime.js";
@@ -139,13 +139,13 @@ const APP_OPEN_MS = 10 * 60_000;
 app.use((req, res, next) => {
   const tz = req.get("X-Cairn-TZ");
   settleDayReadChecks(); // no request may meet what the last write still owes
-  res.once("finish", () => setImmediate(settleDayReadChecks));
+  res.once("close", () => setImmediate(settleDayReadChecks)); // sent, or the phone went away
   // A save from the app: have the next open ready (src/today-prepare.ts). An AI app's call is
   // followed by an open only if somebody has Cairn open.
   const fromApp = tz !== undefined && req.path.startsWith("/api/");
   if (fromApp) appSeenAt = Date.now();
   if (req.method !== "GET" && req.method !== "HEAD" && (fromApp || Date.now() - appSeenAt < APP_OPEN_MS))
-    res.once("finish", () => prepareTodaySoon());
+    res.once("close", () => prepareTodaySoon());
   // Remember the device's zone (cheap: writes only on change) so the scheduler's
   // boot-warm + nightly Brief precompute — which run OUTSIDE any request — compute
   // "today" in the device's calendar, not the server's. Best-effort; never blocks.

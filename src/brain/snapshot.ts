@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { settleDayReadChecks } from "../repo/day-read-owed.js";
 import { type OwnScope, noteScopedRead, noticeOutsideWrites, recordReads, reuseAnswersWhile } from "../readTracking.js";
 
 type SignalKey = string;
@@ -21,6 +22,7 @@ function createScope(): BrainSnapshotScope {
 export function runWithBrainSnapshot<T>(fn: () => T): T {
   const existing = als.getStore();
   if (existing) return fn();
+  settleDayReadChecks(); // nothing kept may be served over a check still owed
   return als.run(createScope(), fn);
 }
 
@@ -35,6 +37,7 @@ export function runWithFreshBrainSnapshot<T>(fn: () => T, own: OwnScope = {}): T
 
 /** A scope to come back to: work cut into steps, each run inside it, shares its signals. */
 export function openBrainSnapshot(): <T>(step: () => T) => T {
+  settleDayReadChecks();
   const scope = createScope();
   return (step) => als.run(scope, step);
 }

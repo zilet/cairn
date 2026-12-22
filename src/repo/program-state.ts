@@ -14,7 +14,7 @@
 // ============================================================================
 import { chosenRunVolume, CHOSEN_RUN_WORDS } from "./chosen-run-volume.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
-import { noteUnwatchedRead, offTheRecord, recordReads } from "../readTracking.js";
+import { offTheRecord, recordReads } from "../readTracking.js";
 import { db } from "../db.js";
 import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
 import { latestLiftExposure, latestWorkingSets, newestSlotByExercise, testedSlotAuthorship } from "./prescription-authorship.js";
@@ -2196,12 +2196,10 @@ function hybridState(
 // logged training + recovery data for a given date, so memoize on (date, training
 // version + SQL backstop) and serve a structuredClone (callers sort/mutate lifts).
 //
-// Why `recovery` is NOT in the key: getProgramState(date, recovery) is only ever
-// passed a recovery equal to getRecoverySummary(14) of the CURRENT data (getCoachContext
-// threads exactly that; every other caller passes none, so mesocycle() computes the
-// same thing internally). Recovery-source tables (daily_metrics / garmin_daily_metrics)
-// are in the backstop and bump the version, so a fixed (date, version) pins one recovery
-// → one result, whether the object is passed or recomputed.
+// A program state takes ONE answer from a recovery view: is recovery drifting? A view that
+// answers as this morning's own summary does is that state, whoever read it. One that answers
+// differently (the day-energy read hands in an earlier evening's) is another state, and the
+// slot's key says so: it is never served to a caller who brought none.
 //
 // A few slots (bounded, least-recently-read dropped first): one page render reads
 // `today` AND the run engine's week dates (next Monday, last week's anchor), and a
@@ -2312,9 +2310,8 @@ export function finishedPlateauLadder(date: string): UnitPlateauLadder | null {
 export function getProgramState(date?: string, recovery?: any): ProgramState {
   // Request-memoized over the process memo below for the bare form (one Today open asks
   // for today's program state ~50 times, each a backstop query and a structuredClone).
-  // A caller-supplied recovery view is an object the key cannot name, so it goes
-  // straight to the process memo exactly as before.
-  if (recovery === undefined) {
+  // A recovery view of somebody's own goes straight to the process memo, under its own key.
+  if (recovery == null || !driftsUnlikeNow(recovery)) {
     const d = date || localDateISO();
     if (typeof d === "string")
       return requestMemo(
@@ -2326,9 +2323,13 @@ export function getProgramState(date?: string, recovery?: any): ProgramState {
   return getProgramStateCached(date, recovery);
 }
 
-function programStateArgs(d: string, flavor: "full" | "partial"): string {
+const driftsUnlikeNow = (recovery: any): boolean =>
+  decisionGradeRecoveryDrifting(recovery) !== decisionGradeRecoveryDrifting(getRecoverySummary(14));
+
+/** `ownDrift`: the answer of a recovery view that is not this morning's (see above). */
+function programStateArgs(d: string, flavor: "full" | "partial", ownDrift: boolean | null = null): string {
   const wallDay = localDateISO();
-  return `${flavor}|${d}|${wallDay === d ? "" : wallDay}`;
+  return `${flavor}|${d}|${wallDay === d ? "" : wallDay}${ownDrift === null ? "" : `|drifting:${ownDrift}`}`;
 }
 
 const programStateVersion = (): string => `${currentTrainingDataVersion()}|${trainingBackstopSignature()}`;
@@ -2349,20 +2350,19 @@ function getProgramStateCached(date?: string, recovery?: any): ProgramState {
 
 function programStateSlot(d: string, recovery?: any): ProgramStateSlot {
   const flavor = stateFlavor();
-  const args = programStateArgs(d, flavor);
+  const ownDrift = recovery == null ? null : decisionGradeRecoveryDrifting(recovery);
+  const args = programStateArgs(d, flavor, ownDrift);
   const held = programStateCache.get(args);
   let pass: ProgramStateSlot["pass"] = null;
   const kept = keptRead(held, args, programStateVersion, () => {
-    const { value: parts, reads } = recordReads(() => {
-      if (recovery != null) noteInjectedRecovery(recovery);
-      return computeProgramParts(d, recovery);
-    });
+    const { value: parts, reads } = recordReads(() => computeProgramParts(d, recovery));
     const base = assembleProgramState(parts, null);
     if (flavor === "partial") return base;
     // The pass's own reads of this date are served the base.
     const version = offTheRecord(programStateVersion);
     rememberProgramState({ args: programStateArgs(d, "partial"), version, value: base, reads, pass: null });
     const computed = capabilityPass(d, base);
+    if (ownDrift !== null) programStateCache.delete(programStateArgs(d, "partial")); // nobody else's base
     if (computed.read?.available)
       pass = { read: computed.read, ladder: computed.ladder?.available ? computed.ladder : null };
     return assembleProgramState(parts, computed.capability, computed.ladder);
@@ -2370,15 +2370,6 @@ function programStateSlot(d: string, recovery?: any): ProgramStateSlot {
   const slot = held !== undefined && kept === held ? held : { ...kept, pass };
   rememberProgramState(slot);
   return slot;
-}
-
-// A recovery view handed in was read before this state began, so the state must still
-// depend on what it was read from: the same summary, asked for here. The state takes one
-// answer from it (is recovery drifting?); a view that answers differently is somebody's
-// own, and its state is kept on the signature alone.
-function noteInjectedRecovery(recovery: any): void {
-  if (decisionGradeRecoveryDrifting(recovery) !== decisionGradeRecoveryDrifting(getRecoverySummary(14)))
-    noteUnwatchedRead();
 }
 
 // Does the plan carry any lift at all? With none, every unit he trains is his program

@@ -2157,12 +2157,13 @@ cadence argument is OPTIONAL and touches nothing but wording: no status, confide
 posture reads it, and absence stays neutral.
 
 **One rich signal state, shared by the Brief and the coach.** `dayPlanningSignalState(date,
-provided?)` (`src/repo/day-read.ts`) is the ONE builder of `UnifiedSignalState` — memoized per
-`(date, request)` under the same brain-snapshot key `getCoachContext()` already uses
-(`brainSignal("signal_state:${date}", …)`) — and its nine `DayPlanningSignalInputs` are each optional:
-a caller supplies what it already holds, and every input it omits falls back to its own producer,
-probed individually behind try/catch so one thrower degrades that single input rather than the whole
-read. Three of the nine — `trainingSignals` (joint pain, the low-performance flag) and `programState`
+provided?)` (`src/repo/day-read.ts`) is the ONE builder of `UnifiedSignalState`. Called with a date alone it is
+memoized per `(date, request)` (`brainSignal("signal_state:${date}", …)`) and is a function of that
+date and the rows: it works every input out itself, "is today's work already complete" included
+(`dayWorkComplete`), so whoever asks first in a request cannot change it. A caller that must scope the
+state to inputs of its own (`DayPlanningSignalInputs`, each optional) gets a private build, never the
+shared one. Each producer is probed behind try/catch, so one thrower degrades that single input rather
+than the whole read. Three of the inputs — `trainingSignals` (joint pain, the low-performance flag) and `programState`
 (an anticipated mesocycle reset), plus `expenditure` — carry `safety_override` constraints, and
 "optional" used to mean a caller that omitted them silently built a WEAKER state with no error: the
 Brief's own fallback path built its signal state from only the handful of inputs already in scope
@@ -8063,7 +8064,9 @@ The last row of the table above: one best-supported number per person, and one r
   it, up to the safe ceiling), moved at most halfway to what four weeks of weigh-ins show. Maintenance minus the
   calorie target is not used: a small difference between two estimates would swing the number.
 - **The destination holds** between check-ins (`recommended_g`, 28 days, a 5 g dead band at the next one); the daily
-  propagation tick keeps the first one shown (`holdProteinHeading`).
+  propagation tick keeps the first one shown (`holdProteinHeading`). Until a check-in the first one counts
+  from how the day opened (`asTheDayOpened`: weigh-ins and measurements dated before today), so a weigh-in
+  gives the same destination whether it lands before or after that tick.
 - **Rows from before origins were kept** (`protein-origin.ts`): the row that brought the number in says whose it is,
   then only insisting on it makes it theirs and only agreeing makes it Cairn's. "Keeping 140 g protein" in a calorie
   edit carries it. A target described in about me, or repeated back while it is Cairn's, chooses nothing.
@@ -8458,7 +8461,8 @@ guard is a no-op, exactly as before.
   Listing a read is a claim: its answer is a function of its key, the database and a declared clock,
   and it reads no in-memory state outside them. A read that compares with the time of day declares it
   through `shared.ts` (`daysSinceInstant`, `localDateDaysAgo`, `sameUntil(instant)`); one that calls
-  `Date.now()` directly is not listable. `keptRead` (`src/repo/kept-read.ts`) gives single-slot caches
+  `Date.now()` directly is not listable. The key names every argument that can change the answer: one
+  left out is served to whoever asks next, and across requests who asks first is chance. `keptRead` (`src/repo/kept-read.ts`) gives single-slot caches
   the same rule: a recorded table that was written means read again, whatever the slot's signature
   says, so a signature speaks only for a value read partly from something no table names, or on a
   runtime without the authorizer (`nothingWritten` when a read has no cheaper one). Both record the
@@ -8473,7 +8477,8 @@ guard is a no-op, exactly as before.
   answer from nothing and compare; the first counts the plan's progression passes per Today open.
   `test/twoProcesses.test.js` compares the process that lived through every kind of save with one
   started cold on a copy of the database, which also sees a cache the recomputing audit does not know:
-  a new kind of save belongs in it.
+  a new kind of save belongs in it. Its second test is one scripted day of saves, corrections and
+  requests that fail.
 - **A write retires answers, not tables** (`src/readTracking.ts`): each SELECT a listed read ran is
   kept with a digest of what it answered. When its table is written it is asked once more, whoever
   wants to know, and only a changed answer retires what was built on it: one more set of one lift
@@ -8493,9 +8498,11 @@ guard is a no-op, exactly as before.
   unmoved freshness key makes it a no-op, and nothing ticks. A read that becomes heavy on Today joins
   its list. `test/preparedToday.test.js` holds the reads and SELECTs an open pays after a save, by count.
 - **A set is answered before the day read is checked** (`owingDayReadChecks`,
-  `src/repo/day-read-cache.ts`): whether one more set changes today's read is a whole day read, so the
-  set routes OWE that check. `src/server.ts` settles it right after the response and before the next
-  request, and `getCachedDayRead` settles it first, so no reader meets a row it would have retired.
+  `src/repo/day-read-owed.ts`): whether one more set changes today's read is a whole day read, so the
+  set routes OWE that check. `src/server.ts` settles it when the response closes (sent, or the phone
+  went away) and before the next request. So does whoever opens a scope of reads, and every current
+  reader of the rows themselves (`getCachedDayRead`, `recentDayReads`, `selectAdaptivePlanDay`), so a
+  job or a chat turn never meets a row it would have retired either.
   Every other caller still checks on the spot.
 - **Today's instant paint** (`src/client/today-instant-paint-client.ts`): the frame a closed app reopens
   on is the Brief's shape alone (kicker, lift line, Start). It never holds the read's sentences (they

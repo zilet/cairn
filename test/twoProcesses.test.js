@@ -48,8 +48,6 @@ test("a Cairn that lived through every kind of save answers what one started now
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-18T18:00:00Z") });
   seedDemo();
   const app = await serve(t);
-  const dir = mkdtempSync(join(tmpdir(), "cairn-two-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const lift = db
     .prepare(
       `SELECT e.name AS name FROM plan_items pi JOIN exercises e ON e.id = pi.exercise_id ORDER BY pi.id LIMIT 1`
@@ -85,18 +83,30 @@ test("a Cairn that lived through every kind of save answers what one started now
     "a weigh-in": (d) => app.send("POST", "/bodyweight", { date: d, weight_lb: 179.4 }),
   };
 
+  await livedAgainstFresh(t, app, [["nothing yet", null], ...Object.entries(saves)], {
+    from: "2026-11-18T18:00:00Z",
+    also: (date) => [`/strength-capability?date=${date}`, `/nutrition/day?date=${date}`],
+  });
+});
+
+/**
+ * Make each save, and after it ask the Cairn that made them all and one started now on a copy
+ * of the same rows: every answer must be the same bytes.
+ */
+async function livedAgainstFresh(t, app, steps, { from, minutes = 1, also = () => [] }) {
+  const dir = mkdtempSync(join(tmpdir(), "cairn-two-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const compared = [];
   const running = new Set();
-  let now = Date.parse("2026-11-18T18:00:00Z");
-  for (const [kind, save] of [["nothing yet", null], ...Object.entries(saves)]) {
-    t.mock.timers.setTime((now += 60_000));
+  let now = Date.parse(from);
+  for (const [kind, save] of steps) {
+    t.mock.timers.setTime((now += minutes * 60_000));
     const date = runWithTimeZone(ZONE, () => localDateISO());
     const paths = [
       ...readsOf(date),
       `/program-state?date=${date}`,
-      `/strength-capability?date=${date}`,
       `/daily-session/decision?date=${date}`,
-      `/nutrition/day?date=${date}`,
+      ...also(date),
     ];
     if (save) await runWithTimeZone(ZONE, () => save(date));
     // Copied before the screen is read: an open leaves marks of its own.
@@ -114,4 +124,80 @@ test("a Cairn that lived through every kind of save answers what one started now
     const from = await fresh;
     for (const path of Object.keys(lived)) assert.equal(lived[path], from[path], `${path} after ${kind}`);
   }
+}
+
+/** The same numbers every run, and a shuffle made of them. */
+function shuffled(list, seed) {
+  const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  return list
+    .map((item) => [next(), item])
+    .sort((a, b) => a[0] - b[0])
+    .map(([, item]) => item);
+}
+
+test("a day of saves, corrections and requests that fail leaves no answer a restart would change", {
+  timeout: 60_000,
+}, async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-19T13:00:00Z") });
+  seedDemo();
+  const app = await serve(t);
+  const lifts = db
+    .prepare(`SELECT DISTINCT e.name AS name FROM plan_items pi JOIN exercises e ON e.id = pi.exercise_id LIMIT 4`)
+    .all()
+    .map((row) => row.name);
+  const newest = (table) => db.prepare(`SELECT MAX(id) AS id FROM ${table}`).get().id;
+  const refused = (method, path, body) => async () => {
+    const { status } = await app.request(method, path, body);
+    assert.ok(status >= 400, `${method} ${path} was meant to fail and answered ${status}`);
+  };
+  const set = (exercise, weight, reps) => (d) => app.send("POST", "/sets", { date: d, exercise, weight, reps, rir: 2 });
+  const activity = (body) => (d) => app.send("POST", "/activities", { date: d, ...body });
+  // Work done, a night that arrives late, an open, and then a request that changes nothing: what
+  // is still remembered then decides which read asks for the day's signals first, and the first
+  // to ask used to decide whether the day counted as done.
+  const known = [
+    ["a good check-in", (d) => app.send("POST", "/checkins", { date: d, energy: 5, sleep_feel: 4 })],
+    ["a day on skis", activity({ type: "resort_skiing", duration_min: 240 })],
+    ["a training block", () => app.send("POST", "/program/blocks/ensure", {})],
+    [
+      "a night from their phone",
+      (d) =>
+        app.send("POST", "/health-metrics", {
+          date: d,
+          source: "apple_health",
+          sleep_min: 300,
+          hrv_ms: 30,
+          resting_hr: 66,
+          steps: 3000,
+        }),
+    ],
+    ["an activity that is not there taken off", refused("DELETE", "/activities/undefined")],
+  ];
+  const rest = shuffled(
+    [
+      ["a low check-in", (d) => app.send("POST", "/checkins", { date: d, energy: 2, sleep_feel: 2, soreness: 4 })],
+      ["a set", set(lifts[0], 135, 8)],
+      ["another lift", set(lifts[1], 95, 10)],
+      [
+        "the session finished",
+        (d) => {
+          const session = db.prepare(`SELECT id FROM sessions WHERE date = ?`).get(d);
+          return session && app.send("POST", `/sessions/${session.id}/finish`, { soreness: 4, performance: 2 });
+        },
+      ],
+      ["a set corrected", () => app.send("PUT", `/sets/${newest("logged_sets")}`, { reps: 11, weight: 140 })],
+      ["a set taken off", () => app.send("DELETE", `/sets/${newest("logged_sets")}`)],
+      ["a run", activity({ type: "run", duration_min: 40, distance_km: 7 })],
+      ["the last activity called hard", () => app.send("PUT", `/activities/${newest("activities")}/effort`, { rpe: 9 })],
+      ["the last activity taken off", () => app.send("DELETE", `/activities/${newest("activities")}`)],
+      ["a set of nothing", refused("POST", "/sets", { reps: 5 })],
+      ["a weigh-in", (d) => app.send("POST", "/bodyweight", { date: d, weight_lb: 183.9 })],
+    ],
+    53
+  );
+  await livedAgainstFresh(t, app, [...known, ...rest], {
+    from: "2026-11-19T13:00:00Z",
+    minutes: 45,
+    also: (date) => [`/week-ahead?date=${date}`],
+  });
 });

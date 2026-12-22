@@ -65,7 +65,7 @@ import {
 } from "./profile.js";
 import { strengthScheduleRead } from "./strength-schedule.js";
 import { movementConsiderationsRead } from "./movement-considerations.js";
-import { activeRecoveryWeek, recoveryWeekStatus } from "./recovery-week.js";
+import { recoveryWeekStatus } from "./recovery-week.js";
 import { bodyCompositionRead } from "./standing.js";
 import {
   directiveFeedbackForCoach,
@@ -156,7 +156,6 @@ import { weightTrendRead } from "./weight-trend.js";
 import { latestBrainEvaluation } from "./brain-evaluations.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { tomorrowHolds, type UnifiedSignalState } from "./signal-state.js";
-import { dayLoad } from "./training-read.js";
 import { currentUnderfuelingRead } from "./underfueling-snapshot.js";
 import { energyDeficiencyForCoach } from "./energy-deficiency-snapshot.js";
 import { cutQualityRead } from "./cut-quality.js";
@@ -1537,7 +1536,7 @@ function* coachContextSteps(): Generator<CoachContextSignals["coachingFocusView"
   // Keyed through programStateSignalKey, so a partial state (one read while a capability
   // pass is in flight) can never be shared under the finished state's key.
   yield null;
-  const fullProgramState = brainSignal(programStateSignalKey(), () => getProgramState(undefined, recovery));
+  const fullProgramState = brainSignal(programStateSignalKey(), () => getProgramState());
   yield null;
   const strengthJourneyView = brainSignal("strength_journey", () => {
     try {
@@ -1777,31 +1776,15 @@ function* coachContextSteps(): Generator<CoachContextSignals["coachingFocusView"
       return [];
     }
   });
-  const todayLoadView = brainSignal(`today_load:${today}`, () =>
-    dayLoad(today, {
-      countsCardio: trainingIntentView.endurance_role !== "none",
-      recoveryWeekActive: !!activeRecoveryWeek(today),
-    })
-  );
   // ONE unified signal state per (date, request) — the shared builder, not a
   // second local call. dayRead()'s own fallback goes through the same function
   // under the same brain-snapshot key, so the coach context and the athlete-facing
   // Brief can no longer be computed from differently-shaped inputs (they were: the
   // Brief's copy omitted trainingSignals + programState and so never saw joint
-  // pain, the low-performance flag or a due deload). The views already computed
-  // above are threaded in so nothing recomputes.
+  // pain, the low-performance flag or a due deload). It reads its inputs itself, from the
+  // same shared signals as the views above, so nobody's own view can stand in for them.
   yield null;
-  const signalStateView = dayPlanningSignalState(today, {
-    recovery,
-    checkin: getCheckinByDate(today),
-    trainingSignals: trainingSignalsView,
-    programState: fullProgramState,
-    expenditure: expenditureView,
-    underfueling: underfuelingView,
-    context: contextTodayView,
-    contextEvents: contextEventsView,
-    completedToday: todayLoadView === "hard" || todayLoadView === "moderate",
-  });
+  const signalStateView = dayPlanningSignalState(today);
   // External producer reads the CONDUCTOR arbitrates (K3), computed once here and
   // threaded in so coachingFocus stays a pure function: the PREVENT cardiovascular
   // risk read, benchmark milestones, and the K5 due-attention re-checks (labs/DEXA/

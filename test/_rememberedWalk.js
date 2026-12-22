@@ -6,6 +6,7 @@ import { db } from "./_seed.js";
 import { api } from "../dist/api.js";
 import { runWithBrainSnapshot } from "../dist/brain/snapshot.js";
 import { resetResponseMemo } from "../dist/routes/response-memo.js";
+import { settleDayReadChecks } from "../dist/repo/day-read-owed.js";
 import { activeRequestMemoStats, auditRememberedReads } from "../dist/repo/request-memo.js";
 import { localDateISO } from "../dist/repo/shared.js";
 import { resetTrainingDataCache } from "../dist/repo/training-cache.js";
@@ -15,10 +16,17 @@ import { runWithTimeZone } from "../dist/tz.js";
 
 export const ZONE = "America/Chicago";
 
-export async function serve(t) {
+export async function serve(t, { settles = true } = {}) {
   const stats = { last: null };
   const app = express();
   app.use(express.json());
+  // As src/server.ts does it: what the last write still owes is settled before the next request.
+  app.use((req, res, next) => {
+    if (!settles) return next();
+    settleDayReadChecks();
+    res.once("close", () => setImmediate(settleDayReadChecks));
+    next();
+  });
   app.use((req, res, next) =>
     runWithBrainSnapshot(() =>
       runWithTimeZone(req.get("X-Cairn-TZ"), () => {
@@ -43,17 +51,20 @@ export async function serve(t) {
       })
   );
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  const ask = async (method, path, body) => {
+  const request = async (method, path, body) => {
     const res = await fetch(base + path, {
       method,
       headers: { "content-type": "application/json", "X-Cairn-TZ": ZONE },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const text = await res.text();
-    assert.ok(res.status < 400, `${method} ${path} answered ${res.status}: ${text.slice(0, 200)}`);
+    return { status: res.status, text: await res.text() };
+  };
+  const ask = async (method, path, body) => {
+    const { status, text } = await request(method, path, body);
+    assert.ok(status < 400, `${method} ${path} answered ${status}: ${text.slice(0, 200)}`);
     return text;
   };
-  return { get: (path) => ask("GET", path), send: ask, stats };
+  return { get: (path) => ask("GET", path), send: ask, request, stats };
 }
 
 export const readsOf = (date) => [

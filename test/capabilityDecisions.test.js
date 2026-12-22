@@ -120,6 +120,9 @@ test("two MOVEMENTS slipping beside drifting recovery after four loaded weeks ea
   assert.equal(st.mesocycle.deload_basis.arm, "fatigue");
   assert.match(st.mesocycle.note, /main movements are drifting down/);
   assert.equal(fatigueWitnessUnits(st.capability).length, 2);
+  // The recovery view was that caller's own (nothing on record drifts): nobody else gets its answer.
+  assert.notEqual(repo.getProgramState(REF).mesocycle.phase, "deload-due");
+  assert.equal(repo.getProgramState(REF, drifting).mesocycle.phase, "deload-due");
 });
 
 test("two variants of ONE movement slipping are one witness: no fatigue deload", () => {

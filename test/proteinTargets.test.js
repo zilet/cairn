@@ -253,13 +253,39 @@ test("the destination does not move with the maintenance estimate or the calorie
 
 test("the first destination shown is kept until the first check-in reads it again", async () => {
   advised(176);
+  repo.logWeight(176, localDaysAgo(1));
   holdProteinHeading();
   const { heading_g } = goal().protein;
   assert.equal(proteinState().recommended_g, heading_g);
-  repo.setProfile({ weight_lb: 155, goal_weight_lb: 150 });
+  repo.setProfile({ goal_weight_lb: 150 });
+  repo.logWeight(155, localDaysAgo(0));
   assert.equal(goal().protein.heading_g, heading_g);
   await checkIn();
   assert.ok(goal().protein.heading_g < heading_g, "a real change counts at the check-in");
+});
+
+test("the first destination is the same whether today's weigh-in lands before or after it is kept", () => {
+  // The hold runs once a day off a timer: seconds after a restart, or at midnight.
+  const told = (before, steps) => {
+    db.exec("DELETE FROM bodyweight_log; DELETE FROM nutrition_targets; DELETE FROM app_state WHERE key = 'protein_target'");
+    advised(176);
+    for (const [lb, ago] of before) repo.logWeight(lb, localDaysAgo(ago));
+    const seen = steps.map((step) => {
+      step();
+      return goal().protein;
+    });
+    return seen.map(({ heading_g, why }) => ({ heading_g, why }));
+  };
+  const weighIn = () => repo.logWeight(162, localDaysAgo(0));
+  const hold = () => holdProteinHeading();
+  const week = [[177, 6], [176, 3], [176, 1]];
+  const [first, last] = told(week, [hold, weighIn]);
+  const [early, late] = told(week, [weighIn, hold]);
+  assert.deepEqual([last, early, late], [first, first, first]);
+  assert.equal(proteinState().recommended_g, first.heading_g, "and it is kept");
+
+  // Nothing before today: today's own weigh-in counts, and it is kept from tomorrow.
+  assert.deepEqual(told([], [hold, weighIn]).at(-1), told([], [weighIn, hold]).at(-1));
 });
 
 test("noisy weigh-ins around the same trend keep one destination, check-in after check-in", async () => {

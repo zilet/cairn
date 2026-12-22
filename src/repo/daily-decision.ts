@@ -1007,8 +1007,9 @@ export function gatherDailyDecisionSnapshot(
   // summary here bypassed that law: an early run synced a post-run readiness near zero,
   // and the envelope read it as a rest-grade morning on a day the lifting was still due.
   const recoverySummary = safe(() => withMorningReadiness(getRecoverySummary(14, undefined, d), d), null);
-  const supportSlice = compactSignalSupport(d, recoverySummary);
-  const read = safe(() => dayRead(d, recoverySummary), null);
+  const state = safe(() => dayPlanningSignalState(d), null);
+  const supportSlice = compactSignalSupport(d, state);
+  const read = safe(() => dayRead(d, recoverySummary, state ?? undefined), null);
   const signals = (read?.signals ?? {}) as Record<string, any>;
   // A stated run weekday the week's runs did not land on (a "Saturday or Sunday" long
   // run placed on Sunday) is the calendar's rest day — the read says which (its
@@ -1601,7 +1602,7 @@ function compactRecoveryCapacity(
 
 function compactSignalSupport(
   date: string,
-  recovery: unknown
+  state: ReturnType<typeof dayPlanningSignalState> | null
 ): {
   signal_support?: DailyDecisionSignalSupport;
   recovery_capacity?: DailyDecisionSnapshot["recovery_capacity"];
@@ -1619,7 +1620,6 @@ function compactSignalSupport(
           harm_free: pushStanceHarmFree(date),
         }
       : undefined;
-  const state = safe(() => dayPlanningSignalState(date, { recovery }), null);
   const recovery_capacity = compactRecoveryCapacity(state, date) ?? undefined;
   const posture_rest = state?.action?.posture === "rest";
   if (!state) {

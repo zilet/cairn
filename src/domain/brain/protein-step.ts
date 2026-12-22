@@ -10,7 +10,7 @@
 import { db } from "../../db.js";
 import { log } from "../../log.js";
 import { USER_VETO_SQL } from "../../repo/brain-decisions.js";
-import { resolvedCurrentBodyweight } from "../../repo/bodyweight.js";
+import { canonicalBodyweightSeries, resolvedCurrentBodyweight } from "../../repo/bodyweight.js";
 import { recentWeighIns, weightTrend } from "../../repo/cut-deficit.js";
 import { foodCareFacts } from "../../repo/food-care.js";
 import { computeGoalCheck, currentBodyFatEstimate, getProfile } from "../../repo/profile.js";
@@ -28,7 +28,7 @@ import {
   proteinStepWords,
   proteinWhy,
 } from "../../repo/protein-target.js";
-import { daysBetweenISO, LB_PER_KG, localDateISO } from "../../repo/shared.js";
+import { addDaysISO, daysBetweenISO, LB_PER_KG, localDateISO } from "../../repo/shared.js";
 import { capabilityRead } from "../../repo/strength-capability.js";
 import { compareDexaScans } from "../health/dexa-compare.js";
 import { applyProposalWithAutonomy, registerServerPremise } from "./autonomy-service.js";
@@ -140,6 +140,10 @@ export function readProteinStep(date: string = localDateISO()): ProteinStep | nu
  */
 export function holdProteinHeading(date: string = localDateISO()): void {
   if (proteinState().recommended_g != null) return;
+  // Until a day has opened with a weigh-in there is no daily rounding to hold it against, and
+  // today's first one would decide it by the minute it landed.
+  const opened = addDaysISO(date, -1);
+  if (!opened || !canonicalBodyweightSeries({ through: opened }).length) return;
   const path = soft(() => (computeGoalCheck() as any)?.protein);
   if (!path || Math.abs(path.heading_g - path.in_force_g) < PROTEIN_CHANGE_G) return;
   keepProteinState({ recommended_g: path.heading_g, recommended_on: date, why: path.why });
