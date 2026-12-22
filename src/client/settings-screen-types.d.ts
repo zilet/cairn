@@ -31,7 +31,6 @@ type SettingsScreenWorkingModel = {
   art_enabled: boolean;
   research_enabled: boolean;
   meal_plan_auto_draft: boolean;
-  gemini_api_key: string;
   garmin_username: string;
   garmin_password: string;
   garmin_personal_api_key: string;
@@ -71,7 +70,6 @@ type SettingsScreenPersistBody = {
   run_units: "km" | "mi";
   weight_units: "lb" | "kg";
   lab_units: "auto" | "us" | "si"; // lab-value display system; "auto" reads as the athlete's own labs print it
-  gemini_api_key?: string;
   garmin_password?: string;
   garmin_personal_api_key?: string;
   clear_garmin_password?: boolean;

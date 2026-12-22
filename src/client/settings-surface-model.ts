@@ -84,7 +84,6 @@ function settingsWorkingModel(data: SettingsScreenData): SettingsScreenWorkingMo
     research_enabled: settingsSurfaceBool(s.research_enabled),
     // Defaults OFF: meal plans are ideas drafted when asked, not on a weekly clock.
     meal_plan_auto_draft: settingsSurfaceBool(s.meal_plan_auto_draft),
-    gemini_api_key: "",
     garmin_username: settingsSurfaceString(s.garmin_username),
     garmin_password: "",
     garmin_personal_api_key: "",

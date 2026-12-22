@@ -27,6 +27,7 @@ import { effortRiskFor, type EffortRisk } from "./effort-risk.js";
 import { getAppState, setAppState } from "./app-state.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { detectUnits, type UnitHint } from "./unit-system.js";
+import { geminiKeyChanged, readGeminiKeyVerdict } from "../geminiKey.js";
 import { agentReadsNatively } from "../brain/read-transport.js";
 import {
   normalizeChatProfileBindings,
@@ -72,6 +73,8 @@ export interface Settings {
   garmin_last_export_status: string; // short result line: "ok: 8 of 14 sets" | "failed: …"
   gemini_api_key_configured: boolean;
   gemini_api_key_source: "settings" | "env" | "none";
+  /** Whether Google takes the key in use; "unreadable" = the saved key can't be decrypted. */
+  gemini_key_state: "works" | "invalid" | "unchecked" | "unreadable";
   research_enabled: boolean; // host-side evidence research (default ON; off ⇒ deterministic, no network)
   bg_ops_enabled: boolean; // legacy compatibility flag; user-facing agentic ops always stay durable/non-blocking
   agent_routes: Record<string, string>; // optional per-task agent routing { task -> agent }; {} = no routing (Auto = today's rotation)
@@ -738,6 +741,27 @@ function readStoredSecret(row: any, field: SettingsSecretField): string {
   return String(row?.[field] ?? "").trim();
 }
 
+// An encrypted secret this server can no longer open (the secret key changed or went
+// away). The env key must not quietly stand in for it: the person is told instead.
+function secretUnreadable(row: any, field: SettingsSecretField): boolean {
+  const encrypted = String(row?.[SECRET_ENCRYPTED_COLUMNS[field]] ?? "").trim();
+  return !!encrypted && !decryptSettingSecret(field, encrypted) && !String(row?.[field] ?? "").trim();
+}
+
+function geminiKeyRead(row: any): Pick<Settings, "gemini_api_key_configured" | "gemini_api_key_source" | "gemini_key_state"> {
+  if (secretUnreadable(row, "gemini_api_key")) {
+    return { gemini_api_key_configured: false, gemini_api_key_source: "settings", gemini_key_state: "unreadable" };
+  }
+  const saved = readStoredSecret(row, "gemini_api_key");
+  const env = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY || "";
+  const source = saved ? "settings" : env ? "env" : "none";
+  return {
+    gemini_api_key_configured: source !== "none",
+    gemini_api_key_source: source,
+    gemini_key_state: readGeminiKeyVerdict(source),
+  };
+}
+
 function secretStorageFor(field: SettingsSecretField, value: string) {
   const clean = String(value ?? "").trim();
   if (!clean) return { legacy: "", encrypted: "" };
@@ -841,8 +865,7 @@ function defaultSettings(): Settings {
     lab_units_effective: "us",
     garmin_last_export_attempt_at: null,
     garmin_last_export_status: "",
-    gemini_api_key_configured: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY),
-    gemini_api_key_source: process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY ? "env" : "none",
+    ...geminiKeyRead(null),
     research_enabled: true, // host-side research on by default — the team grounds its findings; off ⇒ deterministic, offline
     bg_ops_enabled: true, // retained for imported settings; durable jobs are now always on for user-facing ops
     agent_routes: {}, // no per-task routing by default — "auto" rotates as before
@@ -904,8 +927,6 @@ function rowToSettings(row: any): Settings {
           : hasEnvGarmin
             ? "env"
             : "none";
-  const rowGemini = readStoredSecret(row, "gemini_api_key");
-  const envGemini = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY || "";
   return {
     agent_strategy: row.agent_strategy || "round_robin",
     agent_order: parseArr(row.agent_order),
@@ -947,8 +968,7 @@ function rowToSettings(row: any): Settings {
     garmin_last_export_attempt_at: String(row.garmin_last_export_attempt_at ?? "").trim() || null,
     garmin_last_export_status:
       row.garmin_last_export_status == null ? "" : String(row.garmin_last_export_status),
-    gemini_api_key_configured: !!(rowGemini || envGemini),
-    gemini_api_key_source: rowGemini ? "settings" : envGemini ? "env" : "none",
+    ...geminiKeyRead(row),
     // NULL on old rows (column added by migration v28) defaults to ON.
     research_enabled: row.research_enabled == null ? true : !!row.research_enabled,
     // NULL on old rows (column added by migration v32) defaults to ON.
@@ -1171,7 +1191,6 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
   const existingGeminiApiKey = readStoredSecret(raw, "gemini_api_key");
   let garminPasswordForStatus = existingGarminPassword;
   let garminPersonalApiKeyForStatus = existingGarminPersonalApiKey;
-  let geminiApiKeyForStatus = existingGeminiApiKey;
   let garminPasswordStorage = preservedSecretStorage(raw, "garmin_password");
   let garminPersonalApiKeyStorage = preservedSecretStorage(raw, "garmin_personal_api_key");
   let geminiApiKeyStorage = preservedSecretStorage(raw, "gemini_api_key");
@@ -1189,11 +1208,12 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
     garminPersonalApiKeyForStatus = incomingGarminPersonalApiKey;
     garminPersonalApiKeyStorage = secretStorageFor("garmin_personal_api_key", incomingGarminPersonalApiKey);
   }
+  const geminiKeyMoved = patch.clear_gemini_api_key
+    ? !!existingGeminiApiKey || secretUnreadable(raw, "gemini_api_key")
+    : !!incomingGeminiKey && incomingGeminiKey !== existingGeminiApiKey;
   if (patch.clear_gemini_api_key) {
-    geminiApiKeyForStatus = "";
     geminiApiKeyStorage = secretStorageFor("gemini_api_key", "");
   } else if (incomingGeminiKey !== undefined && incomingGeminiKey) {
-    geminiApiKeyForStatus = incomingGeminiKey;
     geminiApiKeyStorage = secretStorageFor("gemini_api_key", incomingGeminiKey);
   }
   const merged: Settings = {
@@ -1256,8 +1276,10 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
     // Write-back status is read-only here too — recorded by setGarminExportStatus().
     garmin_last_export_attempt_at: cur.garmin_last_export_attempt_at,
     garmin_last_export_status: cur.garmin_last_export_status,
-    gemini_api_key_configured: !!geminiApiKeyForStatus || cur.gemini_api_key_configured,
+    // Key status is re-read below, like the lab units: these never reach the caller.
+    gemini_api_key_configured: cur.gemini_api_key_configured,
     gemini_api_key_source: cur.gemini_api_key_source,
+    gemini_key_state: cur.gemini_key_state,
     research_enabled: patch.research_enabled !== undefined ? !!patch.research_enabled : cur.research_enabled,
     bg_ops_enabled: patch.bg_ops_enabled !== undefined ? !!patch.bg_ops_enabled : cur.bg_ops_enabled,
     // Per-task routing: validated below (known task + known agent only).
@@ -1359,6 +1381,7 @@ export function setSettings(patch: any, opts: { keepStances?: boolean } = {}): S
     merged.coach_welcomed ? 1 : 0,
     merged.chat_context
   );
+  if (geminiKeyMoved) geminiKeyChanged();
   // A person saving a unit makes it theirs: the first-run detection never runs over it.
   // The Settings screen re-sends every field on any save, so once units were DETECTED an
   // unchanged unit is not a new choice — only a changed one is (the region note stays true).
@@ -1446,6 +1469,7 @@ export function getGeminiApiKey() {
   ensureSettingsSchema();
   let row = db.prepare(`SELECT * FROM settings WHERE id = 1`).get() as any;
   if (row) row = sealLegacySettingsSecrets(row);
+  if (secretUnreadable(row, "gemini_api_key")) return "";
   return readStoredSecret(row, "gemini_api_key") || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY || "";
 }
 

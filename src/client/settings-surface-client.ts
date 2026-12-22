@@ -291,9 +291,6 @@ function settingsAutomationSliceHtml(options: SettingsAutomationSliceOptions): s
   const s = settingsSurfaceRecord(options.settings);
   const wm = options.workingModel;
   const researchEligible = options.researchEligible;
-  const geminiPlaceholder = s.gemini_api_key_configured
-    ? `Configured via ${escAttr(s.gemini_api_key_source)}`
-    : "Optional: GOOGLE_AI_KEY / GEMINI_API_KEY";
   const researchSuggest =
     !wm.research_enabled && researchEligible?.eligible
       ? `<div class="sess-line" id="researchSuggest" style="margin-top:6px">✦ ${researchEligible.reason === "web_agent_connected" ? "Your coach agent can browse — turn this on for live, cited research." : "An agent is connected — you can try live evidence research."}</div>`
@@ -361,10 +358,7 @@ function settingsAutomationSliceHtml(options: SettingsAutomationSliceOptions): s
         <h1 class="lbl" style="margin:22px 0 8px">Artwork generation</h1>
         <label class="toggle"><input type="checkbox" id="artEnabled" ${wm.art_enabled ? "checked" : ""}>
           <span>Generate studio photos for foods, exercises &amp; activities</span></label>
-        <div class="field" style="margin-top:10px"><label>Gemini API key</label>
-          <input id="geminiApiKey" type="password" autocomplete="off" placeholder="${geminiPlaceholder}">
-        </div>
-        <div class="sess-line" style="color:var(--muted);margin-top:6px">Settings key overrides GOOGLE_AI_KEY / GEMINI_API_KEY from the server environment. Blank preserves the current key.</div>
+        <div class="set-card picture-key" id="pictureKeyCard" data-save-ignore></div>
         ${options.artSpendHtml}
 
         <h1 class="lbl" style="margin:22px 0 8px">Research &amp; grounding</h1>

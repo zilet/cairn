@@ -28,6 +28,7 @@ import { lastGarminStrengthExportAt } from "../repo/garmin-strength-export.js";
 import { getBuildStamp } from "../build-info.js";
 import { unitsRegistryRead } from "../repo/display-words.js";
 import { applyDetectedUnits, athleteUnits, unitsSource } from "../repo/settings.js";
+import { checkGeminiKey, geminiKeyChanged, isPlausibleGeminiKey, writeGeminiKeyVerdict } from "../geminiKey.js";
 
 export const operatorRouter = Router();
 
@@ -170,6 +171,26 @@ operatorRouter.put("/settings", (req, res) =>
     garmin_last_export_at: lastGarminStrengthExportAt(),
   })
 );
+
+// "Save and check" for the picture (Gemini) key. A key Google rejects never replaces
+// the stored one; one that could not be checked is stored and says so. The answer
+// carries the settings read only, never the key.
+operatorRouter.post("/settings/picture-key", async (req, res, next) => {
+  try {
+    const key = typeof req.body?.key === "string" ? req.body.key.trim() : "";
+    const answer = (result: "works" | "unverified" | "invalid" | "malformed") =>
+      res.json({ ok: result === "works" || result === "unverified", result, settings: getSettings() });
+    if (!isPlausibleGeminiKey(key)) return answer("malformed");
+    const verdict = await checkGeminiKey(key);
+    if (verdict === "invalid") return answer("invalid");
+    setSettings({ gemini_api_key: key }, { keepStances: true });
+    geminiKeyChanged(); // even for the same key again: pictures retry now
+    if (verdict === "valid") writeGeminiKeyVerdict("works", "settings");
+    answer(verdict === "valid" ? "works" : "unverified");
+  } catch (e) {
+    next(e);
+  }
+});
 
 // The PWA's one-time first-run hint: its locale and zone. A fresh install that never chose
 // units adopts the units they point at (unit-system.ts); anything else is a no-op that

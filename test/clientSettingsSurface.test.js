@@ -209,7 +209,7 @@ test("settings surface renders source and automation slices without echoing secr
     workingModel: wm,
     settings: {
       gemini_api_key_configured: true,
-      gemini_api_key_source: `env "key"`,
+      gemini_api_key_source: "env",
     },
     artSpendHtml: "<div>spend</div>",
     researchEligible: { eligible: true, reason: "web_agent_connected" },
@@ -228,7 +228,6 @@ test("settings surface renders source and automation slices without echoing secr
     researchEligible: null,
   });
   assert.match(optedIn, /id="mealPlanAutoDraft" checked/);
-  assert.match(automation, /placeholder="Configured via env &quot;key&quot;"/);
   assert.match(automation, /turn this on for live, cited research/);
 });
 
@@ -313,4 +312,46 @@ test("settingsData carries the last write-back stamp through to the controllers"
       .garmin_last_export_at,
     "2026-08-30T18:02:00Z"
   );
+});
+
+test("the picture key card says which key is in use and what Google thinks of it", () => {
+  const context = { Object, String, escHtml, escAttr };
+  context.window = context;
+  vm.runInNewContext(readFileSync(join(root, "public/js/settings-picture-key-client.js"), "utf8"), context);
+  const pictureKey = context.CairnPictureKey;
+  const card = (settings, ui) =>
+    pictureKey.html({ secrets_encrypted_at_rest: true, ...settings }, ui);
+  const saved = card({ gemini_api_key_source: "settings", gemini_key_state: "works" });
+  assert.match(saved, /Using the key saved here\./);
+  assert.match(saved, />Works\.</);
+  assert.match(saved, /Replace key/);
+  assert.match(saved, /Remove saved key/);
+  assert.match(saved, /href="https:\/\/aistudio\.google\.com\/apikey" target="_blank" rel="noopener"/);
+  assert.doesNotMatch(saved, /unencrypted|type="password"/);
+
+  const env = card({ gemini_api_key_source: "env", gemini_key_state: "invalid" });
+  assert.match(env, /Using the key from the server's file\.|Using the key from the server&#39;s file\./);
+  assert.match(env, /Google says this key isn(&#39;|')t valid\./);
+  assert.doesNotMatch(env, /Remove saved key/);
+
+  const none = card({ gemini_api_key_source: "none", gemini_key_state: "unchecked" });
+  assert.match(none, /No key yet/);
+  assert.match(none, /Add key/);
+  assert.doesNotMatch(none, /Not checked yet|Works/);
+
+  assert.match(card({ gemini_api_key_source: "env", gemini_key_state: "unchecked" }), /Not checked yet/);
+
+  const broken = card({ gemini_api_key_source: "settings", gemini_key_state: "unreadable" });
+  assert.match(broken, /The saved key can(&#39;|')t be read; add it again\./);
+  assert.match(broken, /Add key/);
+  assert.match(broken, /Remove saved key/);
+
+  const plain = card({ secrets_encrypted_at_rest: false, gemini_api_key_source: "none" });
+  assert.match(plain, /stored unencrypted on this server/);
+
+  const editing = card({ gemini_api_key_source: "settings" }, { open: "edit" });
+  assert.match(editing, /id="pictureKeyInput" type="password" autocomplete="off"/);
+  assert.match(editing, /Save and check/);
+  assert.match(card({ gemini_api_key_source: "settings" }, { open: "remove" }), /Remove the saved key\?/);
+  assert.match(card({}, { note: "<b>" }), /&lt;b&gt;/);
 });

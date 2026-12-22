@@ -893,7 +893,6 @@ declare global {
       | "art_enabled"
       | "research_enabled"
       | "meal_plan_auto_draft"
-      | "gemini_api_key"
       | "lead_mode"
       | "run_units"
       | "weight_units"
@@ -902,6 +901,7 @@ declare global {
     settings: Record<string, unknown>;
     data: SettingsScreenData;
     artSpendHtml: string;
+    onPictureKeyWrite?(): void;
     garminStatusLine(settings: unknown, syncing: boolean): string;
     api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
     toast(message: string): void;
@@ -4469,6 +4469,11 @@ declare global {
       renderAutomation(deps: ClientSettingsSourcesAutomationControllerDeps): void;
     };
 
+    CairnPictureKey: {
+      html(settings: unknown, ui?: { open?: "edit" | "remove"; note?: string; busy?: boolean }): string;
+      mount(card: HTMLElement, deps: ClientSettingsSourcesAutomationControllerDeps): void;
+    };
+
     CairnSettingsAgents: {
       /** Settings > Agents: where the agent layer stands NOW, one quiet line. */
       agentStateLine(stats: unknown, agents: ReadonlyArray<Record<string, unknown>>, now?: Date): string;
@@ -6315,6 +6320,7 @@ declare global {
   declare const CairnHealthShareController: Window["CairnHealthShareController"];
   declare const CairnSettingsClient: Window["CairnSettingsClient"];
   declare const CairnSettingsSurface: Window["CairnSettingsSurface"];
+  declare const CairnPictureKey: Window["CairnPictureKey"];
   declare const CairnSettingsData: Window["CairnSettingsData"];
   declare const CairnSettingsDataController: Window["CairnSettingsDataController"];
   declare const CairnSettingsUpdate: Window["CairnSettingsUpdate"];
