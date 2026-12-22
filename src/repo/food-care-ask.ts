@@ -17,7 +17,7 @@
 // says them. Nothing here is logged.
 
 import { getAppState, setAppState } from "./app-state.js";
-import type { CareStatement } from "./food-care-words.js";
+import { type CareStatement, withoutMonth } from "./food-care-words.js";
 import { daysBetweenISO, localDateISO } from "./shared.js";
 
 export const CARE_QUESTION_KEY = "food_care_question";
@@ -577,19 +577,23 @@ const NEVER_IT_WAS = one(
  * bare, "longer ago" and "I never was" take it off, an end with no date or a near one is an ending
  * ("over", with its rest), and with anything else the pregnancy stands.
  */
-export function noToEndedLately(said: string): "off" | "over" | "stands" {
-  if (BARE_NO.test(said)) return "off";
+export function noToEndedLately(said: string): { says: "off" | "over" | "stands"; end: EndRead | null } {
+  const says = (what: "off" | "over" | "stands", end: EndRead | null = null) => ({ says: what, end });
+  if (BARE_NO.test(said)) return says("off");
   const rest = said.replace(/^\W*(?:(?:oh|um|uh|well|sorry|no|nope|nah)\b[ ,.!-]*)+/, "");
-  const end = endRead(rest);
-  if (GOES_ON.test(rest) || aboutAnother(rest) || (end && end.is !== "over" && end.is !== "earlier")) return "stands";
-  if (end) return end.is === "earlier" ? "off" : "over";
-  const parts = rest
+  // How far along they were is no end by itself, and the month of a loss is only its date.
+  const bare = rest.replace(/\bi was (?:at )?\d{1,2} ?(?:weeks?|w)\b/g, "then");
+  const end = LOST.test(bare) ? endRead(withoutMonth(bare)) : endRead(bare);
+  if (GOES_ON.test(rest) || aboutAnother(rest) || (end && end.is !== "over" && end.is !== "earlier")) return says("stands");
+  if (end) return says(end.is === "earlier" ? "off" : "over", end);
+  const parts = bare
     .split(/[.,;:!?\n]+|\s[-\u2013\u2014]\s|\b(?:and|but)\b/)
     .map((part) => part.replace(/[^\p{L}\p{N}' -]+/gu, " ").trim())
     .filter(Boolean);
   // "5 months" may be how far along they are.
-  if (parts.some((part) => LONGER_AGO.test(part) && !/^(?:about |over )*(?!last )\S+ (?:weeks?|months?)(?: now)?$/.test(part))) return "over";
-  return parts.some((part) => (NEVER_SO.test(part) && !WRONG.test(part)) || NEVER_IT_WAS.test(part)) || NOT_PREGNANT_AT_ALL.test(rest) ? "off" : "stands";
+  if (parts.some((part) => LONGER_AGO.test(part) && !/^(?:about |over )*(?!last )\S+ (?:weeks?|months?)(?: now)?$/.test(part))) return says("over");
+  const never = parts.some((part) => (NEVER_SO.test(part) && !WRONG.test(part)) || NEVER_IT_WAS.test(part)) || NOT_PREGNANT_AT_ALL.test(rest);
+  return says(never ? "off" : "stands");
 }
 /** Whether a yes with the weeks in it goes on to take it back, or to speak of somebody else. */
 export const undoesIt = (rest: string): boolean => YES_BUT.test(rest) || aboutAnother(rest);

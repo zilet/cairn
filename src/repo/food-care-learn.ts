@@ -61,6 +61,7 @@ import {
   type CareRegister,
   type CareStatement,
   type CareTopic,
+  afterYes,
   careStatements,
   daysAgo,
   lastCareStatements,
@@ -68,6 +69,7 @@ import {
   proteinAnswered,
   takesOurProtein,
   weeksAnswered,
+  whenEnded,
 } from "./food-care-words.js";
 import { eatingOfAnother, mayBePregnant, skippedAMeal } from "./food-care-phrases.js";
 import { learnFoodTaste } from "./food-taste.js";
@@ -446,6 +448,11 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   const saidNo = answer === "no";
   if (question.yes.topic === "pregnancy") {
     const right = weeksPutRight(said, question.yes.weeks);
+    // "Yes, miscarriage two weeks ago": to either question it is the ending, with its day.
+    const after = afterYes(said);
+    const lost = after == null ? null : endRead(after);
+    const day = after == null ? null : daysAgo(after);
+    const lostLately = lost?.loss && lost.is === "over" && day != null && day <= AFTER_PREGNANCY_DAYS && !weeksAnswered(said) && !aboutAnother(said) ? day : null;
     // "No, 22 weeks" puts the number right and says yes to the rest, whichever way it was asked.
     if (saidNo && right) {
       if (ending) {
@@ -455,17 +462,17 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
       along = right.along;
       answer = "yes";
     } else if (saidNo && ending) {
-      const over = noToEndedLately(said);
+      const { says, end } = noToEndedLately(said);
       const ago = daysAgo(said);
+      const when = says === "over" && end?.loss ? whenEnded(said) : null;
+      // "I lost the baby in august": the day it is filed on, however long ago.
+      if (when?.ended_on?.month) return lostOn(question, endedDays(when, date) ?? 0, date);
       // An end with no date of its own keeps its rest, and is not asked about again.
-      if (over === "over" && (ago == null ? endRead(afterNo(said))?.is === "over" : ago <= AFTER_PREGNANCY_DAYS)) {
-        closeCareQuestions((q) => q.key === question.key, false, date);
-        if (!learnOne({ topic: "pregnancy", state: "off", ended_days: ago ?? 0 }, date, true, true)) return [];
-        settledAs = { topic: "pregnancy", mistake: false, loss: question.yes.loss === true || endRead(afterNo(said))?.loss === true };
-        return [{ topic: "pregnancy", state: "off" }];
-      }
-      if (over === "stands" && question.no) answer = "aside";
-    } else if (!saidNo && !ending) {
+      if (says === "over" && (ago == null ? end != null : ago <= AFTER_PREGNANCY_DAYS))
+        return endedOn(question, ago ?? 0, question.yes.loss === true || end?.loss === true, date);
+      if (says === "stands" && question.no) answer = "aside";
+    } else if (!saidNo && lostLately != null) return endedOn(question, lostLately, true, date);
+    else if (!saidNo && !ending) {
       along = weeksAnswered(said);
       // "No more, 22 weeks" is not a yes.
       if (along?.no) along = null;
@@ -560,6 +567,23 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   if (answer === "yes" && besides)
     raise({ topic: "pregnancy", state: "off", ended_days: null, ...(besides === "loss" ? { loss: true } : {}) }, date);
   return learned ? [{ topic: statement.topic, state: statement.state }] : [];
+}
+
+/** Their answer says it ended, and how long ago: filed with its rest, and not asked about again. */
+function endedOn(question: CareQuestion, days: number, loss: boolean, date: string): LearnedCare[] {
+  closeCareQuestions((q) => q.key === question.key, false, date);
+  if (!learnOne({ topic: "pregnancy", state: "off", ended_days: days }, date, true, true)) return [];
+  settledAs = { topic: "pregnancy", mistake: false, loss };
+  return [{ topic: "pregnancy", state: "off" }];
+}
+
+/** A loss they date to a month: about the pregnancy on record, which is what was asked. */
+function lostOn(question: CareQuestion, days: number, date: string): LearnedCare[] {
+  if (days <= AFTER_PREGNANCY_DAYS || !foodCareFacts(date).pregnancy) return endedOn(question, days, true, date);
+  closeCareQuestions((q) => q.key === question.key, false, date);
+  if (!file({ topic: "pregnancy", state: "off", ended_days: days }, date)) return [];
+  settledAs = { topic: "pregnancy", mistake: false, loss: true };
+  return [{ topic: "pregnancy", state: "off" }];
 }
 
 /**

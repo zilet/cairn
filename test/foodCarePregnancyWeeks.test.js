@@ -3,7 +3,7 @@
 // nothing, and the pregnancy stands until they answer.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { db, repo } from "./_seed.js";
+import { db, localDaysAgo, repo } from "./_seed.js";
 import { askCare, careQuestions } from "../dist/repo/food-care-ask.js";
 import { learnFoodCare } from "../dist/repo/food-care-learn.js";
 import { foodCareFacts } from "../dist/repo/food-care.js";
@@ -539,4 +539,94 @@ test("another number than the one asked about: a stricter one holds at once, any
   const [held, said] = setup("minimum", "no, 50 g", false);
   assert.equal(held, 60);
   assert.match(said, /50 g/);
+});
+
+/** A pregnancy at 14 weeks on record, and an answer to the six-weeks question. */
+const sixWeeks = (words, never = true) => {
+  nobody();
+  learnFoodCare("I'm 14 weeks pregnant", { own: "chat" });
+  return reply(
+    "Did it end in the last six weeks?",
+    { topic: "pregnancy", state: "off", ended_days: 0, ...(never ? { weeks: 14 } : {}) },
+    words,
+    never ? { no: { topic: "pregnancy", state: "off" } } : {}
+  );
+};
+const keptPregnancy = () => repo.listMemory().find((m) => m.source === "food_care").content;
+
+test("how far along they were last week is no end: the weeks they are now count", () => {
+  for (const words of [
+    "no, I was 14 weeks last week, 15 now",
+    "no, I was 14 weeks last week, I'm 15 weeks now",
+    "no, I was 14 weeks last week, now 15",
+    "no, I was 14 weeks last week and 15 weeks now",
+  ]) {
+    sixWeeks(words);
+    assert.deepEqual([state(), asked()], [15, []], words);
+    answered(words);
+    assert.deepEqual([state(), asked()], [15, []], `${words}: are you pregnant?`);
+  }
+  sixWeeks("no, I was 14 weeks last week");
+  assert.equal(state(), 14);
+});
+
+test("a loss with its month or its day is filed on that day, with the loss reply and no question", () => {
+  const month = (back) => {
+    const day = new Date();
+    day.setDate(15);
+    day.setMonth(day.getMonth() - back);
+    return day.toLocaleDateString("en-US", { month: "long" }).toLowerCase();
+  };
+  for (const words of [
+    `no, I lost the baby in ${month(4)}`,
+    `no, we lost her in ${month(4)}`,
+    `no, I miscarried in ${month(4)}`,
+  ]) {
+    const said = sixWeeks(words);
+    assert.equal(tone(said), "loss", words);
+    assert.doesNotMatch(said, /pregnant|\?/, words);
+    assert.deepEqual([state(), asked()], ["off", []], words);
+    assert.match(keptPregnancy(), /ended \d{4}-\d\d-\d\d/, words);
+  }
+  for (const words of [
+    `no, baby's born in ${month(-4)}`,
+    `no, I haven't lost the baby, due in ${month(-4)}`,
+    `no, lost my first in ${month(4)}`,
+    `no, I lost one in ${month(4)}, this one is fine`,
+    `no, had a miscarriage scare in ${month(1)}`,
+  ]) {
+    sixWeeks(words);
+    assert.equal(state(), 14, words);
+  }
+
+  for (const words of [
+    "yes, miscarriage two weeks ago",
+    "yes, a miscarriage 2 weeks ago",
+    "yes miscarried two weeks ago",
+  ]) {
+    for (const [question, ask] of [
+      ["six weeks", () => sixWeeks(words)],
+      ["six weeks, no number", () => sixWeeks(words, false)],
+      ["are you pregnant?", () => answered(words)],
+    ]) {
+      const said = ask();
+      assert.equal(tone(said), "loss", `${question}: ${words}`);
+      assert.deepEqual([state(), asked()], ["after", []], `${question}: ${words}`);
+      assert.match(keptPregnancy(), new RegExp(`ended ${localDaysAgo(14)}`), `${question}: ${words}`);
+    }
+  }
+});
+
+test("nobody asked about a loss is told she is noted as pregnant, whatever the coach wrote", () => {
+  for (const coach of ["Ok.", "I'm so sorry to hear that.", "I'm sorry for your loss. Rest today."]) {
+    nobody();
+    const line = "A health record on file mentions a pregnancy. Are you pregnant?";
+    askCare({ key: "document_pregnancy", line, yes: { topic: "pregnancy", state: "on", weeks: 14 } });
+    turn("hi");
+    const words = "yes 39 weeks, he was born sleeping";
+    learnFoodCare(words, { own: "chat", reply_to: last });
+    const said = withFoodCare(coach, words).reply;
+    assert.match(said, /Was that in the last six weeks\?/, coach);
+    assert.doesNotMatch(said, /pregnant/, coach);
+  }
 });

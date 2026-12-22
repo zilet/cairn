@@ -882,7 +882,7 @@ const GESTATION = new RegExp(
   "g"
 );
 const HOW_FAR_ALONG =
-  /^(?:(?:i'm|i am|it's|its|but|at|now|about|around|roughly|approximately|approx|nearly|almost|only|just|already|actually|currently|exactly|like|probably|pregnant|expecting|with|twins|and|~)[ ,.!]*)*$/;
+  /^(?:(?:i'm|i am|it's|its|but|at|now|about|around|roughly|approximately|approx|nearly|almost|only|just|already|actually|currently|exactly|like|probably|pregnant|expecting|with|twins|and|so|~)[ ,.!]*)*$/;
 /** "22 weeks left", "18 more weeks", "6 weeks postpartum": a time that is not how far along they are. */
 const ANOTHER_TIME =
   /^[^,.;!?\n]*\b(?:ago|left|to go|go|more|until|till?|before|away|from now|remain\w*|post ?-?partum|pp|old|later|since|back|early|earlier|late|after|or)\b/;
@@ -906,8 +906,10 @@ export function weeksAnswered(
   if (lead == null) return null;
   // "22 weeks, not 14" says 22, and so does "not 14, 22" where 14 is on file.
   let notThat = false;
-  const told = said
-    .slice(lead.length)
+  // "I was 14 weeks last week, 15 now" says 15.
+  const all = said.slice(lead.length);
+  const now = all.replace(/\bi was (?:at )?\d{1,2} ?(?:weeks?|w)\b[^,.;!\n]*?(?:[,.;!\n]+|\b(?:and|but)\b|$)\s*/, "");
+  const told = (now === all ? all : now.replace(/^(\W*(?:(?:and|but|so|i'm|it's|now|at) )*\d{1,2})(?=(?: (?:now|today))?\W*$)/, "$1 weeks"))
     .replace(/[ ,]*\b(?:and )?not (?:at )?(\d{1,2})(?: ?(?:weeks?|w))?(?=\s*(?:$|[,.;!\n]|but\b))/g, (_all, n) => {
       notThat ||= Number(n) === onFile;
       return "";
@@ -951,6 +953,18 @@ const CHOSEN = /\b(?:abortion|terminat\w+|ended (?:the|my) pregnancy)\b/;
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const JUST_NOW =
   /\b(?:just|finally|today|tonight|this (?:morning|week)|(?:is|are|'s) here|here!|arrived|right now|miscarrying|having a miscarriage|no heartbeat|recently|the other day|(?:one|1) day old|newborn)\b/;
+
+/** "In august": when, and nothing about whether. */
+export const withoutMonth = (text: string): string =>
+  text.replace(new RegExp(String.raw`\b(?:back )?in (?:early |mid |late )?${MONTH}\b(?: (?:19|20)\d\d)?`, "g"), " ");
+/** When a sentence puts an ending, for one that is known to speak of it. */
+export const whenEnded = (sentence: string): CareStatement =>
+  dated({ topic: "pregnancy", state: "off", ended_days: null }, sentence);
+/** What an answer says after its "yes"; null when it does not open with one. */
+export const afterYes = (said: string): string | null => {
+  const lead = YES_LEAD.exec(said)?.[0];
+  return lead == null ? null : said.slice(lead.length).trim();
+};
 
 /** An ending with no day in its own words takes one from the rest of its sentence, if there is one. */
 function dated(statement: CareStatement, sentence: string): CareStatement {
