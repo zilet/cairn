@@ -273,6 +273,8 @@ const LAB_ONLY =
 
 const AFTER_A_LOSS =
   "I'm so sorry. Nothing here needs anything from you: food rests at maintenance, and training can wait as long as you like. Your doctor or midwife is there for how you're feeling, and I'm here whenever you want to talk about any of it.";
+/** The same for one further back: nothing rests for it any more. */
+const AFTER_AN_EARLIER_LOSS = AFTER_A_LOSS.replace(": food rests at maintenance, and training", ", and training");
 
 /** What was just added to their allergies, a food heard but not placed, and why lab readings still hold. */
 function newsLine(): string | null {
@@ -397,10 +399,10 @@ export function foodCareLineOwed(message: string | null | undefined): { line: st
     const fresh = keys.filter((key) => !standing.includes(key));
     // Only for a loss that is near: one from years ago is theirs to bring up.
     const facts = foodCareFacts();
-    const answered = (careNews().gone ?? []).some((g) => g.loss) && (facts.after_pregnancy || facts.cut_paused);
+    const answered = (careNews().gone ?? []).some((g) => g.loss);
     if (answered || (heard.some((s) => s.loss) && facts.after_pregnancy)) {
       const owed = fresh.filter((key) => key === "after_pregnancy" || key === "cut_paused");
-      return { line: AFTER_A_LOSS, keys: owed };
+      return { line: facts.after_pregnancy || facts.cut_paused ? AFTER_A_LOSS : AFTER_AN_EARLIER_LOSS, keys: owed };
     }
     const about = ABOUT_FOOD.test(said) || heard.length > 0 || news != null || careNews().topics.length > 0;
     const gone = goneLine(before, care);
@@ -509,17 +511,17 @@ const keptSentences = (reply: string, keep: (sentence: string) => boolean): stri
     .trim();
 
 // After a loss their question is still answered, without a cheer or a push, and the care comes first.
-function afterALoss(reply: string, care: CurrentFoodCare | null): string {
+function afterALoss(reply: string, line: string, care: CurrentFoodCare | null): string {
   const rest = keptSentences(
     reply,
     (sentence) =>
       !/\b(?:congrat\w*|exciting|wonderful|great news|good news|amazing|!$)/i.test(sentence) &&
       !(care && pushesACut(sentence, care))
   );
-  if (!rest) return AFTER_A_LOSS;
+  if (!rest) return line;
   return /\bsorry\b/i.test(rest)
-    ? `${rest}\n\n${AFTER_A_LOSS.replace(/^I'm so sorry\. /, "")}`
-    : `${AFTER_A_LOSS}\n\n${rest}`;
+    ? `${rest}\n\n${line.replace(/^I'm so sorry\. /, "")}`
+    : `${line}\n\n${rest}`;
 }
 
 /** They asked for a protein number and the reply says it is set, while another one holds. */
@@ -547,22 +549,25 @@ export function withFoodCare(reply: string, message: string | null | undefined):
   try {
     askAboutDocuments();
     const owed = foodCareLineOwed(message);
-    const loss = owed?.line === AFTER_A_LOSS;
+    const loss = owed != null && [AFTER_A_LOSS, AFTER_AN_EARLIER_LOSS].includes(owed.line);
     // After a loss nothing else is asked of them.
     const question = loss ? null : nextQuestion();
-    const base = loss ? afterALoss(reply, currentFoodCare()) : withoutCutTalk(withTrueProtein(reply, String(message ?? "")));
+    const base = loss ? afterALoss(reply, owed.line, currentFoodCare()) : withoutCutTalk(withTrueProtein(reply, String(message ?? "")));
     // One question at a time: with another beside it, a plain "yes" would not say which it answers.
     // And no congratulations on a pregnancy they have not confirmed.
     const early = question?.key === "pregnancy" ? /\bcongrat\w*|\b(?:lovely|great|wonderful|happy|exciting|amazing) news\b/i : null;
     const alone = question
       ? withoutOwnQuestions(early ? keptSentences(base, (sentence) => !early.test(sentence)) : base)
       : base;
-    const gently = question?.key === "ending" && question.line.startsWith("Was that") && !/\bsorry\b/i.test(alone);
-    const said = [alone, loss ? null : owed?.line, question ? `${gently ? "I'm so sorry. " : ""}${question.line}` : null]
+    const lost = question?.key === "ending" && question.line.startsWith("Was that");
+    const gently = lost && !/\bsorry\b/i.test(alone);
+    // Nor is somebody who may have lost it told that she is noted as pregnant.
+    const line = loss || (lost && currentFoodCare()?.deficit.reasons.includes("pregnancy")) ? null : owed?.line;
+    const said = [alone, line, question ? `${gently ? "I'm so sorry. " : ""}${question.line}` : null]
       .filter(Boolean)
       .join("\n\n");
     const sent = () => {
-      if (owed) markFoodCareTold(owed.keys);
+      if (owed && (loss || line)) markFoodCareTold(owed.keys);
       if (question) markCareAsked(question.key);
       markFoodSwapsTold();
     };
