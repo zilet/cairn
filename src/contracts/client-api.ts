@@ -2003,7 +2003,10 @@ export interface ClientRaceBuild {
   paces: { anchored_on: "target" | "estimate"; race_pace_sec_per_km: number; bands: ClientRacePaceBand[] } | null;
   this_week: {
     week_start: ISODateString | string;
+    /** What the week owes; an optional run counts once it is run. The ladder's rung is the whole week. */
     km: number;
+    /** "one run optional": said beside `km`, never inside it. Null with none open. */
+    optional_text?: string | null;
     long_km: number | null;
     /** Kilometres already run this week (Monday through `as_of`), from the log. */
     logged_km: number;

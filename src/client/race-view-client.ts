@@ -22,12 +22,13 @@
    */
   function volumeFigureHtml(week: ClientRaceThisWeek | null | undefined, cls: string): string {
     if (!week) return "";
+    const optional = week.optional_text ? `, ${week.optional_text}` : "";
     if (week.done_text && week.target_text) {
-      return `<span class="${cls}-num numeral">${escHtml(week.done_text)}<span class="${cls}-of"> of ${escHtml(week.target_text)}</span></span>`;
+      return `<span class="${cls}-num numeral">${escHtml(week.done_text)}<span class="${cls}-of"> of ${escHtml(`${week.target_text}${optional}`)}</span></span>`;
     }
     const alone = week.done_text || week.target_text;
     if (!alone) return "";
-    return `<span class="${cls}-num numeral">${escHtml(alone)}<span class="${cls}-of"> ${week.done_text ? "run" : "planned"}</span></span>`;
+    return `<span class="${cls}-num numeral">${escHtml(alone)}<span class="${cls}-of"> ${escHtml(`${week.done_text ? "run" : "planned"}${optional}`)}</span></span>`;
   }
 
   /**

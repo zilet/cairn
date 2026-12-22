@@ -6793,6 +6793,10 @@ in its first two weeks. `buildInputsForRace` is that plus `rampInputsForRace`: t
 ladder take it, and held rungs carry `opens_on`. **Two runs a week** give the long run up to 0.67 of
 the week (`longRunShareCap`), and the other run grows past the recovery band when a recurring
 cross-training day stands beside it (`loneEasyRunCapKm`), in the engine and the ladder alike.
+**What a week says it holds is what it
+owes** (`owedRuns`, `src/repo/owed-runs.ts`): every sentence, `race_build.this_week.km` and run
+compliance count the runs not called optional, plus an optional one once it is run, and name the rest
+beside the figure (`optional_text`). The engine, the ladder's rungs and every load read keep the whole week.
 **A week holds only what its runs carry**: a lone easy run beside a
 quality session is the aerobic volume day, capped by `easyRunCapKm` (≤ 35% of the week, ≤ 70% of
 the long run, one 1.15× step past the longest mid-week run of the anchored 28 days, never under the

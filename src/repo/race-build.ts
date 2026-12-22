@@ -78,6 +78,8 @@ import {
   type RaceRampGoal,
 } from "./run-ramp.js";
 import { raceSizingFor } from "./race-sizing.js";
+import { owedRuns } from "./owed-runs.js";
+import { getRunCompliance, optionalRunsWords } from "./sessions.js";
 import { buildInputsForRace, buildOpening, heldRunLevelKm, maintenanceLongKm, openingDateWords } from "./run-hold.js";
 import {
   type BuildLeverKey,
@@ -340,7 +342,10 @@ export interface RaceBuild {
   paces: { anchored_on: "target" | "estimate"; race_pace_sec_per_km: number; bands: PaceBand[] } | null;
   this_week: {
     week_start: string;
+    /** What the week owes; an optional run counts once it is run. The ladder's rung is the whole week. */
     km: number;
+    /** "one run optional": said beside `km`, never inside it. Null with none open. */
+    optional_text: string | null;
     long_km: number | null;
     /** Kilometres already run this week (Monday through `as_of`), from the log. */
     logged_km: number;
@@ -1460,6 +1465,12 @@ interface ThisWeekContext {
 }
 
 /** This week's running as planned, what the log already holds of it, and the week as run. */
+function owedThisWeek(plan: Pick<WeeklyRunPlan, "runs" | "planned_runs"> | null, asOf: string) {
+  const runs = weekAsPlanned(plan);
+  const logged = runs.some((run) => run.optional) ? (safe(() => getRunCompliance(mondayOf(asOf)).actual_sessions) ?? 0) : 0;
+  return owedRuns(runs, logged);
+}
+
 function thisWeekRead(
   plan: WeeklyRunPlan | null,
   asOf: string,
@@ -1469,7 +1480,8 @@ function thisWeekRead(
 ): RaceBuild["this_week"] {
   if (!plan?.available) return null;
   const runs = weekAsPlanned(plan);
-  const km = round1(runs.reduce((s, r) => s + (r.target_distance_km != null ? Number(r.target_distance_km) : 0), 0));
+  // What the card and its sentences say is planned: the owed runs (owed-runs.ts).
+  const { km, optional_open } = owedThisWeek(plan, asOf);
   const longRun = runs.find((r) => r.kind_label === "long") ?? null;
   const qualityRun = runs.find((r) => r.kind_label === "quality") ?? null;
   const monday = mondayOf(asOf);
@@ -1480,6 +1492,7 @@ function thisWeekRead(
     {
       logged_km: logged,
       planned_km: km > 0 ? km : null,
+      optional_open,
       runs: weekRuns,
       closed: ctx.closed.closed,
       long_done: !!ctx.agenda?.intents?.some((i) => i.kind === "long" && i.status === "completed"),
@@ -1493,6 +1506,7 @@ function thisWeekRead(
   return {
     week_start: plan.week_start,
     km,
+    optional_text: optionalRunsWords(optional_open).replace(/^, /, "") || null,
     long_km: longRun?.target_distance_km != null ? Number(longRun.target_distance_km) : null,
     logged_km: logged,
     quality: qualityRun ? { label: qualityRun.label || plan.quality_focus || "Quality run", pace: qualityPace } : null,
@@ -1599,7 +1613,9 @@ const countWord = (n: number): string => COUNT_WORDS[n] ?? String(n);
 
 export interface WeekRecapInput {
   logged_km: number;
+  /** What the week owed (owed-runs.ts), and how many optional runs are still open beside it. */
   planned_km: number | null;
+  optional_open?: number;
   runs: Pick<RaceWeekRun, "intensity_word">[];
   closed: boolean;
   long_done: boolean;
@@ -1633,18 +1649,19 @@ export function weekRecap(
       : "underway";
   const headline = pickDayVariant(RECAP_HEADLINES[state], date, `race-build:recap:${state}`);
 
+  const optional = optionalRunsWords(input.optional_open ?? 0);
   const vsPlan =
     planned == null
       ? ""
       : input.logged_km >= planned * 1.25
-        ? `, well past the ${kmText(planned)} planned`
+        ? `, well past the ${kmText(planned)} planned${optional}`
         : input.logged_km > planned * 1.05
-          ? `, a little past the ${kmText(planned)} planned`
+          ? `, a little past the ${kmText(planned)} planned${optional}`
           : input.logged_km >= planned * 0.95
-            ? `, right about the ${kmText(planned)} planned`
+            ? `, right about the ${kmText(planned)} planned${optional}`
             : input.closed
-              ? ` of the ${kmText(planned)} planned`
-              : ` so far of the ${kmText(planned)} planned`;
+              ? ` of the ${kmText(planned)} planned${optional}`
+              : ` so far of the ${kmText(planned)} planned${optional}`;
   const hard = input.runs.filter((r) => r.intensity_word === "hard").length;
   const steady = input.runs.filter((r) => r.intensity_word === "steady").length;
   const easy = n - hard - steady;
@@ -1992,6 +2009,14 @@ function raceBuildRead(
     w.countdown_words =
       w.kind === "race" && !w.current ? "Race week" : (raceCountdown(w.current ? asOf : w.week_start, goal.date)?.words ?? "");
   }
+  const owedWeek = owedThisWeek(plan, asOf);
+  const owedLine = !owedWeek.optional_open
+    ? ""
+    : !owedWeek.km
+      ? "Every run is optional."
+      : owedWeek.optional_open === 1
+        ? "One run is optional."
+        : `${capFirst(countWord(owedWeek.optional_open))} runs are optional.`;
   const whyTemplate = countdown.span
     ? pickDayVariant(WHY_VARIANTS, asOf, "race-build:why")
     : pickDayVariant(WHY_RACE_DAY_VARIANTS, asOf, "race-build:why:race-day");
@@ -1999,7 +2024,8 @@ function raceBuildRead(
     .replace("{span}", countdown.span ?? "")
     .replace(/^\{event\}/, event[0] ? event[0].toUpperCase() + event.slice(1) : event)
     .replace("{event}", event)
-    .replace("{km}", distanceWords(weekKm || review.weeks.at(-1)?.km || 0, units, { whole: true }))
+    .replace("{estimate}", owedLine ? `${owedLine} {estimate}` : "{estimate}")
+    .replace("{km}", distanceWords(owedWeek.km || weekKm || review.weeks.at(-1)?.km || 0, units, { whole: true }))
     .replace("{long}", distanceWords(longKm != null ? longKm : (weeks[0]?.long_km ?? 0), units))
     .replace("{estimate}", estimateSentence(prediction, target, units))
     .trim();
@@ -2225,10 +2251,12 @@ export function raceLadderFor(
         : null,
     }
   );
+  const owedKm = owedThisWeek(plan, asOf).km;
   const current = weeks.find((w) => w.current);
   if (current && closed) {
     current.closed = true;
-    current.planned_km = weekKm > 0 ? weekKm : null;
+    // Read only against the week as run, so an optional run left alone is not a shortfall.
+    current.planned_km = owedKm > 0 ? owedKm : null;
   }
   return {
     weeks,
@@ -2237,7 +2265,7 @@ export function raceLadderFor(
     adapt: {
       closed: !!closed,
       logged_km: closed ? round1(closed.logged_km) : round1(loggedThisWeek),
-      planned_km: weekKm > 0 ? weekKm : null,
+      planned_km: owedKm > 0 ? owedKm : null,
       harmed: currentWeekHarmed,
       next_km: nextKm > 0 ? nextKm : null,
     },

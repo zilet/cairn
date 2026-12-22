@@ -130,7 +130,8 @@ import {
   isEasyHr,
 } from "./hr-model.js";
 import { isStatedEasyRpe } from "./stated-effort.js";
-import { getRunCompliance, type RunCompliance } from "./sessions.js";
+import { getRunCompliance, optionalRunsWords, type RunCompliance } from "./sessions.js";
+import { owedRuns } from "./owed-runs.js";
 import { isReadDayReadiness, sensorIsCurrent } from "./sensor-freshness.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { heavyLowerWeekdaySlots } from "./plan-selection.js";
@@ -3700,9 +3701,22 @@ function weeklyRunPlanRead(
       : raceThisWeek
         ? ", easy running around race day"
         : ", all easy aerobic";
+  // The days they called optional (profile.ts optionalRunDows). What the week SAYS it holds is
+  // what it owes (owed-runs.ts); what the engine carries forward is the whole week.
+  const optionalDows = new Set(optionalRunDows(statedSchedule));
+  const isOptional = (run: RunPlanPrescription) => run.kind_label === "easy" && optionalDows.has(run.day_number % 7);
+  const owedWeek = runs.some(isOptional)
+    ? owedRuns(
+        runs.map((run) => (isOptional(run) ? { ...run, optional: true as const } : run)),
+        getRunCompliance(week_start).actual_sessions
+      )
+    : null;
+  // A week with nothing owed is said whole, as optional.
+  const saidKm = owedWeek?.km || prescribedKm || weeklyKm;
+  const saidOptional = !owedWeek ? "" : owedWeek.km ? optionalRunsWords(owedWeek.optional_open) : ", all optional";
   // The held week, said with the size it came to, first: it is what the week is.
   if (holdSays) {
-    const week = weekWords(prescribedKm || weeklyKm);
+    const week = weekWords(saidKm);
     const opening = goal?.is_race && raceStillAhead && buildLevers ? buildOpening(goal, buildLevers) : null;
     const raceName = (event: unknown, fallback: string) => String(event ?? "").trim().slice(0, 60) || fallback;
     if (postRaceResume && lastRace)
@@ -3722,10 +3736,11 @@ function weeklyRunPlanRead(
       rationale.unshift(
         pickDayVariant(RUN_HOLD_VARIANTS, week_start, "run-hold")(week, isStrengthLedIntent(trainingIntent))
       );
+    if (owedWeek?.km && owedWeek.optional_open)
+      rationale[0] += owedWeek.optional_open === 1 ? " The optional run sits on top of that." : " The optional runs sit on top of that.";
   }
   const weekWhy = (units: "km" | "mi") => {
-    const total = prescribedKm || weeklyKm;
-    return `${distanceWords(total, units, { approx: true, whole: true })} this week (${phaseWord}): ${mix_summary}${qualityTail}${holdClause}.`;
+    return `${distanceWords(saidKm, units, { approx: true, whole: true })} this week${saidOptional} (${phaseWord}): ${mix_summary}${qualityTail}${holdClause}.`;
   };
   const why = weekWhy(units);
 
@@ -3971,11 +3986,10 @@ function weeklyRunPlanRead(
     }
   }
 
-  // The days they called optional say so on the run itself (profile.ts optionalRunDows).
-  const optionalDows = new Set(optionalRunDows(statedSchedule));
+  // The days they called optional say so on the run itself.
   if (optionalDows.size) {
     const mark = (run: RunPlanPrescription): RunPlanPrescription =>
-      run.kind_label === "easy" && optionalDows.has(run.day_number % 7)
+      isOptional(run)
         ? { ...run, optional: true as const, note: pickDayVariant(OPTIONAL_RUN_NOTES, week_start, "run-optional") }
         : run;
     runs.forEach((run, i) => (runs[i] = mark(run)));

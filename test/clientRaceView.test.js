@@ -207,6 +207,18 @@ test("a week run past its plan shows the overflow; nothing run yet says nothing 
   assert.doesNotMatch(none.querySelector(".is-current").textContent, /\b0 km\b/);
 });
 
+test("an optional run is named beside the week's target on the card and the lane", () => {
+  const win = load();
+  const week = (logged_km) => ({ ...build().this_week, logged_km, optional_text: "one run optional" });
+  const num = (logged) => paint(win, build({ this_week: week(logged) })).querySelector(".race-week-num").textContent;
+  assert.equal(num(0), "32 km planned, one run optional");
+  assert.equal(num(18), "18 km · plan 32, one run optional");
+  const model = (logged) => win.CairnRaceWeekRuns.thisWeekModel(build({ this_week: week(logged) }), "km");
+  const lane = (logged) => win.CairnRaceView.volumeFigureHtml(model(logged), "horizon-tw").replace(/<[^>]*>/g, "");
+  assert.equal(lane(0), "32 km planned, one run optional");
+  assert.equal(lane(18), "18 of 32 km, one run optional");
+});
+
 test("with your lifting: a run of weeks saying the same thing is one row; taper and race week their own", () => {
   const win = load();
   const host = paint(win, build());
