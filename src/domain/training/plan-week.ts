@@ -104,6 +104,8 @@ export interface PlanWeekRun {
   completion_date: string | null;
   /** The engine's prescribed distance, or the logged distance once completed. */
   km: number | null;
+  /** What the week planned for it, where this morning's read or the log says something else. */
+  planned_km?: number;
   /** An open run on a day they called optional: not owed, never missed. */
   optional?: true;
   /** An open run the day read rested ("Rest or an easy walk"): no run is prescribed. */
@@ -355,6 +357,7 @@ function toPlanWeekRun(intent: AgendaIntent): PlanWeekRun {
       : targetKm != null && Number.isFinite(Number(targetKm))
         ? Math.round(Number(targetKm) * 10) / 10
         : null;
+  const planned = Math.round(Number(intent.planned_distance_km ?? 0) * 10) / 10;
   return {
     kind: String(intent.kind),
     label: String(intent.label || `${intent.kind} run`),
@@ -362,6 +365,7 @@ function toPlanWeekRun(intent: AgendaIntent): PlanWeekRun {
     suggested_date: intent.suggested_date ? String(intent.suggested_date) : null,
     completion_date: intent.completion?.date ? String(intent.completion.date) : null,
     km,
+    ...(planned > 0 && planned !== km ? { planned_km: planned } : {}),
     ...(!completed && intent.adjustment?.dose === "rest" ? { rested: true as const } : {}),
     ...optional,
   };

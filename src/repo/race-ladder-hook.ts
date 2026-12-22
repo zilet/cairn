@@ -5,9 +5,11 @@
 // week by week to race day, and that walk is the ONE answer to "where does this build
 // land". The engine's race-feasibility sentence (weeklyRunPlan) must say the same
 // number — but race-build imports the engine, so the engine cannot import it back.
-// race-build registers the walk here; this module imports nothing, so it is always
+// race-build registers the walk here; this module imports only types, so it is always
 // fully evaluated before either side touches it, whatever the load order.
 // ============================================================================
+
+import type { WeekAheadProjection } from "./week-ahead-projection.js";
 
 export interface RaceLadderPlanDraft {
   available: boolean;
@@ -50,5 +52,37 @@ export function raceLadderPeak(asOf: string, plan: RaceLadderPlanDraft): number 
     return null;
   } finally {
     walking = false;
+  }
+}
+
+// ---------- a week still ahead ----------
+
+let aheadHook: ((weekStart: string) => WeekAheadProjection | null) | null = null;
+let projecting = false;
+let projectingReads = 0;
+
+/** For src/repo/request-memo.ts, as raceLadderWalkGuard. */
+export function weekAheadGuard(): { active: boolean; reads: number } {
+  return { active: projecting, reads: projectingReads };
+}
+
+export function registerWeekAhead(fn: (weekStart: string) => WeekAheadProjection | null): void {
+  aheadHook = fn;
+}
+
+/**
+ * What stands between now and a later week (week-ahead-projection.ts), or null when the log
+ * alone answers. Not reentrant: the reads that fill it say what they assume themselves.
+ */
+export function weekAheadProjection(weekStart: string): WeekAheadProjection | null {
+  projectingReads++;
+  if (!aheadHook || projecting) return null;
+  projecting = true;
+  try {
+    return aheadHook(weekStart);
+  } catch {
+    return null;
+  } finally {
+    projecting = false;
   }
 }

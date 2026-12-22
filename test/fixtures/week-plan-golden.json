@@ -35,7 +35,7 @@
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "Placed the runs on the days you run — Sunday (long), Tuesday (easy), Thursday (quality).",
-      "Race day is shaping up around 34 km a week, a touch under the 37 km a week that time usually asks. Worth knowing; nothing to change today."
+      "Race day is shaping up around 35 km a week, a touch under the 37 km a week that time usually asks. Worth knowing; nothing to change today."
      ]
     },
     {
@@ -98,7 +98,7 @@
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality).",
-      "You're near the mileage that time tends to want: this build heads toward about 34 km a week, and that time usually goes with weeks near 37 km. Small enough gap to leave open."
+      "You're near the mileage that time tends to want: this build heads toward about 35 km a week, and that time usually goes with weeks near 37 km. Small enough gap to leave open."
      ]
     },
     {
@@ -135,33 +135,33 @@
        "easy",
        2,
        "Easy run",
-       3,
+       10.8,
        null
       ],
       [
        "quality",
        4,
        "VO2 intervals",
-       5,
+       6.2,
        null
       ],
       [
        "long",
        7,
        "Long run",
-       7,
+       17.5,
        null
       ]
      ],
      "rationale": [
-      "No mileage logged yet — starting conservatively around 15 km.",
-      "Rebuilding the base back gently — steady, not a jump.",
+      "Building conservatively — about a 10% step on last week.",
+      "Stepping up a touch more than the usual 10% — City Half is 3 weeks out, and this is the biggest step that still sits inside a safe build.",
       "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
       "The race time is on the calendar and running is still in a supporting role — this week honours the role, and the number of runs is unchanged.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality).",
-      "Running the way you're running now, race day arrives on roughly 15 km a week; a time like that usually goes with weeks near 37 km. Both are good options — take the day as it comes, or move the target."
+      "You're near the mileage that time tends to want: this build heads toward about 35 km a week, and that time usually goes with weeks near 37 km. Small enough gap to leave open."
      ]
     },
     {
@@ -198,7 +198,7 @@
        "easy",
        2,
        "Easy run",
-       3,
+       7.4,
        null
       ],
       [
@@ -212,12 +212,11 @@
        "long",
        7,
        "Long run",
-       5.8,
+       10.5,
        null
       ]
      ],
      "rationale": [
-      "No mileage logged yet — starting conservatively around 15 km.",
       "The week before race week — trimming volume by about a third so the legs arrive fresh; the long run comes down with it.",
       "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
       "Running sits under your other priorities by your own choice, race time or not; the plan keeps that setting and shapes the week inside it.",
@@ -264,10 +263,10 @@
        null
       ],
       [
-       "easy",
+       "quality",
        4,
-       "Easy run",
-       3,
+       "VO2 intervals",
+       5,
        null
       ],
       [
@@ -279,11 +278,11 @@
       ]
      ],
      "rationale": [
-      "No mileage logged yet — starting conservatively around 15 km.",
       "Race week — tapering volume right down so you arrive fresh.",
       "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
       "You've set running to support your other priorities, and there's a race time on the calendar — this week follows the supporting role, so the run count stays where you put it.",
-      "Base is still thin — keeping every run easy until aerobic volume is established.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "Your run days are set — Sunday (long), Tuesday (easy), Thursday (quality) — so the week follows them.",
       "Race day is this week's long run — no separate long run, and the other runs stay light around it."
      ]
@@ -325,7 +324,7 @@
    [
     "2026-10-12",
     "peak",
-    34.3,
+    34.5,
     17.5
    ],
    [
@@ -494,27 +493,26 @@
        "easy",
        2,
        "Easy run",
-       3,
+       9.1,
        null
       ],
       [
        "quality",
        4,
        "Tempo run",
-       4,
+       4.9,
        null
       ],
       [
        "long",
        7,
        "Long run",
-       8,
+       13.2,
        null
       ]
      ],
      "rationale": [
-      "No mileage logged yet — starting conservatively around 15 km.",
-      "Rebuilding the base back gently — steady, not a jump.",
+      "Holding about 27 km a week while the lifting leads: enough to keep the running you have.",
       "Running is supporting the higher durable priorities, so the week stays at three runs at most.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
@@ -555,27 +553,26 @@
        "easy",
        2,
        "Easy run",
-       3,
+       9.1,
        null
       ],
       [
        "quality",
        4,
        "Tempo run",
-       4,
+       4.9,
        null
       ],
       [
        "long",
        7,
        "Long run",
-       8,
+       13.2,
        null
       ]
      ],
      "rationale": [
-      "No mileage logged yet — starting conservatively around 15 km.",
-      "Rebuilding the base back gently — steady, not a jump.",
+      "About 27 km this week, with nothing added, so the lifting can lead; that keeps the running you have.",
       "Running is supporting the higher durable priorities, so the week stays at three runs at most.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",

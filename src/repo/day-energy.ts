@@ -377,7 +377,12 @@ function loggedWeek(dates: string[], today: string, average: number): WeekShape 
  * morning sync this week cannot move where the runs sit or how long they are. [] when the
  * engine had no run week for it.
  */
-function plannedRunWeek(week: string, eve: string): RunPlanPrescription[] {
+function plannedRunWeek(week: string, eve: string, today: string): RunPlanPrescription[] {
+  // A week still ahead has no closed week behind it: it is the one every other surface shows.
+  if (week > mondayOf(today)) {
+    const ahead = weeklyRunPlan(week, { adjustToday: false });
+    return ahead?.available ? weekAsPlanned(ahead).filter((run) => run.day_number >= 1 && run.day_number <= 7) : [];
+  }
   const recovery = safe(() => withMorningReadiness(getRecoverySummary(14, undefined, eve), eve), null);
   const plan = weeklyRunPlan(week, {
     compliance: getRunCompliance(addDaysISO(week, -7) ?? eve),
@@ -405,7 +410,7 @@ function shapeWeek(week: string, today: string, average: number): WeekShape {
   );
 
   // Each run on the day the WEEK placed it, at its planned distance.
-  const runs = safe(() => plannedRunWeek(week, eve), [] as RunPlanPrescription[]);
+  const runs = safe(() => plannedRunWeek(week, eve, today), [] as RunPlanPrescription[]);
   const baselineCosts = Array<number>(dates.length).fill(0);
   const baselineRunDates = new Set<string>();
   const agenda = current && runs.length ? safe(() => flexibleTrainingAgenda(today), null) : null;

@@ -14,11 +14,12 @@
 // weight trend), and getProgramState's per-lift graded status. It NEVER computes a
 // fresh ad-hoc slope; a naive slope over the noisy tail badly over-reads the rate.
 
-import { computeGoalCheck } from "./profile.js";
+import { computeGoalCheck, effectiveGoalMode, getProfile } from "./profile.js";
 import { estimateExpenditure, type ExpenditureEstimate } from "./expenditure.js";
 import { getProgramState, type LiftState, type ProgramState } from "./program-state.js";
 import { normalizeExerciseName } from "./exercise-canon.js";
 import { addDaysISO, localDateISO } from "./shared.js";
+import { robustWeightEvidence } from "./weight-evidence.js";
 import { coerceFinite as finite } from "../lib/numbers.js";
 
 export type CutQualityVerdict = "preserving" | "mixed" | "sliding" | "insufficient";
@@ -193,6 +194,30 @@ export function cutQualityRead(
     endurance,
     rate: { vs_lean_safe: vsLeanSafe },
   };
+}
+
+// Four weigh-ins over two weeks: enough of a trend to hold a running week on.
+const FAST_LOSS_WINDOW_DAYS = 28;
+const FAST_LOSS_MIN_WEIGH_INS = 4;
+const FAST_LOSS_MIN_SPAN_DAYS = 14;
+
+/**
+ * Is weight coming off faster than the lean-safe pace? For the running week, so it reads the
+ * weigh-ins alone: no lifts, and no food log needed to believe the scale.
+ */
+export function losingFasterThanLeanSafe(asOf: string): boolean {
+  try {
+    if (effectiveGoalMode(getProfile()) !== "lose") return false;
+    const weight = robustWeightEvidence(addDaysISO(asOf, -(FAST_LOSS_WINDOW_DAYS - 1)) ?? asOf, asOf);
+    if (weight.weigh_ins < FAST_LOSS_MIN_WEIGH_INS || weight.span_days < FAST_LOSS_MIN_SPAN_DAYS) return false;
+    const trend = finite(weight.trend_lb_wk);
+    if (trend == null || trend > LOSS_TREND_FLOOR_LB_WK) return false;
+    const goal: any = computeGoalCheck();
+    const safeMax = finite(goal?.leanness_rate?.safe_max_rate_lb ?? goal?.safe_max_rate_lb);
+    return safeMax != null && safeMax > 0 && -trend > safeMax;
+  } catch {
+    return false;
+  }
 }
 
 // The team's-week ("week in review") line — ONE plain line, only when the cut read

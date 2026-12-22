@@ -224,6 +224,14 @@ test("an optional run is named beside the week's target on the card and the lane
   assert.equal(lane(18), "18 of 32 km, one run optional");
 });
 
+test("a run that sits out is named beside the week's target, not on the ladder's row", () => {
+  const win = load();
+  const week = { ...build().this_week, logged_km: 0, sits_out_text: "one run sits out" };
+  const host = paint(win, build({ this_week: week }));
+  assert.equal(host.querySelector(".race-week-num").textContent, "32 km planned, one run sits out");
+  assert.equal(host.querySelector(".is-current .race-ladder-km").textContent, "32 km");
+});
+
 test("with your lifting: a run of weeks saying the same thing is one row; taper and race week their own", () => {
   const win = load();
   const host = paint(win, build());

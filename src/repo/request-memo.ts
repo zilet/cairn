@@ -56,7 +56,7 @@ import {
   type ReadRecord,
 } from "../readTracking.js";
 import { activeTimeZone } from "../tz.js";
-import { raceLadderWalkGuard } from "./race-ladder-hook.js";
+import { raceLadderWalkGuard, weekAheadGuard } from "./race-ladder-hook.js";
 import { runDaySteerKey } from "./run-day-steer.js";
 import { readsStillHold } from "./shared.js";
 import { registerTrainingCacheClear } from "./training-cache.js";
@@ -116,7 +116,7 @@ function outlivesWrites(key: string): boolean {
 }
 
 type ReentrancyGuard = () => { active: boolean; reads: number };
-const guards: ReentrancyGuard[] = [raceLadderWalkGuard];
+const guards: ReentrancyGuard[] = [raceLadderWalkGuard, weekAheadGuard];
 // Guard reads replayed, guard by guard, by hits on guard-dependent values, so an enclosing
 // compute that hit one is itself recorded as dependent on the same guards.
 const replayedGuardReads: number[] = [];

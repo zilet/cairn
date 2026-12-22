@@ -5,6 +5,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo, resetTables } from "./_seed.js";
+import { clockAt } from "./_followRacePlan.js";
 import {
   fmtClock,
   paceBandsFor,
@@ -339,6 +340,7 @@ test("raceBuild lays out the half: estimate from the watch, fit against the targ
 });
 
 test("the ladder walks on from the live engine's week, not from a step above it", () => {
+  clockAt(TODAY);
   seedRaceProfile("sub-1:45");
   seedHybridRunner();
   const out = raceBuild(TODAY);
@@ -346,15 +348,14 @@ test("the ladder walks on from the live engine's week, not from a step above it"
   assert.ok(out.this_week, "the live engine prescribed a week");
   assert.equal(out.weeks[0].km, out.this_week.km, "this week is the engine's own prescription");
   assert.equal(out.weeks[0].long_km, out.this_week.long_km);
-  const goal = { is_race: true, date: RACE, distance_km: HALF, target: "sub-1:45" };
-  // This week's log (28.5 km) sits short of its prescription, so the week is not yet
-  // in the bank: week two is one ramp step off the prescription, not the engine's
-  // next week (which would anchor on the partial log).
+  // This week is not yet in the bank. Week two is the engine's own next week, told that what is
+  // logged stands as logged and the runs still open get done: the week the run list shows.
   assert.ok(out.this_week.km > 28.5, `fixture assumption: prescription ${out.this_week.km} exceeds the log`);
-  const next = raceRamp(goal, out.weeks[1].week_start, out.weeks[0].km, out.weeks[0].long_km);
-  assert.equal(out.weeks[1].km, next.required_km, "week two is one ramp step off the week the athlete is running");
-  const third = raceRamp(goal, out.weeks[2].week_start, out.weeks[1].km, out.weeks[1].long_km);
-  assert.equal(out.weeks[2].km, third.required_km, "week three is one ramp step off week two");
+  for (const rung of out.weeks.slice(1, 3)) {
+    const planned = repo.weeklyRunPlan(rung.week_start).runs.reduce((sum, r) => sum + r.target_distance_km, 0);
+    assert.equal(rung.km, Math.round(planned * 10) / 10, `${rung.week_start} is the week its own page plans`);
+    assert.ok(rung.km > 25, `${rung.week_start} steps off a full week, got ${rung.km}`);
+  }
 
   // Once the log reaches the prescription the week is banked, and week two is the
   // engine's OWN next-week prescription (a recovery week it already knows about lands

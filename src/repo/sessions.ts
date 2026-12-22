@@ -1866,6 +1866,11 @@ export function optionalRunsWords(n: number): string {
   return n > 0 ? `, ${n === 1 ? "one run" : n === 2 ? "two runs" : `${n} runs`} optional` : "";
 }
 
+/** ", one run sits out": a planned run this morning's read rested, said beside the week's figure. */
+export function runsSitOutWords(n: number): string {
+  return n > 0 ? `, ${n === 1 ? "one run sits out" : `${n === 2 ? "two" : n} runs sit out`}` : "";
+}
+
 export function runComplianceInWords(parts: {
   prescribed_sessions: number;
   prescribed_km: number;

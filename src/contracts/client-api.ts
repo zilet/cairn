@@ -1005,6 +1005,8 @@ export interface ClientPlanWeekRun {
   completion_date: ISODateString | string | null;
   // Prescribed distance, or the logged distance once completed.
   km: number | null;
+  /** What the week planned for it, where this morning's read or the log says something else. */
+  planned_km?: number;
   /** An open run the day read rested: no run is prescribed today. */
   rested?: true;
 }
@@ -2007,6 +2009,8 @@ export interface ClientRaceBuild {
     km: number;
     /** "one run optional": said beside `km`, never inside it. Null with none open. */
     optional_text?: string | null;
+    /** "one run sits out": a planned run this morning's read rested, still inside `km`. */
+    sits_out_text?: string | null;
     long_km: number | null;
     /** Kilometres already run this week (Monday through `as_of`), from the log. */
     logged_km: number;

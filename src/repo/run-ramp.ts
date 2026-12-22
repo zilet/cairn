@@ -568,6 +568,34 @@ export function capacityResumeKm(
   return round1(Math.max(anchor, Math.min(floor, ceiling)));
 }
 
+/** A week at this share of the floor or over was run about as planned, not eased: it steps as usual. */
+const EASED_WEEK_SHARE = 0.95;
+
+/**
+ * THE RETURN RULE, one for the engine and the ladder: after eased weeks (a health flag, a sore
+ * spot, a low recovery, an illness) a week either resumes or steps, never both. `returns` says
+ * the week comes back up to `km`: it holds there, its long run no longer than the longest run
+ * already taken well (`returnLongKm`), and the week after steps as usual. Resuming AND stepping
+ * asked 54 km of a body that had just run 41, when 51 was the most it had shown.
+ *
+ * A scheduled reset is not an eased week: `anchorKm` is then the level it paused.
+ */
+export function returnToCapacity(
+  anchorKm: number,
+  floorKm: number | null | undefined,
+  priorWeeksKm: readonly number[],
+  chronicFloorKm: number
+): { km: number; returns: boolean } {
+  const km = capacityResumeKm(anchorKm, floorKm, priorWeeksKm, chronicFloorKm);
+  return { km, returns: km > anchorKm + 0.05 && anchorKm < Number(floorKm) * EASED_WEEK_SHARE };
+}
+
+/** A returning week's long run: up to the longest one already taken well, no step past it. */
+export function returnLongKm(longKm: number, demonstratedLongKm: number | null | undefined, longestKm: number): number {
+  const shown = positive(Number(demonstratedLongKm)) || longestKm;
+  return shown > 0 ? round1(Math.min(longKm, shown)) : longKm;
+}
+
 /** What `raceRamp` needs to say where the build lands in the runs the week really has. */
 export interface RaceRampCapacity {
   shape: RunWeekShape;
