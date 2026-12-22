@@ -7,10 +7,11 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo, resetTables } from "./_seed.js";
+import { FALLING_CHANGE, NOW_WINDOW_DAYS, RISING_CHANGE } from "../dist/repo/lift-strength.js";
 import { addDaysISO } from "../dist/repo/shared.js";
 import {
   MOVEMENT_BETTER_CHANGE,
-  MOVEMENT_WINDOW_DAYS,
+  MOVEMENT_CHANGE_DAYS,
   MOVEMENT_WORSE_CHANGE,
   liftLeadTier,
   movementStanding,
@@ -135,7 +136,7 @@ test("lines come in movement order, one per trained pattern, with the contract's
   assert.equal(squat.now_reps, null);
   assert.equal(squat.now_added_lb, null);
   assert.equal(squat.direction, "holding");
-  assert.equal(squat.since, day(-MOVEMENT_WINDOW_DAYS));
+  assert.equal(squat.since, day(-MOVEMENT_CHANGE_DAYS));
   assert.equal(squat.lifts_compared, 1);
 });
 
@@ -287,14 +288,15 @@ test("the same lighter loads with no card behind them do read worse", () => {
   assert.equal(lineOf("squat").direction, "worse");
 });
 
-test("thresholds: the lift row's size, asymmetric toward calling a climb before a slide", () => {
-  assert.equal(MOVEMENT_BETTER_CHANGE, 0.01);
-  assert.equal(MOVEMENT_WORSE_CHANGE, -0.015);
+test("thresholds and window are the one strength read's own", () => {
+  assert.equal(MOVEMENT_BETTER_CHANGE, RISING_CHANGE);
+  assert.equal(MOVEMENT_WORSE_CHANGE, FALLING_CHANGE);
+  assert.equal(MOVEMENT_CHANGE_DAYS, NOW_WINDOW_DAYS);
   const cases = [
-    [202.5, "better"], // +1.25%
-    [201, "holding"], // +0.5%
-    [197.5, "holding"], // -1.25%: a climb this size would count, a slide does not
-    [195, "worse"], // -2.5%
+    [205, "better"], // +2.5%
+    [202.5, "holding"], // +1.25%
+    [195, "holding"], // -2.5%: a climb this size counts, a slide does not
+    [192.5, "worse"], // -3.75%
   ];
   for (const [now, expected] of cases) {
     reset();

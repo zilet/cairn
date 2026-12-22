@@ -12,7 +12,7 @@
 //     free-weight compound, then any free-weight compound, then a machine), the one with
 //     the most working sets there.
 //   - Capacity: a lift's "now" is the one strength read's (lift-strength.ts), compared with
-//     the same statistic one window earlier. Never re-derived here.
+//     the same statistic six weeks earlier. Never re-derived here.
 //   - Direction is the PATTERN's, not one lift's: each member comparable in both windows
 //     contributes its relative change, weighted by its working sets now and by its rank
 //     (compounds above machines). A lift with no reading in the earlier window is new and
@@ -64,7 +64,7 @@ export interface MovementStandingLine {
   direction: "better" | "holding" | "worse" | null;
   /** The pattern's relative change over the window, as a fraction (0.03 = 3% up). Internal to wording; null when not comparable. */
   change: number | null;
-  /** The day the window is read from (about four weeks back), or null. */
+  /** The day the window is read from (six weeks back), or null. */
   since: string | null;
   /** How many lifts of the pattern were comparable across the window. */
   lifts_compared: number;
@@ -77,17 +77,17 @@ export interface MovementStanding {
 
 // ---------- the knobs ----------
 
-/** One window: the lift row's "four weeks ago". */
+/** Trained lately enough to speak for its movement. */
 export const MOVEMENT_WINDOW_DAYS = 28;
+/** How far back a change is measured: the one strength read's (NOW_WINDOW_DAYS). */
+export const MOVEMENT_CHANGE_DAYS = 42;
 
-// Direction thresholds, relative to the earlier envelope. The strength journey calls a
-// lift rising at +0.5 lb/week and falling at -0.75 lb/week, which the week page's lift row
-// reads over its four-week window as +2 lb toward and -3 lb back. On the est-1RMs these
-// patterns carry (roughly 150-300 lb) that is about +1% and -1.5%, so the pattern uses
-// the same size and the same asymmetry: it takes a little more to call a slide than a
-// climb, because one light day moves an Epley estimate down more easily than up.
-export const MOVEMENT_BETTER_CHANGE = 0.01;
-export const MOVEMENT_WORSE_CHANGE = -0.015;
+// The one strength read's own thresholds (RISING_CHANGE / FALLING_CHANGE; a test pins them,
+// because a load-time read of a cycle-mate would break a load order), over its own six weeks:
+// a movement of one lift can never say another thing than the lift. One rep fewer at the same
+// weight is about 2.5%, so a slide has to be more than that.
+export const MOVEMENT_BETTER_CHANGE = 0.02;
+export const MOVEMENT_WORSE_CHANGE = -0.03;
 
 // How much a member's change counts, by rank. A benchmark-standard free-weight compound
 // is the movement's truest read; another free-weight compound nearly so; a machine or
@@ -210,11 +210,11 @@ function setAsideDates(member: Member): Set<string> {
   return out;
 }
 
-function readLoaded(member: Member, today: string, then: string): MemberRead {
+function readLoaded(member: Member, today: string, then: string, nowFrom: string): MemberRead {
   const read = liftStrength(member.name, today);
   const aside = setAsideDates(member);
   const points = countedEstimates(read).filter((point) => !aside.has(point.date));
-  const move = points.some((point) => point.date >= then) ? moveBetween(points, then, today) : null;
+  const move = points.some((point) => point.date >= nowFrom) ? moveBetween(points, then, today) : null;
   return { now: read.now?.est ?? null, change: move?.share ?? null, nowReps: null, nowAdded: null };
 }
 
@@ -250,7 +250,7 @@ function readBodyweight(
 ): MemberRead {
   const aside = setAsideDates(member);
   const points = bodyweightHistory(member, bodyweight).filter((point) => !aside.has(point.date));
-  const change = points.some((point) => point.date >= then) ? (moveBetween(points, then, today)?.share ?? null) : null;
+  const change = points.some((point) => point.date >= nowFrom) ? (moveBetween(points, then, today)?.share ?? null) : null;
   let nowReps: number | null = null;
   // The best recent set by effective load (bodyweight plus added, minus assist), so the
   // "now" quotes the hardest thing done, whatever the set mix.
@@ -308,10 +308,9 @@ const DIRECTION_OF_VERDICT: Readonly<Record<string, MovementStandingLine["direct
 /** Where each movement stands as of `today`. */
 export function movementStanding(today?: string): MovementStanding {
   const d = today && /^\d{4}-\d{2}-\d{2}/.test(today) ? today.slice(0, 10) : localDateISO();
-  const then = addDaysISO(d, -MOVEMENT_WINDOW_DAYS) ?? d;
-  const from = addDaysISO(d, -2 * MOVEMENT_WINDOW_DAYS) ?? d;
-  // The current window, as the envelope counts it (exposures at most 28 days old).
-  const nowFrom = then;
+  const then = addDaysISO(d, -MOVEMENT_CHANGE_DAYS) ?? d;
+  const from = addDaysISO(d, -2 * MOVEMENT_CHANGE_DAYS) ?? d;
+  const nowFrom = addDaysISO(d, -MOVEMENT_WINDOW_DAYS) ?? d;
 
   const byMovement = new Map<MovementKey, Map<number, Member>>();
   for (const row of windowSets(from, d)) {
@@ -385,7 +384,7 @@ export function movementStanding(today?: string): MovementStanding {
     for (const member of trained) {
       const read = member.bodyweight
         ? readBodyweight(member, d, then, bodyweight, nowFrom)
-        : readLoaded(member, d, then);
+        : readLoaded(member, d, then, nowFrom);
       if (member === lead) leadRead = read;
       if (read.change == null || !Number.isFinite(read.change)) continue;
       const weight = member.setsNow * MOVEMENT_TIER_WEIGHT[member.tier];

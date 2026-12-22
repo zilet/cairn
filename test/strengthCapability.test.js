@@ -146,7 +146,7 @@ test("a swap from one pulldown to its sibling, with bridge sessions, reads as on
   // reps), then climbs: three exposures, too few for an own-history read.
   logLift("Wide Grip Lat Pulldown", "back", [
     [-27, 100, 8],
-    [-24, 104, 8],
+    [-24, 105, 8],
     [-3, 112, 8],
   ]);
   const unit = unitOf("vertical-pull");

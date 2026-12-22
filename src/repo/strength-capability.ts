@@ -41,7 +41,7 @@
 //    HARD_SET_LOAD_FRACTION of that session's working load (`sessionWorkingLoad`) or more
 //    that reached the rep floor, RIR four or less or not logged.
 // 3. CHANGE. Where a variant stands (that read's median of three) now against where it
-//    stood a window earlier, movement-standing's thresholds. With no earlier window: its last
+//    stood six weeks earlier, movement-standing's thresholds. With no earlier window: its last
 //    three exposures against its first three (four or more exposures), else a transfer
 //    from a sibling (variant-transfer.ts), else nothing: the variant contributes nothing
 //    yet and the unit carries on from its other contributors.
@@ -112,7 +112,7 @@ import { activeRecoveryWeekLedger, completedRecoveryWeekLedger } from "./recover
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { getTrainingIntent, isStrengthLedIntent } from "./training-intent.js";
-import { compareStandings, estimateMax, liftStrength, standingEstimate, standingExposures } from "./lift-strength.js";
+import { compareStandings, estimateMax, liftStrength, standingExposures } from "./lift-strength.js";
 import type { StrengthExposure } from "./strength-objectives.js";
 import { currentTrainingDataVersion } from "./training-cache.js";
 import { asEstimates, variantTransfer } from "./variant-transfer.js";
@@ -123,14 +123,16 @@ import { MIN_WORKING_REPS, sessionWorkingLoad } from "./working-load.js";
 
 /** How far back the read looks: four windows of four weeks. */
 export const CAPABILITY_READ_DAYS = 112;
-/** One window: four weeks (movement-standing's MOVEMENT_WINDOW_DAYS). */
+/** Trained now, and its volume: four weeks (movement-standing's MOVEMENT_WINDOW_DAYS). */
 export const CAPABILITY_WINDOW_DAYS = 28;
+/** How far back a change is measured (movement-standing's MOVEMENT_CHANGE_DAYS). */
+export const CAPABILITY_CHANGE_DAYS = 42;
 // Direction thresholds, the same size and asymmetry as movement-standing's
 // MOVEMENT_BETTER_CHANGE / MOVEMENT_WORSE_CHANGE (a test pins the equality). Declared
 // here, not read from that module at load time: a top-level read of a cycle-mate's
 // binding breaks a load order (test/moduleLoadOrder.test.js).
-export const CAPABILITY_CLIMBING_CHANGE = 0.01;
-export const CAPABILITY_SLIPPING_CHANGE = -0.015;
+export const CAPABILITY_CLIMBING_CHANGE = 0.02;
+export const CAPABILITY_SLIPPING_CHANGE = -0.03;
 /**
  * A slide is said only when at least this many honest SESSIONS in the current window sit
  * below the earlier value (counted once per session, however many of the unit's variants
@@ -387,6 +389,8 @@ type Variant = {
 };
 
 type VariantRead = {
+  /** Read from where the lift itself stood weeks ago, not from its first sessions or a sibling. */
+  spanned?: true;
   change: number | null;
   /** The earlier value the change is read against (own, or transferred). */
   reference: number | null;
@@ -402,8 +406,10 @@ type Evidence = { sessions: number; sessionsNow: number; declines: number };
 
 type ReadContext = {
   date: string;
-  /** One window back: the day the earlier standing is read as of (never named `then`: a thenable). */
+  /** One window back: the day the current window opens (never named `then`: a thenable). */
   earlier: string;
+  /** The day a change is measured from. */
+  changeFrom: string;
   prevFrom: string;
   cut: boolean;
   recovery: boolean;
@@ -728,6 +734,12 @@ function longestGapDays(points: StrengthExposure[]): number {
   return longest;
 }
 
+// Where a variant stood six weeks ago; one that young, where it stood four weeks ago.
+function stoodThen(honest: StrengthExposure[], ctx: ReadContext) {
+  const then = standingExposures(asEstimates(honest), ctx.changeFrom);
+  return then.length ? then : standingExposures(asEstimates(honest), ctx.earlier);
+}
+
 function declinesBelow(v: Variant, reference: number, ctx: ReadContext): number[] {
   const line = reference * (1 + CAPABILITY_SLIPPING_CHANGE);
   return v.exposures
@@ -784,7 +796,7 @@ function readVariant(v: Variant, siblings: Variant[], ctx: ReadContext): Variant
   if (!v.exposures.some((e) => e.date >= ctx.earlier)) return NO_READ;
   const inWindow = honest.some((e) => e.date >= ctx.earlier);
   const now = standingExposures(asEstimates(honest), ctx.date);
-  const then = standingExposures(asEstimates(honest), ctx.earlier);
+  const then = stoodThen(honest, ctx);
   const between = (from: typeof now, to: typeof now) => {
     const move = compareStandings(from, to);
     const reference = median(from.map((e) => e.est));
@@ -795,12 +807,12 @@ function readVariant(v: Variant, siblings: Variant[], ctx: ReadContext): Variant
   if (then.length) {
     if (inWindow) {
       const own = between(then, now);
-      if (own) return finishRead(v, own.change, own.reference, "own", ctx);
+      if (own) return { ...finishRead(v, own.change, own.reference, "own", ctx), spanned: true };
     }
     // The CURRENT window was all lighter on purpose: the raw change counts only upward,
     // so a deload never reads as a slide.
     const raw = between(then, standingExposures(asEstimates(v.exposures), ctx.date));
-    return raw ? finishRead(v, Math.max(0, raw.change), raw.reference, "own", ctx) : NO_READ;
+    return raw ? { ...finishRead(v, Math.max(0, raw.change), raw.reference, "own", ctx), spanned: true } : NO_READ;
   }
   if (!inWindow) return NO_READ;
   if (honest.length >= FALLBACK_MIN_EXPOSURES) {
@@ -814,7 +826,7 @@ function readVariant(v: Variant, siblings: Variant[], ctx: ReadContext): Variant
   // Chain-link across a swap: where a sibling stood earlier, through a ratio.
   const candidates = siblings
     .map((s) => ({ s, honest: honestOf(s) }))
-    .map((c) => ({ ...c, earlier: standingEstimate(asEstimates(c.honest), ctx.earlier) ?? 0 }))
+    .map((c) => ({ ...c, earlier: median(stoodThen(c.honest, ctx).map((e) => e.est)) ?? 0 }))
     .filter((c) => c.earlier > 0)
     .sort((a, b) => a.s.tier - b.s.tier || b.s.hardPrev - a.s.hardPrev || a.s.name.localeCompare(b.s.name));
   // A learned ratio from the first sibling that has one, else the first table edge: asked
@@ -1078,7 +1090,14 @@ function buildUnit(identity: UnitIdentity, variants: Variant[], ctx: ReadContext
         ctx
       );
       reads.set(v.id, read);
-      if (read.change == null || !Number.isFinite(read.change)) continue;
+    }
+    const spanned = [...reads.values()].some((read) => read.spanned);
+    for (const v of variants) {
+      const read = reads.get(v.id);
+      if (read?.change == null || !Number.isFinite(read.change)) continue;
+      // A lift that only began lately and has held since says nothing about the weeks before
+      // it: beside one read over the whole span it never waters that lift's climb down.
+      if (spanned && !read.spanned && read.direction === "holding") continue;
       const weight = Math.max(v.hardNow, MIN_VOTE_SETS) * CAPABILITY_TIER_WEIGHT[v.tier];
       weighted += read.change * weight;
       weights += weight;
@@ -1337,6 +1356,7 @@ function computeCapabilityRead(d: string, opts: CapabilityReadOpts): StrengthCap
   const ctx: ReadContext = {
     date: d,
     earlier: then,
+    changeFrom: addDaysISO(d, -CAPABILITY_CHANGE_DAYS) ?? d,
     prevFrom,
     cut: safe(() => cutReaffirmation(d).source !== "not_a_cut", false),
     recovery: safe(() => activeRecoveryWeek(d) != null, false),

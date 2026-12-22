@@ -77,7 +77,7 @@ function completedOverlayWeek(date: string): CompletedRecoveryWeekLedger | null 
     weeks_since_completion: cycle.weeks_since_completion,
   };
 }
-import { changeOver, countedEstimates, liftStrength, perWeek, type LiftStrength } from "./lift-strength.js";
+import { changeOver, compareStandings, countedEstimates, liftStrength, perWeek, type LiftStrength } from "./lift-strength.js";
 import { comparableLiftDates, exposureCounts, steppedBackOn } from "./lift-comparability.js";
 import { nobodyAsks, recoveryAskState, weeksSinceAskClosed } from "./recovery-ask.js";
 import {
@@ -649,12 +649,19 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   const stall_signals: string[] = [];
   if (enough && staticCount >= STATIC_STALL_SESSIONS) stall_signals.push(`same top load ${staticCount} sessions running`);
   if (enough && grinding) stall_signals.push("top sets grinding (RIR 0–1) without the load moving");
-  if (topWeight) stall_signals.length = 0;
+  // Back up to this load only just, from sessions lighter than it: a rebuild, not a stall,
+  // whatever the lift stood at six weeks ago.
+  const counted = countedEstimates(read);
+  const newAtThisLoad =
+    staticCount < 2 * STATIC_STALL_SESSIONS &&
+    compareStandings(counted.slice(0, -staticCount).slice(-staticCount), counted.slice(-staticCount))?.direction ===
+      "rising";
+  if (topWeight || newAtThisLoad) stall_signals.length = 0;
   let status: LiftStatus;
   if (!enough) status = "new";
   else if (direction === "rising") status = "progressing";
   else if (direction === "falling") status = "regressing";
-  else if (!topWeight && (staticCount >= STATIC_STALL_SESSIONS || grinding)) status = "plateaued";
+  else if (!topWeight && !newAtThisLoad && (staticCount >= STATIC_STALL_SESSIONS || grinding)) status = "plateaued";
   // Too little to know which way it goes is said as that, never as holding.
   else status = direction === "unknown" ? "new" : "maintaining";
 
@@ -2555,7 +2562,8 @@ function liftByLiftCalls(lifts: LiftState[]): { lines: string[]; push: string[] 
  */
 function unitCalls(
   cap: ProgramCapability,
-  ladder: UnitPlateauLadder | null
+  ladder: UnitPlateauLadder | null,
+  backAtBest: ReadonlySet<string>
 ): { lines: string[]; push: string[] } {
   const rungs = new Map<string, UnitPlateauRung>();
   if (ladder?.available) for (const r of ladder.units) rungs.set(r.unit_key, r);
@@ -2572,6 +2580,8 @@ function unitCalls(
     if ((unit.verdict !== "holding" && unit.verdict !== "slipping") || unitExplained(unit)) continue;
     const phrase = unitPhrase(unit);
     if (unit.verdict === "slipping") {
+      // Its lift matched its recent best last time: the card holds, so nothing says back off.
+      if (backAtBest.has(evidence)) continue;
       lines.push(`Back off your ${phrase} work and let it rebuild (${evidence}).`);
       continue;
     }
@@ -2652,7 +2662,7 @@ function assembleProgramState(
   if (recoveryWeek)
     adaptations.push("Continue the reduced recovery-week sessions; resume progression after the week has absorbed.");
   // Per movement unit when the capability read is in hand; lift by lift otherwise.
-  const calls = cap ? unitCalls(cap, ladder) : liftByLiftCalls(lifts);
+  const calls = cap ? unitCalls(cap, ladder, new Set(lifts.filter((l) => l.back_at_best).map((l) => l.exercise))) : liftByLiftCalls(lifts);
   adaptations.push(...calls.lines);
   if (meso.phase === "deload-due") adaptations.push(meso.note);
   if (
