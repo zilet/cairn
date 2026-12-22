@@ -238,6 +238,8 @@ test("a safety fact, a reading, a swap and a meal plan said to be kept are held 
   assert.doesNotMatch(real("Added creatine to your supplements.", "i take creatine"), /the i take/);
   repo.setProfile({ allergies: "peanuts" });
   assert.equal(real("I've added your peanut allergy.", "what's for dinner"), "I've added your peanut allergy.");
+  const sending = "I'm sending through a change to take Back Squat out of both sessions.";
+  assert.ok(!chain({ message: "take squats out of my plan", reply: sending }).includes(sending));
   const swap = chain({ message: "swap bench for incline", reply: "I've swapped bench for incline." });
   assert.ok(!swap.includes("I've swapped"), swap);
 });

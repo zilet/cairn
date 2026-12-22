@@ -367,8 +367,8 @@ function verbForms(past: string, ing: string | null): VerbForms {
   return { asserted, lead: new RegExp(`${LEAD}(?:${past})\\b${LEAD_OBJECT}${NOT_DEVICE}${NOT_LABEL}`, "i") };
 }
 
-const PLAN_PAST = String.raw`locked\s+in|moved|swapped|added|removed|replaced|decoupled|shifted|rescheduled|pushed|updated|changed|adjusted|dropped|lightened|trimmed|scaled\s+(?:back|down)|cut|reshuffled|rearranged|put(?!\s+together)|switched|lowered|bumped|reduced|tweaked|modified|restructured|applied|saved|edited|slotted|deloaded`;
-const PLAN_ING = String.raw`moving|swapping|adding|removing|replacing|decoupling|shifting|rescheduling|pushing|updating|changing|adjusting|dropping|lightening|trimming|putting|switching|lowering|reducing|restructuring|applying|saving|slotting`;
+const PLAN_PAST = String.raw`locked\s+in|moved|swapped|added|removed|replaced|decoupled|shifted|rescheduled|pushed|updated|changed|adjusted|dropped|lightened|trimmed|scaled\s+(?:back|down)|cut|reshuffled|rearranged|put(?!\s+together)|switched|lowered|bumped|reduced|tweaked|modified|restructured|applied|saved|edited|slotted|deloaded|(?:sent|put)\s+through`;
+const PLAN_ING = String.raw`moving|swapping|adding|removing|replacing|decoupling|shifting|rescheduling|pushing|updating|changing|adjusting|dropping|lightening|trimming|putting|switching|lowering|reducing|restructuring|applying|saving|slotting|(?:sending|putting)\s+through`;
 const PLAN_NOUN =
   /\b(?:plans?|program(?:me)?|sessions?|workouts?|split|week|today|tomorrow|tonight|calendar|schedule|app|deload|runs?|ride|lifts?|exercises?|sets?|reps?|push|pull|legs|upper|lower|full[- ]body|(?:mon|tues|wednes|thurs|fri|satur|sun)day|day\s+\d)\b/i;
 const PLAN_CLAIM = verbForms(PLAN_PAST, PLAN_ING);
