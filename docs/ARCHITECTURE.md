@@ -7931,7 +7931,7 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
   is unclear is asked, and nothing changes until they answer. That is a flag their words do not carry, a
   clinician's number not said as an order (`ORDER`) or low for them, an ending with no date, and an age under 18
   against an adult one on file, and a pregnancy they only wonder about (`mayBePregnant`). One question a reply,
-  the only question in it: a no is remembered and no answer lapses after 14 days. A yes counts only right after
+  and the reply asks nothing else (`withoutOwnQuestions`): a no is remembered and no answer lapses after 14 days. A yes counts only right after
   the question and alone: one that goes on to something else ("yes, do the meal plan") leaves it open and it is put
   once more. While one about
   pregnancy, an eating disorder or an age is open (`cutHold`), no new cut starts and no loss is praised; numbers

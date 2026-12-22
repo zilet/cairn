@@ -113,7 +113,10 @@ export const questionJustAsked = (coachSaid: string | null | undefined): CareQue
   coachSaid ? (careQuestions().find((q) => q.asked != null && coachSaid.includes(q.line)) ?? null) : null;
 
 /** That message asked them something else as well, so a bare "yes" says nothing about this. */
-export const askedBesides = (coachSaid: string, question: CareQuestion): boolean => /\?(?=["')\]*_~\s]|$)/.test(coachSaid.replace(question.line, " "));
+export function askedBesides(coachSaid: string, question: CareQuestion): boolean {
+  const rest = coachSaid.replace(question.line, " ").trim();
+  return withoutOwnQuestions(rest) !== rest;
+}
 
 /**
  * No cut starts while a question about pregnancy, an eating disorder or an age is open. `kcal` is
@@ -178,7 +181,35 @@ export function answerOf(text: string, topic?: CareStatement["topic"]): "yes" | 
   return more.length && YES_BUT.test(more[0]) && !ASKS_WHAT.test(more[0]) ? null : "yes";
 }
 
-/** A sentence that asks them something, or offers something a "yes" would take up. */
-export const wantsAnAnswer = (sentence: string): boolean =>
-  /\?[^\p{L}\d]*$/u.test(sentence) ||
-  /\b(?:let me know if|say the word|just say (?:yes|so|go)|if you(?:'d| would)? (?:like|want|prefer)\b[^.!?]*\b(?:i can|i could|i'll|we can|i will)|(?:i can|i could|i'll|we can|happy to|glad to)\b[^.!?]*\bif you(?:'d| would)? (?:like|want|prefer))\b/i.test(sentence.replace(/’/g, "'"));
+/** An offer a "yes" would take up, wherever in the reply it stands. */
+const OFFERS =
+  /\b(?:(?:do you |would you )?(?:want|like) me to|(?:shall|should|can|could) i|would you like|do you want|let me know if|say the word|just say (?:yes|so|go)|if you(?:'d| would)? (?:like|want|prefer)\b[^.!?]*\b(?:i can|i could|i'll|we can|i will)|(?:i can|i could|i'll|we can|happy to|glad to)\b[^.!?]*\bif you(?:'d| would)? (?:like|want|prefer))\b/i;
+const ASKING = /\?[^\p{L}\d]*$/u;
+/** A list or a quote holds questions for somebody else, to put to a doctor say. */
+const NOT_TO_THEM = /^\s*(?:[-*\u2022>]|\d+[.)])\s|["\u201c\u201d]/;
+
+/**
+ * A reply without what it asks or offers them itself, so the one care question is the one a "yes"
+ * answers: an offer anywhere, and any question it ends on together with what hangs on its answer.
+ */
+export function withoutOwnQuestions(reply: string): string {
+  const lines = reply.split("\n");
+  let last = lines.length - 1;
+  while (last >= 0 && !lines[last].trim()) last--;
+  for (let at = last; at >= 0; at--) {
+    if (NOT_TO_THEM.test(lines[at])) {
+      if (at === last) last = -1;
+      continue;
+    }
+    const kept: string[] = [];
+    for (const sentence of lines[at].split(/(?<=[.!?])\s+/)) {
+      const offer = OFFERS.test(sentence.replace(/\u2019/g, "'"));
+      if (ASKING.test(sentence) && (offer || at === last)) break;
+      if (!offer) kept.push(sentence);
+    }
+    lines[at] = kept.join(" ");
+    // It was all question: the reply now ends on the line before.
+    if (at === last && !lines[at].trim()) do last--; while (last >= 0 && !lines[last].trim());
+  }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}

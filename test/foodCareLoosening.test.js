@@ -7,10 +7,10 @@ import { db, localDaysAgo, repo } from "./_seed.js";
 import { reconcileNutritionTargetReply } from "../dist/chat-reconcile.js";
 import { userSetNutritionTarget } from "../dist/domain/brain/autonomy-service.js";
 import { buildDayReadPrompt } from "../dist/prompt.js";
-import { answerOf, careQuestions } from "../dist/repo/food-care-ask.js";
+import { answerOf, careQuestions, withoutOwnQuestions } from "../dist/repo/food-care-ask.js";
 import { learnFoodCare, raiseCareFlag } from "../dist/repo/food-care-learn.js";
 import { foodCareFacts, ownCutStarts } from "../dist/repo/food-care.js";
-import { withFoodCare } from "../dist/repo/food-care-voice.js";
+import { foodCareRule, withFoodCare } from "../dist/repo/food-care-voice.js";
 
 const WOMAN = {
   sex: "female",
@@ -50,10 +50,9 @@ test("six weeks after a birth or a loss a lower number of their own waits, and t
     assert.equal(target().target_kcal, rest, words);
     const starts = localDaysAgo(8 - 42);
     assert.deepEqual([saved.held_at_maintenance, saved.own_cut_starts], [true, starts], words);
-    assert.match(
-      reconcileNutritionTargetReply("Done.", [{ type: "set_nutrition_target", result: saved }]),
-      new RegExp(`start from ${starts}`)
-    );
+    const said = reconcileNutritionTargetReply("Done.", [{ type: "set_nutrition_target", result: saved }]);
+    assert.match(withFoodCare(said, "set my calories to 1700").reply, new RegExp(`start from ${starts}`));
+    assert.match(foodCareRule(repo.computeGoalCheck()), new RegExp(`counts from ${starts}`));
   }
 });
 
@@ -203,6 +202,24 @@ test("a care question goes out alone, and beside another one a bare yes answers 
   assert.equal(repo.getProfile().age, 31);
   turn("yes");
   assert.equal(repo.getProfile().age, 17);
+});
+
+test("only the coach's own questions make room: a list or a message to a doctor stays whole", () => {
+  const reply = [
+    "Send your nephrologist this:",
+    '"I have stage 3 CKD. Which protein number should I follow?"',
+    "It's also worth asking:",
+    "- Do I need a potassium limit?",
+    "Want me to plan dinner around it? I have two ideas.",
+    "Rest today.",
+    "Is there anything in there you don't eat? I'll swap it out.",
+  ];
+  assert.equal(withoutOwnQuestions(reply.join("\n")), [...reply.slice(0, 4), "", "Rest today."].join("\n"));
+  assert.equal(withoutOwnQuestions("Easy day.\n\nWhich days can you lift?"), "Easy day.");
+  assert.equal(
+    withoutOwnQuestions("Why rest? Your legs did a lot.\n\nWalk if you like."),
+    "Why rest? Your legs did a lot.\n\nWalk if you like."
+  );
 });
 
 test("an amount, an opinion and a question from their doctor are no daily number", () => {

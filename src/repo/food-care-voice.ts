@@ -11,9 +11,10 @@ import {
   FOOD_CARE_SOURCE,
   type FoodCare,
   foodCareFacts,
+  ownCutStarts,
   resolveFoodCare,
 } from "./food-care.js";
-import { careQuestions, cutHold, markCareAsked, wantsAnAnswer } from "./food-care-ask.js";
+import { careQuestions, cutHold, markCareAsked, withoutOwnQuestions } from "./food-care-ask.js";
 import { careNews, markAgeStated } from "./food-care-learn.js";
 import { careStatements, statedProtein } from "./food-care-words.js";
 import { computeGoalCheck, getProfile } from "./profile.js";
@@ -123,6 +124,12 @@ export function foodCareRule(goal: any, named = true): string | null {
         named
           ? "A pregnancy ended recently, by birth or by loss. Follow their lead and their words: congratulate only if they said a baby arrived, never otherwise, and bring up neither weight nor getting back to training unless they do."
           : "Bring up neither weight nor getting back to training unless they do."
+      );
+    // The number is saved and waits: they hear the day, whatever the model makes of it.
+    const theirs = named ? ownCutStarts(goal) : null;
+    if (theirs)
+      lines.push(
+        `If they ask for a lower calorie number of their own, save it with the usual action instead of refusing, and say that it counts from ${theirs}; until then food rests at maintenance.`
       );
     if (deficit.reasons.includes("cut_paused"))
       lines.push("Their earlier cut stays paused until they say they want it back. Do not restart or suggest it.");
@@ -485,7 +492,7 @@ export function withFoodCare(reply: string, message: string | null | undefined):
     // And no congratulations on a pregnancy they have not confirmed.
     const early = question?.key === "pregnancy" ? /\bcongrat\w*|\b(?:lovely|great|wonderful|happy|exciting|amazing) news\b/i : null;
     const alone = question
-      ? keptSentences(base, (sentence) => !wantsAnAnswer(sentence) && !early?.test(sentence))
+      ? withoutOwnQuestions(early ? keptSentences(base, (sentence) => !early.test(sentence)) : base)
       : base;
     const gently = question?.key === "ending" && question.line.startsWith("Was that") && !/\bsorry\b/i.test(alone);
     const said = [alone, loss ? null : owed?.line, question ? `${gently ? "I'm so sorry. " : ""}${question.line}` : null]
