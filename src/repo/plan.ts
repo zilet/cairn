@@ -1,3 +1,4 @@
+import { keepApart } from "./lifts-kept-apart.js";
 import { db } from "../db.js";
 import { installingCounters } from "../readTracking.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
@@ -1972,7 +1973,8 @@ function applyPlanSwap(
     opts.by_person === true &&
     movementKey(toName) === movementKey(match.ex_name) &&
     normalizedExerciseKey(toName) !== normalizedExerciseKey(match.ex_name);
-  const toEx = findOrCreateExercise(toName, undefined, undefined, requestedMode, ownImplement ? { apartFrom: String(match.ex_name) } : {});
+  const toEx = findOrCreateExercise(toName, undefined, undefined, requestedMode, { ownImplement });
+  if (ownImplement && toEx.id !== match.exercise_id) keepApart(Number(toEx.id), Number(match.exercise_id));
   // The create chokepoint has tiers past the resolver (a cleaned spelling, a station
   // word); one of them landing on the slot's own row is the same no-op.
   if (sameLift(toEx?.id)) return unchanged(String(toEx.name));

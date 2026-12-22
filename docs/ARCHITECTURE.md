@@ -5733,8 +5733,9 @@ Machine" through fifty enrichment passes. Three kinds of new name now have three
 **A person's swap to another implement is a lift of its own.** When a person asks for a swap
 (`byPersonRequest`, or a tap on "swap now", `byPersonSwap`) and the new name is the slot's movement on another
 implement (same `movementKey`, different `normalizedExerciseKey`), the resolver still decides first; only if
-it finds no row does `findOrCreateExercise` skip its station-word fold (`apartFrom`) and create the lift. The new
-row declines the old name (`refused_name`), so `keptApart` stops a later agent pass folding the two. An
+it finds no row does `findOrCreateExercise` skip its station-word fold (`ownImplement`) and create the lift. The two
+rows are then remembered as kept apart, by id (`lifts-kept-apart.ts`, in `app_state`), so no agent rename or Tidy
+merge folds them, whatever either is later called; a person who asks for the merge still gets it. An
 agent's own draft keeps the fold. A swap whose new name resolves to the slot's own lift (`same_lift`) changed
 nothing: `sameLiftSwapLines` says so, and it never verifies as a landed swap.
 

@@ -2,6 +2,10 @@
 // only names the slot's own lift again changed nothing, and is never told as done.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { reconcileExercises } from "../dist/coachOps.js";
 import { db, repo } from "./_seed.js";
 import { applyChatActions } from "../dist/chatTurns.js";
 import { groundReply } from "../dist/chatGrounding.js";
@@ -83,4 +87,89 @@ test("a swap that only renamed the lift is never told as done", () => {
   assert.equal(both.applied[0].result.persisted, true);
   assert.equal(both.applied[0].result.verified, true, "the part that landed is still verified");
   assert.match(told(both), /same lift/, "and the part that changed nothing is said");
+});
+
+// ── the pair stays two lifts ─────────────────────────────────────────────────
+const RAISE = "Lateral Raise";
+const CABLE = "Cable Lateral Raise";
+const setsOf = (name) =>
+  db.prepare("SELECT COUNT(*) AS n FROM logged_sets ls JOIN exercises e ON e.id = ls.exercise_id WHERE e.name = ?").get(name).n;
+
+async function tidyWith(merges) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cairn-tidy-apart-")), "agents.json");
+  const body = JSON.stringify({ groups: [], merges });
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      tidy: {
+        command: "sh",
+        args: ["-c", `printf '%s' ${JSON.stringify(body)}`],
+        input: "arg",
+        description: "test double",
+        env_required: [],
+        capabilities: { model: false, reasoning: [], execution_profile_noop: true },
+      },
+    })
+  );
+  const previous = process.env.AGENTS_CONFIG;
+  process.env.AGENTS_CONFIG = file;
+  try {
+    return await reconcileExercises("tidy", undefined, { authoritativeGroups: false });
+  } finally {
+    if (previous === undefined) delete process.env.AGENTS_CONFIG;
+    else process.env.AGENTS_CONFIG = previous;
+  }
+}
+
+function swappedAndLogged() {
+  seed();
+  repo.logSetByName({ exercise: RAISE, weight: 15, reps: 12 });
+  assert.equal(repo.buildAndApplySwap(1, RAISE, CABLE).ok, true);
+  repo.logSetByName({ exercise: CABLE, weight: 20, reps: 12 });
+  assert.deepEqual([setsOf(RAISE), setsOf(CABLE)], [1, 1]);
+}
+
+test("the tidy pass skips a pair a person split, from either side, and both histories stay", async () => {
+  swappedAndLogged();
+  for (const [from, into] of [[CABLE, RAISE], [RAISE, CABLE]]) {
+    const res = await tidyWith([{ from, into, confidence: "high", why: "same lift" }]);
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(res.merged.length, 0);
+    assert.deepEqual(res.skipped, [{ from, into, reason: "kept as two lifts" }]);
+    assert.deepEqual([setsOf(RAISE), setsOf(CABLE)], [1, 1]);
+  }
+});
+
+test("without that word the same pair does fold, so the skip above is what holds it", async () => {
+  seed();
+  db.prepare("INSERT INTO exercises (name, muscle_group, mode) VALUES (?, 'shoulders', 'reps')").run(CABLE);
+  repo.logSetByName({ exercise: CABLE, weight: 20, reps: 12 });
+  const res = await tidyWith([{ from: CABLE, into: RAISE, confidence: "high", why: "same lift" }]);
+  assert.equal(res.merged.length, 1, JSON.stringify(res));
+});
+
+test("a declined name and a rename both leave the pair apart", async () => {
+  swappedAndLogged();
+  const cable = repo.findExercise(CABLE).id;
+  db.prepare("UPDATE exercises SET suggested_name = 'Cable Side Raise' WHERE id = ?").run(cable);
+  repo.refuseSuggestedName(cable);
+  assert.equal(repo.renameExercise(cable, RAISE, { source: "agent" }).outcome, "refused");
+  const renamed = "Low Cable Lateral Raise";
+  assert.equal(repo.renameExercise(cable, renamed, { source: "person" }).ok, true);
+  assert.equal(repo.renameExercise(cable, RAISE, { source: "agent" }).outcome, "refused");
+  const res = await tidyWith([{ from: renamed, into: RAISE, confidence: "high", why: "same lift" }]);
+  assert.equal(res.merged.length, 0);
+  assert.equal(res.skipped[0].reason, "kept as two lifts");
+  assert.deepEqual([setsOf(RAISE), setsOf(renamed)], [1, 1]);
+});
+
+test("a row that was already there is kept apart too, and a person's own merge still lands", async () => {
+  seed();
+  db.prepare("INSERT INTO exercises (name, muscle_group, mode) VALUES (?, 'shoulders', 'reps')").run(CABLE);
+  assert.equal(repo.buildAndApplySwap(1, RAISE, CABLE).ok, true);
+  assert.equal((await tidyWith([{ from: CABLE, into: RAISE, confidence: "high", why: "same" }])).merged.length, 0);
+  repo.logSetByName({ exercise: CABLE, weight: 20, reps: 12 });
+  assert.equal(repo.mergeExercises(CABLE, RAISE).ok, true);
+  assert.equal(setsOf(RAISE), 1);
+  assert.equal(repo.getAppState("exercise_rows_kept_apart"), "[]", "nothing is left to bind a reused row id");
 });
