@@ -157,7 +157,7 @@ test("the hero is the server's read in its words, and a day left out is marked w
 
   assert.match(hero.innerHTML, /class="phero-line">About 215 lb, from two recent sessions\.</);
   assert.match(hero.innerHTML, /class="phero-fact lbl">Holding</);
-  assert.match(hero.innerHTML, /class="phero-meta lbl">Best: 230 lb, March\.</);
+  assert.match(hero.innerHTML, /class="phero-meta lbl">Best: 230 lb, March</);
   // No sum of the points: no last-minus-first, and each point rounds as the words do.
   assert.doesNotMatch(hero.innerHTML + stats.innerHTML, /since the first|[+−]\d/);
   assert.match(stats.innerHTML, /<tr class="is-off">[\s\S]*190 lb · recovery week/);

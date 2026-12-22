@@ -366,7 +366,9 @@ there: the terrain is Horizon's, the ladder its table.
 ### The big lifts (Train's top)
 
 `.twk-big` of `.bl-t` tiles (`train-big-lifts-client.ts`, `styles/train/program.css`): the big
-compound lifts between "Next · today" and the week, two across (an odd last tile takes the row),
+compound lifts between "Next · today" and the week, under one small-caps line that says what the
+numbers are ("Big lifts · estimated max"; "· reps" when every tile counts reps; nothing after
+"Big lifts" when they are mixed, so it is never untrue), two across (an odd last tile takes the row),
 one row from 600px, every tile the same height. Each tile is one button that opens the lift's sheet:
 short name, the estimate in the display face (`CairnFmt.est`, the nearest 5 lb / 2.5 kg), and at
 most two lines. Line one is the direction in the server's `words.short` (one line on a phone); line

@@ -141,7 +141,7 @@ function paintWeightBody(rows: ProgressWeightRow[], profile: ProgressRecord): vo
     trendValues("Weight", pts.map(p => ({ date: p.date, value: w(p.v) })), tableSummary);
   wireSeg(PROGRESS_HANDLERS);
   runCountUps(view);
-  drawLineChart($<HTMLCanvasElement>("#chart"), pts, { goal: goalW ?? null, fmt: (v) => w(v) });
+  drawLineChart($<HTMLCanvasElement>("#chart"), pts, { goal: goalW ?? null, fmt: (v) => w(v), per: CairnFmt.toLb(1000) / 1000 });
 }
 
 async function drawProgress(name: string): Promise<void> {
@@ -183,7 +183,7 @@ function paintOneRm(name: string, data: unknown): void {
     };
   });
   if (heroWrap) {
-    heroWrap.innerHTML = progressHero("Estimated 1RM", [], words ? { line: words.now, fact: words.direction, meta: repeats ? "" : words.best } : null);
+    heroWrap.innerHTML = progressHero("Estimated 1RM", [], words ? { line: words.now, fact: words.direction, meta: repeats ? "" : words.best.replace(/\.$/, "") } : null);
   }
   const count = pts.length || mappedRows.length;
   const span = mappedRows.length ? `${count} session${count === 1 ? "" : "s"}.` : "";
@@ -195,7 +195,7 @@ function paintOneRm(name: string, data: unknown): void {
   }
   canvas.style.display = "";
   canvas.setAttribute?.("aria-label", name + " estimated one-rep maximum");
-  drawLineChart(canvas, pts, { peak: true, fmt: load });
+  drawLineChart(canvas, pts, { peak: true, fmt: load, per: rawUnit === "lb" ? CairnFmt.toLb(1000) / 1000 : 1 });
   const open = pts.some((p) => p.off) ? " · open rings not counted" : "";
   if (stats) stats.innerHTML = `<div class="chart-foot lbl">Estimated 1RM · best set per day · ${escHtml(unit)} · ▲ peak${open}</div>` + values;
 }

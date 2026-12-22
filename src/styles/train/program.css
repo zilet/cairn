@@ -375,7 +375,8 @@ button.prow-name:hover{color:var(--accent)}
    ------------------------------------------------------------------- */
 .twk{display:grid;gap:var(--space-11);min-width:0;margin-bottom:var(--space-11)}
 /* The big lifts between the next session and the week: two by two (an odd last one takes the row), one row from 600px. */
-.twk-big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:var(--space-4)}
+.twk-big{display:grid;gap:var(--space-3)}
+.bl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:var(--space-4)}
 .twk-next-slot:not([hidden])+.twk-big{margin-block:calc(var(--space-6) - var(--space-11))}
 .twk-big[hidden]{display:none}
 .bl-t{display:flex;flex-direction:column;justify-content:flex-start;min-width:0;padding:var(--space-3) var(--space-5);line-height:var(--leading-snug);
@@ -390,7 +391,7 @@ button.prow-name:hover{color:var(--accent)}
 .bl-l{font-size:var(--text-xs);color:var(--ink-2)}
 .bl-t.is-soft .bl-v,.bl-t.is-off :is(.bl-k,.bl-v,.bl-l){color:var(--muted)}
 .bl-t.is-off{background:transparent}
-@media (min-width:600px){.twk-big{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none}.bl-t:last-child:nth-child(odd){grid-column:auto}}
+@media (min-width:600px){.bl-grid{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none}.bl-t:last-child:nth-child(odd){grid-column:auto}}
 .twk-next{display:grid;gap:var(--space-5);min-width:0}
 .twk-next-k{color:var(--dawn)}
 .twk-next-t{margin:0;font-family:var(--font-display);font-weight:var(--weight-regular);font-size:var(--text-xl);

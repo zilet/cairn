@@ -41,7 +41,7 @@
       !early && s.best && s.words.best.length <= 26 && (s.best.variant_key !== s.variant_key || (now && s.best.est > now.high));
     const second = reps
       ? help ? `with ${help} ${units} of help` : "at bodyweight"
-      : goal ? `Goal ${CairnFmt.weight(goal.target, undefined, true)}` : best ? s.words.best : "";
+      : goal ? `Goal ${CairnFmt.weight(goal.target, undefined, true)}` : best ? s.words.best.replace(/\.$/, "") : "";
     return `<button type="button" class="bl-t${soft ? " is-soft" : ""}${off ? " is-off" : ""}" data-lift="${escAttr(exercise)}">
       <span class="bl-k">${escHtml(exercise.replace(/^((barbell|standing|conventional) )+/i, ""))}</span>
       <span class="bl-v">${about}<span class="bl-n">${value ?? "—"}</span> ${line(unit, "bl-u")}</span>
@@ -49,9 +49,12 @@
     </button>`;
   }
 
-  /** The tiles; one is no picture of anyone's strength. */
+  /** A line saying what the numbers are, over the tiles; one tile is no picture of anyone's strength. */
   function html(lifts: Lift[] | null | undefined): string {
-    return lifts && lifts.length > 1 ? lifts.map(tile).join("") : "";
+    if (!lifts || lifts.length < 2) return "";
+    const reps = lifts.filter((lift) => lift.reps).length;
+    const what = !reps ? " · estimated max" : reps === lifts.length ? " · reps" : "";
+    return `<span class="pahead-group-k lbl">Big lifts${what}</span><div class="bl-grid">${lifts.map(tile).join("")}</div>`;
   }
 
   /** The read has landed (or failed: {}). */

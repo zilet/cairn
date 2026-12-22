@@ -86,7 +86,7 @@ test("the best shows only when it is clearly above now or was done another way",
   // The goal takes the second line; a best too long for one line stays in the sheet.
   assert.doesNotMatch(one({ words, best: best(365), goal: { target: 315 } }), /Best:/);
   assert.doesNotMatch(one({ words: { best: "Best: 365 lb, March (paused reps)." }, best: best(365) }), /Best:/);
-  assert.match(one({ words, best: best(365) }), /Best: 365 lb, March\./);
+  assert.match(one({ words, best: best(365) }), /Best: 365 lb, March</);
   assert.match(one({ words, best: best(305, "squat|box") }), /Best:/);
 });
 
@@ -126,6 +126,14 @@ test("the tile says the short direction, and never more than two lines", () => {
   const tile = one({ words, goal: { target: 315 } });
   assert.match(text(tile), /\|Back Squat\|300\|lb\|Back toward June best\|Goal 315\|/);
   assert.equal(tile.match(/class="bl-l"/g).length, 2);
+});
+
+test("one line over the tiles says what the numbers are, and stays true for reps", () => {
+  const caption = (lifts) => load().big.html(lifts).match(/^<span class="pahead-group-k lbl">([^<]*)</)[1];
+  const reps = { now: 12, weight: 0, date: "2026-12-01" };
+  assert.equal(caption([lift("Back Squat"), second]), "Big lifts · estimated max");
+  assert.equal(caption([lift("Pull-Up", { reps }), lift("Dip", { reps })]), "Big lifts · reps");
+  assert.equal(caption([lift("Pull-Up", { reps }), second]), "Big lifts");
 });
 
 test("every server string is escaped", () => {
