@@ -125,6 +125,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/today-adjust-sheet-client.ts", output: "public/js/today-adjust-sheet-client.js" },
   { source: "src/client/today-move-notice-client.ts", output: "public/js/today-move-notice-client.js" },
   { source: "src/client/today-debrief-client.ts", output: "public/js/today-debrief-client.js" },
+  { source: "src/client/today-instant-paint-client.ts", output: "public/js/today-instant-paint-client.js" },
   { source: "src/client/today-rail-controller.ts", output: "public/js/today-rail-controller.js" },
   { source: "src/client/today-plan-selection-client.ts", output: "public/js/today-plan-selection-client.js" },
   { source: "src/client/today-training-client.ts", output: "public/js/today-training-client.js" },
@@ -668,6 +669,7 @@ export const BUNDLES = [
       // before the lazy train bundle has loaded.
       "public/js/progress-overview-snapshot-client.js",
       "public/js/today-debrief-client.js",
+      "public/js/today-instant-paint-client.js",
       "public/js/03-today.js",
       // v2 wave 5: the You landing, the cairn-stack and the stone detail. EAGER on
       // purpose: You paints as fast as Today and never waits on me-health.
