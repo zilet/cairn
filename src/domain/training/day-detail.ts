@@ -1577,7 +1577,7 @@ function runPhrase(run: DayDetailRun): string {
 
 const HEAD_CROSS: readonly ((sport: string) => string)[] = [
   (sport) => `${sport}, if you feel like it.`,
-  (sport) => `${sport} is the day's own, whenever it suits.`,
+  (sport) => `The day is yours for ${lower(sport)}.`,
   (sport) => `Room for ${lower(sport)}, if you want it.`,
 ];
 const HEAD_LIFT: readonly ((lift: string) => string)[] = [(lift) => `${lift}.`, (lift) => `The lift: ${lift}.`];

@@ -82,7 +82,7 @@ const TAGS: Array<[RegExp, string]> = [
   [/\bwalk\b/, "Walk"],
   [/\bclimb\b/, "Climb"],
   [/\brow\b/, "Row"],
-  [/\bskiing\b/, "Ski"],
+  [/\bski(?:ing)?\b/, "Ski"],
   [/\bpaddle\b/, "Paddle"],
   [/snow day/, "Snow"],
   [/\bgame\b/, "Game"],
@@ -250,7 +250,9 @@ export function fuelWeekRead(
         outcome_shift_kcal: day.outcome_shift_kcal,
         work: [...day.work],
         outcome_work: [...day.outcome_work],
-        tag: tag === "Rest" && when !== "past" ? (cross.get(dowOf(day.date)) ?? tag) : tag,
+        // A cross-training day speaks its own name: ahead instead of "Rest", and always
+        // instead of the generic "Work".
+        tag: tag === "Work" || (tag === "Rest" && when !== "past") ? (cross.get(dowOf(day.date)) ?? tag) : tag,
         words: day.words,
         when,
         logged_kcal: when !== "ahead" && complete.has(day.date) ? Math.round(complete.get(day.date)!) : null,

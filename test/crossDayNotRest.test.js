@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { repo } from "./_seed.js";
 import { dayDetail } from "../dist/domain/training/day-detail.js";
+import { fuelWeekTag } from "../dist/repo/fuel-week.js";
 import { todayStrengthLine } from "../dist/repo/today-strength-line.js";
 import { dayReadHeadline } from "../dist/repo/day-read-prose.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
@@ -49,4 +50,10 @@ test("with no sport named it is cross-training, not rest", async () => {
   const detail = await dayDetail(cross);
   assert.equal(detail.cross, "Cross-training");
   assert.doesNotMatch(said(detail), /\brest\b/i);
+});
+
+test("the fuel week's one word for a ski is Ski, never Work or Rest", () => {
+  assert.equal(fuelWeekTag(["the optional ski you named"]), "Ski");
+  assert.equal(fuelWeekTag(["your usual Saturday ski"]), "Ski");
+  assert.equal(fuelWeekTag([]), "Rest");
 });
