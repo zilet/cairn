@@ -19,6 +19,7 @@ import {
   quietAfterWork,
   type AfterWorkCause,
 } from "./day-read-after-work.js";
+import { loadFamilyNoun } from "./endurance-sports.js";
 import type { MesoPhase, MesocycleState } from "./program-state.js";
 import type { getEnduranceGoal } from "./profile.js";
 // Type-only, therefore erased at build time: the week-ahead DTO stays with the engine
@@ -1230,32 +1231,9 @@ export const LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY: ReadonlyArray<(activity: string)
   (activity) =>
     `With the ${activity} already in, the lift is the only work left today, and a lighter version of it fits.`,
 ];
-// The plain noun a sentence uses for today's logged activity. A type it does not know
-// speaks as "cardio" rather than as a raw Garmin key.
-const ACTIVITY_NOUNS: Readonly<Record<string, string>> = {
-  run: "run",
-  running: "run",
-  trail_run: "run",
-  treadmill: "run",
-  ride: "ride",
-  cycling: "ride",
-  bike: "ride",
-  mtb: "ride",
-  walk: "walk",
-  walking: "walk",
-  hike: "hike",
-  hiking: "hike",
-  swim: "swim",
-  swimming: "swim",
-  row: "row",
-  rowing: "row",
-};
-export function activityNoun(type: unknown): string {
-  const key = String(type ?? "")
-    .trim()
-    .toLowerCase();
-  return ACTIVITY_NOUNS[key] ?? "cardio";
-}
+// The plain noun a sentence uses for today's logged activity, off its load family. A type
+// with no noun of its own speaks as "cardio" rather than as a raw Garmin key.
+export const activityNoun = (type: unknown): string => loadFamilyNoun(type) ?? "cardio";
 export const LOW_SLEEP_CAVEAT: readonly string[] = [
   "sleep's been running short lately, so keep the session controlled and stop a rep or two shy",
   "your sleep's been on the short side, so keep the session controlled and leave a couple of reps in the tank",
