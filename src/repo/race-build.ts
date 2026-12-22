@@ -45,7 +45,7 @@ import { datedPlanDayFocus } from "./plan-day-focus.js";
 import { heavyLowerWeekdaySlots, thisWeekPlanDayMap } from "./plan-selection.js";
 import { weekStrengthPlacement } from "./week-strength-placement.js";
 import { raceWaiting } from "./chosen-run-volume.js";
-import { getEnduranceGoal, isoDow, statedRunDows } from "./profile.js";
+import { getEnduranceGoal, getEnduranceSchedule, isoDow, raceBuildOpensOn, statedRunDows } from "./profile.js";
 import { strengthScheduleRead } from "./strength-schedule.js";
 import {
   type CurrentWeekClosed,
@@ -66,6 +66,9 @@ import {
   acwrCeilingKm,
   capacityResumeKm,
   deliverableRunWeek,
+  DEMONSTRATED_CAPACITY_WEEKS,
+  HOLD_WEEK_LONG_OF_LONGEST,
+  LONG_RUN_BASE_SHARE,
   raceRamp,
   rampTaperWeeks,
   type RampLevers,
@@ -84,6 +87,7 @@ import {
 } from "./build-levers.js";
 import { weekAsPlanned, weeklyRunPlan, type WeeklyRunPlan } from "./run-progression.js";
 import {
+  buildOpenCapacity,
   capacitySetAsideLine,
   closedWeekRunHarm,
   demonstratedLongKm,
@@ -104,7 +108,7 @@ import {
 } from "./display-words.js";
 import { athleteUnits } from "./settings.js";
 import { STAGE_WEEK_WORD, stageKeyOf } from "./stage-words.js";
-import { planDayStrengthGroups } from "./training-read.js";
+import { LONGEST_RUN_TOLERANCE_KM, planDayStrengthGroups } from "./training-read.js";
 import { registerRaceLadderPeak, type RaceLadderPlanDraft } from "./race-ladder-hook.js";
 import { raceRecoveryLine } from "./race-recovery.js";
 import { activeRecoveryWeek } from "./recovery-week.js";
@@ -863,6 +867,18 @@ export function projectRaceBuildWeeks(
     closedWeeksKm?: readonly number[] | null;
     demonstratedWeekKm?: number | null;
     bestWeekKm?: number | null;
+    /**
+     * What stood when the build opened (`buildOpenCapacity`): the one new-high step's base.
+     * 0 while it has not: the walk then takes its own level at the opening rung.
+     */
+    openWeekKm?: number | null;
+    openLongKm?: number | null;
+    /**
+     * No long-run day is stated and the longest recent run was not taken well: the engine
+     * then does not step the long run past that distance (weeklyRunPlan's `stepsPastShown`)
+     * and lets it grow only as the week's ordinary share does. So neither does the ladder.
+     */
+    longStepsHeld?: boolean;
     /** This week's running already carries harm evidence: next week does not resume through it. */
     currentWeekHarmed?: boolean;
     /** Whose goals the lifting serves (race-strength.ts); endurance-led when absent. */
@@ -898,11 +914,21 @@ export function projectRaceBuildWeeks(
   const shown = {
     week_km: Number(opts?.demonstratedWeekKm) > 0 ? Number(opts?.demonstratedWeekKm) : null,
     long_km: demonstrated || null,
+    open_week_km: opts?.openWeekKm ?? null,
+    open_long_km: opts?.openLongKm ?? null,
   };
   const levers = opts?.levers ?? null;
   const taperWeeks = rampTaperWeeks(levers);
+  const opensOn = raceBuildOpensOn(goal);
   let guard = 0;
   while (monday <= raceMonday && guard++ < 60) {
+    if (shown.open_week_km === 0 && opensOn && monday >= opensOn) {
+      // The build opens on this rung: what the walk has reached is what it steps off, once.
+      shown.week_km = Math.max(shown.week_km ?? 0, ...out.slice(-DEMONSTRATED_CAPACITY_WEEKS).map((w) => w.km));
+      shown.long_km = Math.max(shown.long_km ?? 0, long);
+      shown.open_week_km = shown.week_km;
+      shown.open_long_km = shown.long_km;
+    }
     let r = raceRamp(goal, monday, anchor, long, null, shown, levers);
     if (!r) break;
     const isLive =
@@ -965,8 +991,15 @@ export function projectRaceBuildWeeks(
     // the level the rung steps off, exactly as weeklyRunPlan applies it.
     const acwrCeiling = live ? null : acwrCeilingKm(history, ENDURANCE_CHRONIC_FLOOR_KM);
     if (acwrCeiling != null) km = round1(Math.min(km, Math.max(anchor, acwrCeiling)));
+    if (!live && !held && !r.taper_week && opts?.longStepsHeld) {
+      longKm = round1(
+        kind === "down"
+          ? long * HOLD_WEEK_LONG_OF_LONGEST
+          : Math.min(r.peak_long_km, Math.max(Math.min(long, r.required_long_km), km * LONG_RUN_BASE_SHARE))
+      );
+    }
     if (!live && !held && capacity) {
-      const carried = deliverableRunWeek(km, longKm, capacity.shape, shownMidweek || null);
+      const carried = deliverableRunWeek(km, longKm, capacity.shape, shownMidweek || null, kind === "down");
       km = Math.min(km, carried.km);
       longKm = carried.long_km;
       shownMidweek = Math.max(shownMidweek, carried.easy_km, carried.quality_km);
@@ -1053,16 +1086,19 @@ export function newHighWords(week: RaceBuildWeek): void {
 export function markNewHighs(weeks: RaceBuildWeek[], bestWeekKm: number | null | undefined): void {
   let high = Number(bestWeekKm) > 0 ? Number(bestWeekKm) : 0;
   if (!(high > 0)) return;
+  // The biggest week RUN, this week's own rung included; a rung further on is only planned.
+  let run = high;
   for (const week of weeks) {
     if (week.kind !== "build" && week.kind !== "peak") continue;
     // The peak near the biggest week already run — a closed current week included — is
     // said as about that week, never as a new milestone by half a km.
-    if (week.kind === "peak" && Math.abs(week.km - high) <= high * PEAK_HOLDS_HIGH_SHARE) {
+    if (week.kind === "peak" && Math.abs(week.km - run) <= run * PEAK_HOLDS_HIGH_SHARE) {
       week.new_high = false;
       week.holds_high = true;
       newHighWords(week);
       continue;
     }
+    if (week.current) run = Math.max(run, week.km);
     if (week.km > high + 0.05) {
       week.new_high = true;
       high = week.km;
@@ -2114,6 +2150,9 @@ export function raceLadderFor(
   const priorCapacity = safe(() => demonstratedRunCapacity(addDaysISO(thisMonday, -1) ?? asOf));
   const thisSunday = addDaysISO(thisMonday, 6);
   const shownCapacity = closed && thisSunday ? (safe(() => demonstratedRunCapacity(thisSunday)) ?? priorCapacity) : priorCapacity;
+  const openCapacity = safe(() =>
+    buildOpenCapacity(goal, (closed && thisSunday ? thisSunday : addDaysISO(thisMonday, -1)) ?? asOf)
+  );
   const currentWeekHarmed = safe(() => closedWeekRunHarm(asOf)) != null;
   // A closed week is stepped off as run — no rule of the ladder's own after a big or a
   // harmed week. What follows it is the engine's: its next week (read once this week is
@@ -2137,6 +2176,11 @@ export function raceLadderFor(
       // current week that passed it is itself the new high, and the peak is then read
       // against it.
       bestWeekKm: priorCapacity?.best_week_km ?? null,
+      openWeekKm: openCapacity?.week_km ?? null,
+      openLongKm: openCapacity?.long_km ?? null,
+      longStepsHeld:
+        !getEnduranceSchedule(asOf)?.days.some((day) => day.kind === "long") &&
+        (priorReview.longest_recent_km ?? 0) > (longWell?.km ?? 0) + LONGEST_RUN_TOLERANCE_KM,
       currentWeekHarmed,
       strengthLead: ladderOpts?.strengthLead,
       holdUntilOpen: !!safe(() => raceWaiting(asOf)),

@@ -6770,7 +6770,17 @@ handed the closed weeks, to `acwrCeilingKm` like the ladder), so
 "race day is shaping up around N km" names what three runs will really prescribe. And **no
 prescribed week trips the engine's own spike brake**: the week is trimmed (never below the level it
 steps off) to `acwrCeilingKm` — 1.4× the mean of the four closed weeks the next Monday's spike read
-divides by, under program-state's 1.5 bar. Phases are distance-aware (a ≥15 km race gets a
+divides by, under program-state's 1.5 bar. **One walk (2026-12-22)**: with a dated race an ordinary
+build week IS the ladder's rung — `weeklyRunPlan` holds it to `max(the level it steps off,
+min(required_km, peak_target_km))` and its long run to the build's long-run peak (or a longer one
+already run). The race used only to pull the week up, so the ~10% step carried a followed plan far
+past the peak it showed (a marathon ladder peaking at 45 km was followed to 139 km). The new-high step
+is taken ONCE, off what stood when the build opened (`buildOpenCapacity`, `raceBuildOpensOn`; none
+before the opening): read off the newest week, every week run as written was the base of the next new
+high. Capacity shown since stays the floor, so an athlete already past the target holds where they are
+and is told so (`RUN_RACE_HOLD_VARIANTS`). `test/raceOneWalk*.test.js` follow invented athletes week by
+week (`test/_followRacePlan.js`): a change to the ramp, the ladder or the engine's sizing has to keep
+the week asked within 1.5 km of the rung shown. Phases are distance-aware (a ≥15 km race gets a
 14-week build), the base quality pool includes threshold, and a timed race inside 16 weeks opens an
 endurance block instead of off-season strength. **The week is never applied anywhere**: runs are not
 plan items (migration 110), so there is no Monday apply tick, and `buildRunPlanProposal` /
@@ -6829,7 +6839,8 @@ new profile fields, and `{available:false, reason}` for everyone else. `raceBuil
   toward the floor through `capacityResumeKm` — the engine's rule, so the ladder never plans its
   peak under a week already run well. A build or peak rung bigger than every closed week on record
   (`best_week_km`) and every rung before it carries `new_high`, said in words (`newHighWords`: the
-  peak row reads "A new weekly high"), never a number. A projected rung is what the engine will
+  peak row reads "A new weekly high"), never a number; a peak within 5% of the biggest week RUN (this
+  week's rung included, a later planned rung not) is "About your biggest week". A projected rung is what the engine will
   PRESCRIBE: in the engine's own run week (`goal_feasibility.capacity`) it is held to
   `deliverableRunWeek`, and to `acwrCeilingKm` over the logged closed weeks and the rungs before it
   — the engine's own per-run caps and spike headroom, so the ladder never promises a 45 km week

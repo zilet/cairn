@@ -49,7 +49,7 @@ import {
   type HarmEvidence,
 } from "./brain/read-adherence.js";
 import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
-import { getEnduranceSchedule, isoDow } from "./profile.js";
+import { getEnduranceSchedule, isoDow, raceBuildOpensOn } from "./profile.js";
 import { DEMONSTRATED_CAPACITY_WEEKS } from "./run-ramp.js";
 import { LONGEST_RUN_TOLERANCE_KM, longestRunNovelty } from "./training-read.js";
 import { tripCoversDay } from "./underfueling.js";
@@ -342,6 +342,39 @@ function demonstratedRunCapacityRead(anchor: string): DemonstratedRunCapacity {
       allRuns.filter((r) => r.date >= isoDaysAgo(closedEnd, 28))
     ),
   };
+}
+
+/**
+ * What the running had shown when a race's build opened (`raceBuildOpensOn`): the figures
+ * the build's one new-high step stands on, read at the closed week before the opening
+ * Monday. 0 while the week after `anchorISO` (the closed week's Sunday) is still ahead of
+ * the opening: a race months out holds what is run, it does not start on new highs. With
+ * nothing on record at the opening it is the first closed week of the build that shows
+ * anything, so the step is still taken once and not off every new week.
+ */
+export function buildOpenCapacity(
+  goal: { date?: string | null; distance_km?: number | null },
+  anchorISO: string
+): { week_km: number | null; long_km: number | null } {
+  const anchor = String(anchorISO).slice(0, 10);
+  const opens = raceBuildOpensOn(goal);
+  const at = opens ? (addDaysISO(opens, -1) ?? anchor) : anchor;
+  if (at > anchor) return { week_km: 0, long_km: 0 };
+  return requestMemo(
+    `build_open_capacity:${at}:${anchor}`,
+    () => {
+      let week_km: number | null = null;
+      let long_km: number | null = null;
+      for (let day: string | null = at; day && day <= anchor; day = addDaysISO(day, 7)) {
+        const shown = demonstratedRunCapacity(day);
+        week_km ??= shown.floor_km;
+        long_km ??= shown.long_km;
+        if (week_km != null && long_km != null) break;
+      }
+      return { week_km, long_km };
+    },
+    copyFlat
+  );
 }
 
 // ---------- THE USUAL EASY RUN ----------

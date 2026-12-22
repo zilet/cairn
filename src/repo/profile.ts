@@ -567,6 +567,17 @@ export function raceBuildOpensWeeks(distanceKm: number | null | undefined): numb
   return Number.isFinite(Number(distanceKm)) && Number(distanceKm) >= 15 ? 14 : 10;
 }
 
+/**
+ * The Monday a race's build opens: the first one at most `raceBuildOpensWeeks` before race
+ * day, which is where the goal's phase turns from base to build. Null with no race date.
+ */
+export function raceBuildOpensOn(goal: { date?: string | null; distance_km?: number | null } | null | undefined): string | null {
+  const from = goal?.date ? addDaysISO(goal.date, -7 * raceBuildOpensWeeks(goal.distance_km)) : null;
+  if (!from) return null;
+  const monday = mondayOf(from);
+  return monday === from ? from : addDaysISO(monday, 7);
+}
+
 // Deterministic read of the active endurance goal, with race timing derived for the
 // coach (weeks/days out + a coarse periodization PHASE hint). Standing goals have no
 // date, so no phase — the coach maintains rather than ramps. Returns null when unset.

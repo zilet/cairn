@@ -345,7 +345,8 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   the ring's phase. Details: `docs/ARCHITECTURE.md` "A week planned around the person".
 - **The race build is a read OVER the run engine, never a second engine** — `raceBuild()`
   (`src/repo/race-build.ts`) walks `raceRamp()` Monday by Monday for the ladder, so a week's km is
-  always the engine's own next step; its `kind` follows the engine's arrival count in CALENDAR
+  always the engine's own next step, and an ordinary build week IS its rung (one walk: a plan followed as
+  written stays on the ladder it showed, `test/raceOneWalk.test.js`); its `kind` follows the engine's arrival count in CALENDAR
   weeks to race week (`weeks_to_race_week`: peak → taper → race, never peak into race week). A
   reset is recovery, not lost ground, and a long run taken well is held, never re-climbed to
   (`RESET_TAKEN_FRACTION`, `demonstratedLongKm`). **Demonstrated capacity is the floor and the
