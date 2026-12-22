@@ -88,7 +88,8 @@ function totalChanges(): number | null {
   }
 }
 
-function writeOdometer(): number | null {
+/** Rows written on the connection so far (bookkeeping aside); null when it cannot be read. */
+export function writeOdometer(): number | null {
   const n = totalChanges();
   return n == null ? null : n - neutralChanges;
 }

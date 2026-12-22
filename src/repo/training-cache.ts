@@ -60,6 +60,13 @@ export function currentCoachContextVersion(): number {
   return coachContextVersion;
 }
 
+// A fact outside the tables below that these reads consult (food-care.ts: is a deficit off),
+// said by its own module. Null while it changes nothing, so an ordinary key never moves.
+const signatureParts: Array<() => string | null> = [];
+export function registerTrainingSignature(part: () => string | null): void {
+  signatureParts.push(part);
+}
+
 export function registerTrainingCacheClear(clear: () => void): void {
   cacheClears.push(clear);
 }
@@ -312,6 +319,7 @@ export function trainingBackstopSignature(): string {
       p?.weight_lb ?? "", p?.height_cm ?? "", p?.activity_factor ?? "", p?.measured_rmr_kcal ?? "",
       p?.measured_rmr_date ?? "", p?.goal_weight_lb ?? "", p?.goal_date ?? "", p?.goal_mode ?? "",
       p?.sex ?? "", p?.age ?? "",
+      ...signatureParts.map((part) => part()).filter((part) => part != null),
     ].join("|");
   } catch {
     return `nocache:${currentTrainingDataVersion()}:${Math.random()}`;

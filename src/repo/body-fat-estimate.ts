@@ -248,10 +248,10 @@ export interface BodyFatAnchor {
   markers: Array<{ name: string; value: unknown; unit: string | null }>;
 }
 
-/** Sex as the formulas read it: "female" / "male" by its first letter, else null (unset). */
+/** Sex as the formulas read it: "female" / "male" by its first letter ("F", "Female", "woman"), else null (unset). */
 export function profileSex(p: any): "female" | "male" | null {
   const s = String(p?.sex ?? "").trim().toLowerCase();
-  return s.startsWith("f") ? "female" : s.startsWith("m") ? "male" : null;
+  return /^[fw]/.test(s) ? "female" : s.startsWith("m") ? "male" : null;
 }
 
 // A total body-fat PERCENTAGE: the canonical total zone ("Body fat %", "Percent Body

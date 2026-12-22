@@ -1,5 +1,6 @@
 import { db } from "../db.js";
 import { emitBrainEvent } from "../brainEvents.js";
+import { deficitOff } from "./food-care.js";
 import { lsqSlopePerDay } from "./health.js";
 import { getProfile, listWeight, setProfile } from "./profile.js";
 import { localDateISO } from "./shared.js";
@@ -977,6 +978,10 @@ export function getBodyCompFocus(unit: MeasureUnit = "in"): BodyCompFocus {
     };
   }
 
+  // Nothing here to bring down while a deficit is off for this person (food-care.ts).
+  const building = whtr.value != null && whtr.value < whtr.optimal.from;
+  if (focus && !building && deficitOff()) focus = null;
+
   // The heading sentence: where the current pace is taking the waist.
   let heading: string | null = null;
   if (waistTrend && waistTrend.n >= 2 && waistTrend.slope_per_week != null && heightIn != null && m?.waist_in != null && whtr.value != null) {
@@ -1029,7 +1034,7 @@ export function getBodyMetricsSummary(days = 365, unit: MeasureUnit = "in"): Bod
     trends: getBodyMetricTrends(days, unit),
     profile: {
       height_in: heightIn,
-      sex: String(p?.sex || "male"),
+      sex: profileSex(p) ?? "male",
       weight_lb: latestWeightLb(p),
       goal_weight_lb: p?.goal_weight_lb ?? null,
     },

@@ -16,8 +16,12 @@ import {
 } from "../repo/insights.js";
 import { planWeeklyRead, storeWeeklyRead, weeklyReadGuardTexts } from "../repo/weekly-read-repeat.js";
 import type { WeeklyReadPlan } from "../repo/weekly-read-repeat.js";
+import { FOOD_CARE_SOURCE } from "../repo/food-care.js";
+import { learnFoodCare } from "../repo/food-care-learn.js";
+import { foodCareRule } from "../repo/food-care-voice.js";
 import { addMemory, listMemory, supersedeMemory, updateMemory } from "../repo/memory.js";
 import {
+  computeGoalCheck,
   getStandingEnduranceSchedule,
   getProfile,
   getStrengthSchedule,
@@ -750,12 +754,13 @@ export async function onboardFromText(
     return { ok: true as const, source: "empty", applied };
   }
 
+  learnFoodCare(raw);
   applyOnboardBase(raw, applied);
 
   let source: "agent" | "deterministic" = "deterministic";
   try {
     hooks?.onPhase?.("getting to know you");
-    const { result } = await runChosen(agent, buildOnboardPrompt(raw), {
+    const { result } = await runChosen(agent, buildOnboardPrompt(raw, { care: foodCareRule(computeGoalCheck()) }), {
       op: "onboard",
       timeoutMs: interactiveTimeoutForOp("onboard"),
       signal: hooks?.signal,
@@ -799,7 +804,9 @@ export async function runResearch(
 export function applyMemoryConsolidation(plan: any): { merged: number; superseded: number; promoted: number } {
   const p: any = plan;
   const rows = listMemory(200, { includeSuperseded: true, raw: true }) as any[];
-  const idSet = new Set(rows.map((m: any) => Number(m.id)));
+  // What they said about their health and food targets is kept word for word: a merged or
+  // reworded row could no longer be read back (food-care.ts), so the librarian never sees one move.
+  const idSet = new Set(rows.filter((m: any) => m.source !== FOOD_CARE_SOURCE).map((m: any) => Number(m.id)));
   const byId = new Map<number, any>(rows.map((m: any) => [Number(m.id), m]));
   let merged = 0,
     superseded = 0,

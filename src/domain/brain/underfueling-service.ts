@@ -11,6 +11,7 @@ import {
 } from "../../repo/brain-decisions.js";
 import { MEAL_REFRESH_INSTRUCTION_KEY, MEAL_REFRESH_REQUEST_KEY } from "../../repo/meal-refresh-retry.js";
 import { mealPlanAutoDraftEnabled } from "../../repo/meal-plan-auto-draft.js";
+import { noFoodNumbers } from "../../repo/food-care.js";
 import { getActiveNutritionTarget } from "../../repo/nutrition.js";
 import { getPlan } from "../../repo/plan.js";
 import { recompositionStageAt } from "../../repo/profile.js";
@@ -270,6 +271,7 @@ function nutritionProposal(
   coordinationKey: string | null,
   delta: number
 ): any | null {
+  if (noFoodNumbers(today)) return null;
   const active = getActiveNutritionTarget(today) as any;
   const current = Number(active?.target_kcal);
   if (!Number.isFinite(current) || current <= 0) return null;

@@ -40,6 +40,7 @@ import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
 import { doesNotLift } from "./training-intent.js";
+import { deficitGuard, foodCare, heldProtein } from "./food-care.js";
 import { currentBodyFatEstimate, effectiveGoalMode, getProfile, KCAL_PER_LB, leannessAwareLossRates, protectiveBodyFatPct } from "./profile.js";
 import { getAttentionSchedule } from "./attention.js";
 import { activeBlockContext } from "./program-blocks.js";
@@ -660,6 +661,12 @@ export function cutTargetState(
     );
   }
 
+  // A clinician's number, a lower one they chose, or a kidney finding outranks both.
+  if (proteinFloor != null) {
+    const care = foodCare(proteinFloor, { ...profile, weight_lb: weight }, today).protein;
+    if (care.source !== "usual") proteinFloor = heldProtein(care, proteinFloor);
+  }
+
   // Is the plate still being logged at all? Read over the SAME trailing window the
   // grounding floor reads, so the basis words and the evidence they describe can
   // never be talking about different fortnights.
@@ -748,6 +755,8 @@ export function deriveCutTarget(
   asOf: string = localDateISO(),
   opts: { expenditure?: ReturnType<typeof estimateExpenditure> | null } = {}
 ): CutTargetDerivation | null {
+  // No deficit is derived while one is off for this person (food-care.ts).
+  if (deficitGuard(null, asOf).off) return null;
   return cutTargetDecision(cutTargetState(asOf, opts));
 }
 

@@ -585,8 +585,9 @@ export const CHAT_ACTION_PROMPT_SPECS = {
   set_profile: {
     type: "set_profile",
     applyMode: "immediate",
-    shape: `{ "type": "set_profile", "weight_lb": 176, "goal_weight_lb": 165, "goal_date": "YYYY-MM-DD", "goal_mode": "lose|maintain|gain" }`,
+    shape: `{ "type": "set_profile", "weight_lb": 176, "goal_weight_lb": 165, "goal_date": "YYYY-MM-DD", "goal_mode": "lose|maintain|gain", "allergies": "peanuts" }`,
     guidance: [
+      `"allergies" is only for the athlete's OWN food allergy or celiac disease, in their words: it is added to what is on file and kept out of every meal and idea. Never a family member's, a dislike or a diet.`,
       `Goal fields (goal_weight_lb, goal_date, goal_mode) persist ONLY when the athlete's own message states the goal explicitly, or plainly confirms a goal THEY stated earlier in this conversation. Never write them from a coach suggestion the athlete has not affirmed, and never claim a goal is locked without emitting this action.`,
       `A goal floated rather than stated ("I think 154 could be a good weight to go for", "maybe 150 by summer") is a proposal, and a goal always waits on the athlete's own word. Never answer it with an acknowledgement that sounds saved ("Got it — 154 lb, no rush"). Say plainly what you would save and that it is waiting on them: "Want 154 lb as your goal? Say 'set my goal to 154 lb' and I'll save it." The server replaces a goal acknowledgement that carries no saved goal.`,
     ],

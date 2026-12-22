@@ -1,3 +1,4 @@
+import { profileSex } from "./body-fat-estimate.js";
 import { labUnitsCompatible, normalizeLabUnit } from "./lab-units.js";
 import { normalizeMarkerName } from "./marker-canon.js";
 
@@ -152,7 +153,7 @@ const CLINICAL_REFERENCE_RANGES: ClinicalReferenceRange[] = [
 
 function sexMatches(entry: ClinicalReferenceRange, profile: ProfileLike): boolean {
   if (!entry.sex) return true;
-  return String(profile?.sex ?? "").trim().toLowerCase() === entry.sex;
+  return profileSex(profile) === entry.sex;
 }
 
 function ageMatches(entry: ClinicalReferenceRange, profile: ProfileLike): boolean {

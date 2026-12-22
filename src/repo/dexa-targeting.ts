@@ -15,6 +15,8 @@
 // mirroring src/repo/symptom-links.ts — never alarmist, never a diagnosis. Every read
 // is null-safe and quiet by default: no DEXA → `{ available: false }`.
 
+import { deficitOff } from "./food-care.js";
+import { profileSex } from "./body-fat-estimate.js";
 import type { DexaRegional } from "./dexa-canon.js";
 import { MUSCLE_LANDMARKS } from "./exercise-canon.js";
 import { examplesForGroup } from "./exercise-variations.js";
@@ -139,7 +141,7 @@ export function dexaTargeting(opts?: { regional?: DexaRegional | null; profile?:
         return {};
       }
     })();
-  const sex = String(profile?.sex ?? "male").toLowerCase();
+  const sex = profileSex(profile) ?? "male";
   const runner = isRunner(profile);
 
   const almi = finPos(regional.almi);
@@ -264,19 +266,22 @@ export function dexaTargeting(opts?: { regional?: DexaRegional | null; profile?:
       : agHigh
         ? `Fat is centrally distributed (android/gynoid ${fmt(ag!)}) — the metabolic pattern.`
         : `Fat sits mostly in the trunk (${fmt(fat.trunk!)}% vs ${fmt(fat.legs!)}% legs) — the metabolic pattern.`;
+    // Activity alone while a deficit is off for this person (food-care.ts).
+    const noDeficit = deficitOff();
     ranked.push({
       priority: viscHigh ? 3 : 2,
       target: {
         area: "visceral / central fat",
         signal: `${sig} It moves first and fast with the right routine — worth keeping an eye on, not a hard rule.`,
-        bias: "pair regular zone-2 cardio with a modest, lean-safe calorie deficit",
+        bias: noDeficit ? "regular easy cardio" : "pair regular zone-2 cardio with a modest, lean-safe calorie deficit",
         moves: [
           runner ? "Zone-2 easy runs (3-4×/wk)" : "Zone-2 cardio (easy runs, bike or incline walk, 3-4×/wk)",
-          "A modest, lean-safe deficit (protein held high)",
+          ...(noDeficit ? [] : ["A modest, lean-safe deficit (protein held high)"]),
         ],
-        domain: "nutrition",
-        path:
-          "Visceral fat is the first compartment to move — 8-12 weeks of regular zone-2 plus a modest deficit " +
+        domain: noDeficit ? "training" : "nutrition",
+        path: noDeficit
+          ? "Regular easy cardio over 8-12 weeks is what a re-scan would read."
+          : "Visceral fat is the first compartment to move — 8-12 weeks of regular zone-2 plus a modest deficit " +
           "typically shows a measurable drop on a re-scan while strength and lean mass hold.",
         groups: [],
         informational: true,

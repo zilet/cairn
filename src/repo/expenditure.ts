@@ -4,6 +4,7 @@
 // number to act on. Null-safe throughout.
 //
 // Split out of the former intelligence.ts monolith (K4).
+import { profileSex } from "./body-fat-estimate.js";
 import { db } from "../db.js";
 import { listContextEvents } from "./health.js";
 import { measuredRmrAssessment } from "./metabolism.js";
@@ -674,7 +675,7 @@ function profileSeedAnchor(profile: any): PriorAnchor | null {
   const heightCm = Number(profile?.height_cm);
   const age = Number(profile?.age);
   if (![weightLb, heightCm, age].every(Number.isFinite) || weightLb <= 0 || heightCm <= 0 || age <= 0) return null;
-  const sexAdjustment = String(profile?.sex || "male").toLowerCase() === "female" ? -161 : 5;
+  const sexAdjustment = profileSex(profile) === "female" ? -161 : 5;
   const bmr = 10 * (weightLb / LB_PER_KG) + 6.25 * heightCm - 5 * age + sexAdjustment;
   const rawFactor = Number(profile?.activity_factor);
   const factor = Number.isFinite(rawFactor) ? Math.min(2.5, Math.max(1.1, rawFactor)) : 1.5;

@@ -72,6 +72,8 @@ import { getPlan, replacePlan, restoreEmptyPlan } from "../../repo/plan.js";
 import { stampsByPlanKey } from "../../repo/prescription-authorship.js";
 import { movementKey, normalizeExerciseName, normalizedExerciseKey } from "../../repo/exercise-canon.js";
 import { cancelRecoveryCycle, getRecoveryCycle } from "../../repo/recovery-cycles.js";
+import { statedOwnProtein } from "../../repo/food-care.js";
+import { recordOwnProtein } from "../../repo/food-care-learn.js";
 import { computeGoalCheck, getProfile, setProfile } from "../../repo/profile.js";
 import { applyProposal, createProposal, getProposal, isProposalRefusal, listProposals, listReviewHeldProposals, proposalStatus, ProposalRefusedError, setProposalStatus, type NormalizedProposalApplyPayload, type OrphanSiblingCleanup } from "../../repo/proposals.js";
 import { RECOVERY_WEEK_INSTRUCTION_PREFIX, revertRecoveryWeekIfOwned } from "../../repo/recovery-week.js";
@@ -3777,6 +3779,8 @@ export function userSetNutritionTarget(
     carbs_g?: number | null;
     fat_g?: number | null;
     note?: string | null;
+    /** Whether they said this protein number themselves; false when it is only carried along. */
+    protein_stated?: boolean;
   },
   asOf: string = localDateISO()
 ): ReturnType<typeof setNutritionTarget> {
@@ -3786,6 +3790,12 @@ export function userSetNutritionTarget(
     return Number.isFinite(n) ? n : null;
   };
   supersedeQueuedNutritionTargetChanges(asOf);
+  const own = statedOwnProtein({
+    protein_g: optional(input.protein_g),
+    stated: input.protein_stated ?? true,
+    in_force_g: (computeGoalCheck() as any)?.effective_target?.protein_g ?? null,
+  });
+  if (own != null) recordOwnProtein({ bound: "target", g_per_day: own, g_per_kg: null }, asOf);
   return setNutritionTarget({
     target_kcal: Math.round(Number(input.target_kcal)),
     protein_g: optional(input.protein_g),

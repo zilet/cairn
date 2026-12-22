@@ -23,6 +23,7 @@ import { sessionNoteSuggestsFatigue, sessionNoteSuggestsRapidFade } from "../rep
 import type { FallbackResult } from "../agents.js";
 import { runChosen, runChosenStreaming } from "../runChosen.js";
 import { buildMealPlanPrompt, buildMealSwapPrompt, buildRecipePrompt, buildPlanVerifyPrompt, buildNutritionCheckinPrompt } from "../prompt.js";
+import { noFoodNumbers } from "../repo/food-care.js";
 import { clampNutritionFloors } from "../repo/nutrition-safety.js";
 import { applyGoalDateAdaptationWithAutonomy, applyMealPlanWithAutonomy, applyProposalWithAutonomy } from "../domain/brain/autonomy-service.js";
 import { personalizedNutritionStep } from "../domain/brain/underfueling-service.js";
@@ -158,7 +159,8 @@ export function personalizeNutritionCheckinTarget(
         : {}),
     },
     { kcal: "target_kcal", protein: "protein_g" },
-    goal
+    goal,
+    { automatic: true }
   );
   if (Number.isFinite(previous)) {
     const delta = Math.round(Number(bounded.target_kcal) - previous);
@@ -401,6 +403,16 @@ export async function nutritionCheckin(
 ) {
   hooks?.onPhase?.("reading your energy balance");
   const expenditure = estimateExpenditure(Number.isFinite(windowDays as number) ? (windowDays as number) : 21);
+  if (noFoodNumbers()) {
+    return {
+      ok: true as const,
+      change: false as const,
+      proposal: null,
+      summary: "Cairn isn't setting food numbers, so there is nothing to change here.",
+      reason: "no_food_numbers" as const,
+      expenditure,
+    };
+  }
   // The athlete's veto is respected for a bounded window on AUTOMATIC paths only
   // (scheduler cadence, brain signal boundaries): one "no" to a target change must
   // not be re-asked at the next weigh-in. A manual check-in (Energy Balance button,
