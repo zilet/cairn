@@ -107,7 +107,7 @@ function strengthJourneyCardHtml(value: unknown): string {
     <h2>${escHtml(journey.tracked?.exercise || objective.exercise)}</h2>
     ${journey.tracked ? `<div class="sjourney-trend">Carries your ${escHtml(journey.tracked.from)} goal · swapped in ${sjourneyWhenHtml(String(journey.tracked.since))}</div>` : ""}<div class="sjourney-route"><span>${escHtml(currentText)}${currentWhen}</span><i aria-hidden="true">→</i><span>${escHtml(targetText)}</span></div>
     <div class="sjourney-trend">${escHtml(trendText)}</div>
-    ${checkpoint}${supportHtml}${projection}${!completed && objective.id ? `<div class="sjourney-foot"><button class="linkbtn-quiet" type="button" data-sjdrop="${escAttr(String(objective.id))}">Drop this goal</button></div>` : ""}
+    ${checkpoint}${supportHtml}${projection}${completed ? "" : CairnStrengthGoalDrop.buttonHtml(objective.id)}
   </section>`;
 }
 
@@ -231,13 +231,13 @@ async function loadStrengthJourney(deps: ClientProgressProgramControllerDeps, fr
   if (!slot) return;
   slot.innerHTML = html;
   wireStrengthAnchors(slot, deps);
-  wireStrengthSuggestion(slot, deps);
-  wireStrengthDrop(slot, deps);
 }
 
 // Tapping another anchor expands it in place — no refetch, no route change; the
-// list is already in hand.
+// list is already in hand. The open card's own taps are wired with it.
 function wireStrengthAnchors(slot: Element, deps: ClientProgressProgramControllerDeps): void {
+  wireStrengthSuggestion(slot, deps);
+  CairnStrengthGoalDrop.wire(slot, deps, () => loadStrengthJourney(deps, true));
   slot.querySelectorAll<HTMLElement>("[data-sjanchor]").forEach((row) =>
     row.addEventListener("click", () => {
       const exercise = row.dataset.sjanchor || "";
@@ -245,41 +245,8 @@ function wireStrengthAnchors(slot: Element, deps: ClientProgressProgramControlle
       strengthAnchorOpen = exercise;
       slot.innerHTML = strengthAnchorsHtml(strengthAnchorJourneys, strengthAnchorOpen);
       wireStrengthAnchors(slot, deps);
-      wireStrengthSuggestion(slot, deps);
-      wireStrengthDrop(slot, deps);
     })
   );
-}
-
-// Drop the open goal, or its Undo. The Undo is the same row back, as it was first set.
-async function changeStrengthGoal(deps: ClientProgressProgramControllerDeps, id: number, change: "drop" | "restore"): Promise<void> {
-  const path = change === "drop" ? "/strength-objectives/drop" : "/strength-objectives/restore";
-  let result: { changed?: boolean } | null = null;
-  try {
-    result = (await deps.api(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
-    })) as { changed?: boolean } | null;
-  } catch { result = null; }
-  if (!result?.changed) {
-    deps.toast(change === "drop" ? "Couldn't drop that goal. Try again in a bit." : "Couldn't bring that goal back.");
-    return;
-  }
-  (globalThis as { CairnWriteInvalidation?: { invalidateWrite(name: string): unknown } }).CairnWriteInvalidation?.invalidateWrite("strength_goal");
-  deps.invalidate("progress:program");
-  if (change === "drop") deps.toast("Goal dropped", { action: "Undo", onAction: () => void changeStrengthGoal(deps, id, "restore") });
-  else deps.toast("Your goal is back");
-  await loadStrengthJourney(deps, true);
-}
-
-function wireStrengthDrop(slot: Element, deps: ClientProgressProgramControllerDeps): void {
-  const button = slot.querySelector<HTMLButtonElement>("[data-sjdrop]");
-  button?.addEventListener("click", () => {
-    if (button.disabled) return;
-    button.disabled = true;
-    void changeStrengthGoal(deps, Number(button.dataset.sjdrop), "drop").finally(() => { button.disabled = false; });
-  });
 }
 
 // One tap starts the suggested anchor (the existing create path); "Not now"

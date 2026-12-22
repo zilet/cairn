@@ -142,6 +142,7 @@ function loadProgramController() {
   vm.runInNewContext(readFileSync(join(root, "public/js/today-session-journey-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/progress-program-summary-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/progress-exercise-suggestions-client.js"), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/strength-goal-drop-client.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/progress-program-controller.js"), "utf8"), context);
   return context;
 }
