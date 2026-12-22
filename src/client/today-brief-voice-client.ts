@@ -205,7 +205,7 @@ type TodayBriefNowParts = {
     return { name: input.name, done: input.done, total: input.total, last, next };
   }
 
-  // The anchor lift's prescription in words, or the first lift's when no anchor rides
+  // The anchor lift's prescription in words, or the first real lift's (never the mobility work it opens with) when no anchor rides
   // the day: "Deadlift · 225 lb · 3 × 5", "Pull-up · 30 lb assist · 3 × 6–8",
   // "Plank · 3 × 45 s". Every number comes off the prescription itself.
   function prescriptionLine(items: unknown, anchor?: unknown): string {
@@ -213,7 +213,7 @@ type TodayBriefNowParts = {
       (item) => item && typeof item === "object" && String((item as Record<string, unknown>).exercise ?? "").trim()
     ) as Array<Record<string, unknown>>;
     const want = String(anchor ?? "").trim().toLowerCase();
-    const pick = (want && list.find((item) => String(item.exercise).trim().toLowerCase() === want)) || list[0];
+    const pick = (want && list.find((item) => String(item.exercise).trim().toLowerCase() === want)) || list.find((item) => ![item.mode, item.kind].some((is) => /^(mobility|warm-?up)$/i.test(String(is ?? ""))));
     if (!pick) return "";
     const n = (value: unknown): number | null => (value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
     const weight = n(pick.target_weight);

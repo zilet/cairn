@@ -9,11 +9,19 @@
 type TodayPathRead = import("../contracts/today-path.js").TodayPath;
 
 (() => {
-  /** The glance line; "" when the server has no frame to glance at. */
+  // Today keeps no far-future pins: a race further out than eight weeks is Horizon's to say
+  // (the same line its own countdown leads from, week-stage.ts FRAME_COUNTDOWN_LEAD_DAYS).
+  const COUNTDOWN_LEAD_DAYS = 56;
+  function farCountdown(line: string, path: TodayPathRead | null | undefined): boolean {
+    const said = /^(\d+) days? to /.exec(line);
+    return !!said && Number(path?.race?.days_to_race ?? said[1]) > COUNTDOWN_LEAD_DAYS;
+  }
+
+  /** The glance line; "" when the server has no frame to glance at, or it counts down to a far race. */
   function glanceHtml(path: TodayPathRead | null | undefined): string {
     const glance = path && typeof path === "object" ? path.frame?.glance : null;
     const line = String(glance?.line ?? "").trim();
-    if (!line) return "";
+    if (!line || farCountdown(line, path)) return "";
     const href = String(glance?.href || "/app/horizon");
     return `<a class="tglance" href="${escAttr(href)}" data-tpath-goals><span class="tglance-t">${escHtml(line)}</span><span class="tglance-go" aria-hidden="true">›</span></a>`;
   }

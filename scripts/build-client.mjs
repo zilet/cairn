@@ -91,7 +91,6 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/write-invalidation-client.ts", output: "public/js/write-invalidation-client.js" },
   { source: "src/client/today-agenda-client.ts", output: "public/js/today-agenda-client.js" },
   { source: "src/client/today-rail-loaders-client.ts", output: "public/js/today-rail-loaders-client.js" },
-  { source: "src/client/changes-line-client.ts", output: "public/js/changes-line-client.js" },
   { source: "src/client/changes-line-controller.ts", output: "public/js/changes-line-controller.js" },
   { source: "src/client/today-fuel-glance-client.ts", output: "public/js/today-fuel-glance-client.js" },
   { source: "src/client/today-worth-client.ts", output: "public/js/today-worth-client.js" },
@@ -585,7 +584,6 @@ export const BUNDLES = [
       "public/js/write-invalidation-client.js",
       "public/js/today-agenda-client.js",
       "public/js/today-rail-loaders-client.js",
-      "public/js/changes-line-client.js",
       "public/js/changes-line-controller.js",
       // The stone renderer: its only callers (cairn stack, stone detail) live here.
       "public/js/ui-stone-model.js",

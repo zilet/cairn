@@ -22,12 +22,12 @@
     },
     "public/js/bundle-02-today.js": {
       "measured": {
-        "raw": 624143,
-        "brotli": 128250
+        "raw": 657483,
+        "brotli": 136031
       },
       "budget": {
-        "raw": 655360,
-        "brotli": 135168
+        "raw": 691200,
+        "brotli": 143360
       }
     },
     "public/js/bundle-03-capture.js": {

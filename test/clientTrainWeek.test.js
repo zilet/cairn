@@ -544,19 +544,19 @@ test("a rest day says tomorrow from the evening on; a Sunday reads Monday off th
   assert.equal(T.html(sunday, at(19, 25), null), "", "nothing known about tomorrow says nothing");
 });
 
-test("the Brief carries the held line in its own slot ahead of the week strip", () => {
+test("What's ahead carries the held Tomorrow line under the week strip", () => {
   const T = loadTomorrow({ peekCached: (key) => (key === "plan:week" ? { data: finishedToday(), fresh: true } : null) });
   assert.match(T.heldHtml(at(9)), /Tomorrow: Push B/);
   assert.equal(T.heldHtml(at(9, 22)), "", "a week held from yesterday names no tomorrow");
-  const brief = loadClientModule(["html-utils", "ui-reads", "today-brief-voice-client", "today-brief-client"], {
+  const shell = loadClientModule(["ui-format", "today-main-shell-client"], {
     globals: { CairnTrainWeekTomorrow: { heldHtml: () => `<button class="brief-tomorrow">Tomorrow: x</button>` } },
-  }).CairnTodayBrief;
-  const html = brief.briefHtml({ kind: "done", headline: "In.", signals: {} }, { isToday: true });
+  }).CairnTodayMainShell;
+  const lead = (isToday) => shell.leadHtml({ isToday, briefHtml: "", conductorHtml: "", currentWeight: null }, { escapeHtml: String });
+  const html = lead(true);
   const slot = html.indexOf("data-brief-tomorrow");
-  assert.ok(slot >= 0 && slot < html.indexOf('id="todayStripSlot"'), "the line leads the week strip");
+  assert.ok(slot > html.indexOf('id="todayStripSlot"') && slot < html.indexOf('id="todayPathSlot"'));
   assert.match(html, /data-brief-tomorrow><button class="brief-tomorrow">Tomorrow: x<\/button><\/div>/);
-  const other = brief.briefHtml({ kind: "done", headline: "In.", signals: {} }, { isToday: false });
-  assert.doesNotMatch(other, /data-brief-tomorrow/, "only today's own Brief looks ahead");
+  assert.doesNotMatch(lead(false), /data-brief-tomorrow/, "only today looks ahead");
 });
 
 // ---------- wave 2: the day's note, and the one primary action ----------

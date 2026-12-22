@@ -33,6 +33,13 @@ type ClientTrainingSymptom = import("../contracts/client-api.js").ClientTraining
     return value && typeof value === "object" ? value as Record<string, unknown> : {};
   }
 
+  // On Today the pain notes are the finished Session's to show in full (the block there
+  // names what is being watched and opens it), so the slot holds the rating alone.
+  function writeSlot(slot: Element, html: string): void {
+    slot.innerHTML = html;
+    if (typeof slot.closest === "function" && slot.closest("[data-today-debrief]")) slot.querySelector("[data-symptom-lifecycle]")?.remove();
+  }
+
   function renderFeedbackDone(slot: Element | null | undefined, session: Record<string, unknown>, deps: TodaySessionFeedbackDeps): void {
     if (!slot) return;
     const html = deps.sessionStatus.feedbackDoneHtml(session);
@@ -40,7 +47,7 @@ type ClientTrainingSymptom = import("../contracts/client-api.js").ClientTraining
       slot.innerHTML = "";
       return;
     }
-    slot.innerHTML = html;
+    writeSlot(slot, html);
     slot.querySelector("#feedbackEdit")?.addEventListener("click", () => renderFeedbackForm(slot, session, deps));
     void renderSymptomLifecycle(slot, session, deps);
   }
@@ -51,7 +58,7 @@ type ClientTrainingSymptom = import("../contracts/client-api.js").ClientTraining
   // between sets. Guarded — `closest` is absent under the vm test harness.
   function inDoneCard(slot: Element): boolean {
     return typeof (slot as Element & { closest?: (s: string) => Element | null }).closest === "function"
-      ? !!slot.closest(".sessiondone")
+      ? !!(slot.closest(".sessiondone") || slot.closest("[data-done-lift]"))
       : false;
   }
 
@@ -66,7 +73,7 @@ type ClientTrainingSymptom = import("../contracts/client-api.js").ClientTraining
     // session to rate — but the Pain & injury panel is the only place a note can be
     // closed, so it renders on its own rather than the whole slot staying empty.
     if (options && options.hasLoggedSets === false && !deps.sessionStatus.hasFeedback(session)) {
-      slot.innerHTML = `<div data-symptom-lifecycle></div>`;
+      writeSlot(slot, `<div data-symptom-lifecycle></div>`);
       void renderSymptomLifecycle(slot, session, deps);
       return;
     }
@@ -90,9 +97,9 @@ type ClientTrainingSymptom = import("../contracts/client-api.js").ClientTraining
   // the signal will bend next week, never a nag. (The reload state still shows the
   // recorded values with an edit affordance via feedbackDoneHtml.)
   function renderFeedbackNoted(slot: Element): void {
-    slot.innerHTML = `<div class="checkin-done feedback-done chip-in">
+    writeSlot(slot, `<div class="checkin-done feedback-done chip-in">
       <span class="checkin-done-mark" aria-hidden="true">✓</span> Noted — it'll shape next week.
-    </div><div data-symptom-lifecycle></div>`;
+    </div><div data-symptom-lifecycle></div>`);
   }
 
   function movementCount(count: number): string {
@@ -226,7 +233,7 @@ type ClientTrainingSymptom = import("../contracts/client-api.js").ClientTraining
   }
 
   function renderFeedbackForm(slot: Element, session: Record<string, unknown>, deps: TodaySessionFeedbackDeps): void {
-    slot.innerHTML = deps.sessionStatus.feedbackFormHtml(session);
+    writeSlot(slot, deps.sessionStatus.feedbackFormHtml(session));
     void renderSymptomLifecycle(slot, session, deps);
     const date = String(session.date || deps.state.logDate);
     const picked: Record<string, number | undefined> = {};
