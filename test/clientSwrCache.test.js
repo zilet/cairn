@@ -258,6 +258,15 @@ test("a FRESH cache hit answers without touching the network", async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(upgrades)), [{ changed: false }]);
 });
 
+test("a reload asks again, however recent the copy the last page left on disk", async () => {
+  const storage = storageFrom({ "cairn.swr.v2.profile": JSON.stringify({ data: { old: true }, ts: Date.now() }) });
+  const loaded = loadSwrCache({ storage });
+  assert.equal(loaded.context.peekCached("profile").fresh, true, "it still paints at once");
+  assert.deepEqual(await loaded.context.cachedApi("/profile", { key: "profile" }), { ok: true });
+  await loaded.context.cachedApi("/profile", { key: "profile" });
+  assert.deepEqual(loaded.calls, ["/profile"], "one read, then this page's own copy serves");
+});
+
 test("serveFreshFor skips the network; freshFor still means paint-without-hairline", async () => {
   let now = 1_000_000;
   const loaded = loadSwrCache({ now: () => now });

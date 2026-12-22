@@ -38,7 +38,10 @@ function storage() {
   return {
     get length() { return data.size; },
     getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => data.set(key, String(value)),
+    setItem(key, value) {
+      if (this.full?.(key, String(value))) throw new Error("QuotaExceededError");
+      data.set(key, String(value));
+    },
     removeItem: (key) => data.delete(key),
     key: (index) => [...data.keys()][index] ?? null,
   };
@@ -60,9 +63,13 @@ function phone({ preview = PREVIEW, online = true, store = storage() } = {}) {
       requests.push({ url, method: init.method || "GET", body, key: init.headers?.["X-Idempotency-Key"] });
       let reply = preview;
       if (url.endsWith("/prepare")) {
+        const answer = await context.onPrepare?.(requests.at(-1));
+        if (answer) return { ok: true, status: 200, headers: { get: () => null }, json: async () => answer };
         const daily = { id: 81, session_id: 44, date: DATE, source: "adaptive_plan", plan_day_id: 11, items: PREVIEW.items };
         reply = { ok: true, reused: false, daily_session: daily, session: { id: 44, date: DATE, sets: [], daily_session: daily } };
-      } else if (url.endsWith("/sets")) reply = { id: 501, session_id: 44, ...body };
+      } else if (url.includes("/sessions?date=")) reply = { id: 44, date: DATE };
+      else if (url.endsWith("/finish")) reply = { id: 44, date: DATE, finished_at: "2031-03-04 10:00:00" };
+      else if (url.endsWith("/sets")) reply = { id: 501, session_id: 44, ...body };
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => reply };
     },
   };
@@ -169,6 +176,104 @@ test("a lift added to the drawn card opens that card first, never a blank sessio
   assert.equal(await away.card.prepareNow(DATE), true, "a failed try keeps the card to try again");
 });
 
+const outboxFull = (key, value) => key.startsWith("cairn.outbox") && value.includes("daily_session_prepare");
+
+test("a phone that cannot keep the prepare opens the card itself, so the set still lands on it", async () => {
+  const store = storage();
+  const { card, logSet, writes, context } = phone({ store });
+  await card.draw(null, true);
+  store.full = outboxFull;
+  assert.equal((await logSet()).status, "sent");
+  assert.deepEqual(writes().map((r) => r.url), ["/api/daily-session/prepare", "/api/sets"]);
+  assert.match(writes()[0].key, /^prepare-/);
+  assert.equal(context.CairnOutbox.count(), 0);
+});
+
+test("with no storage and no signal the set is refused in words, never sent without its card, and a retry works", async () => {
+  const store = storage();
+  const { card, logSet, writes, context } = phone({ store });
+  await card.draw(null, true);
+  store.full = outboxFull;
+  context.navigator.onLine = false;
+  assert.equal((await logSet()).status, "storage_error");
+  assert.equal(writes().length, 0);
+  assert.equal(context.CairnOutbox.count(), 0);
+  assert.equal(card.hushed(), false);
+  context.navigator.onLine = true;
+  assert.equal((await logSet()).status, "sent");
+  assert.deepEqual(writes().map((r) => r.url), ["/api/daily-session/prepare", "/api/sets"]);
+});
+
+test("a second add waits for the first one's session, and a lost answer is asked again under one key", async () => {
+  const { card, context, writes } = phone();
+  await card.draw(null, true);
+  let answer;
+  context.onPrepare = () => new Promise((resolve) => (answer = resolve));
+  const taps = [card.prepareNow(DATE), card.prepareNow(DATE)];
+  let settled = 0;
+  for (const tap of taps) tap.then(() => settled++);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(settled, 0, "neither lift goes before the session is there");
+  assert.equal(writes().length, 1);
+  answer(null);
+  assert.deepEqual(await Promise.all(taps), [true, true]);
+  assert.equal(writes().length, 1);
+
+  const lost = phone();
+  await lost.card.draw(null, true);
+  lost.context.onPrepare = () => Promise.reject(new TypeError("lost"));
+  assert.equal(await lost.card.prepareNow(DATE), false);
+  lost.context.onPrepare = () => ({ ok: false, error: "not now" });
+  assert.equal(await lost.card.prepareNow(DATE), false);
+  lost.context.onPrepare = null;
+  assert.equal(await lost.card.prepareNow(DATE), true);
+  const keys = lost.writes().map((r) => r.key);
+  assert.equal(keys[0], keys[1], "the same request, asked again");
+  assert.notEqual(keys[1], keys[2], "a refused one is a new request");
+});
+
+test("a lift added right after an unsynced first set waits until that set's session is there", async () => {
+  const store = storage();
+  await phone({ store }).card.draw(null, true);
+  const { card, context, logSet, writes } = phone({ store, online: false });
+  await card.draw(null, true);
+  await logSet();
+  assert.equal(await card.prepareNow(DATE), false);
+  context.navigator.onLine = true;
+  assert.equal(await card.prepareNow(DATE), true);
+  assert.deepEqual(writes().map((r) => r.url), ["/api/daily-session/prepare", "/api/sets"]);
+});
+
+test("a set tapped while the one before it is on the wire goes out as soon as that one lands", async () => {
+  const { context, writes } = phone();
+  context.swrSet(`today:session:${DATE}`, { id: 44, date: DATE, sets: [], daily_session: { id: 81, items: [] } });
+  const set = (reps, send) => context.runSessionMutation({ date: DATE, kind: "set", path: "/sets", body: { date: DATE, exercise: "Bench", reps } }, send);
+  let land;
+  const first = set(8, () => new Promise((resolve) => (land = resolve)));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await set(7, () => assert.fail("it never overtakes"))).status, "queued");
+  land({ id: 500, session_id: 44 });
+  assert.equal((await first).status, "sent");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(writes().map((r) => [r.url, r.body.reps]), [["/api/sets", 7]]);
+  assert.equal(context.CairnOutbox.count(), 0);
+});
+
+test("a finish tapped before its session reached the server goes last, to that day's session", async () => {
+  const store = storage();
+  await phone({ store }).card.draw(null, true);
+  const { card, context, logSet, writes } = phone({ store, online: false });
+  await card.draw(null, true);
+  await logSet();
+  const path = `/sessions/${context.CairnOutboxReplay.WAITING_SESSION}/finish`;
+  const finish = await context.runSessionMutation({ date: DATE, kind: "finish", path, body: { notes: "" } }, () => assert.fail("never sent directly"));
+  assert.equal(finish.status, "queued");
+  context.navigator.onLine = true;
+  await context.flushOutbox();
+  assert.deepEqual(writes().map((r) => r.url), ["/api/daily-session/prepare", "/api/sets", "/api/sessions/44/finish"]);
+  assert.equal(context.CairnOutbox.count(), 0);
+});
+
 test("the card's reason reads as a sentence", () => {
   const { CairnSessionSnapshot } = loadClientModule(["html-utils", "session-snapshot-client"]);
   const why = (text, estimate = null) => {
@@ -180,6 +285,25 @@ test("the card's reason reads as a sentence", () => {
   assert.equal(why("ready for more?", 40), "Ready for more? About 40 min.");
   assert.equal(why("", 40), "40 min");
   assert.equal(why(""), null);
+});
+
+test("another device's set joins a warm open once its read lands; a newer paint or an own write is left alone", async () => {
+  const { CairnSessionSnapshot: snap } = loadClientModule(["html-utils", "session-snapshot-client"]);
+  const after = async (change, newer = false) => {
+    let data = { id: 44, sets: [1] };
+    let repaints = 0;
+    let land;
+    snap.followReads(snap.claimPaint(), DATE, [new Promise((resolve) => (land = resolve))], () => (data ? { data } : null), () => repaints++);
+    if (newer) snap.claimPaint();
+    data = change(data);
+    land();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    return repaints;
+  };
+  assert.equal(await after(() => ({ id: 44, sets: [1, 2] })), 1);
+  assert.equal(await after((same) => ({ ...same })), 0);
+  assert.equal(await after(() => null), 0, "a write from here emptied it");
+  assert.equal(await after(() => ({ id: 44, sets: [1, 2] }), true), 0);
 });
 
 test("an unopened card's instant repaint stands only while its preview does", () => {

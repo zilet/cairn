@@ -329,6 +329,14 @@ test("Me Profile controller renders profile state and wires segmented controls",
   assert.deepEqual(harness.activatedTabs, ["today", "progress"]);
 });
 
+test("the goal check escapes every number the server sends", async () => {
+  const x = "<img src=x>";
+  const harness = profileHarness({ goal: { tdee: x, recommended: { target_intake_kcal: x, protein_g: x, weekly_rate_lb: x } } });
+  await harness.context.CairnMeProfileController.renderProfile(harness.deps);
+  assert.doesNotMatch(harness.rootEl.innerHTML, /<img src=x>/);
+  assert.equal(harness.rootEl.innerHTML.split("&lt;img src=x&gt;").length - 1, 4);
+});
+
 test("Me Profile controller saves the typed payload and invalidates dependent surfaces", async () => {
   const harness = profileHarness({ profile: { primary_discipline: "strength", endurance_goal_json: null } });
 

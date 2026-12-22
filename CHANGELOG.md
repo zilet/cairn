@@ -30,14 +30,17 @@ Cairn fits itself to the person: food and protein targets that follow their body
 
 ### Fixed
 
-- **The week you asked for stays the week you asked for.** Today's lift moves off its weekday only when most of that day's muscles are still deep in recovery, and no swap may put two leg days together or legs on the eve of a hard day.
-- **One day, one answer.** The day picked in the morning stands until you train, change the plan or ask again, and every screen names the same one.
+- **The week you asked for stays the week you asked for.** Today's lift moves off its weekday only when most of that day's muscles are still deep in recovery, and no swap may put two leg days together or legs on the eve of a hard day. A session you placed on a day yourself stays there.
+- **No session goes missing from the week.** When your plan fits your lifting days, a swap or a session done out of order trades places, so every session still gets its day.
+- **One day, one answer.** The day picked in the morning stands until you train, change the plan or ask again, and every screen names the same one. A workout that lands while the read is being written moves the day and its words together.
+- **What you say you have to train with outranks your old log.** Only lifting done after you said it can add to the list.
+- **A move that stacks the same work on two days says so.**
 - **A recovery week is light everywhere.** Session, Today and Train show the same eased doses however the page is opened, and nothing beside them asks for more.
 - **Sets logged offline land on the card they were lifted from.** A set always queues behind its own session.
 - **Chat says only what the server did**, and no longer calls a saved fact or number unsaved.
 - **The team's assisted-lift changes are read as assistance,** so they are no longer refused as invalid. A refused change now records why.
 - **A session says why, or something calm.** "Day 2." is no longer given as a reason.
-- **No stale checkpoints or broken sentences.** Lifts you have stopped training ask for no re-test, and shortened text ends at a word and shows that it was shortened.
+- **No stale checkpoints or broken sentences.** Lifts you have stopped training, and checkpoints with nothing to test, ask for no re-test, and shortened text ends at a word and shows that it was shortened.
 - **Easier to read and tap.** No sideways scroll, readable labels and 44 px targets across the app.
 - **Health words stay private.** The goal check and coach memory are kept off the phone's disk, and the day read never names a pregnancy or a condition.
 - **The JSON export includes every table you own.**

@@ -1,5 +1,6 @@
 import {
   applyAttentionObservation,
+  cleanStatus,
   listAttentionSchedule,
   listDueAttention,
   type AttentionScheduleEntry,
@@ -189,13 +190,17 @@ export function benchmarkMilestoneCandidates(args: {
 // stays on the schedule, but nothing should sit weeks overdue asking.
 export const CHECKPOINT_GRACE_DAYS = 14;
 
-/** Re-test rows that make no claim today: a resting lift's, and one long past its date. */
+/**
+ * Does a re-test row have something to say today? Not when its last look found nothing to
+ * re-test, when the lift is resting, or when it is long past its date.
+ */
 export function retestSignalStands(
-  entry: { signal_key?: unknown; domain?: unknown; next_due?: unknown },
+  entry: { signal_key?: unknown; domain?: unknown; next_due?: unknown; status?: unknown },
   programState: Pick<ProgramState, "lifts"> | null | undefined,
   asOf: string
 ): boolean {
   if (entry.domain !== "training" && entry.domain !== "running") return true;
+  if (cleanStatus(entry.status)) return false;
   const due = String(entry.next_due ?? "").slice(0, 10);
   if (due && (daysBetweenISO(due, asOf) ?? 0) < -CHECKPOINT_GRACE_DAYS) return false;
   const lifts = Array.isArray(programState?.lifts) ? programState.lifts : [];

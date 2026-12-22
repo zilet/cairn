@@ -12,7 +12,7 @@ type SessionPreviewCardApi = {
   loadAdaptiveSessionPreview(date: string, override: string, trainAnyway: boolean): Promise<SessionPreview | null>;
   queuePrepare(body: SessionPrepareRequest, intent: Record<string, unknown> | null): Promise<string>;
   cachePreparedSession(date: string, response: Record<string, unknown>): void;
-  prepareFirst(date: string): Promise<void>;
+  prepareFirst(date: string): Promise<boolean>;
   prepareNow(date: string): Promise<boolean>;
   hushed(clear?: boolean): boolean;
 };
@@ -67,9 +67,9 @@ declare const CairnSessionPreviewCard: SessionPreviewCardApi;
     swrInvalidate("history:sessions");
   }
 
-  type Drawn = { date: string; body: SessionPrepareRequest; stage(localPrepareId: string): Record<string, unknown> | null };
+  type Drawn = { date: string; body: SessionPrepareRequest; key?: string; stage(localPrepareId: string): Record<string, unknown> | null };
   let drawn: Drawn | null = null;
-  let preparing: Promise<void> | null = null;
+  let preparing: Promise<unknown> = Promise.resolve();
   let hush = false;
 
   const key = (date: string): string => `today:session-preview:${date}`;
@@ -136,43 +136,66 @@ declare const CairnSessionPreviewCard: SessionPreviewCardApi;
     return begun(peekCached<any>(`today:session:${date}`)?.data) ? null : held;
   }
 
-  async function queueDrawn(date: string): Promise<void> {
-    const held = take(date);
-    if (!held) return;
-    const intent = held.stage("drawn")?.daily_session as Record<string, unknown>;
-    hush = typeof navigator === "undefined" || navigator.onLine !== false;
-    const id = await queuePrepare(held.body, intent);
-    const staged = id ? held.stage(id) : null;
-    if (staged) cachePreparedSession(date, staged);
-    else {
-      drawn = held;
-      hush = false;
-    }
+  /** One prepare at a time: a second tap waits for the first and finds its session there. */
+  function inTurn(step: () => Promise<boolean>): Promise<boolean> {
+    const turn = preparing.then(step).catch(() => false);
+    preparing = turn;
+    return turn;
   }
 
-  /** Before the first workout write: the card it belongs to goes ahead of it in the same queue. */
-  function prepareFirst(date: string): Promise<void> {
-    preparing = (preparing || Promise.resolve()).then(() => queueDrawn(date)).catch(() => {});
-    return preparing;
+  /** Open the drawn card on the server now. A try whose answer was lost is asked again under its own key. */
+  async function prepareDirect(held: Drawn): Promise<boolean> {
+    held.key ||= `prepare-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+    const response = (await api("/daily-session/prepare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Idempotency-Key": held.key },
+      body: JSON.stringify(held.body),
+      acceptErrorBody: true,
+      signal: globalThis.AbortSignal?.timeout?.(15000), // the sets behind this wait for it: never forever
+    }).catch(() => null)) as Record<string, unknown> | null;
+    if (response?.ok === true && response.session && response.daily_session) {
+      cachePreparedSession(held.date, response);
+      return true;
+    }
+    if (response) held.key = undefined; // refused: the next try is a new request
+    drawn = held;
+    return false;
+  }
+
+  async function queueDrawn(date: string): Promise<boolean> {
+    const held = take(date);
+    if (!held) return true;
+    const online = typeof navigator === "undefined" || navigator.onLine !== false;
+    const intent = held.stage("drawn")?.daily_session as Record<string, unknown>;
+    hush = online;
+    const id = await queuePrepare(held.body, intent).catch(() => "");
+    const staged = id ? held.stage(id) : null;
+    if (staged) cachePreparedSession(date, staged);
+    if (id) return true;
+    // This device could not keep the prepare. The set never goes ahead of its card.
+    hush = false;
+    drawn = held;
+    return online && prepareDirect(held);
+  }
+
+  /**
+   * Before the first workout write: the card it belongs to goes ahead of it in the same queue.
+   * False = the card could be neither kept nor opened, so the write must not be sent either.
+   */
+  function prepareFirst(date: string): Promise<boolean> {
+    return inTurn(() => queueDrawn(date));
   }
 
   /** Before a direct write that needs the session on the server. False = it is not there. */
   async function prepareNow(date: string): Promise<boolean> {
-    await preparing;
-    const held = take(date);
-    if (!held) return true;
-    const response = (await api("/daily-session/prepare", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(held.body),
-      acceptErrorBody: true,
-    }).catch(() => null)) as Record<string, unknown> | null;
-    if (response?.ok === true && response.session && response.daily_session) {
-      cachePreparedSession(date, response);
-      return true;
-    }
-    drawn = held;
-    return false;
+    const opened = await inTurn(async () => {
+      const held = take(date);
+      return held ? prepareDirect(held) : true;
+    });
+    // A set already queued its prepare: the session is there once the queue has gone out.
+    const waiting = () => !!peekCached<any>(`today:session:${date}`)?.data?._staged_offline;
+    if (opened && waiting()) await flushOutbox();
+    return opened && !waiting();
   }
 
   /** True while the online first log settles by itself: no "waiting to sync" words for it. */

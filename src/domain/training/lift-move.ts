@@ -159,6 +159,34 @@ function sideEffect(map: Map<number, PlanDayCandidate>, moved: readonly number[]
   return null;
 }
 
+/** The groups a session is felt in the next day; arms, calves and trunk come along with everything. */
+const FELT_NEXT_DAY = ["chest", "back", "shoulders", "quads", "hamstrings", "glutes"] as const;
+
+/** The same work now on two days running, where it was not before: one plain sentence, or null. */
+function backToBack(
+  before: Map<number, PlanDayCandidate>,
+  after: Map<number, PlanDayCandidate>,
+  moved: readonly number[]
+): string | null {
+  // [first day, second day, what both hold], each pair inside one Monday to Sunday week.
+  const shared = (map: Map<number, PlanDayCandidate>, first: number): { same: string | null; groups: string[] } | null => {
+    const [a, b] = [map.get(first), map.get((first + 1) % 7)];
+    if (!a || !b || first === 0) return null;
+    if (a.day_number === b.day_number) return { same: planDayLabel(a), groups: [] };
+    return { same: null, groups: FELT_NEXT_DAY.filter((g) => a.groups.includes(g) && b.groups.includes(g)) };
+  };
+  const already = new Set([0, 1, 2, 3, 4, 5, 6].flatMap((dow) => shared(before, dow)?.groups ?? []));
+  const pairs = [...new Set(moved.flatMap((dow) => [(dow + 6) % 7, dow]))].map((first) => ({ first, both: shared(after, first) }));
+  const twice = pairs.find((p) => p.both?.same);
+  if (twice) return `That puts ${twice.both!.same} on ${day(twice.first)} and again on ${day((twice.first + 1) % 7)}.`;
+  for (const { first, both } of pairs) {
+    const groups = (both?.groups ?? []).filter((g) => !already.has(g));
+    if (groups.length)
+      return `That works your ${joinList(groups.slice(0, 2))} on both ${day(first)} and ${day((first + 1) % 7)}, so the second day may feel heavier.`;
+  }
+  return null;
+}
+
 const placed = (map: Map<number, PlanDayCandidate>): PlacedSession[] =>
   [...map]
     .sort((a, b) => order(a[0]) - order(b[0]))
@@ -344,7 +372,8 @@ export function moveTraining(input: LiftMoveInput): LiftMoveResult {
     ? `${planDayLabel(displaced)} takes ${day(source.dow)}`
     : `${day(source.dow)} has no lifting${scope === "standing" ? " now" : ""}`;
   const title = `${name} moved to ${day(to)}, ${when}`;
-  const cost = sideEffect(after, displaced ? [to, source.dow] : [to], asOf);
+  const movedDows = displaced ? [to, source.dow] : [to];
+  const cost = sideEffect(after, movedDows, asOf) ?? backToBack(base, after, movedDows);
   const explanation = `${trade}. Everything else stays as it was.${cost ? ` ${cost}` : ""}`;
   const decision_id = record(input, today, title, explanation, { version: 1, applied: storedSchedule(), previous });
   refreshToday(today);

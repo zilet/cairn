@@ -8,7 +8,7 @@ import { applyOnboardParsed, emptyOnboardApplied } from "../dist/coachOps/memory
 import { revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { recordStatedEquipment } from "../dist/domain/training/stated-equipment.js";
 import { buildSessionPrompt } from "../dist/prompt/day.js";
-import { equipmentOn, getEquipmentProfile, setEquipmentProfile, standingEquipment } from "../dist/repo/equipment.js";
+import { equipmentOn, equipmentStatedOn, getEquipmentProfile, setEquipmentProfile, standingEquipment } from "../dist/repo/equipment.js";
 import { parseEquipmentCapability } from "../dist/repo/equipment-capability.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 
@@ -171,4 +171,46 @@ test("a gym they no longer have is not read as a gym", () => {
   const earlier = () => "got a bench and a barbell in the garage";
   recordStatedEquipment({ message: "everything I've got now, the gym membership is gone", equipment: "", earlier });
   assert.equal(profile(), "got a bench and a barbell in the garage");
+});
+
+/** Two gym sessions with a barbell and two with a machine, `ago` days back. */
+function gymLog(...ago) {
+  for (const n of ago) {
+    repo.logSetByName({ date: plus(-n), exercise: "Barbell Row", weight: 110, reps: 8 });
+    repo.logSetByName({ date: plus(-n), exercise: "Leg Press Machine", weight: 200, reps: 8 });
+  }
+}
+for (const [words, has] of [
+  ["dumbbells up to 25 lb", "dumbbell"],
+  ["resistance bands", "bands"],
+  ["a kettlebell", "kettlebell"],
+])
+  test(`"${words}" is not widened by lifting from before it was said`, () => {
+    gymLog(20, 12, 5, 1);
+    setEquipmentProfile(words);
+    assert.deepEqual(standingEquipment().allowed, [has, "bodyweight"]);
+    // What they lift with after saying it is news again.
+    setEquipmentProfile(null);
+    setEquipmentProfile(words, plus(-10));
+    assert.ok(standingEquipment().allowed.includes("barbell"));
+  });
+
+test("words kept without their day read the last two weeks they trained, not the gym before that", () => {
+  setEquipmentProfile("a pair of dumbbells", null);
+  gymLog(30, 26, 22);
+  assert.ok(standingEquipment().allowed.includes("barbell"), "a break takes nothing away");
+  for (const n of [6, 3]) repo.logSetByName({ date: plus(-n), exercise: "Dumbbell Row", weight: 25, reps: 12 });
+  assert.deepEqual(standingEquipment().allowed, ["dumbbell", "bodyweight"]);
+});
+
+test("the day it was said follows the words: re-saved, added to, undone", () => {
+  setEquipmentProfile("dumbbells", plus(-10));
+  setEquipmentProfile("dumbbells");
+  assert.equal(equipmentStatedOn(), plus(-10));
+  assert.equal(say("I also have a resistance band").ok, true);
+  assert.equal(equipmentStatedOn(), plus(-10));
+  const out = say("from now on I only have a kettlebell");
+  assert.equal(equipmentStatedOn(), TODAY);
+  assert.equal(revertDecision(out.decision_id).ok, true);
+  assert.equal(equipmentStatedOn(), plus(-10));
 });

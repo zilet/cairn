@@ -6,6 +6,8 @@
 // writes in storePreparedReplayTruth / freshenAfterSync.
 type PreparedReplayTruth = { date: string; session: Record<string, unknown>; dailySession: Record<string, unknown> };
 type OutboxReplayApi = {
+  WAITING_SESSION: string;
+  replayPath(item: Pick<OutboxItem, "path" | "session_date">): string | Promise<string>;
   canonicalPreparedReplay(item: OutboxItem, value: unknown): PreparedReplayTruth | null;
   replayHasSemanticFailure(item: OutboxItem, value: unknown): boolean;
   queuedAdaptivePreviewDrift(item: OutboxItem, error: unknown): boolean;
@@ -263,7 +265,21 @@ declare const CairnOutboxReplay: OutboxReplayApi;
     } catch {}
   }
 
+  // A finish tapped before its session reached the server knows only the day. The id is asked
+  // for on replay, once the prepare and the sets ahead of it have landed.
+  const WAITING_SESSION = "waiting";
+
+  function replayPath(item: Pick<OutboxItem, "path" | "session_date">): string | Promise<string> {
+    const path = String(item.path);
+    if (path !== `/sessions/${WAITING_SESSION}/finish`) return path;
+    const read = `/sessions?date=${encodeURIComponent(String(item.session_date || ""))}`;
+    // No session: the server's refusal keeps the finish for review.
+    return api(read, { cache: "no-store" }).then((row) => `/sessions/${Number((row as { id?: unknown } | null)?.id) || 0}/finish`);
+  }
+
   const CAIRN_OUTBOX_REPLAY: OutboxReplayApi = {
+    WAITING_SESSION,
+    replayPath,
     canonicalPreparedReplay,
     replayHasSemanticFailure,
     queuedAdaptivePreviewDrift,

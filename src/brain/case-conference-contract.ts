@@ -135,6 +135,8 @@ function nullableInteger(value: unknown, min: number, max: number): boolean {
 /** The most assistance a written load can carry. Negative = assisted, everywhere in Cairn. */
 const MIN_LOAD = -1_000;
 const ASSIST_SIGN_BAND = 1.5;
+/** How far one change can move assistance: the step the plan's own apply clamp allows (plan.ts). */
+const ASSIST_STEP_LB = 10;
 
 const PLAN_CHANGE_KEYS = [
   "day_number",
@@ -287,9 +289,11 @@ export function readConferenceRevision(value: unknown, opts: RevisionReadOptions
     if (assist == null) return weight < 0;
     if (weight < 0) return false;
     // "25" on a -30 slot is 25 lb of help written without its sign: every live reply to an
-    // earned assistance step came back that way. The band is the logger's own (sessions.ts
-    // assistSignContext); past it the number is added load, a different lift, so it is refused.
-    if (weight > assist * ASSIST_SIGN_BAND) return true;
+    // earned assistance step came back that way. Believed only one plausible step from the
+    // help the slot carries now and inside the logger's own band (sessions.ts
+    // assistSignContext): a "5" there could be added load or a slip, so it is refused.
+    if (weight > assist * ASSIST_SIGN_BAND || Math.abs(weight - assist) > Math.max(ASSIST_STEP_LB, assist * 0.1))
+      return true;
     row.target_weight = -weight;
     return false;
   };

@@ -89,6 +89,11 @@ test("assistance is a negative load, believed only where the plan is already ass
   // Real replies wrote an earned step from -30 as a bare 25: help without its sign.
   assert.equal(readConferenceRevision(revision(25), { assistance }).revision.changes[0].target_weight, -25);
   assert.equal(readConferenceRevision(revision(90), { assistance }).issue, "change_assisted_weight");
+  // A number a whole kind of lift away from the help in the slot is not a forgotten sign.
+  for (const far of [5, 15, 45])
+    assert.equal(readConferenceRevision(revision(far), { assistance }).issue, "change_assisted_weight", String(far));
+  assert.equal(readConferenceRevision(revision(40), { assistance }).revision.changes[0].target_weight, -40);
+  assert.equal(readConferenceRevision(revision(-5), { assistance }).revision.changes[0].target_weight, -5);
   assert.equal(readConferenceRevision(revision(25), { assistance: () => null }).revision.changes[0].target_weight, 25);
   const refused = readConferenceRevision(revision(-40), { assistance: () => null });
   assert.equal(refused.revision, null);

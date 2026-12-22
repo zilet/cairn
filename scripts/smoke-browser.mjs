@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { Cdp, launchChrome, stopChrome, tail } from "./cdp-chrome.mjs";
+import { sessionWorkflows } from "./smoke-session.mjs";
 import { serverEntry, sleep, startBuiltServer, stopServer } from "./smoke-server.mjs";
 
 const SMOKE_NAME = "browser";
@@ -1614,7 +1615,8 @@ function parseArgs(argv) {
     else if (a === "--timings") args.timings = true;
     else if (a === "--jobs") args.jobs = Number(argv[++i]);
     else if (a.startsWith("--jobs=")) args.jobs = Number(a.slice(7));
-    else throw new Error(`unknown option ${a} (expected --jobs N, --serial, --timings)`);
+    else if (a.startsWith("--only=")) args.only = new RegExp(a.slice(7), "i");
+    else throw new Error(`unknown option ${a} (expected --jobs N, --serial, --timings, --only=<name pattern>)`);
   }
   if (!args.jobs) args.jobs = Math.min(8, Math.max(2, Math.floor(availableParallelism() / 2)));
   if (!Number.isInteger(args.jobs) || args.jobs < 1) throw new Error("--jobs needs a positive integer");
@@ -1639,6 +1641,7 @@ const workflows = [
   { name: "plan editor save and meal recipe", server: "own", run: smokePlanEditorSaveAndMealRecipe },
   { name: "health record actions", server: "own", run: smokeHealthRecordActions },
   { name: "settings agents/sources/automation", server: "own", run: smokeSettingsAgentsSourcesAutomation },
+  ...sessionWorkflows({ ok, sleep, settle, evaluate, waitForCondition, navigateAndHydrate, apiJson, apiJsonUntil, collectFailures }),
 ];
 
 if (!existsSync(serverEntry)) {
@@ -1686,21 +1689,28 @@ try {
     ...workflows.filter((w) => w.server === "own"),
     ...workflows.filter((w) => w.server === "shared"),
     ...routes.map((route) => ({ name: route.path, server: "shared", run: (cdp, base) => smokeRoute(cdp, base, route) })),
-  ];
+  ].filter((unit) => !args.only || args.only.test(unit.name));
 
   const runUnit = async (unit) => {
     const sink = { lines: [] };
     const t0 = Date.now();
     let own = null;
-    let context = null;
-    let cdp = null;
+    const contexts = [];
+    const pages = [];
+    // A page in a browser context of its own: another device, as the server sees it.
+    const newDevice = async () => {
+      const context = await openContext(chrome);
+      contexts.push(context);
+      const page = await newPage(chrome, context);
+      pages.push(page);
+      return page;
+    };
     try {
       await unitOutput.run(args.jobs === 1 ? undefined : sink, async () => {
         own = unit.server === "own" ? await bootServer(`browser-${unit.name.replace(/[^a-z0-9]+/gi, "-").slice(0, 24)}`) : null;
         if (own) ownServers.add(own);
-        context = await openContext(chrome);
-        cdp = await newPage(chrome, context);
-        await unit.run(cdp, (own || sharedServer).base);
+        const server = own || sharedServer;
+        await unit.run(await newDevice(), server.base, { server, newDevice });
       });
     } catch (error) {
       error.unit = unit.name;
@@ -1709,8 +1719,8 @@ try {
       sink.lines.push(`  x ${unit.name}: ${error.message}`);
       if (args.jobs === 1) console.log(`  x ${unit.name}: ${error.message}`);
     } finally {
-      if (cdp) cdp.close();
-      if (context) await context.dispose();
+      for (const page of pages) page.close();
+      for (const context of contexts) await context.dispose();
       if (own) {
         await stopServer(own);
         ownServers.delete(own);
@@ -1737,7 +1747,7 @@ try {
     err.serverLog = first.serverLog;
     throw err;
   }
-  console.log(`\nBrowser smoke OK - ${routes.length} route(s) and ${workflows.length} workflow(s) loaded without runtime errors. (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+  console.log(`\nBrowser smoke OK - ${args.only ? `${units.length} selected unit(s)` : `${routes.length} route(s) and ${workflows.length} workflow(s)`} loaded without runtime errors. (${((Date.now() - started) / 1000).toFixed(1)}s)`);
   exitCode = 0;
 } catch (error) {
   console.error(`\nx Browser smoke FAILED: ${error.message}`);

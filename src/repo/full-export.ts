@@ -151,6 +151,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   art_assets: "cache: generated artwork",
   art_aliases: "cache: generated artwork",
   art_index: "cache: generated artwork",
+  day_picks: "derived: the day's pick, chosen again from the records",
   hr_model_state: "derived: rebuilt from the activities",
   attention_schedule: "derived: re-check cadence rebuilt from the records",
 };
