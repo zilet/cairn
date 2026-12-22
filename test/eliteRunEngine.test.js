@@ -28,6 +28,7 @@ import {
   raceRamp,
   recoveryEasyCapKm,
 } from "../dist/repo/run-ramp.js";
+import { rampInputsForRace } from "../dist/repo/race-sizing.js";
 
 const RACE = "2031-11-02"; // a Sunday
 const HALF = 21.1;
@@ -65,14 +66,14 @@ const timelineLine = (plan) =>
 
 // A synthetic shape: a supporting runner, three stated run days, the mid-week runs
 // 4–10 km, a 17.6 km long run the Sunday before the ramp's reset week.
-function seedSupportingRunner() {
+function seedSupportingRunner(distance_km = HALF) {
   repo.setProfile({
     age: 38,
     sex: "male",
     primary_discipline: "hybrid",
     endurance_sport: "running",
     training_intent: { priorities: ["longevity", "muscle", "strength", "leanness", "endurance"], endurance_role: "supporting" },
-    endurance_goal: { mode: "race", event: "City Half", date: RACE, distance_km: HALF, target: goal.target },
+    endurance_goal: { mode: "race", event: "City Half", date: RACE, distance_km, target: goal.target },
     endurance_schedule: {
       days: [
         { dow: 0, kind: "long" },
@@ -240,22 +241,33 @@ test("the taper keeps the race curve's long run, and the easy runs come down to 
   seedSupportingRunner();
   const engine = walkEngine();
   const finalTaper = engine.find((w) => w.monday === "2031-10-20").plan;
+  const peakWeek = engine.find((w) => w.monday === "2031-10-13").plan;
   // 0.55 × the long-run peak — which now climbs a step past the longest run taken well
   // (longPeakTargetKm), so the curve is read with what the engine reads that week.
   const shownLong = demonstratedRunCapacity("2031-10-19").long_km;
-  const rampLong = raceRamp(goal, "2031-10-20", 37, 17.5, null, { long_km: shownLong }).required_long_km;
+  const rampLong = raceRamp(
+    goal,
+    "2031-10-20",
+    km(peakWeek),
+    longOf(peakWeek),
+    null,
+    { long_km: shownLong },
+    rampInputsForRace(goal, "2031-10-20")
+  ).required_long_km;
   assert.ok(longOf(finalTaper) <= rampLong + 0.05, `taper long ${longOf(finalTaper)} over the curve's ${rampLong}`);
   for (const e of ofKind(finalTaper, "easy")) {
     assert.ok(Number(e.target_distance_km) <= longOf(finalTaper), `easy ${e.target_distance_km} over the long run`);
   }
 });
 
-test("the fit is read in the athlete's own runs, and is silent once the taper starts", () => {
+test("the fit is read in the athlete's own runs", () => {
   seedSupportingRunner();
   const ladder = raceBuild(TODAY).weeks;
   const peak = ladder.find((w) => w.kind === "peak");
   const today = repo.weeklyRunPlan(TODAY);
-  assert.equal(today.goal_feasibility.status, "stretch");
+  // Against the 37.1 km three runs carry, not the 42.2 a half's four would (2026-12-22).
+  assert.equal(today.goal_feasibility.status, "fits");
+  assert.equal(today.goal_feasibility.ideal_peak_km, 37.1);
   // The ordinary week (quality in, even though this reset week sits it out), and the
   // longest mid-week run of the anchored 28 days: Thursday 8/28's 9.7 km.
   assert.deepEqual(today.goal_feasibility.capacity, { easy_runs: 1, quality: true, demonstrated_midweek_km: 9.7 });
@@ -263,6 +275,13 @@ test("the fit is read in the athlete's own runs, and is silent once the taper st
     Math.abs(today.goal_feasibility.constrained_peak_km - peak.km) <= 1.0,
     `the fit says ${today.goal_feasibility.constrained_peak_km} km, the ladder peaks at ${peak.km}`
   );
+  assert.equal(timelineLine(today), null, "nothing to say when it fits");
+});
+
+test("a gap is named in a build week, and is silent once the taper starts", () => {
+  seedSupportingRunner(23.4);
+  const today = repo.weeklyRunPlan(TODAY);
+  assert.equal(today.goal_feasibility.status, "stretch");
   assert.ok(timelineLine(today), "a build week names the gap");
 
   const engine = walkEngine();

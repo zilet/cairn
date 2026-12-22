@@ -45,7 +45,7 @@ import { datedPlanDayFocus } from "./plan-day-focus.js";
 import { heavyLowerWeekdaySlots, thisWeekPlanDayMap } from "./plan-selection.js";
 import { weekStrengthPlacement } from "./week-strength-placement.js";
 import { raceWaiting } from "./chosen-run-volume.js";
-import { getEnduranceGoal, getEnduranceSchedule, isoDow, raceBuildOpensOn, statedRunDows } from "./profile.js";
+import { getEnduranceGoal, getEnduranceSchedule, isoDow, raceBuildOpensOn, racePhaseForWeeks, statedRunDows } from "./profile.js";
 import { strengthScheduleRead } from "./strength-schedule.js";
 import {
   type CurrentWeekClosed,
@@ -71,18 +71,19 @@ import {
   LONG_RUN_BASE_SHARE,
   raceRamp,
   rampTaperWeeks,
+  type RaceSizing,
   type RampLevers,
   RESET_TAKEN_FRACTION,
   type RaceRampCapacity,
   type RaceRampGoal,
 } from "./run-ramp.js";
+import { raceSizingFor, rampInputsForRace } from "./race-sizing.js";
 import {
   type BuildLeverKey,
   buildLeverSourceTitle,
   buildLeverWords,
   buildLeversForRace,
   leverMovesBuild,
-  rampLeversForRace,
   type ResolvedBuildLevers,
 } from "./build-levers.js";
 import { weekAsPlanned, weeklyRunPlan, type WeeklyRunPlan } from "./run-progression.js";
@@ -550,11 +551,7 @@ function parseTargetClause(clause: string | null | undefined, raw: string | null
 
 /** Same calendar phase getEnduranceGoal derives, for a projected week. */
 export function phaseForWeeks(weeksToRace: number, distanceKm: number): RacePhase {
-  if (weeksToRace < 0) return "past";
-  const longRace = distanceKm >= 15;
-  const sharpenTo = longRace ? 5 : 4;
-  const buildTo = longRace ? 14 : 10;
-  return weeksToRace <= 2 ? "taper" : weeksToRace <= sharpenTo ? "sharpen" : weeksToRace <= buildTo ? "build" : "base";
+  return racePhaseForWeeks(weeksToRace, distanceKm);
 }
 
 // Offsets from RACE pace, seconds per km, by race class. The half is the reference:
@@ -886,8 +883,8 @@ export function projectRaceBuildWeeks(
     /** Their chosen cut is waiting out the race (raceWaiting): no rung climbs before the build opens. */
     holdUntilOpen?: boolean;
     /**
-     * The finished race's lessons for this build (build-levers.ts `rampLeversForRace`),
-     * the same set weeklyRunPlan hands raceRamp — so every rung is the engine's own.
+     * How the build is sized and the last race's lessons on it (race-sizing.ts
+     * `rampInputsForRace`), the same set weeklyRunPlan hands raceRamp — so every rung is the engine's own.
      */
     levers?: RampLevers | null;
   }
@@ -954,7 +951,8 @@ export function projectRaceBuildWeeks(
     // The KIND follows the engine's arrival shape: race week, the final taper week
     // before it, the peak week before that — so a weekend half peaks ~3 weeks before
     // race day and TAPERS the week before race week, instead of peaking into it.
-    // A two-week taper (a lesson from the last race) moves the peak a week earlier.
+    // A two-week taper (a marathon's own, or a lesson from the last race) moves the peak
+    // a week earlier.
     const kind: RaceWeekKind =
       w <= 0 ? "race" : w <= taperWeeks ? "taper" : w === taperWeeks + 1 ? "peak" : r.down_week ? "down" : "build";
     // THIS week is not a projection when the engine has already prescribed it. And
@@ -1978,8 +1976,9 @@ function raceBuildRead(
     .replace("{estimate}", estimateSentence(prediction, target, units))
     .trim();
   // The lessons shaping this build — resolved as the ladder and the week resolve them.
-  const levers = safe(() => buildLeversForRace(distance, mondayOf(asOf)).from_levers) ?? [];
-  const leverLine = countdown.span ? buildLeverWhyLine(levers, distance, asOf, units) : "";
+  const sizing = safe(() => raceSizingFor(goal, asOf));
+  const levers = safe(() => buildLeversForRace(distance, mondayOf(asOf), sizing).from_levers) ?? [];
+  const leverLine = countdown.span ? buildLeverWhyLine(levers, distance, asOf, units, sizing) : "";
   const whyWithLessons = waiting
     ? pickDayVariant(WHY_WAITING_VARIANTS, asOf, "race-build:why:waiting")(
         event[0] ? event[0].toUpperCase() + event.slice(1) : event,
@@ -2048,9 +2047,10 @@ export function buildLeverWhyLine(
   levers: ResolvedBuildLevers["from_levers"],
   distanceKm: number,
   asOf: string,
-  units: DistanceUnit = "km"
+  units: DistanceUnit = "km",
+  sizing?: RaceSizing | null
 ): string {
-  const moved = levers.filter((l) => leverMovesBuild(l.key as BuildLeverKey, l.value, distanceKm));
+  const moved = levers.filter((l) => leverMovesBuild(l.key as BuildLeverKey, l.value, distanceKm, sizing));
   if (!moved.length) return "";
   const words = moved.map((l) => buildLeverWords(l.key as BuildLeverKey, l.value, (km) => distanceWords(km, units)));
   const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
@@ -2184,8 +2184,8 @@ export function raceLadderFor(
       currentWeekHarmed,
       strengthLead: ladderOpts?.strengthLead,
       holdUntilOpen: !!safe(() => raceWaiting(asOf)),
-      // The same lessons weeklyRunPlan resolves for this week (as of its Monday).
-      levers: rampLeversForRace(goal.distance_km, thisMonday),
+      // The same sizing and lessons weeklyRunPlan resolves for this week (as of its Monday).
+      levers: rampInputsForRace(goal, thisMonday),
       // The engine's own run week, when its run count is fixed — so a projected rung is
       // what the engine will prescribe in those runs, not a volume they cannot carry.
       capacity: plan?.goal_feasibility?.capacity

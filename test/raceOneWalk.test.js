@@ -53,8 +53,10 @@ test("someone already past the peak target holds where they are, and is told so"
     // Not cut down either: every ordinary build week keeps the running they already do.
     const build = weeks[0].ladder.filter((r) => r.kind === "build" || r.kind === "peak");
     for (const rung of build) assert.ok(rung.km >= usual - 1, `${name} ${rung.week_start} ${rung.km}`);
-    const held = RUN_RACE_HOLD_VARIANTS.map((say) => say(Math.round(weeks[0].km)));
-    assert.ok(weeks[0].rationale.some((line) => held.includes(line)), weeks[0].rationale.join(" | "));
+    // Said on the first ordinary week (a build may open on a lighter one).
+    const first = weeks[weeks[0].ladder.findIndex((r) => r.kind === "build")];
+    const held = RUN_RACE_HOLD_VARIANTS.map((say) => say(Math.round(first.km)));
+    assert.ok(first.rationale.some((line) => held.includes(line)), first.rationale.join(" | "));
   }
 });
 

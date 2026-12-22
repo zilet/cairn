@@ -73,6 +73,7 @@ import {
   isRampDownWeekOn,
   LONG_RUN_BASE_SHARE,
   loweredLongRunCeilingKm,
+  longStepCeilingKm,
   loweredPeakWeekCapKm,
   raceRamp,
   raceRampFitFor,
@@ -88,7 +89,7 @@ import {
   type RaceRamp,
   type RaceRampFit,
 } from "./run-ramp.js";
-import { rampLeversForRace } from "./build-levers.js";
+import { rampInputsForRace } from "./race-sizing.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { harmEvidenceOnDay, withMorningReadiness } from "./brain/read-adherence.js";
 import { pushStanceHarmFree, pushStanceInForce } from "./push-stance-open.js";
@@ -2182,10 +2183,11 @@ function weeklyRunPlanRead(
   const raceStillAhead = !(goal?.date && String(goal.date).slice(0, 10) < d);
   // A finished race's lessons for this build (build-levers.ts), resolved ONCE for the
   // week — as of its Monday, so a plan reads the same from every morning of it — and
-  // handed to every ramp read below; the race ladder resolves the same set. Only a dated
-  // race still ahead takes them; with none, every key is the engine's own constant.
+  // handed to every ramp read below with how the build is sized to this race and person
+  // (race-sizing.ts); the race ladder resolves the same set. Only a dated race still ahead
+  // takes them; with none, every key is the engine's own constant.
   const buildLevers: RampLevers | null =
-    goal?.is_race && goal.date && raceStillAhead ? rampLeversForRace(goal.distance_km, week_start) : null;
+    goal?.is_race && goal.date && raceStillAhead ? rampInputsForRace(goal, week_start) : null;
   const buildStepCeiling = rampBuildStep(buildLevers);
   const raceDistanceKm = Number(goal?.distance_km);
   const leverPeakCapKm = buildLevers ? loweredPeakWeekCapKm(raceDistanceKm, buildLevers) : null;
@@ -2463,7 +2465,7 @@ function weeklyRunPlanRead(
     factor = ramp && anchorKm > 0 ? ramp.required_km / anchorKm : 0.55;
     rationale.push(
       ramp && ramp.weeks_to_race_week >= 2
-        ? // Only a two-week taper (a lesson from the last race, build-levers.ts) reaches here.
+        ? // Only a two-week taper (a marathon's own, or a lesson from the last race) reaches here.
           "Two weeks out — the taper starts here, easing volume a touch so the legs arrive fresh; the long run comes down with it."
         : ramp && ramp.weeks_to_race_week === 1
           ? "The week before race week — trimming volume by about a third so the legs arrive fresh; the long run comes down with it."
@@ -2695,7 +2697,9 @@ function weeklyRunPlanRead(
       weeklyKm = capped;
       if (raceStepLine && rationale.includes(raceStepLine)) rationale.splice(rationale.indexOf(raceStepLine), 1);
       rationale.push(
-        `Holding the week near ${Math.round(leverPeakCapKm)} km — the biggest week your last race build showed suits you.`
+        leverPeakCapKm === round1(buildLevers?.sizing?.weekly_cap_km ?? 0)
+          ? `Holding the week near ${Math.round(leverPeakCapKm)} km — the room you said your week has for running.`
+          : `Holding the week near ${Math.round(leverPeakCapKm)} km — the biggest week your last race build showed suits you.`
       );
     }
   }
@@ -3046,10 +3050,7 @@ function weeklyRunPlanRead(
   // week keeps the tighter 1.1 it always had.
   if (prevLong > 0) {
     longKm = round1(
-      Math.min(
-        longKm,
-        prevLong * Math.min(longSuppressed ? 1.1 : SUSTAINABLE_LONG_STEP_FACTOR, rampLongStep(buildLevers))
-      )
+      Math.min(longKm, longSuppressed ? prevLong * 1.1 : Number.POSITIVE_INFINITY, longStepCeilingKm(prevLong, buildLevers))
     );
   }
   // A spike week is not the week to repeat the new longest: the absorb-before-adding

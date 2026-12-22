@@ -88,12 +88,12 @@ beforeEach(() => {
 
 test("peak weekly volume bands by race distance, and short races get no ramp at all", () => {
   assert.equal(peakWeeklyKm(HALF_KM), 42.2, "a half asks for ~2× its own distance");
-  assert.equal(peakWeeklyKm(42.2), 45, "a marathon is clamped at the 45 km ceiling");
+  assert.equal(peakWeeklyKm(42.2), 60, "a marathon is sized off its own long run, over four runs");
   assert.equal(peakWeeklyKm(10), 22, "a 10k is a higher multiple of a shorter distance");
   assert.equal(peakWeeklyKm(5), null, "a 5k is not trained by a mileage curve");
   assert.equal(peakWeeklyKm(7.9), null);
   assert.equal(peakLongKm(HALF_KM), 17.9);
-  assert.equal(peakLongKm(42.2), 20, "the long run is capped at 20 km whatever the race");
+  assert.equal(peakLongKm(42.2), 30, "past the half the long run is the marathon's own");
 });
 
 test("a half 13 weeks out from a 14 km anchor: the ideal is out of reach, and the ASK is not", () => {

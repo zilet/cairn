@@ -6745,8 +6745,9 @@ the run units — and the engine's `rationale` when the week still climbs. Nothi
 said. `raceRamp(…, demonstrated)` then aims
 the peak at `peak_target_km` = the race demand or one `NEW_PEAK_STEP` (1.1) past the floor (capped at
 `PEAK_TARGET_CEILING_OF_DEMAND` × the demand, never under the floor), and the long-run peak at
-`longPeakTargetKm` — one `NEW_LONG_PEAK_STEP` past the longest run taken well up to 20 km, never
-under it; `ideal_peak_km`, `needed_build_factor` and the fit stay measured against the demand. A
+`longPeakTargetKm` — one `NEW_LONG_PEAK_STEP` past the longest run taken well up to 20 km (32 in a
+marathon build), never under it; `ideal_peak_km`, `needed_build_factor` and the fit stay measured
+against the demand. A
 lighter closed week (any cause, not only the ramp's reset) RESUMES toward the floor via
 `capacityResumeKm` — bounded by `acwrCeilingKm`, so never a spike, and not at all with no chronic
 base, off an empty week, in the taper, or when the closed week itself carried harm. **The arrival is counted in calendar weeks to race week**
@@ -6758,7 +6759,20 @@ taper; the goal phase is the fallback only with no ramp. The reset cadence keeps
 **The fit read counts a reset as recovery too**: the constrained walk runs in calendar weeks from
 this week to the peak week and a reset week PAUSES it (no 0.75× the remaining weeks must re-climb);
 in the taper the peak is read back off the anchor, never walked forward from a taper week, and the
-fit sentence is silent there. **A week holds only what its runs carry**: a lone easy run beside a
+fit sentence is silent there. **Sized to the race and the runner (2026-12-22)**: `raceSizingFor`
+(`src/repo/race-sizing.ts`) reads the person once (stated or observed run days, their own easy pace,
+a time or only a finish in the target, age, a stated weekly limit when one is passed) into a
+`RaceSizing` the pure ramp is handed; `rampInputsForRace` joins it with the last race's levers and is
+the ONE set the week, the ladder and `plannedDoseOn` take, as of the week's Monday. Up to the half the
+standard peak stands (42.2 / 17.9 km; a time on a half takes the long run to 20). Past
+`MARATHON_FROM_KM` (23.5) the build is sized off its long run: 0.71 × the race up to 30 km and never
+past three hours at their easy pace, and a peak week that carries it in their runs (54.5 / 60 / 65 km
+on three / four / five), with a two-week taper and an 18-week opening (`racePhaseWindows`,
+profile.ts). A race only to be finished asks a little less; from 65 a reset comes every third week. The
+FIT is measured against `fitDemandKm`, what those run days can carry, so a three-run half is held to
+37.1 km and not 42.2; the peak itself still climbs to the standard. From 20 km up a long run also
+steps by at most 3 km. An ultra is held at the marathon's figures. `sized_on` names the facts that
+moved a figure. **A week holds only what its runs carry**: a lone easy run beside a
 quality session is the aerobic volume day, capped by `easyRunCapKm` (≤ 35% of the week, ≤ 70% of
 the long run, one 1.15× step past the longest mid-week run of the anchored 28 days, never under the
 old 5–7 km recovery band, which still caps a lone easy run with no quality beside it); on an
@@ -6781,7 +6795,7 @@ high. Capacity shown since stays the floor, so an athlete already past the targe
 and is told so (`RUN_RACE_HOLD_VARIANTS`). `test/raceOneWalk*.test.js` follow invented athletes week by
 week (`test/_followRacePlan.js`): a change to the ramp, the ladder or the engine's sizing has to keep
 the week asked within 1.5 km of the rung shown. Phases are distance-aware (a ≥15 km race gets a
-14-week build), the base quality pool includes threshold, and a timed race inside 16 weeks opens an
+14-week build, a marathon 18), the base quality pool includes threshold, and a timed race inside 16 weeks opens an
 endurance block instead of off-season strength. **The week is never applied anywhere**: runs are not
 plan items (migration 110), so there is no Monday apply tick, and `buildRunPlanProposal` /
 `buildRunPlanWithAutonomy` (REST `POST /api/program/run-plan/apply`, MCP `apply_run_plan`) answer the
@@ -6937,8 +6951,8 @@ make a build MORE conservative — their risky-direction bound IS the engine con
 | `long_step` (long-run step ceiling) | 1.15 (`SUSTAINABLE_LONG_STEP_FACTOR`) | 1.08–1.15 |
 | `taper_weeks` | 1 (peak 2 calendar weeks out) | 1–2 (2 = peak 3 weeks out) |
 | `down_week_every` | 4 | 3–4 |
-| `long_run_ceiling_km` | min(0.85 × distance, 20) | ≥ 0.6 × engine; above it only when the longest run was taken well, ≤ min(1.1 × that run, distance) |
-| `peak_week_cap_km` | `peakWeeklyKm(distance)` | ≥ 0.7 × engine; above it only with < 2 harmed weeks and a held week, ≤ min(1.1 × held week, the formula's clamp max 40/45) |
+| `long_run_ceiling_km` | `peakLongKm(distance, sizing)` | ≥ 0.6 × engine; above it only when the longest run was taken well, ≤ min(1.1 × that run, distance) |
+| `peak_week_cap_km` | `peakWeeklyKm(distance, sizing)` | ≥ 0.7 × engine; above it only with < 2 harmed weeks and a held week, ≤ min(1.1 × held week, 40 under 15 km / 45 to the half / 75 past it) |
 
 `validateBuildLevers` parses untrusted agent output: unknown keys are rejected, the first proposal
 per key is the one considered, a value only a little out of range (within
@@ -6957,7 +6971,11 @@ caps. The learned distance rides on the adopting decision (`context.race_distanc
 the `goal_reviews` row at adoption). A cap carries as a SHARE of the learned race's own engine
 figure (`capForRace`), so its direction survives: a lowering stays a lowering on the next race
 (never below the floor share), and a raise stays a raise of at most the km validated — one that
-would not clear the next race's own figure does not apply.
+would not clear the next race's own figure does not apply. The learned race's figure is the one that
+build was SIZED to (`engine_week_km` / `engine_long_km` in the lever facts, kept on the adopting
+decision); a cap learned before builds were sized is read against the figures that stood then (45 / 20
+km past the half, `legacyEngineCapKm`), or an old raise to 22 km would cut a 30 km build. Up to the
+half a lowering never loosens past the km it was learned at.
 
 **Adoption** (`adoptBuildLevers`). ONE `brain_decisions` row per review — kind
 `training_structure`, domain `training`, risk `moderate`, reversible, `source_ref_type:
