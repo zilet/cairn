@@ -7,8 +7,38 @@
 //
 // chatTurns.ts re-exports every public name below, so existing importers are unchanged.
 import { interactiveTimeoutFor, resolveAgentExecutionProfile, type AgentDef } from "./agents.js";
-import type { ChatLane, ResolvedChatProfile } from "./chatRouting.js";
+import type { ChatLane, ChatTalkState, ResolvedChatProfile } from "./chatRouting.js";
 import * as repo from "./repo.js";
+
+const TALK_OPEN_MIN = 60;
+const QUESTION_OPEN_MIN = 12 * 60;
+const FOOD_WRITES = new Set(["log_food", "update_food_note"]);
+
+/**
+ * Where the talk stands before a new message, for the router (ChatTalkState). Any question
+ * in the coach's last message counts as asked for half a day, wherever in it the question
+ * is; a message of theirs still waiting for its reply, or anything unreadable, is `open`.
+ */
+export function chatTalkState(now: number = Date.now()): ChatTalkState {
+  try {
+    const last = (repo.listChatMessages(1) as any[])[0];
+    if (!last) return "quiet";
+    if (last.role !== "assistant") return "open";
+    const at = Date.parse(`${String(last.created_at).replace(" ", "T")}Z`);
+    const minutes = (now - at) / 60_000;
+    if (!Number.isFinite(minutes)) return "open";
+    if (String(last.content ?? "").includes("?")) return minutes < QUESTION_OPEN_MIN ? "asked" : "quiet";
+    const applied: any[] = Array.isArray(last.meta?.applied) ? last.meta.applied : [];
+    const receipt =
+      last.meta?.routing?.lane === "capture" &&
+      applied.length > 0 &&
+      applied.every((entry) => FOOD_WRITES.has(entry?.type) && !entry?.error);
+    if (minutes < TALK_OPEN_MIN) return receipt ? "receipt" : "open";
+    return "quiet";
+  } catch {
+    return "open";
+  }
+}
 
 export function cleanCliLine(value: unknown): string {
   const text = String(value ?? "")

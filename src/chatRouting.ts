@@ -8,6 +8,7 @@ export type ChatLane = (typeof CHAT_LANES)[number];
 export const CHAT_ROUTING_REASON_CODES = [
   "photo_food_default",
   "explicit_food_log",
+  "food_statement",
   "explicit_activity_log",
   "explicit_weight_log",
   "explicit_supplement_log",
@@ -44,7 +45,16 @@ export interface ChatRoutingInput {
   recent_food_capture?: boolean;
   /** The meal labels already on today's log or just captured, when the caller knows them. */
   recent_food_meals?: readonly string[];
+  /** Where the talk stands (chatTalkState). Left out, nothing below that turns on it applies. */
+  talk?: ChatTalkState;
 }
+
+/**
+ * What the message before this one leaves open. `asked`: the coach asked something, so
+ * these words may be the answer. `open`: a talk is under way. `receipt`: the last thing said
+ * was a food receipt. `quiet`: nothing recent to answer.
+ */
+export type ChatTalkState = "asked" | "open" | "receipt" | "quiet";
 
 // Mirrors ReasoningLevel in agents.ts (kept a standalone literal so this policy
 // module stays free of the CLI-adapter layer). A provider that tops out lower
@@ -552,6 +562,113 @@ export function isOwnMealEntry(
   return !!recentFoodMeals && !recentFoodMeals.some((meal) => String(meal).toLowerCase() === slot);
 }
 
+// ---- Food said plainly, and a change to the entry just logged ------------------------------
+// "greek yogurt with honey", "having a pear", "without the cheese", "delete the plum": no log
+// verb, so each took the whole coach prompt to file one row. They go to the capture lane
+// (an agent still reads them there, and it can hand the turn to the coach), and only when
+// EVERY word is one this vocabulary knows. A word it does not know is a doubt, and a doubt
+// is the coach's: "chicken wrap, thoughts", "planning pasta tonight", another language.
+const PLAIN_FOOD_WORDS = new Set(
+  (
+    "a an some few couple of with and in on one two three four five six seven eight nine ten dozen half " +
+    "small medium large big little whole bowl bowls cup cups glass glasses mug plate plates handful slice slices " +
+    "piece pieces serving servings portion portions scoop scoops spoon spoons spoonful tbsp tsp bar can tin bottle pack square squares " +
+    "g gr gram grams ml oz kcal cal cals plain greek boiled fried scrambled poached grilled baked roasted roast steamed raw cooked " +
+    "dried fresh frozen leftover homemade black white green red brown dark sparkling hot cold iced wholegrain wholemeal rye oat almond " +
+    "soy lentil tomato cream peanut sweet side about around roughly"
+  ).split(" ")
+);
+const EATEN_LEAD =
+  /^(?:(?:ok(?:ay)?|hi|hey|so|and)[\s,]+)?(?:(?:i(?:'?m|\s+am)\s+)?(?:having|eating|drinking|snacking\s+on)|(?:i\s+)?(?:just\s+)?(?:had|ate|drank|finished|snacked\s+on))\s+/i;
+const PLAIN_FOOD_MAX_WORDS = 16;
+
+/** Every word is a food, an amount or a joining word; at least one is a food. */
+function onlyFoodWords(text: string): boolean {
+  if (!namesConcreteFood(text)) return false;
+  let rest = text;
+  for (const re of [CONCRETE_FOOD, FOOD_ITEM]) rest = rest.replace(new RegExp(re.source, "gi"), " ");
+  return rest
+    .toLowerCase()
+    .split(/[\s,;&+.!-]+/)
+    .filter(Boolean)
+    .every((word) => /^\d+(?:\/\d+)?(?:g|gr|ml|oz)?$/.test(word) || PLAIN_FOOD_WORDS.has(word));
+}
+
+const plainWords = (message: unknown): string =>
+  String(message ?? "")
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, " ")
+    .replace(/[\s.!]+$/, "")
+    .trim();
+
+/** What they ate, said with no log verb: only food words, and enough of them to be a meal rather than a topic. */
+export function readsAsFoodStatement(message: unknown): boolean {
+  const text = plainWords(message);
+  if (!text || text.split(" ").length > PLAIN_FOOD_MAX_WORDS) return false;
+  if (foodLogDoubtCue(text) || foodIntakeNegated(text) || SUPPLEMENT_NOUN.test(text)) return false;
+  const lead = EATEN_LEAD.exec(text);
+  const food = lead ? text.slice(lead[0].length) : text;
+  if (!onlyFoodWords(food)) return false;
+  // "rice" alone is a topic or an answer; "a banana", "rice and beans" and "having rice" are not.
+  return !!lead || /^(?:a|an|some|one|two|three|four|five|six|half|\d)/i.test(food) || new Set(concreteFoodWords(food)).size > 1 || /\bof\b/i.test(food);
+}
+
+const FEW = String.raw`(?:half|a\s+quarter|a\s+third|two\s+thirds|most|some|a\s+bit|one|two|three|four|\d+(?:\s?%)?)`;
+const ATE_LESS_RE = new RegExp(
+  String.raw`^(?:i\s+)?(?:(?:only|just)\s+)?(?:ate|had|drank)\s+(?:only\s+|just\s+|about\s+|around\s+)?${FEW}(?:\s+of\s+(?:it|that|them))?$`,
+  "i"
+);
+const AGAIN_RE = /^(?:(?:the\s+)?same\s+again|(?:and\s+)?(?:one|two|three)\s+more(?:\s+of\s+(?:those|them))?|(?:and\s+)?another\s+one)$/i;
+const PORTION_RE =
+  /^(?:the|my)\s+(?:portion|serving|bowl|plate|slices?|pieces?)\s+(?:was|were)\s+(?:(?:a\s+(?:bit|lot)|much)\s+)?(?:bigger|smaller|larger)(?:,?\s+(?:about|around|roughly)?\s*\d+\s*(?:g|gr|grams?|ml|oz))?$/i;
+const LEFT_OUT_RE = /^(?:(?:with\s+)?no|without)\s+(?:any\s+|the\s+)?(.+?)(?:\s+(?:on|in|with)\s+(?:it|that|top))?$/i;
+const TAKE_OFF_RE = /^(?:please\s+)?(?:delete|remove|drop|take\s+(?:off|out))\s+(?:the\s+|that\s+|my\s+)?(.+)$/i;
+const NOT_THAT_RE = /^(?:it\s+was\s+)?(.+?),?\s+not\s+(.+)$/i;
+const SWAP_RE = /^(?:please\s+)?(?:swap|replace|change)\s+(?:the\s+)?(.+?)\s+(?:for|with|to)\s+(.+)$/i;
+const isAmount = (text: string): boolean => /^(?:one|two|three|four|five|six|half|\d+\s*(?:g|gr|grams?|ml|oz)?)$/i.test(text.trim());
+
+/** A change to the entry just logged: how much, one food off it, one food for another. */
+export function readsAsEntryAmendment(message: unknown): boolean {
+  const text = plainWords(message);
+  if (!text || text.includes("?")) return false;
+  if (ATE_LESS_RE.test(text) || AGAIN_RE.test(text) || PORTION_RE.test(text)) return true;
+  const one = LEFT_OUT_RE.exec(text) ?? TAKE_OFF_RE.exec(text);
+  if (one) return onlyFoodWords(one[1]);
+  const two = NOT_THAT_RE.exec(text) ?? SWAP_RE.exec(text);
+  if (!two) return false;
+  const known = (part: string) => onlyFoodWords(part) || isAmount(part);
+  return known(two[1]) && known(two[2]) && (namesConcreteFood(text) || /\b(?:slices?|pieces?)\b/i.test(text));
+}
+
+// A photo whose caption only says it is a meal: "this is dinner", "snack", "post-run plate".
+const MEAL_CAPTION_RE =
+  /^(?:(?:here(?:'?s|\s+is)|this\s+(?:is|was)|that(?:'?s|\s+was))\s+)?(?:my\s+|the\s+)?(?:(?:post|pre)[- ](?:run|ride|workout|gym)\s+)?(?:food|meal|plate|breakfast|brunch|lunch|dinner|supper|snack)(?:\s+(?:today|tonight|this\s+morning))?$/i;
+
+/** A photo caption that names a meal, or the food on it, and nothing else. */
+export function readsAsMealCaption(message: unknown): boolean {
+  const text = plainWords(message);
+  return MEAL_CAPTION_RE.test(text) || readsAsFoodStatement(text);
+}
+
+// Food beside how the body took it, or beside a condition or a medicine. The receipt lanes
+// can file the row; they cannot answer the sentence, and one of them has no reader at all
+// ("ate prawns, now my throat is itchy"). CLINICAL_OR_INJURY and MEDICATION raise their own
+// words to the deep lane first; this is the rest, and it is the coach's.
+const BODY_BESIDE_FOOD_RE = new RegExp(
+  [
+    String.raw`\b(?:hurt(?:s|ing)?|ach(?:e|es|ing|y)|itch(?:y|es|ing)?|throat|stomach|tummy|belly|gut|nause(?:a|ous)|queasy|sick(?:ness)?|vomit\w*|threw\s+up|throw(?:ing)?\s+up|puk(?:e|ed|ing)|bloat\w*|cramp(?:s|ed|ing)?|diarrh\w*|constipat\w*|reflux|heartburn|indigestion|fever|flu|covid|virus|rash|hives|dizzy|faint(?:ed|ing)?|shaky|migraine|headache|unwell|ill|illness|hospital|chok(?:ed|ing))\b`,
+    String.raw`\b(?:pregnan\w*|trimester|breast-?feeding|postpartum|menopaus\w*|miscarr\w*|allerg\w*|intoleran\w*|c(?:o)?eliac|diabet\w*|hypos?|hypoglyc\w*|blood\s+(?:test|sugar|draw)|sugar\s+(?:is|was|went|dropped|crashed))\b`,
+    String.raw`\b(?:ibuprofen|paracetamol|acetaminophen|aspirin|antacids?|meds|tablets?|pills?)\b`,
+    String.raw`\b(?:bing(?:e|ed|ing)|purg(?:e|ed|ing)|guilty|ashamed)\b`,
+  ].join("|"),
+  "i"
+);
+
+/** The message says how the body took it, or names a condition or a medicine. */
+export function namesBodyOrCare(message: unknown): boolean {
+  return BODY_BESIDE_FOOD_RE.test(String(message ?? "").replace(/[‘’]/g, "'"));
+}
+
 /** How many DIFFERENT meals are headed in one message ("morning snack: … breakfast: …"). */
 export function mealHeadingCount(message: unknown): number {
   const labels = new Set<string>();
@@ -597,7 +714,8 @@ function captureReasons(
   hasImage: boolean,
   confirmation: boolean,
   recentFoodCapture: boolean,
-  recentFoodMeals?: readonly string[]
+  recentFoodMeals?: readonly string[],
+  talk?: ChatTalkState
 ): ChatRoutingReasonCode[] {
   const reasons = new Set<ChatRoutingReasonCode>();
   const hasCaptureVerb =
@@ -693,6 +811,15 @@ function captureReasons(
   ) {
     addReason(reasons, "photo_food_default");
   }
+  // Said plainly, with nothing open it could be answering. Its own reason, so the
+  // receipt-only lane (which no agent reads) never takes it.
+  if (!reasons.size && (talk === "quiet" || talk === "receipt")) {
+    if (hasImage ? readsAsMealCaption(message) : readsAsFoodStatement(message)) addReason(reasons, "food_statement");
+    else if (!hasImage && talk === "receipt" && recentFoodCapture && readsAsEntryAmendment(message)) {
+      addReason(reasons, "food_statement");
+      addReason(reasons, "capture_correction");
+    }
+  }
   return CHAT_ROUTING_REASON_CODES.filter((reason) => reasons.has(reason));
 }
 
@@ -730,7 +857,7 @@ export function decideChatRouting(input: ChatRoutingInput): ChatRoutingDecision 
   const captures =
     sessionAsk && !besideAsk
       ? []
-      : captureReasons(besideAsk, hasImage, input?.capture_confirmation === true, input?.recent_food_capture === true, input?.recent_food_meals);
+      : captureReasons(besideAsk, hasImage, input?.capture_confirmation === true, input?.recent_food_capture === true, input?.recent_food_meals, input?.talk);
   if (sessionAsk && !captures.includes("explicit_food_log") && foodBesideSessionAsk(besideAsk)) {
     captures.unshift("explicit_food_log");
   }
@@ -747,6 +874,14 @@ export function decideChatRouting(input: ChatRoutingInput): ChatRoutingDecision 
   if (captures.length > 0 && (sessionAsk || chatMessageRequestsCoaching(message) || chatMessageIsNarrative(message))) {
     lane = "coach";
     addReason(reasons, "routine_coaching");
+  }
+
+  const aboutFood = captures.includes("explicit_food_log") || captures.includes("food_statement") || captures.includes("photo_food_default");
+  // Food beside a body complaint, a condition or a medicine is the coach's to read.
+  // So is a bare "make it two" right after the coach asked something: it may answer that.
+  const answersCoach = input?.talk === "asked" && captures.includes("capture_correction") && !namesConcreteFood(message);
+  if (aboutFood && (namesBodyOrCare(message) || answersCoach)) {
+    lane = "coach";
   }
 
   const raiseDeep = (reason: ChatRoutingReasonCode) => {
@@ -1238,6 +1373,7 @@ export function classifyChatRoute(input: {
   has_image?: boolean;
   recent_food_capture?: boolean;
   recent_food_meals?: readonly string[];
+  talk?: ChatTalkState;
 }): ChatRoutingDecision {
   return decideChatRouting(input);
 }

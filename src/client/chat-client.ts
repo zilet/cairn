@@ -165,7 +165,7 @@ function chatMessageHasFoodAction(message: Partial<ClientChatMessage> | null | u
 // and that verdict rides back on the reply's meta.routing. Trusting it here keeps
 // the fuel strip from disagreeing with the lane that handled the message — the
 // local CHAT_FOOD_RE stays only as a fallback for pre-routing history rows.
-const CHAT_FOOD_ROUTING_REASONS = new Set(["explicit_food_log", "photo_food_default", "capture_correction"]);
+const CHAT_FOOD_ROUTING_REASONS = new Set(["explicit_food_log", "food_statement", "photo_food_default", "capture_correction"]);
 
 function chatMessageRoutedFood(message: Partial<ClientChatMessage> | null | undefined): boolean {
   if (!message) return false;
