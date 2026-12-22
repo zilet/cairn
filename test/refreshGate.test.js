@@ -17,6 +17,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ensureWeekAheadJob, executeBrainReviewAction } from "../dist/agentJobs.js";
+import { openInsightThread } from "../dist/repo/brain/insight-threads.js";
+import { addDaysISO } from "../dist/repo/shared.js";
 import { generateInsight, weekAheadCacheKey, weekAheadRead, weekAheadServe } from "../dist/coachOps.js";
 import {
   INSIGHT_DRIFT_MIN_MS,
@@ -368,20 +370,26 @@ test("insight: two signals landing together spend one run, not two", async () =>
 
 test("insight: a brain-signal review over an unchanged picture spends no agent", async () => {
   const agent = countingAgent(QUIET_INSIGHT_JSON);
+  const signal = {
+    event: {
+      kind: "recovery_metrics_changed",
+      domain: "recovery",
+      date: today(),
+      reason: "training status changed from PEAKING_1 to RECOVERY_1",
+    },
+  };
   await withAgent(agent, async () => {
+    const idle = await executeBrainReviewAction(signal, agent.name);
+    assert.equal(idle.action, "thread_follow");
+    assert.equal(idle.change, false);
+    assert.equal(agent.spawns(), 0, "with no open question there is nothing to spend a run on");
+
+    // A question held for a few days.
+    const insight = repo.addInsight({ kind: "connection", text: "Short nights and slower easy runs look linked." });
+    openInsightThread({ insight, expectation: null, check: null, asOf: addDaysISO(today(), -5) });
     await generateInsight(agent.name, "connection");
     const before = agent.spawns();
-    const review = await executeBrainReviewAction(
-      {
-        event: {
-          kind: "recovery_metrics_changed",
-          domain: "recovery",
-          date: today(),
-          reason: "training status changed from PEAKING_1 to RECOVERY_1",
-        },
-      },
-      agent.name
-    );
+    const review = await executeBrainReviewAction(signal, agent.name);
     assert.equal(review.ok, false);
     assert.equal(review.skipped, "unchanged");
     assert.equal(agent.spawns(), before);

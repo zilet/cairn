@@ -34,7 +34,7 @@ import {
   pushOfferView,
 } from "../../repo/push-offer.js";
 import { listBrainDecisions } from "../../repo/brain-decisions.js";
-import { addDaysISO, daysBetweenISO, localDateISO } from "../../repo/shared.js";
+import { addDaysISO, daysBetweenISO, localDateISO, stampLocalDay } from "../../repo/shared.js";
 import { trainingDriveRead } from "../../repo/training-drive-read.js";
 import type { PushStanceVia } from "../../repo/training-drive.js";
 import { setTrainingDrive } from "./training-drive.js";
@@ -47,8 +47,7 @@ export interface PushOfferFiling {
 }
 
 function stampDay(value: unknown): string | null {
-  const text = String(value ?? "");
-  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
+  return stampLocalDay(value) || null;
 }
 
 /** Retire unanswered offers past their TTL. Returns how many were retired. */

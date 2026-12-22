@@ -10,10 +10,12 @@
 //     unanswered comes back once, on the one day it was stamped for; left unanswered it
 //     settles to keeping the adaptation (src/repo/plan-adaptation-asks.ts). One made
 //     around pain alone is never asked: it comes back by itself once the pain settles.
+//   - `age_work`: a few minutes of balance and bone work beside a plan that already stood
+//     (src/repo/age-work-today.ts), asked once; a no there or on the block ends it.
 // Never a gate: every answer is optional, and the day goes on as planned without one.
 
-export type BriefAskKind = "trip_lift" | "adaptation_return";
-export type BriefAskAnswerKey = "yes" | "easier" | "skip" | "bring_back" | "keep";
+export type BriefAskKind = "trip_lift" | "adaptation_return" | "age_work";
+export type BriefAskAnswerKey = "yes" | "easier" | "skip" | "bring_back" | "keep" | "no";
 
 export interface BriefAskAnswer {
   key: BriefAskAnswerKey;
@@ -34,9 +36,19 @@ export interface BriefAsk {
   answers: BriefAskAnswer[];
 }
 
+/** Optional work beside the day: never an item on a card, never counted by any read. */
+export interface OptionalBalanceWork {
+  optional: true;
+  title: string;
+  note: string;
+  items: Array<{ key: string; kind: string; title: string; detail: string }>;
+}
+
 export interface BriefAsks {
   date: string;
   asks: BriefAsk[];
+  /** For someone who does not lift and said yes: their block, which has no card to sit by. */
+  balance_work?: OptionalBalanceWork;
 }
 
 export interface BriefAskAnswerResult {

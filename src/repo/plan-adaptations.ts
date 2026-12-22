@@ -1294,6 +1294,23 @@ export function planAdaptationTitle(action: unknown): string | null {
   return what ? `${what} ${words}` : words[0].toUpperCase() + words.slice(1);
 }
 
+/**
+ * Are this decision's words about `exercise` over by `date`? A restore only says that an
+ * adaptation ENDED, and a scoped change is over once its last day has passed. Either is
+ * news for the changes feed, where its Undo lives; a lift's card never repeats it.
+ */
+export function adaptationWordsAreOver(
+  decision: { action?: unknown; context?: unknown },
+  exercise: unknown,
+  date: string
+): boolean {
+  if ((decision.context as any)?.plan_adaptation_restore === true) return true;
+  const changes = Array.isArray((decision.action as any)?.changes) ? (decision.action as any).changes : [];
+  const change = changes.find((c: any) => sameName(c?.exercise, exercise));
+  const until = String(change?.until ?? "");
+  return ISO_DAY.test(until) && until < date;
+}
+
 /** The restore decision's summary: back to the regular plan, by name. */
 export function restoreDecisionWords(rows: PlanAdaptationRow[], forRace: boolean): { summary: string; rationale: string } {
   const names = rows.map((row) => (row.kind === "swapped" ? (row.before?.exercise ?? row.exercise) : row.exercise));

@@ -1,4 +1,5 @@
 import { db } from "../db.js";
+import { chosenRunVolume, CHOSEN_RUN_WORDS } from "./chosen-run-volume.js";
 import { effectiveGoalMode, getEnduranceGoal, getPrimaryDiscipline, getProfile } from "./profile.js";
 import { getActiveBlock } from "./program-blocks.js";
 import { addDaysISO, daysBetweenISO, joinList, localDateISO } from "./shared.js";
@@ -984,7 +985,10 @@ function enduranceRead(start: string, end: string, parked: boolean): WholePerson
     value: Number(row.distance_km) > 0 ? Number(row.distance_km) : Number(row.duration_min) / 10,
   }));
   const split = halves(points);
-  const verdict = compare(split.first, split.last, 0.25);
+  const measured = compare(split.first, split.last, 0.25);
+  // Less running by choice is not a decline (chosen-run-volume.ts).
+  const chosen = measured === "worse" ? chosenRunVolume(end) : null;
+  const verdict = chosen ? "holding" : measured;
   return {
     domain: "endurance",
     verdict,
@@ -992,8 +996,9 @@ function enduranceRead(start: string, end: string, parked: boolean): WholePerson
     // Only the strength read carries confounders today; the others declare the
     // field so the shape is uniform and a caller never has to null-check it.
     confounders: [],
-    why:
-      verdict === "unknown"
+    why: chosen
+      ? `${CHOSEN_RUN_WORDS[chosen].charAt(0).toUpperCase()}${CHOSEN_RUN_WORDS[chosen].slice(1)}.`
+      : verdict === "unknown"
         ? "Not enough comparable endurance work yet."
         : verdict === "better"
           ? "Endurance capacity or completed volume moved up."

@@ -801,6 +801,10 @@ function restoreLabel(decision: BrainDecision, what: Touched): string {
     return "Go back to your previous drive";
   if ((decision.context as Record<string, unknown> | null)?.stated_kind === "run_week")
     return "Go back to your previous run week";
+  if ((decision.context as Record<string, unknown> | null)?.stated_kind === "lift_move")
+    return "Put it back where it was";
+  if ((decision.context as Record<string, unknown> | null)?.stated_kind === "equipment")
+    return "Go back to the equipment you had on file";
   // A one-week run move (stated-input.ts recordRunWeekMove): Undo takes back the move only.
   if ((decision.context as Record<string, unknown> | null)?.stated_kind === "run_week_move") {
     const context = decision.context as Record<string, unknown>;
@@ -823,7 +827,7 @@ function restoreLabel(decision: BrainDecision, what: Touched): string {
         ? "Remove this first week"
         : "Restore your previous week";
     case "nutrition_target":
-      return "Restore previous calorie target";
+      return decision.source === "protein-step" ? "Restore previous protein number" : "Restore previous calorie target";
     case "goal_change":
       return "Restore previous goal date";
     case "recovery_adjustment":
@@ -845,7 +849,7 @@ function holdLabel(decision: BrainDecision, what: Touched): string {
     case "recovery_adjustment":
       return "Keep your week as it is";
     case "nutrition_target":
-      return "Keep your current calorie target";
+      return decision.source === "protein-step" ? "Keep your current protein number" : "Keep your current calorie target";
     case "goal_change":
       return "Keep your current goal date";
     default:
@@ -918,7 +922,8 @@ function setAsideSubject(decision: BrainDecision, draft: Draft | null): string |
   const action = (decision.action ?? {}) as Record<string, any>;
   if (decision.source_ref_type === "meal_plan" || Number(action.meal_plan_id) > 0) return "a week of meals";
   const parsed = draft?.parsed ?? null;
-  if (parsed?.kind === "nutrition_target") return "your calorie target";
+  if (parsed?.kind === "nutrition_target")
+    return parsed.protein_step && parsed.nutrition?.target_kcal == null ? "your protein number" : "your calorie target";
   if (parsed && Array.isArray(parsed.changes)) {
     const names: string[] = [];
     const seen = new Set<string>();
@@ -1014,8 +1019,10 @@ function projectDecision(decision: BrainDecision, read: ReadContext, floor: stri
   const key = outcomeKey(state, evaluation);
   const landsOn = state === "announced" ? String(decision.effective_date ?? "").slice(0, 10) || null : null;
   const said = statedWords(decision);
-  const why = changeWhy(decision, draft, what, voice);
   const title = plainInline(changeTitle(decision, what, draft, voice));
+  const given = changeWhy(decision, draft, what, voice);
+  // The title is never said a second time as the first sentence of its own reason.
+  const why = title && given?.startsWith(`${title} `) ? given.slice(title.length + 1) : given;
   const openDay = decisionOpenDay(decision, asOf);
   const receipt = receiptFromBrainDecision(decision, { what: title, when: openDay.open_day ?? null, asOf });
   return {

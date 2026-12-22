@@ -29,14 +29,36 @@
 //     compliance composing its prescription) — directly, or through a memo it hit — is
 //     served only under the same guard state, because those reads deliberately answer
 //     differently when asked from inside themselves.
+//
+// ACROSS WRITES. "Nothing at all was written" is far stricter than "nothing this value was
+// read from was written": one check-in used to throw away a year of lift history that never
+// looked at check-ins, and a Today opened after any save paid for all of it again. A read
+// named in OUTLIVES_WRITES is also kept in `remembered` beside the tables SQLite itself says
+// it read (src/readTracking.ts), and served — in this request or a later one — until one of
+// THOSE is written, the zone or (for a read that asked) the day changes, or a rollback, a
+// schema change or another process touches the file. Name a read there only when it is a pure
+// function of its key, the database and the calendar day: no clock finer than the day, no
+// steer, no module state the tracking does not name, no value handed in that the key only
+// half names. test/rememberedReads.test.js recomputes
+// every remembered answer the Today screen serves and fails on the first that differs.
+//
 // Every hit hands back a copy (`copy`), so a caller that mutates what it was given can
 // never change what the next caller reads.
 import type { StatementSync } from "node:sqlite";
 import { db, sqliteRollbackCount } from "../db.js";
-import { activeSnapshotMemos } from "../brain/snapshot.js";
+import { activeSnapshotMemos, runWithFreshBrainSnapshot } from "../brain/snapshot.js";
+import {
+  noticeOutsideWrites,
+  readTrackingActive,
+  recordReads,
+  replayReads,
+  trackedTotalChanges,
+  type ReadRecord,
+} from "../readTracking.js";
 import { activeTimeZone } from "../tz.js";
 import { raceLadderWalkGuard } from "./race-ladder-hook.js";
 import { runDaySteerKey } from "./run-day-steer.js";
+import { readsStillHold } from "./shared.js";
 import { registerTrainingCacheClear } from "./training-cache.js";
 
 const MAX_AGE_MS = 60_000;
@@ -48,7 +70,45 @@ type MemoEntry = {
   at: number;
   guard: string | null;
   value: unknown;
+  /** What it was read from: a read that hits this one depends on all of it. */
+  reads: ReadRecord;
 };
+
+/**
+ * The reads kept across writes, by name (the key up to its first ':'). See ACROSS WRITES
+ * above for what a read must be to be listed.
+ */
+const OUTLIVES_WRITES: ReadonlySet<string> = new Set([
+  // The log, lift by lift and session by session.
+  "exercise_catalog_with_counts", "resolve_exercise_name", "dose_exercise_identity", "progress",
+  "grade_reps_lift", "recent_working_weight", "recent_working_seconds", "recent_movement_response",
+  "recovery_session_dose", "stored_doses", "dosed_outcomes", "exercise_input", "strength_objective_history", "session_lifts", "session_day_candidates", "open_session",
+  // The plan and the week it is laid over.
+  "plan_day_progression", "plan_day_candidates", "plan_day_dates", "recent_session_anchors", "this_week_plan_day_map",
+  "strength_schedule", "strength_schedule_read", "lift_dates_between", "strength_objective_carry_inputs",
+  "program_block", "training_stance", "recovery_week_ledger", "cross_training_days", "program_balance", "volume_restore_rows", "applied_plan_changes",
+  // Running and every other sport.
+  "endurance_schedule", "endurance_goal", "race_candidates", "build_levers", "race_ladder_peak",
+  "run_length_bars", "week_run_harm", "stretch_run_days", "demonstrated_run_capacity", "pre_race_run_capacity",
+  "run_compliance", "run_compliance_actuals", "weekly_run_plan", "weekly_km", "weekly_tonnage",
+  "weekly_non_tonnage", "weekly_endurance_dose", "week_training_load", "recent_endurance_impacts", "muscle_residual", "longest_run_novelty",
+  "hr_model", "endurance_strain_signal",
+  // Mornings and what they cost.
+  "first_training_instant", "watch_wake_reading", "harm_evidence", "harm_verdict", "recovery_summary",
+  "garmin_coach_summary",
+  // The states built over all of it.
+  "program_state", "run_week_state", "strength_capability", "unit_plateau_ladder", "today_set_quality", "strength_line_day",
+  "whole_person_trajectory", "current_underfueling", "expenditure", "goal_check", "what_works_for_you_raw",
+  "completed_intake_range", "day_energy_week", "canonical_bodyweight_series",
+  // The ledger, the labs, the person.
+  "brain_decision", "list_brain_decisions", "seat_opinions", "marker_alias", "marker_history", "prioritize_markers",
+  "nutrition_relevant_directives", "health_focus", "food_care_facts", "steady_rungs_only", "cardiovascular_risk", "profile", "settings",
+]);
+
+function outlivesWrites(key: string): boolean {
+  const colon = key.indexOf(":");
+  return OUTLIVES_WRITES.has(colon < 0 ? key : key.slice(0, colon));
+}
 
 type ReentrancyGuard = () => { active: boolean; reads: number };
 const guards: ReentrancyGuard[] = [raceLadderWalkGuard];
@@ -78,6 +138,8 @@ let changesStatement: StatementSync | null = null;
 let neutralChanges = 0;
 
 function totalChanges(): number | null {
+  const tracked = trackedTotalChanges();
+  if (tracked !== null) return tracked;
   try {
     changesStatement ??= db.prepare(`SELECT total_changes() AS n`) as unknown as StatementSync;
     const n = (changesStatement.get() as { n?: unknown } | undefined)?.n;
@@ -124,6 +186,10 @@ function entryIsFresh(entry: MemoEntry, gen: number, rollbacks: number, tz: stri
 export function requestMemo<T>(key: string, compute: () => T, copy: (value: T) => T): T {
   const memos = activeSnapshotMemos();
   if (!memos) return compute();
+  if (!checkedScopes.has(memos)) {
+    checkedScopes.add(memos);
+    noticeOutsideWrites();
+  }
   const gen = writeOdometer();
   if (gen == null) return compute();
   const rollbacks = sqliteRollbackCount();
@@ -133,8 +199,10 @@ export function requestMemo<T>(key: string, compute: () => T, copy: (value: T) =
   // lives under the key itself. (The guards are plain reads of module state, so asking
   // for their state only after this lookup changes nothing.)
   const plain = memos.get(key) as MemoEntry | undefined;
-  if (plain !== undefined && plain.guard === null && entryIsFresh(plain, gen, rollbacks, tz, now))
+  if (plain !== undefined && plain.guard === null && entryIsFresh(plain, gen, rollbacks, tz, now)) {
+    replayReads(plain.reads);
     return copy(plain.value as T);
+  }
   // A guard-dependent value lives under the key plus the guard state it was computed
   // in, so the two states never evict each other.
   const state = guardState();
@@ -142,23 +210,39 @@ export function requestMemo<T>(key: string, compute: () => T, copy: (value: T) =
   const guarded = memos.get(guardedKey) as MemoEntry | undefined;
   if (guarded !== undefined && entryIsFresh(guarded, gen, rollbacks, tz, now) && guarded.guard === state) {
     replayedGuardReads++;
+    replayReads(guarded.reads);
     return copy(guarded.value as T);
   }
   // Not held by this request yet: the last few seconds' requests may already have read it.
   // A steered Brief read (run-day-steer.ts) answers from its own fresh scope only.
-  const shareable = runDaySteerKey() === "";
+  const shareable = runDaySteerKey() === "" && !auditing;
   const recent = shareable ? recentEntry(key, guardedKey, state, gen, rollbacks, tz, now) : undefined;
   if (recent !== undefined) {
     memos.set(recent.guard === null ? key : guardedKey, recent);
     if (recent.guard !== null) replayedGuardReads++;
+    replayReads(recent.reads);
     return copy(recent.value as T);
+  }
+  const outlives = shareable && readTrackingActive() && outlivesWrites(key);
+  if (outlives) {
+    const kept = rememberedEntry(key, guardedKey, state, tz);
+    if (kept !== undefined) {
+      if (auditRemembered) auditRemembered(key, kept.value, () => recomputeForAudit(compute));
+      // As good as read now: the rest of this request treats it as its own.
+      const entry: MemoEntry = { ...kept, gen, rollbacks, at: now };
+      memos.set(kept.guard === null ? key : guardedKey, entry);
+      if (kept.guard !== null) replayedGuardReads++;
+      replayReads(kept.reads);
+      return copy(kept.value as T);
+    }
   }
   countCompute(memos, key, plain !== undefined || guarded !== undefined);
   const readsBefore = guardReads();
-  const value = compute();
+  const { value, reads } = recordReads(compute);
   const guard = guardReads() === readsBefore ? null : state;
-  const entry: MemoEntry = { gen, rollbacks, tz, at: now, guard, value };
+  const entry: MemoEntry = { gen, rollbacks, tz, at: now, guard, value, reads };
   memos.set(guard === null ? key : guardedKey, entry);
+  if (outlives) remember(guard === null ? key : guardedKey, entry);
   if (shareable) share(guard === null ? key : guardedKey, entry);
   return copy(value);
 }
@@ -226,6 +310,54 @@ function share(slot: string, entry: MemoEntry): void {
     }, SHARE_MS);
     recentTimer.unref?.();
   }
+}
+
+// ACROSS WRITES (see the header). Bounded: the least recently computed go first.
+const REMEMBERED_MAX = 6_000;
+const remembered = new Map<string, MemoEntry>();
+// The request scopes that have already looked for writes made outside this process.
+const checkedScopes = new WeakSet<Map<string, unknown>>();
+registerTrainingCacheClear(() => remembered.clear());
+
+function rememberedEntry(
+  key: string,
+  guardedKey: string,
+  state: string,
+  tz: string | undefined
+): MemoEntry | undefined {
+  for (const slot of [key, guardedKey]) {
+    const entry = remembered.get(slot);
+    if (entry === undefined || entry.guard !== (slot === key ? null : state)) continue;
+    if (entry.tz === tz && readsStillHold(entry.reads)) return entry;
+    remembered.delete(slot);
+  }
+  return undefined;
+}
+
+function remember(slot: string, entry: MemoEntry): void {
+  remembered.delete(slot);
+  // Written to while it was being read (or it read something no table names): not worth keeping.
+  if (!readsStillHold(entry.reads)) return;
+  remembered.set(slot, entry);
+  if (remembered.size > REMEMBERED_MAX) remembered.delete(remembered.keys().next().value as string);
+}
+
+type RememberedAudit = (key: string, kept: unknown, recompute: () => unknown) => void;
+let auditRemembered: RememberedAudit | null = null;
+let auditing = false;
+
+function recomputeForAudit<T>(compute: () => T): T {
+  auditing = true;
+  try {
+    return runWithFreshBrainSnapshot(compute);
+  } finally {
+    auditing = false;
+  }
+}
+
+/** Test hook: called for every remembered answer served, with a way to compute it afresh. */
+export function auditRememberedReads(audit: RememberedAudit | null): void {
+  auditRemembered = audit;
 }
 
 // How many times each read was COMPUTED inside one scope (a hit is not counted), keyed

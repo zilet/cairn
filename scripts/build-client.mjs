@@ -125,6 +125,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/today-adjust-sheet-client.ts", output: "public/js/today-adjust-sheet-client.js" },
   { source: "src/client/today-move-notice-client.ts", output: "public/js/today-move-notice-client.js" },
   { source: "src/client/today-debrief-client.ts", output: "public/js/today-debrief-client.js" },
+  { source: "src/client/today-instant-paint-client.ts", output: "public/js/today-instant-paint-client.js" },
   { source: "src/client/today-rail-controller.ts", output: "public/js/today-rail-controller.js" },
   { source: "src/client/today-plan-selection-client.ts", output: "public/js/today-plan-selection-client.js" },
   { source: "src/client/today-training-client.ts", output: "public/js/today-training-client.js" },
@@ -161,6 +162,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/today-session-set-reaction-client.ts", output: "public/js/today-session-set-reaction-client.js" },
   { source: "src/client/session-set-ledger.ts", output: "public/js/session-set-ledger.js" },
   { source: "src/client/today-session-stopwatch.ts", output: "public/js/today-session-stopwatch.js" },
+  { source: "src/client/today-session-progress-client.ts", output: "public/js/today-session-progress-client.js" },
   { source: "src/client/today-session-set-actions.ts", output: "public/js/today-session-set-actions.js" },
   { source: "src/client/today-session-controller.ts", output: "public/js/today-session-controller.js" },
   { source: "src/client/today-session-launch-client.ts", output: "public/js/today-session-launch-client.js" },
@@ -621,6 +623,7 @@ export const BUNDLES = [
       "public/js/today-session-set-reaction-client.js",
       "public/js/session-set-ledger.js",
       "public/js/today-session-stopwatch.js",
+      "public/js/today-session-progress-client.js",
       "public/js/today-session-set-actions.js",
       "public/js/today-session-controller.js",
       "public/js/today-open-session-client.js",
@@ -668,6 +671,7 @@ export const BUNDLES = [
       // before the lazy train bundle has loaded.
       "public/js/progress-overview-snapshot-client.js",
       "public/js/today-debrief-client.js",
+      "public/js/today-instant-paint-client.js",
       "public/js/03-today.js",
       // v2 wave 5: the You landing, the cairn-stack and the stone detail. EAGER on
       // purpose: You paints as fast as Today and never waits on me-health.
@@ -710,9 +714,6 @@ export const BUNDLES = [
       // Train/Today surfaces, which must keep working without the lazily-loaded
       // Me/Health bundle.
       "public/js/food-note-client.js",
-      // The chat layout (viewport / keyboard geometry): chat-turn-client (Ask) reads it as
-      // it loads and the food composer (Intake) when it mounts, so neither lazy bundle owns it.
-      "public/js/chat-layout-client.js",
     ],
   },
   {
@@ -730,6 +731,9 @@ export const BUNDLES = [
     lazy: "fuel",
     views: ["progress:intake"],
     inputs: [
+      // The chat layout (viewport / keyboard geometry): the food composer reads it when it
+      // mounts, and chat-turn-client (Ask, which depends on this bundle) when it runs.
+      "public/js/chat-layout-client.js",
       // The meal card (v2 wave 2): the food detail sheet mounts it from inside a
       // function, and Intake reaches it the same way.
       "public/js/meal-card-model.js",

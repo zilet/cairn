@@ -35,6 +35,9 @@ body[data-tab="session"] .tabbar{display:none}
   line-height:var(--leading-tight);color:var(--ink);
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
+/* Focus is moved here on arrival so a screen reader starts at the title. It is never a tab
+   stop (tabindex -1), so a ring on it only reads as a stuck control. */
+.sess-dayname:focus,.sess-dayname:focus-visible{outline:none}
 .sess-focus{font-family:var(--font-ui);color:var(--ink2);font-weight:var(--weight-medium);font-size:var(--text-sm);letter-spacing:0}
 .sess-topbar-why{margin-top:var(--space-2);font-size:var(--text-xs);color:var(--muted);line-height:var(--leading-normal)}
 .sess-topbar-side{flex:0 0 auto;text-align:right;padding-top:var(--space-2)}
@@ -42,6 +45,11 @@ body[data-tab="session"] .tabbar{display:none}
   white-space:nowrap;text-transform:uppercase}
 .sess-prog b{font-family:var(--font-mono);color:var(--ink);font-size:var(--text-2xs);font-weight:var(--weight-medium)}
 .sess-prog-sep{opacity:1}
+
+/* No tab bar here to sit on: the rest bar rests on the screen's edge, over the home
+   indicator, instead of floating a tab bar's height up with the page showing under it. */
+body[data-tab="session"] .rest{bottom:var(--vvb,0px);padding-bottom:env(safe-area-inset-bottom)}
+body[data-tab="session"] .rest-fill{bottom:env(safe-area-inset-bottom)}
 
 /* lift progress: one slim bar per lift, filled in the strength stone's hue */
 .sess-dots{display:flex;gap:var(--space-2);padding:var(--space-4) 0 var(--space-6)}

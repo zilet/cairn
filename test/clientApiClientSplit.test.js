@@ -44,6 +44,7 @@ const OUTBOX_MEMBERS = [
   "closeReview",
   "retry",
   "discard",
+  "withdraw",
   "itemSummary",
   "sessionGroupId",
   "runSessionMutation",

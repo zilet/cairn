@@ -82,6 +82,7 @@ type PlanWeekRole = import("../contracts/client.js").ClientPlanWeekRole;
     if (lift) return lift;
     if (day.run) return runLabel(day.run, day.date);
     if (name) return name;
+    if (day.cross) return day.cross.label;
     if (day.status === "rest") return "Rest";
     return "—";
   }
@@ -112,7 +113,7 @@ type PlanWeekRole = import("../contracts/client.js").ClientPlanWeekRole;
     }
     if (status === "today") return weekday ? `Today · ${weekday}` : "Today";
     if (status === "upcoming") return weekday ? `${weekday} · Up next` : "Up next";
-    if (status === "rest") return weekday ? `${weekday} · Rest` : "Rest";
+    if (status === "rest") return weekday ? `${weekday} · ${day.cross?.label || "Rest"}` : day.cross?.label || "Rest";
     if (status === "open") return weekday || "Open";
     return weekday || STATUS_LABEL[status] || "";
   }

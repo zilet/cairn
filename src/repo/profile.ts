@@ -1,11 +1,14 @@
+import { type LiftPlacement, normalizeLiftPlacement, placementOf } from "./lift-placement.js";
+import { noteAboutMeWritten } from "./about-me-voice.js";
 import { db } from "../db.js";
+import { activityLoadFamily } from "./endurance-sports.js";
 import { emitBrainEvent } from "../brainEvents.js";
 import { estimateExpenditure, measuredRmrWeightAdjustment, type ExpenditureEstimate } from "./expenditure.js";
 import { lsqSlopePerDay } from "./health.js";
 import { invalidateDayRead } from "./intelligence.js";
 import { getLatestNutritionTarget } from "./nutrition.js";
 import { latestMeasuredRmr, measuredRmrAssessment } from "./metabolism.js";
-import { LB_PER_KG, addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
+import { LB_PER_KG, addDaysISO, daysBetweenISO, localDateISO, sameUntil } from "./shared.js";
 import { bumpTrainingDataVersion } from "./training-cache.js";
 import { BODYFAT_TOLERANCE_PCT, GOAL_DIRECTED_PHASE_KINDS, WEIGHT_TOLERANCE_LB } from "./goal-consistency.js";
 import { canonicalBodyweightSeries, recentIdenticalWeighIn, resolvedCurrentBodyweight } from "./bodyweight.js";
@@ -23,13 +26,19 @@ import {
   heldProtein,
   resolveFoodCare,
 } from "./food-care.js";
-import { doesNotLift, mergeTrainingIntent } from "./training-intent.js";
-import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
+import { mergeTrainingIntent } from "./training-intent.js";
+import { proteinHeadingLine, proteinToday } from "./protein-target.js";
 import { normalizeLocationText } from "./location-context.js";
 import { parseMovementConsiderations, serializeMovementConsiderations } from "./movement-considerations.js";
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
 import { keepCompletedRace } from "./race-results.js";
 import { mondayOf } from "../lib/dates.js";
+
+const WEEK_MS = 7 * 864e5;
+
+function nextUtcMidnight(instant: number): number {
+  return (Math.floor(instant / 864e5) + 1) * 864e5;
+}
 
 // ---------- profile ----------
 export function getProfile(): any {
@@ -99,7 +108,7 @@ function carryFollowingPhaseTargets(cur: any, merged: any, goalChanges: string[]
   }
 }
 
-export function setProfile(p: any) {
+export function setProfile(p: any, opts: { about_me_by?: "person" | "agent" } = {}) {
   const cur = getProfile() || {};
   // Height in inches (v59) — mirrors the app's lb/in convention. Same nullable
   // contract as the other optional fields: '' / null clears, undefined leaves
@@ -290,6 +299,7 @@ export function setProfile(p: any) {
     merged.bp_treated,
     merged.statin
   );
+  if (p.about_me !== undefined) noteAboutMeWritten(merged.about_me, cur.about_me ?? null, opts.about_me_by ?? "person");
   // Profile is UPDATEd in place (single row), so the SQL backstop's count/max can't
   // see a sex/age/goal/weight change — bump so program/weekly/expenditure reads refresh.
   bumpTrainingDataVersion();
@@ -315,7 +325,10 @@ export function setProfile(p: any) {
   // their own: a model rewrites these fields too, so here they can only add protection.
   for (const field of ["about_me", "notes"] as const) {
     if (p[field] !== undefined && merged[field] !== (cur[field] ?? null))
-      learnFoodCare(merged[field], { previous: cur[field] });
+      learnFoodCare(merged[field], {
+        previous: cur[field],
+        description: field === "about_me" && opts.about_me_by === "agent" ? "written_for_them" : "by_them",
+      });
   }
   const profileChanges = changed([
     "home_location",
@@ -591,13 +604,27 @@ export type EnduranceScheduleSource = "athlete" | "chat";
 export type EnduranceScheduleDay = {
   dow: 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sunday
   kind: EnduranceScheduleKind;
+  /** A run they may take or leave: never counted as missed. */
+  optional?: true;
 };
 /**
  * A recurring NON-RUN day the athlete named ("Saturday optional, MTB or other"). It lives
  * in its own field so no run-day consumer (isStatedRunDay, the run engine's slots, the
  * agenda's scheduled weekdays) can ever read it as a run. `sport` is a family key.
  */
-export const CROSS_TRAINING_SPORTS = ["ride", "swim", "walk", "row", "paddle", "other"] as const;
+export const CROSS_TRAINING_SPORTS = [
+  "ride",
+  "swim",
+  "walk",
+  "row",
+  "paddle",
+  "ski",
+  "snow",
+  "climb",
+  "court",
+  "combat",
+  "other",
+] as const;
 export type CrossTrainingSport = (typeof CROSS_TRAINING_SPORTS)[number];
 export type EnduranceScheduleCrossTraining = {
   dow: 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sunday
@@ -628,6 +655,7 @@ export type EnduranceScheduleQuality = {
 };
 export const STATED_QUALITY_WORK_KM = { min: 1, max: 15 } as const;
 export const STATED_QUALITY_WARM_COOL_KM = { min: 0, max: 5 } as const;
+export const STATED_EASY_RUN_KM = { min: 2, max: 30 } as const;
 /**
  * A ONE-WEEK run move ("skip tomorrow's run, move the quality run to Friday"): the run
  * days of the Monday-first week starting `week_start`, as they should now be. Moves live
@@ -658,6 +686,17 @@ export type EnduranceSchedule = {
   cross_training?: EnduranceScheduleCrossTraining[];
   /** The stated quality session (type + optional work / warm-up / cool-down km). */
   quality?: EnduranceScheduleQuality;
+  /**
+   * How long the athlete said an easy run should be, km. The run engine aims every easy
+   * run at it, inside the same ramp and harm limits as its own number.
+   */
+  easy_km?: number;
+  /**
+   * The day `cross_training` was last stated. A sport can be a season (skiing, a summer
+   * of rides), so a day nobody has logged or restated for a while stops shaping the
+   * lifting week (cross-training-day.ts `hardCrossTrainingDays`).
+   */
+  cross_training_stated_on?: string;
   note?: string;
   source: EnduranceScheduleSource;
   updated_at: string;
@@ -708,7 +747,10 @@ function crossTrainingSportKey(raw: unknown): CrossTrainingSport | null {
   if (/\b(?:walk\w*|hik\w*|trek\w*)\b/.test(word)) return "walk";
   if (/\b(?:row\w*|erg)\b/.test(word)) return "row";
   if (/\b(?:paddl\w*|kayak\w*|canoe\w*|sup|stand[\s_-]*up)\b/.test(word)) return "paddle";
-  return null;
+  // Skiing, climbing, court and snow sports: the load table's own families, so the
+  // sport the athlete named is stored rather than folded into "other".
+  const family = activityLoadFamily(word).family;
+  return (CROSS_TRAINING_SPORTS as readonly string[]).includes(family) ? (family as CrossTrainingSport) : null;
 }
 
 // One stated cross-training entry, or null. `kind` is accepted beside `sport` so the
@@ -831,7 +873,11 @@ export function normalizeEnduranceSchedule(
     if (!SCHEDULE_KIND_SET.has(kind)) continue;
     if (seen.has(dow)) continue;
     seen.add(dow);
-    days.push({ dow: dow as EnduranceScheduleDay["dow"], kind: kind as EnduranceScheduleKind });
+    days.push({
+      dow: dow as EnduranceScheduleDay["dow"],
+      kind: kind as EnduranceScheduleKind,
+      ...(entry.optional === true ? { optional: true as const } : {}),
+    });
   }
   // Nothing named was understood -> reject, not a clear. A days[] that held only a
   // cross-training day was understood: it states no run day, and that cross day.
@@ -849,16 +895,32 @@ export function normalizeEnduranceSchedule(
   const updated_at = updatedRaw || new Date().toISOString();
   const quality = normalizeStatedQuality(raw.quality);
   const week_moves = normalizeWeekMoves(raw.week_moves);
+  const easy_km = normalizeEasyRunKm(raw.easy_km);
+  const crossStatedOn = cross.length ? isoDayOrNull(raw.cross_training_stated_on) : null;
   return {
     days,
     ...(raw.optional_long_run === true && !days.some((day) => day.kind === "long") && days.length ? { optional_long_run: true as const } : {}),
     ...(cross.length ? { cross_training: cross } : {}),
+    ...(crossStatedOn ? { cross_training_stated_on: crossStatedOn } : {}),
     ...(quality ? { quality } : {}),
+    ...(easy_km != null ? { easy_km } : {}),
     ...(note ? { note } : {}),
     source,
     updated_at,
     ...(week_moves.length ? { week_moves } : {}),
   };
+}
+
+/** A stated easy-run length: 2–30 km to 0.1, or undefined for nothing readable. */
+export function normalizeEasyRunKm(raw: unknown): number | undefined {
+  return statedKm(raw, STATED_EASY_RUN_KM, true);
+}
+
+// Did this input SAY something usable about the easy-run length? A readable distance, or
+// an explicit null (back to the engine's own); nothing else touches the stored one.
+function statesEasyRunKm(raw: any): boolean {
+  if (!raw || !Object.hasOwn(raw, "easy_km")) return false;
+  return raw.easy_km === null || normalizeEasyRunKm(raw.easy_km) != null;
 }
 
 // The stored move list: one per week (the later entry wins), oldest week first, bounded.
@@ -878,13 +940,13 @@ function normalizeWeekMoves(input: unknown): EnduranceScheduleWeekMove[] {
  */
 export function runDayWords(
   days: ReadonlyArray<{ dow: number; kind: string }>,
-  opts?: { and?: boolean; quality?: string | null }
+  opts?: { and?: boolean; quality?: string | null; optional?: readonly number[] }
 ): string {
   const list = mondayFirst(days).map(
     (d) =>
       `${WEEKDAY_NAMES[d.dow] ?? "a day"} ${d.kind === "any" ? "run" : d.kind}${
         d.kind === "quality" && opts?.quality ? ` (${opts.quality})` : ""
-      }`
+      }${opts?.optional?.includes(d.dow) ? " (optional)" : ""}`
   );
   if (!opts?.and || list.length < 2) return list.join(", ");
   return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
@@ -893,6 +955,43 @@ export function runDayWords(
 /** The days sorted Monday first (Sunday last), as a week is lived. */
 export function mondayFirst<T extends { dow: number }>(days: ReadonlyArray<T>): T[] {
   return [...days].sort((a, b) => ((a.dow + 6) % 7) - ((b.dow + 6) % 7));
+}
+
+const COUNT_WORDS: Readonly<Record<string, number>> = { one: 1, once: 1, two: 2, twice: 2, three: 3, four: 4 };
+const COUNT = "([1-4]|one|once|two|twice|three|four)";
+const RUN_RANGE = new RegExp(`\\b${COUNT}\\s*(?:-|–|to|or)\\s*${COUNT}\\b[^.;!?]*?\\b(?:run|runs|jogs?)\\b`);
+const countOf = (word: string): number => COUNT_WORDS[word] ?? Number(word);
+
+/**
+ * The run weekdays they said are optional: the days flagged so, else what their own note
+ * says ("1 to 2 easy runs a week, the second one optional", "the Thursday run is
+ * optional"). A counted option falls on the latest easy days of the week. Never a long or
+ * quality day by count.
+ */
+export function optionalRunDows(schedule: Pick<EnduranceSchedule, "days" | "note"> | null | undefined): number[] {
+  const days = mondayFirst(schedule?.days ?? []);
+  const flagged = days.filter((day) => day.optional).map((day) => day.dow);
+  if (flagged.length) return flagged;
+  const sentences = String(schedule?.note ?? "")
+    .toLowerCase()
+    .split(/[.;!?\n]+/);
+  const named = days.filter((day) => {
+    const name = (WEEKDAY_NAMES[day.dow] ?? "").toLowerCase();
+    return sentences.some((s) => new RegExp(`\\b${name}s?(?:\\s+(?:run|jog))?\\s+(?:is\\s+)?optional\\b`).test(s));
+  });
+  if (named.length) return named.map((day) => day.dow);
+  let count = 0;
+  for (const sentence of sentences) {
+    if (!/\b(?:run|runs|jogs?)\b/.test(sentence)) continue;
+    const range = RUN_RANGE.exec(sentence);
+    if (range && countOf(range[2]) === days.length) count = Math.max(count, days.length - countOf(range[1]));
+    else if (/\b(?:second|2nd|third|3rd|extra)\b(?:\s+(?:one|run))?\s+(?:is\s+)?optional\b/.test(sentence)) count = Math.max(count, 1);
+  }
+  if (count <= 0) return [];
+  return days
+    .filter((day) => day.kind === "easy" || day.kind === "any")
+    .slice(-count)
+    .map((day) => day.dow);
 }
 
 // The run days of a list, under the standing parser's own rules: a bad entry is dropped,
@@ -910,7 +1009,11 @@ export function normalizeRunDays(entries: unknown): EnduranceScheduleDay[] {
       .toLowerCase();
     if (!SCHEDULE_KIND_SET.has(kind) || seen.has(dow)) continue;
     seen.add(dow);
-    days.push({ dow: dow as EnduranceScheduleDay["dow"], kind: kind as EnduranceScheduleKind });
+    days.push({
+      dow: dow as EnduranceScheduleDay["dow"],
+      kind: kind as EnduranceScheduleKind,
+      ...(entry.optional === true ? { optional: true as const } : {}),
+    });
   }
   return days.sort((a, b) => a.dow - b.dow);
 }
@@ -1104,6 +1207,16 @@ function serializeEnduranceSchedule(
     if (!moves) return null;
     return JSON.stringify({ ...withWeekMoves(base, moves), updated_at: new Date().toISOString() });
   }
+  // An easy-run-length-only update ({easy_km: 7} or {easy_km: null}) changes that length
+  // and nothing else, the same way.
+  if (raw && !Array.isArray(raw.days) && !Object.hasOwn(raw, "quality") && !statesCrossTraining(raw)) {
+    if (!statesEasyRunKm(raw)) return null;
+    const base: any = storedNow ? { ...storedNow } : { days: [], source: raw.source ?? sourceDefault };
+    delete base.easy_km;
+    if (raw.easy_km !== null) base.easy_km = raw.easy_km;
+    const patched = normalizeEnduranceSchedule(base, { source: sourceDefault });
+    return patched ? JSON.stringify({ ...patched, updated_at: new Date().toISOString() }) : null;
+  }
   // A quality-only update ({quality: {...}} or {quality: null}, no days[]) changes the
   // stated session and nothing else: the run week, the cross-training days and the note
   // stand. Unreadable quality with no days is no update at all (null → stored kept).
@@ -1113,6 +1226,7 @@ function serializeEnduranceSchedule(
     const base: any = stored ? { ...stored } : { days: [] };
     delete base.quality;
     if (raw.quality !== null) base.quality = raw.quality;
+    if (statesEasyRunKm(raw)) base.easy_km = raw.easy_km;
     base.source = raw.source ?? stored?.source ?? sourceDefault;
     const patched = normalizeEnduranceSchedule(base, { source: sourceDefault });
     const moves = patched ? weekMovesAfter(moveWrite, storedNow?.week_moves ?? [], patched.days) : null;
@@ -1137,6 +1251,8 @@ function serializeEnduranceSchedule(
   // `standing_exact` (Undo's own restore) writes the standing week exactly as given: none
   // of the keep rules below apply, only the one-week moves above are kept.
   if (raw?.standing_exact === true) return JSON.stringify({ ...g, updated_at: new Date().toISOString() });
+  // The stated easy-run length stays unless this update says one (null clears it).
+  if (!statesEasyRunKm(raw) && storedNow?.easy_km != null) g.easy_km = storedNow.easy_km;
   if (!statesQuality(input)) {
     const kept = normalizeEnduranceSchedule(current)?.quality;
     if (kept) g.quality = kept;
@@ -1147,7 +1263,14 @@ function serializeEnduranceSchedule(
   // run week must not silently erase "Saturday is my optional MTB".
   if (!statesCrossTraining(input)) {
     const kept = normalizeEnduranceSchedule(current)?.cross_training;
-    if (kept?.length) g.cross_training = kept;
+    if (kept?.length) {
+      g.cross_training = kept;
+      // Kept, not restated: the day it was said stands (a schedule stored before that day
+      // was recorded dates it by its last write).
+      g.cross_training_stated_on = storedNow?.cross_training_stated_on ?? isoDayOrNull(storedNow?.updated_at) ?? undefined;
+    }
+  } else if (g.cross_training?.length && !g.cross_training_stated_on) {
+    g.cross_training_stated_on = localDateISO();
   }
   // The mirror. A cross-training update that names no run day keeps the stored run
   // week: chat and MCP both send a ride-only days[] (or days:[] plus cross_training),
@@ -1356,6 +1479,19 @@ function serializeStrengthSchedule(
   current?: string | null
 ): string | null {
   if (input == null) return null;
+  const placed = placementOf(current ?? null);
+  // A placement-only update (lift-move.ts) changes which session is on which weekday and
+  // nothing else; their stated days, when there are any, stand.
+  if (typeof input === "object" && Object.hasOwn(input, "placement") && !Array.isArray(input.days)) {
+    const stated = normalizeStrengthSchedule(current ?? null);
+    const placement = normalizeLiftPlacement(input.placement);
+    if (!stated && !placement) return null;
+    return JSON.stringify({
+      ...(stated ?? {}),
+      ...(placement ? { placement } : {}),
+      updated_at: new Date().toISOString(),
+    });
+  }
   const g = normalizeStrengthSchedule(input, { source: sourceDefault });
   if (!g) return null;
   // A weekday update that says nothing about the split keeps the stated one, exactly as
@@ -1368,7 +1504,17 @@ function serializeStrengthSchedule(
     const kept = normalizeStrengthSchedule(current ?? null)?.split;
     if (kept) g.split = kept;
   }
-  return JSON.stringify({ ...g, updated_at: new Date().toISOString() });
+  // Sessions placed on weekdays stand while the same weekdays do; a new lifting week is a new deal.
+  const asked = raw && typeof raw === "object" && Object.hasOwn(raw, "placement");
+  const sameDays =
+    JSON.stringify(normalizeStrengthSchedule(current ?? null)?.days ?? null) === JSON.stringify(g.days);
+  const placement = asked ? normalizeLiftPlacement(raw.placement) : sameDays ? placed : null;
+  return JSON.stringify({ ...g, ...(placement ? { placement } : {}), updated_at: new Date().toISOString() });
+}
+
+/** Which session they put on which weekday (lift-placement.ts); null when they moved none. */
+export function getLiftPlacement(): LiftPlacement | null {
+  return placementOf(getProfile()?.strength_schedule_json);
 }
 
 export function getStrengthSchedule(): StrengthSchedule | null {
@@ -1709,19 +1855,15 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   const safeMaxRate = lossRates.safe_max_rate_lb; // upper bound (lb/wk)
   const leanIdealRate = lossRates.lean_ideal_rate_lb; // recommended (lb/wk)
 
-  // Protein counts against body weight, capped for someone with a good deal to lose and
-  // lower for someone who does not lift (protein-reference.ts).
-  // Then a clinician's number, a lower one they chose, or a kidney finding decides (food-care.ts).
-  const care = resolveFoodCare(
+  // The protein in force today: a clinician's number, their own, a kidney finding, or Cairn's
+  // (food-care.ts decides whose; protein-target.ts holds Cairn's and where it is heading).
+  const { care, path: proteinPath } = proteinToday({
+    person: p,
+    mode,
     facts,
-    p,
-    proteinForDay(
-      mode === "maintain" ? 0.9 : 1,
-      { ...p, losing: mode === "lose", lean_end_body_fat_pct: measuredLeanEnd(bodyFat) },
-      doesNotLift(p)
-    ),
-    expenditure?.fusion?.outcome_weight ?? 0
-  );
+    body_fat: bodyFat,
+    measured: expenditure?.fusion?.outcome_weight ?? 0,
+  });
   // What rests at maintenance rests at what pregnancy or breastfeeding needs too.
   const needs = tdee + care.extra_kcal;
   const rest = Math.max(KCAL_ABSOLUTE_FLOOR, Math.round(needs));
@@ -1773,8 +1915,13 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   } else {
     // lose (explicit, or derived from a goal weight below current).
     if (p.goal_date && lbsToLose > 0) {
-      const weeks = Math.max(0.1, (new Date(p.goal_date).getTime() - Date.now()) / (7 * 864e5));
+      const goalAt = new Date(p.goal_date).getTime();
+      const weeksLeft = (goalAt - Date.now()) / WEEK_MS;
+      const weeks = Math.max(0.1, weeksLeft);
       const rate = +(lbsToLose / weeks).toFixed(2);
+      // The weeks left shrink continuously, but nothing below reads past these two roundings.
+      if (!(weeksLeft < 0.1))
+        sameUntil(goalAt - (+weeks.toFixed(1) - 0.05) * WEEK_MS, goalAt - (lbsToLose / (rate + 0.005)) * WEEK_MS);
       const dailyDeficit = Math.round((rate * KCAL_PER_LB) / 7);
       requested = {
         weeks: +weeks.toFixed(1),
@@ -1830,9 +1977,9 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   // ---- the EFFECTIVE target the surfaces read (accepted > formula) ----------
   // If the athlete has ACCEPTED an adaptive-nutrition target, that number wins over
   // the re-derived formula (closing the loop — the accepted target is persisted, not
-  // recomputed each time). The formula stays the fallback AND the lean-safe floor: protein is
-  // held inside what is in force for them (food-care.ts heldProtein), which for an ordinary
-  // profile is "never below the recommended number". While a deficit is off, an accepted number
+  // recomputed each time). The formula stays the fallback AND the lean-safe floor. Protein is
+  // the number in force above; where a clinician, kidneys or a deficit that is off decide, the
+  // accepted one is held inside theirs (food-care.ts heldProtein). While a deficit is off, an accepted number
   // under maintenance rests at maintenance. `accepted` is null-safe.
   let accepted: any = null;
   try {
@@ -1861,7 +2008,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     accepted && accepted.target_kcal != null && !accepted.review_due
       ? {
           target_kcal: inForceKcal(accepted.target_kcal),
-          protein_g: heldProtein(care.protein, accepted.protein_g),
+          protein_g: proteinPath ? proteinG : heldProtein(care.protein, accepted.protein_g),
           // A lifted calorie number no longer adds up with the split it was saved with.
           carbs_g: accepted.carbs_g != null && !lifted ? Math.round(accepted.carbs_g) : null,
           fat_g: accepted.fat_g != null && !lifted ? Math.round(accepted.fat_g) : null,
@@ -1900,7 +2047,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
         };
   const effectiveMessage =
     accepted && accepted.target_kcal != null && !accepted.review_due
-      ? `Active target: ~${effective_target.target_kcal} kcal${effective_target.protein_g != null ? ` with ${care.protein.bound === "limit" ? "up to " : ""}~${effective_target.protein_g} g protein` : ""}${effective_target.carbs_g != null ? `, ${effective_target.carbs_g} g carbs` : ""}${effective_target.fat_g != null ? `, and ${effective_target.fat_g} g fat` : ""}. Cairn will recheck it against your weight trend and training performance.`
+      ? `Active target: ~${effective_target.target_kcal} kcal a day on average${effective_target.protein_g != null ? ` with ${care.protein.bound === "limit" ? "up to " : ""}~${effective_target.protein_g} g protein` : ""}${effective_target.carbs_g != null ? `, ${effective_target.carbs_g} g carbs` : ""}${effective_target.fat_g != null ? `, and ${effective_target.fat_g} g fat` : ""}. Cairn will recheck it against your weight trend and training performance.`
       : accepted?.review_due
         ? `${message} The prior adaptive target is review-due, so it remains visible in history but no longer overrides this current read.`
         : message;
@@ -1958,6 +2105,8 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
           own_kcal: theirCut && !care.kcal && effective_target.target_kcal < rest ? effective_target.target_kcal : null,
         })
       : undefined,
+    // Present only when protein is Cairn's own number: today's, and where it is heading.
+    protein: proteinPath ? { ...proteinPath, line: proteinHeadingLine(proteinPath) } : undefined,
     // Additive (older consumers ignore): the measured-trend forecast.
     trend_lb_wk: goalPace.trend_lb_wk,
     projected_goal_date: goalPace.projected_goal_date,
@@ -2030,7 +2179,12 @@ export function projectGoalPace(
       projection_text: "At this trend the goal is a long way out — worth revisiting the pace.",
     };
   }
-  const projDate = new Date(Date.now() + weeksToGoal * 7 * 864e5);
+  const now = Date.now();
+  const projDate = new Date(now + weeksToGoal * WEEK_MS);
+  // The projected instant slides with the clock; the answer only turns over with its date
+  // (as written, and as spoken in the server's zone) and with the rounded weeks beside it.
+  const projected = projDate.getTime();
+  sameUntil(now + nextUtcMidnight(projected) - projected, now + new Date(projected).setHours(24, 0, 0, 0) - projected);
   const projected_goal_date = projDate.toISOString().slice(0, 10);
   const niceDate = projDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
@@ -2038,7 +2192,8 @@ export function projectGoalPace(
   if (p?.goal_date) {
     const goalDateMs = Date.parse(p.goal_date);
     if (Number.isFinite(goalDateMs)) {
-      const diffWeeks = Math.round((projDate.getTime() - goalDateMs) / (7 * 864e5));
+      const diffWeeks = Math.round((projected - goalDateMs) / WEEK_MS);
+      sameUntil(now + goalDateMs + (diffWeeks + 0.5) * WEEK_MS - projected);
       if (diffWeeks <= -1)
         projection_text = `At your current trend, ~${niceDate} — about ${Math.abs(diffWeeks)} week${Math.abs(diffWeeks) === 1 ? "" : "s"} ahead of your date.`;
       else if (diffWeeks >= 1)

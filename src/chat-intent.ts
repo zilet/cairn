@@ -479,6 +479,46 @@ export function isLeadingQuestion(text: string): boolean {
   return /^(?:should|could|would|will|can|what|how|why|is|do|does)\b/i.test(text) && /\?\s*$/.test(text);
 }
 
+// "Can you move squats to Monday?" is a polite instruction; "Should I move squats?", "would
+// it be better on Monday?" and "I moved my squats yesterday" are talk.
+const POLITE_MOVE_RE =
+  /^(?:(?:hey|hi|ok(?:ay)?|so|and|please)[,\s]+)*(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+|just\s+|maybe\s+)*(?:move|swap|switch|put|shift|change|trade|flip|do)\b/i;
+// "Could my squats sit on Wednesday?" asks for it as well.
+const COULD_MINE_MOVE_RE =
+  /^(?:(?:hey|hi|ok(?:ay)?|so|and|please)[,\s]+)*(?:can|could)\s+(?:my|we|i)\b[^.!?]{0,60}\b(?:be|sit|go|land|move|have|get|swap|switch|put)\b[^.!?]{0,60}\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b/i;
+const MOVE_ASK_RE =
+  /\b(?:move|swap|switch|put|shift|change|trade|flip|want|prefer|rather|like|need|let'?s|make|have)\b/i;
+// "Squats on Monday please" asks too, but only with a day in it: "yes please" answers something else.
+const MOVE_ASK_WITH_DAY_RE = /^(?=.*\b(?:keep|please|instead|not)\b).*\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b/i;
+const MOVE_REPORT_RE = /\bi\s+(?:already\s+)?(?:did|moved|swapped|switched|squatted|benched|trained|lifted|went|shifted)\b/i;
+
+/** Did they ask for a lift or a day to sit somewhere else in the week? */
+export function asksToMoveTraining(message: string | null | undefined): boolean {
+  const text = normalizePlanIntentText(message);
+  if (!text) return false;
+  if (POLITE_MOVE_RE.test(text) || COULD_MINE_MOVE_RE.test(text)) return true;
+  return !isLeadingQuestion(text) && (MOVE_ASK_RE.test(text) || MOVE_ASK_WITH_DAY_RE.test(text)) && !(MOVE_REPORT_RE.test(text) && !/\b(?:move|swap|switch|put|shift)\b/i.test(text));
+}
+
+// The coach asked about a move ("Want me to put squats on Wednesday, just for this week?",
+// "Which calf raises? I can move either to Saturday."): a short answer that is neither a no
+// nor a question of its own is theirs to act on.
+const COACH_MOVE_OFFER_RE =
+  /\b(?:mov(?:e|ed|ing)|swap(?:ped)?|switch(?:ed)?|shift(?:ed)?|trade|put|make)\b[^.!?\n]{0,80}\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|this week|next week)\b/i;
+const MOVE_DECLINED_RE = /\b(?:no|nope|nah|not|don'?t|never|leave|keep|forget|cancel|wait|later|maybe)\b/i;
+
+/** asksToMoveTraining, or their answer to the coach's own question about a move. */
+export function asksToMoveTrainingInContext(message: string | null | undefined, prior: () => string | null | undefined): boolean {
+  if (asksToMoveTraining(message)) return true;
+  const text = normalizePlanIntentText(message);
+  if (!text || text.length > 80 || text.includes("?") || MOVE_DECLINED_RE.test(text)) return false;
+  const asked = String(prior() ?? "");
+  return (
+    /\?|\b(?:go ahead|say so|say the word|say which|tell me)\b/i.test(asked) &&
+    (COACH_MOVE_OFFER_RE.test(asked) || /\bnothing moved\b/i.test(asked))
+  );
+}
+
 const PLAN_EDIT_VERB_RE =
   /\b(adjust|update|change|edit|fix|make|move|restructure|reshape|rebuild|switch|optimi[sz]e|remove|delete|drop|skip|replace|swap|add)\b/i;
 const PLAN_EDIT_OBJECT_RE =

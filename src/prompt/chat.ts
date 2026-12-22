@@ -1,4 +1,5 @@
-import { foodCareRule } from "../repo/food-care-voice.js";
+import { foodCareRule, proteinPathRule } from "../repo/food-care-voice.js";
+import { foodSwapRule } from "../repo/food-taste.js";
 import { captureMemories } from "../repo/meal-context.js";
 // Conversational chat prompts + the prose-first reply contract (sentinels,
 // stripLeadingNarration, parseChatReply) and the memory/about-me distillers.
@@ -16,7 +17,10 @@ import {
 import { getCoachContext } from "../repo/coach.js";
 import { datedWeek, type DatedWeek } from "../domain/training/dated-week.js";
 import { listMemory, memoryPainHistory, memoryPromptContent } from "../repo/memory.js";
-import { getFoodNote, mealPlanConstraintSnapshot } from "../repo/nutrition.js";
+import { awaitedBloodResults } from "../repo/blood-draw.js";
+import { addDaysISO } from "../lib/dates.js";
+import { localizeStampsJson } from "../repo/shared.js";
+import { getFoodNote, listFoodNotes, mealPlanConstraintSnapshot } from "../repo/nutrition.js";
 import type { ChatLane } from "../chatRouting.js";
 import { renderChatLinkedPagesBlock, type ChatLinkedPage } from "../chatLinks.js";
 import { promptData } from "./context-projection.js";
@@ -375,6 +379,59 @@ function amendableMealRows(ctx: any): Map<number, Array<Record<string, unknown>>
   return out;
 }
 
+// The two days before today, so "yesterday's dinner was two bowls" finds the row it is about
+// instead of being logged again under today.
+const EARLIER_DAYS = 2;
+const EARLIER_ENTRIES = 12;
+
+function earlierMealRows(ctx: any): Array<Record<string, unknown>> {
+  const today = String(ctx?.day_intake?.date ?? ctx?.now?.date ?? "");
+  const since = addDaysISO(today, -EARLIER_DAYS);
+  if (!since) return [];
+  try {
+    return (listFoodNotes(40) as any[])
+      .filter((note) => typeof note.date === "string" && note.date >= since && note.date < today)
+      .slice(0, EARLIER_ENTRIES)
+      .map((note) => ({
+        id: note.id,
+        date: note.date,
+        meal: note.meal ?? null,
+        summary: String(note.parsed?.summary ?? note.raw_output ?? "").slice(0, 100) || null,
+        eaten_at: note.eaten_at ?? null,
+        kcal: note.parsed?.kcal ?? null,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function renderEarlierMealRows(ctx: any): string {
+  const rows = earlierMealRows(ctx);
+  if (!rows.length) return "";
+  const lines = rows.map(
+    (row) => `  - id ${row.id}: ${row.date} ${row.meal ?? "meal"}, ${row.summary ?? "food"}${row.kcal != null ? ` (~${row.kcal} kcal)` : ""}`
+  );
+  return `\nEARLIER MEALS (already logged on days before today — correcting one is update_food_note on its id, never a new log_food):\n${lines.join("\n")}\n`;
+}
+
+// Where things are in the app: the one map. The tabs and names are the app's own.
+const APP_MAP = `WHERE THINGS ARE (the whole app; never name a place that is not here):
+- Five tabs: Today, Train, Horizon, Ask, You.
+- Train holds Program, Intake (food, energy balance, this week's menu) and Body (weight, measurements).
+- Horizon holds the season, the race, labs and scans ahead. Ask is this chat, with Changes (what changed, Undo).
+- You holds "+ Add" (lab results, scans and visit notes, as a file, a photo or pasted text), Health (Markers, Checkup, Doctor packet), Profile, Life (trips, injuries, events), Family, Memory, and Settings.
+- Lab results go in through You, then + Add. They can also be pasted here.`;
+
+function renderAwaitedBloodDraw(): string {
+  try {
+    const awaited = awaitedBloodResults();
+    if (!awaited) return "";
+    return `\nBLOOD DRAW: they told Cairn their blood was drawn ${awaited.approximate ? "around" : "on"} ${awaited.drawn_on}. It is remembered on their timeline (You → Life), and the checkup reads now say results are awaited. Do not suggest that draw again. When the results arrive they go in through You, then + Add.\n`;
+  } catch {
+    return "";
+  }
+}
+
 /** The coach lane's plain-text twin of the capture lane's `rows`: "" when there are none. */
 function renderAmendableMealRows(ctx: any): string {
   const rows = amendableMealRows(ctx);
@@ -415,6 +472,9 @@ function captureContext(ctx: any): Record<string, unknown> {
     today_food: {
       date: intake.date ?? null,
       totals: intake.totals ?? {},
+      // Today's own number and what is left of it (goal.effective_target is the week's average).
+      target: intake.target ? { kcal: intake.target.kcal ?? null, protein_g: intake.target.protein_g ?? null } : null,
+      remaining: intake.remaining ?? null,
       entries: (Array.isArray(intake.entries) ? intake.entries : []).slice(0, 30).map((entry: any) => ({
         id: entry.id,
         meal: entry.meal ?? null,
@@ -430,12 +490,15 @@ function captureContext(ctx: any): Record<string, unknown> {
         fiber_g: entry.fiber_g ?? null,
       })),
     },
+    earlier_food: earlierMealRows(ctx),
     goal: {
       mode: ctx?.goal_mode ?? ctx?.goal?.goal_mode ?? null,
       effective_target: ctx?.goal?.effective_target ?? null,
       recommended: ctx?.goal?.recommended ?? null,
+      protein: proteinPathRule(ctx?.goal) ?? undefined,
     },
     ...(foodCareRule(ctx?.goal) ? { food_care: foodCareRule(ctx?.goal) } : {}),
+    ...(foodSwapRule() ? { food_swap: foodSwapRule() } : {}),
     hard_constraints: {
       profile_allergies: String(ctx?.profile?.allergies ?? "").slice(0, 1_000) || null,
       profile_dietary_restrictions: String(ctx?.profile?.dietary_restrictions ?? "").slice(0, 1_000) || null,
@@ -516,6 +579,7 @@ Open and LOOK at that image file directly before answering.
 
 ${webBlock}You are handling a fast capture turn. Confirm what the athlete asked to log or correct, and stay inside food/activity/weight/blood-pressure/supplement capture. A weigh-in is log_weight and a cuff reading is log_blood_pressure — never log_activity. Food is the only supported correction target (use update_food_note with an existing id); activity, weight, blood-pressure, and supplement history cannot be edited here. Do not analyze training history, clinical records, imaging, or restructure a plan. Never invent macro precision.
 ${escalationContract(lane)}
+${APP_MAP}
 ${renderChatActionPromptProse(CAPTURE_ACTION_TYPES)}
 Keep the reply short and human. Manual corrections to an existing food id are authoritative; use update_food_note with an id from CAPTURE DATA.
 
@@ -527,7 +591,7 @@ OUTPUT CONTRACT — write your reply between markers so it streams cleanly:
 
 ACTION SHAPES:
 ${renderChatActionSchema(CAPTURE_ACTION_TYPES)}
-${photoBlock}
+${photoBlock}${renderNow(ctx)}${renderAwaitedBloodDraw()}
 RECENT CONVERSATION (bounded):
 ${convo || "(new conversation)"}
 
@@ -562,11 +626,15 @@ ${JSON.stringify(captureContext(ctx))}`,
   synced" or "isn't in my data", look for it — the blocks below and DATA. When it is there, say what is
   there. Only a genuine absence is said as one, plainly, with what IS on the record instead.`;
   const foodPatterns = lean ? "DATA.day_intake" : "DATA.day_intake / DATA.meal_plan";
-  const guardrails = `GUARDRAILS:
+  const guardrails = `${APP_MAP}
+
+GUARDRAILS:
 - Conservative progression.
 - A cut never changes the strength objective to mere maintenance. No avoidable muscle/strength loss is
   the floor; when recovery and performance support it, keep building strength and evolving the program.
-- Fuel guidance follows the user's GOAL MODE (DATA: goal_mode). ${renderGoalTargetFallback("DATA.goal", { label: false })} Then: a
+- Fuel guidance follows the user's GOAL MODE (DATA: goal_mode). TODAY'S calories and what is left of them are
+  DATA.day_intake.target and .remaining, already shaped by today's work: never quote another number for
+  today. Speaking of the target in general, that is the week's daily average: ${renderGoalTargetFallback("DATA.goal", { label: false }).replace("For EVERY kcal or protein target reference, use", "use")} Then: a
   lean-safe deficit when LOSING, maintenance calories when MAINTAINING (don't push a deficit), a
   conservative surplus when GAINING — never a crash deficit and never a dirty bulk.
 ${FUEL_CLAIM_RULE}
@@ -589,6 +657,11 @@ ${MECHANICS_ENCODING}
   DATA.unit_plateau (a higher rep range at the same weight, sets closer to failure, one more set, or a
   named variation): follow that lever rather than inventing a different one, and a compound anchor's
   variation waits for the program redraw, one anchor a block.
+- WHEN THEY ASK THE TEAM ("what does the team think about my knee / my cut / this week?"), answer from what
+  the team recorded: DATA.team_standing says when it last met and which seats have an opinion on file, and
+  the opinions themselves are ${lean ? "the read_team_standing read, so make that read first" : "read_team_standing"}. Say whose view it is and how old, and what has
+  changed since. When it holds nothing on the subject, say plainly that the team has not looked at it yet, then
+  give your own read from the data as yours. Never put words in a specialist's mouth.
 - CONVERSATION FOCUS: a meal log, plate photo, or nutrition question is a food moment. Log it,
   estimate it, and offer only directly useful food context. Do NOT pivot into a lift, future
   training change, or plan update from a food-only turn. Keep observing in the background; make
@@ -596,6 +669,8 @@ ${MECHANICS_ENCODING}
   or life-context signal that truly changes the next session. Keep that adjustment out of the
   reply unless the user asks about the plan — its reason will be visible with the exercise when
   they start it.
+- Food under DATA.day_intake.still_estimating is logged but in no total: say it is being estimated, never
+  0 kcal, and never call the day low.
 - DO NOT ADD UP THE DAY. A food you log this turn lands AFTER your reply, so DATA.day_intake.totals does not
   include it yet. Do not state a day total or "what's left" at all — the server appends the true running
   total when it matters. Talk about the meal and what it means for the athlete's day, in words.${neverClaimMissing}
@@ -650,14 +725,14 @@ ${CHAT_ACTION_SENTINEL}
 
 ACTION SHAPES (each item inside the "actions" array):
 ${renderChatActionSchema(actionTypes)}`;
-  const stateBlocks = `${renderSignalState(ctx)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}`;
+  const stateBlocks = `${renderSignalState(ctx)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
   const closing = `CONVERSATION SO FAR:
 ${convo || "(new conversation)"}
 
 USER'S MESSAGE: ${message}
 
 DATA:
-${promptData(data, lean ? "chat_core" : "chat")}`;
+${localizeStampsJson(promptData(data, lean ? "chat_core" : "chat"))}`;
   if (!lean) {
     // The "full" context: the original single layout, lane and state blocks inline.
     return {

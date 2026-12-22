@@ -9,11 +9,12 @@ import type {
 } from "../../contracts/health-records.js";
 import { db } from "../../db.js";
 import { daysBetweenISO, isoDate } from "../../lib/dates.js";
-import { isBioimpedanceDoc } from "../../repo/body-fat-estimate.js";
+import { bodyFatEstimate, isBioimpedanceDoc } from "../../repo/body-fat-estimate.js";
+import { getProfile } from "../../repo/profile.js";
 import { DEXA_MARKER_RES } from "../../repo/dexa-canon.js";
 import { LB_PER_KG, dateWords, lbFromKg, type WeightUnit } from "../../repo/display-words.js";
 import { athleteUnits } from "../../repo/settings.js";
-import { localDateISO } from "../../repo/shared.js";
+import { localDateISO, stampLocalDay } from "../../repo/shared.js";
 
 interface RawMarker {
   name: string;
@@ -327,7 +328,7 @@ function loadDexaScans(requestedId: number | null): DexaScanRow[] {
   const parentDateKeys = new Set<string>();
   for (const row of filtered) {
     if (row.source_doc_id == null) {
-      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      const date = isoDate(stampLocalDay(row.doc_date || row.created_at));
       parentDateKeys.add(`${row.id}|${date ?? ""}`);
     }
   }
@@ -335,7 +336,7 @@ function loadDexaScans(requestedId: number | null): DexaScanRow[] {
   const childByParentDate = new Map<string, RawMarker[]>();
   for (const row of filtered) {
     if (row.source_doc_id == null) continue;
-    const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+    const date = isoDate(stampLocalDay(row.doc_date || row.created_at));
     const key = `${row.source_doc_id}|${date ?? ""}`;
     if (!parentDateKeys.has(key)) continue;
     const existing = childByParentDate.get(key) ?? [];
@@ -347,11 +348,11 @@ function loadDexaScans(requestedId: number | null): DexaScanRow[] {
     .filter((row) => {
       if (row.source_doc_id == null) return true;
       if (requestedId != null && Number(row.id) === requestedId) return true;
-      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      const date = isoDate(stampLocalDay(row.doc_date || row.created_at));
       return !parentDateKeys.has(`${row.source_doc_id}|${date ?? ""}`);
     })
     .map((row) => {
-      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      const date = isoDate(stampLocalDay(row.doc_date || row.created_at));
       const markers = parseMarkers(row.parsed_json);
       if (row.source_doc_id == null) {
         const childMarkers = childByParentDate.get(`${row.id}|${date ?? ""}`);
@@ -392,6 +393,18 @@ function emptyDexaCompare(): ClientDexaCompareRead {
     deltas: [],
     notes: [],
   };
+}
+
+// The scan figures are that day's. Today's body fat is the ONE estimate every other
+// screen speaks (body-fat-estimate.ts), said beside them so the two never read as a clash.
+function bodyFatNowWords(asOf: string): string | null {
+  try {
+    const est = bodyFatEstimate(getProfile(), asOf);
+    if (!est || !Number.isFinite(est.value)) return null;
+    return `The scan figures are from scan day. Today's estimate of your body fat is about ${Math.round(est.value)}%, likely ${Math.round(est.low)} to ${Math.round(est.high)}.`;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -479,5 +492,6 @@ export function compareDexaScans(documentId: number | null = null): ClientDexaCo
     headline,
     deltas,
     notes,
+    now_words: bodyFatNowWords(asOf),
   };
 }

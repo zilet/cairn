@@ -3,7 +3,7 @@ import { truncateAtWord } from "../brain/contract-utils.js";
 import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { clampEvidenceDate, clampProposalProvenanceDates } from "./proposal-provenance-clamp.js";
-import { addDaysISO, localDateISO } from "./shared.js";
+import { addDaysISO, localDateISO, stampLocalDay } from "./shared.js";
 import { withSymptomClosures } from "./injury-symptom-link.js";
 import { stableJson } from "../lib/numbers.js";
 import { isoDate } from "../lib/dates.js";
@@ -587,12 +587,16 @@ function contextFacts(windowStart: string, throughDate: string): Record<string, 
     .all() as any[];
   const healthDocuments = db
     .prepare(
-      `SELECT id, kind, doc_date, parsed_json, enrichment_status, source_doc_id
+      `SELECT id, kind, doc_date, created_at, parsed_json, enrichment_status, source_doc_id
          FROM health_documents
-        WHERE COALESCE(doc_date, substr(created_at, 1, 10)) <= ?
+        WHERE COALESCE(doc_date, substr(created_at, 1, 10)) <= date(?, '+1 day')
         ORDER BY COALESCE(doc_date, substr(created_at, 1, 10)), id`
     )
-    .all(throughDate) as any[];
+    .all(throughDate)
+    // The SQL bound over-collects by a day: an undated record's day is the athlete's
+    // own day of its UTC upload stamp.
+    .filter((row: any) => stampLocalDay(row.doc_date || row.created_at) <= throughDate)
+    .map(({ created_at: _uploaded, ...row }: any) => row) as any[];
   const recovery = db
     .prepare(
       `SELECT date, sleep_min, sleep_score, resting_hr, hrv_ms, stress_avg,

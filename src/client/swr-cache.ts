@@ -297,20 +297,33 @@ function markRefreshing(on: unknown): void {
 // Drop a cache entry (and its localStorage twin). With a trailing-prefix match
 // (`swrInvalidate("today:")`) it drops every key under that prefix for surfaces
 // keyed by date/window. The refresh hairline bookkeeping is untouched.
-function swrInvalidate(keyOrPrefix: string): void {
+//
+// A session staged offline (`_staged_offline`) is this device's only copy of the workout
+// until its queued prepare replays: "the server moved" never stales it, only `force` does.
+function _swrHeld(key: string): boolean {
+  const entry = _swrMem.get(key);
+  if (entry) return (entry.data as { _staged_offline?: unknown } | null)?._staged_offline === true;
+  try {
+    return key.startsWith("today:") && !!localStorage.getItem(SWR_NS + key)?.includes('"_staged_offline":true');
+  } catch {
+    return false;
+  }
+}
+function swrInvalidate(keyOrPrefix: string, force = false): void {
   if (!keyOrPrefix) return;
   const prefix = keyOrPrefix.endsWith(":") || keyOrPrefix.endsWith(".");
   if (prefix) {
     _swrPrefixRevision.set(keyOrPrefix, (_swrPrefixRevision.get(keyOrPrefix) || 0) + 1);
-    for (const k of [..._swrMem.keys()]) if (k.startsWith(keyOrPrefix)) _swrMem.delete(k);
+    for (const k of [..._swrMem.keys()]) if (k.startsWith(keyOrPrefix) && (force || !_swrHeld(k))) _swrMem.delete(k);
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const lk = localStorage.key(i);
-        if (lk && lk.startsWith(SWR_NS + keyOrPrefix)) localStorage.removeItem(lk);
+        if (lk && lk.startsWith(SWR_NS + keyOrPrefix) && (force || !_swrHeld(lk.slice(SWR_NS.length)))) localStorage.removeItem(lk);
       }
     } catch {}
   } else {
     _swrBump(keyOrPrefix);
+    if (!force && _swrHeld(keyOrPrefix)) return;
     _swrMem.delete(keyOrPrefix);
     try {
       localStorage.removeItem(SWR_NS + keyOrPrefix);

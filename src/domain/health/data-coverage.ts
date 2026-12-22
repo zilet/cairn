@@ -33,7 +33,7 @@ import { labDraws, type LabDraw } from "../../repo/lab-draws.js";
 import { warrantedWorkups } from "../../repo/next-checkup.js";
 import { sensorIsCurrent, type SensorSignal } from "../../repo/sensor-freshness.js";
 import { getSettings } from "../../repo/settings.js";
-import { localDateISO } from "../../repo/shared.js";
+import { localDateISO, stampLocalDay } from "../../repo/shared.js";
 import { isoDate } from "../../lib/dates.js";
 import { evidenceWantedRead } from "./evidence-wanted.js";
 
@@ -272,7 +272,7 @@ export function dataCoverageRead(opts: { asOf?: string } = {}): DataCoverageRead
 
   const visitDocs = docs
     .filter((d) => VISIT_KINDS.includes(String(d.kind)))
-    .map((d) => ({ doc: d, date: dayOf(d.doc_date) ?? dayOf(d.created_at) }))
+    .map((d) => ({ doc: d, date: dayOf(d.doc_date) ?? dayOf(stampLocalDay(d.created_at)) }))
     .filter((v): v is { doc: DocRow; date: string } => !!v.date && v.date <= asOf)
     .sort(
       (a, b) =>

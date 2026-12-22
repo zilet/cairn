@@ -1,5 +1,5 @@
 // @ts-check
-// Pure Today context, goal-line, and health-focus rail helpers.
+// Pure Today context and health-focus rail helpers.
 
 type TodayContextEvent = {
   kind?: unknown;
@@ -9,12 +9,6 @@ type TodayContextEvent = {
   resolved_at?: unknown;
   archived?: unknown;
   meta_json?: unknown;
-};
-
-type TodayGoalStats = {
-  goal_mode?: unknown;
-  goal_weight_lb?: unknown;
-  goal_date?: unknown;
 };
 
 type TodayHealthFocusBanner = {
@@ -133,27 +127,6 @@ type TodayHealthFocusBanner = {
     return lines.length ? `<div class="ctxbanner">${lines.join('<span class="ctxbanner-sep">·</span>')}</div>` : "";
   }
 
-  function goalLineHtml(statsValue: unknown, currentWeight: unknown, isToday: unknown, todayISO?: string): string {
-    const stats = todayContextRecord(statsValue) as TodayGoalStats;
-    if (!isToday || !Object.keys(stats).length) return "";
-    if ((stats.goal_mode || "lose") === "maintain") return "";
-    const goalWeight = stats.goal_weight_lb != null ? Number(stats.goal_weight_lb) : null;
-    const goalDate = typeof stats.goal_date === "string" ? stats.goal_date : "";
-    if (goalWeight == null || !goalDate) return "";
-    const days = daysUntil(goalDate, todayISO);
-    if (days == null || days < 0) return "";
-    const when = days <= 7 ? "this week" : days <= 112 ? `~${Math.round(days / 7)} wk` : `~${Math.round(days / 30)} mo`;
-    const from = currentWeight != null && Number(currentWeight) !== goalWeight
-      ? ` <span class="goalline-from">from ${escHtml(String(currentWeight))}</span>`
-      : "";
-    const verb = (stats.goal_mode || "lose") === "gain" ? "Building toward" : "Toward";
-    return `<button class="goalline reveal" id="goalLine" style="--i:0" type="button">
-      <span class="goalline-ico" aria-hidden="true">◎</span>
-      <span class="goalline-txt">${verb} <b>${goalWeight} lb</b>${from} · ${escHtml(when)}</span>
-      <span class="goalline-go" aria-hidden="true">→</span>
-    </button>`;
-  }
-
   function healthFocusLine(value: unknown): string {
     const data = todayContextRecord(value) as TodayHealthFocusBanner;
     const synthesis = data.synthesis;
@@ -181,7 +154,6 @@ type TodayHealthFocusBanner = {
     isNearTermContext,
     contextBannerLine,
     contextBannerHtml,
-    goalLineHtml,
     healthFocusLine,
     healthFocusBannerHtml,
   };

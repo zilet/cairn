@@ -1,7 +1,9 @@
 import { PLAN_ITEM_EFFECT_TIER, planItemEffectTier } from "../domain/training/plan-item-order.js";
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { runPlacement } from "../domain/training/week-layout.js";
 import { addDaysISO, mondayOf } from "../lib/dates.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
+import { hardCrossTrainingDays } from "./cross-training-day.js";
 import type { DailyDecisionKind, DailyDecisionReason, DailyDecisionSnapshot } from "./daily-decision.js";
 import { canonicalGroup, classifyMuscleGroup } from "./exercise-canon.js";
 import {
@@ -72,6 +74,10 @@ import type { EnduranceRole } from "./training-intent.js";
 //      `standingEveSetCap`: max(floor, sets − 1)), load held, the anchor named. Every
 //      stand-down above applies. For a strength-led athlete this, rule 3 and the
 //      taper/race/post-race rules are the ONLY lifting changes the run calendar makes.
+//   3c. THE CROSS-TRAINING EVE (code `cross_training_eve`): the standing eve's exact trim
+//      and stand-downs, spoken for a hard ride, hike or ski day tomorrow when the lifting
+//      week could not move its squat or hinge day off that eve. A key run tomorrow speaks
+//      first; a race build's own rules leave it silent. It holds whatever the endurance role.
 //   The WEEKLY HEAVY LOWER ANCHOR guard (WEEKLY_HEAVY_LOWER_ANCHOR_MIN = 1, guard code
 //      `weekly_heavy_anchor_kept`) sits inside both eves: when today is the week's last
 //      chance at a heavy lower exposure (`heavy_lower_last`: no genuinely loaded lower
@@ -118,7 +124,7 @@ import type { EnduranceRole } from "./training-intent.js";
 
 export type StressBudgetReason = Extract<
   DailyDecisionReason,
-  "key_run_eve" | "race_taper_legs" | "race_week_legs" | "post_race_recovery"
+  "key_run_eve" | "cross_training_eve" | "race_taper_legs" | "race_week_legs" | "post_race_recovery"
 >;
 
 // Every lower-body group the budget speaks for (daily-decision's LOWER_BODY_GROUPS).
@@ -151,6 +157,10 @@ export interface StressBudgetSnapshot {
   // The next PLACED key run when today is the last lift day before it (≤ two days out
   // inside a race build; tomorrow only outside one — no `race_week_kind` on the slice).
   key_run?: { kind: "quality" | "long"; in_days: 1 | 2 };
+  // Tomorrow is a hard cross-training day that loads the legs (cross-training-day.ts
+  // `hardCrossTrainingDays`), today's card still holds a squat or hinge, and no key run
+  // speaks for tomorrow. Outside a race build only.
+  cross_training?: { noun: string };
   // Beside `key_run` only: today is the week's last chance at a heavy lower anchor
   // exposure (none landed earlier this week, no later heavy-lower day laid) — the eve
   // passes over every squat/hinge main lift and its group (WEEKLY_HEAVY_LOWER_ANCHOR_MIN).
@@ -202,7 +212,7 @@ function safeRead<T>(fn: () => T): T | null {
 // settings by value. A few slots, not one: the look-ahead asks tomorrow between two of
 // today's reads. Cleared with every other training memo (the test isolate included).
 const STRESS_READ_MEMO_SLOTS = 8;
-const stressReadCache = new Map<string, StressBudgetSnapshot | undefined>();
+const stressReadCache = new Map<string, KeptRead<StressBudgetSnapshot | undefined>>();
 registerTrainingCacheClear(() => {
   stressReadCache.clear();
 });
@@ -226,7 +236,6 @@ export function stressBudgetSnapshot(date: string, ctx: StressBudgetGatherContex
       };
     }
   }
-  if (ctx.enduranceRole === "none") return undefined;
   const lowerOnCard = [...groups].some((g) => LOWER_GROUPS.has(g));
   if (!lowerOnCard && !groups.has("core")) return undefined;
   // A squat/hinge main lift on the card: only then can the weekly anchor guard matter.
@@ -234,25 +243,28 @@ export function stressBudgetSnapshot(date: string, ctx: StressBudgetGatherContex
     const group = itemGroup(it);
     return group != null && isLowerMainLift(String(it?.exercise ?? ""), group);
   });
+  // No running at all: a hard ride or ski day tomorrow is still tomorrow's legs.
+  if (ctx.enduranceRole === "none") return lowerMainOnCard ? crossTrainingEveRead(date) : undefined;
   const key = [
     date,
     lowerOnCard ? "legs" : "core",
     lowerMainOnCard ? "main" : "-",
     localDateISO(),
     runDaySteerKey(),
-    coachContextBackstopSignature(),
   ].join("|");
-  if (stressReadCache.has(key)) {
-    const hit = stressReadCache.get(key);
-    return hit ? structuredClone(hit) : undefined;
+  const held = stressReadCache.get(key);
+  const slot = keptRead(held, key, coachContextBackstopSignature, () =>
+    stressRaceRead(date, lowerOnCard, lowerMainOnCard)
+  );
+  if (slot !== held) {
+    stressReadCache.delete(key);
+    if (stressReadCache.size >= STRESS_READ_MEMO_SLOTS) {
+      const oldest = stressReadCache.keys().next().value;
+      if (oldest !== undefined) stressReadCache.delete(oldest);
+    }
+    stressReadCache.set(key, slot);
   }
-  const value = stressRaceRead(date, lowerOnCard, lowerMainOnCard);
-  if (stressReadCache.size >= STRESS_READ_MEMO_SLOTS) {
-    const oldest = stressReadCache.keys().next().value;
-    if (oldest !== undefined) stressReadCache.delete(oldest);
-  }
-  stressReadCache.set(key, value ? structuredClone(value) : undefined);
-  return value;
+  return slot.value ? structuredClone(slot.value) : undefined;
 }
 
 function stressRaceRead(date: string, lowerOnCard: boolean, lowerMainOnCard: boolean): StressBudgetSnapshot | undefined {
@@ -280,7 +292,19 @@ function stressRaceRead(date: string, lowerOnCard: boolean, lowerMainOnCard: boo
   // reads the absence of `race_week_kind` as "outside a build".
   if (!lowerOnCard) return undefined;
   const eve = keyRunEveRead(date, weekPlan, STANDING_EVE_MAX_DAYS);
-  return eve ? { key_run: eve, ...heavyLowerGuard(date, lowerMainOnCard) } : undefined;
+  if (eve) return { key_run: eve, ...heavyLowerGuard(date, lowerMainOnCard) };
+  return lowerMainOnCard ? crossTrainingEveRead(date) : undefined;
+}
+
+// The leg day the week could not move (plan-selection.ts `crossTrainingAwarePlacement`)
+// sits on the eve of a hard cross-training day. Read as of the week tomorrow belongs to.
+function crossTrainingEveRead(date: string): StressBudgetSnapshot | undefined {
+  const tomorrow = addDaysISO(date, 1);
+  if (!tomorrow) return undefined;
+  const day = safeRead(() => hardCrossTrainingDays(date))?.find(
+    (d) => d.region === "legs" && d.dow === isoDow(tomorrow)
+  );
+  return day ? { cross_training: { noun: day.noun } } : undefined;
 }
 
 // The week's last chance at a heavy lower anchor exposure (WEEKLY_HEAVY_LOWER_ANCHOR_MIN):
@@ -565,6 +589,13 @@ export const KEY_RUN_EVE_STANDING_ITEM_NOTES: readonly [string, ...string[]] = [
   "A set shorter today at your usual weight, so the legs keep something for tomorrow's run.",
 ];
 
+// The same trim ahead of a hard ride, hike or ski day.
+export const CROSS_TRAINING_EVE_ITEM_NOTES: readonly [string, ...string[]] = [
+  "One set fewer today at the same weight, so tomorrow starts on fresher legs.",
+  "Same weight, one set less — tomorrow asks a lot of the legs too.",
+  "Stopping a set early on this one, weight unchanged, with tomorrow in mind.",
+];
+
 export const KEY_RUN_EVE_ITEM_NOTES: readonly [string, ...string[]] = [
   "Fewer sets today at the same weight, so the key run ahead starts on fresh legs.",
   "Same weight, fewer sets — the key run coming up gets the legs fresh.",
@@ -597,6 +628,7 @@ export function stressBudgetItemNotes(code: unknown, scope?: unknown): readonly 
   if (code === "post_race_recovery") return POST_RACE_RECOVERY_ITEM_NOTES;
   if (code === "race_taper_legs") return RACE_TAPER_ITEM_NOTES;
   if (code === "race_week_legs") return RACE_WEEK_ITEM_NOTES;
+  if (code === "cross_training_eve") return CROSS_TRAINING_EVE_ITEM_NOTES;
   if (code === "key_run_eve") return scope === "standing" ? KEY_RUN_EVE_STANDING_ITEM_NOTES : KEY_RUN_EVE_ITEM_NOTES;
   return null;
 }
@@ -643,7 +675,8 @@ export function stressBudgetDecision(
       excluded_note: null,
     };
   }
-  if (ctx.enduranceRole === "none") return EMPTY;
+  const crossDay = snapshot.cross_training;
+  if (ctx.enduranceRole === "none" && !crossDay) return EMPTY;
   const lowerOnDay = dayGroups.filter((g) => LOWER_GROUPS.has(g));
 
   if (snapshot.race_week_kind === "taper") {
@@ -676,9 +709,11 @@ export function stressBudgetDecision(
     };
   }
 
-  // ---- the eve of a placed key run ----
+  // ---- the eve of a placed key run, or of a hard cross-training day ----
   const keyRun = snapshot.key_run;
-  if (!keyRun || (keyRun.kind !== "quality" && keyRun.kind !== "long")) return EMPTY;
+  const keyRunNamed = keyRun?.kind === "quality" || keyRun?.kind === "long";
+  if (!keyRunNamed && !crossDay) return EMPTY;
+  const inDays = keyRunNamed ? keyRun.in_days : 1;
   if (ctx.lowerWeekHolds || ctx.lowerSafetyFloor) return EMPTY;
   // The athlete asked for today's session as it is (daily-decision.ts
   // `request.same_day_request`): a lift asked for today is never trimmed on any card.
@@ -686,7 +721,7 @@ export function stressBudgetDecision(
   // Outside a race build (no week kind on the slice) the eve is the STANDING one:
   // tomorrow only, lower ACCESSORIES only (never a compound), sets only.
   const standing = snapshot.race_week_kind == null;
-  if (standing && keyRun.in_days > STANDING_EVE_MAX_DAYS) return EMPTY;
+  if (standing && inDays > STANDING_EVE_MAX_DAYS) return EMPTY;
   // The endurance-led key-run protect (daily-decision) already lightens every lower
   // group for an open key run today or tomorrow — one rule speaks for that run.
   const leads = ctx.enduranceRole === "primary" || ctx.enduranceRole === "co_primary";
@@ -746,8 +781,8 @@ export function stressBudgetDecision(
   if (!accessory.length) return EMPTY;
   const holdExercise =
     ctx.anchor?.exercise && anchorGroup && accessory.includes(anchorGroup) ? String(ctx.anchor.exercise) : null;
-  const run = keyRun.kind === "long" ? "long run" : "quality run";
-  const when = keyRun.in_days === 1 ? "tomorrow" : "in two days";
+  const run = !keyRunNamed ? (crossDay?.noun ?? "session") : keyRun.kind === "long" ? "long run" : "quality run";
+  const when = inDays === 1 ? "tomorrow" : "in two days";
   const lines = keptByGuard.length
     ? KEY_RUN_EVE_ANCHOR_KEPT_RATIONALE
     : standing
@@ -759,7 +794,7 @@ export function stressBudgetDecision(
       ? "stress_budget:key_run_eve:standing"
       : "stress_budget:key_run_eve";
   return {
-    code: "key_run_eve",
+    code: keyRunNamed ? "key_run_eve" : "cross_training_eve",
     load_held: true,
     ...(holdExercise ? { hold_exercise: holdExercise } : {}),
     ...(standing ? { scope: "standing" as const, trim_exercises: [...new Set(trimExercises)] } : {}),
@@ -768,7 +803,9 @@ export function stressBudgetDecision(
     excluded: [],
     rationale: pickDayVariant(lines, ctx.date, variantKey)(run, when),
     soft: [
-      `Last lift day before the placed ${keyRun.kind} run${standing ? " (no race build)" : ""}`,
+      keyRunNamed
+        ? `Last lift day before the placed ${keyRun.kind} run${standing ? " (no race build)" : ""}`
+        : `Leg day on the eve of a hard cross-training day (${run})`,
       standing
         ? ` — one set off each lower accessory, load held (${[...new Set(trimExercises)].join(", ")})`
         : ` — lower non-anchor sets trimmed, load held (${accessory.join(", ")})`,

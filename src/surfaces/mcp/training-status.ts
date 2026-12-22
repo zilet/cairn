@@ -110,7 +110,7 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
             kind: z
               .string()
               .describe(
-                "easy|quality|long|any for a run day. A non-run sport here (ride, swim, walk, row, paddle, other) with optional: true is moved into cross_training, never kept as a run day"
+                "easy|quality|long|any for a run day. A non-run sport here (ride, swim, walk, row, paddle, ski, snow, climb, court, combat, other) with optional: true is moved into cross_training, never kept as a run day"
               ),
             optional: z.boolean().optional(),
           })
@@ -120,12 +120,19 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
         .describe(
           "pass null to clear the whole schedule (a call with no days, quality, cross_training or note also clears it); omit beside cross_training/note/quality to keep the stored run week"
         ),
+      easy_km: z
+        .number()
+        .nullable()
+        .optional()
+        .describe(
+          "how long the athlete wants an easy run, km (2-30, clamped). Sizes every easy run inside the ramp and recovery limits; a week that holds under it says so. Alone it changes only this. Omit to keep what is stored; null hands the length back to the engine"
+        ),
       optional_long_run: z.boolean().optional().describe("An optional longer outing in addition to the named weekdays. It is counted when logged."),
       cross_training: z
         .array(
           z.object({
             dow: z.number().int().min(0).max(6).describe("0=Sunday … 6=Saturday"),
-            sport: z.string().describe("ride|swim|walk|row|paddle|other"),
+            sport: z.string().describe("ride|swim|walk|row|paddle|ski|snow|climb|court|combat|other"),
             optional: z.literal(true).optional(),
           })
         )
@@ -188,16 +195,30 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
       // no days changes those and keeps the stored run week.
       const statesNothing =
         input.days === undefined && input.optional_long_run === undefined &&
+        input.easy_km === undefined &&
         input.quality === undefined &&
         input.cross_training === undefined &&
         input.note === undefined;
       if (input.days === null || statesNothing) return stated(setProfile({ endurance_schedule: null }));
+      // The easy-run length alone: nothing else moves (profile.ts serializeEnduranceSchedule).
+      if (
+        input.easy_km !== undefined && input.days === undefined && input.quality === undefined &&
+        input.optional_long_run === undefined && input.cross_training === undefined && input.note === undefined
+      )
+        return stated(setProfile({ endurance_schedule: { easy_km: input.easy_km } }));
       // A quality-only update: no days, a quality (or null). The stored run week, the
       // cross-training days and the note stand (profile.ts serializeEnduranceSchedule).
       if (input.days === undefined && input.optional_long_run === undefined && input.cross_training === undefined && input.note === undefined) {
         if (input.quality !== null && !normalizeStatedQuality(input.quality))
           return asText({ ok: false, error: "quality needs a readable type: threshold|tempo|vo2|hills" });
-        return stated(setProfile({ endurance_schedule: { quality: input.quality } }));
+        return stated(
+          setProfile({
+            endurance_schedule: {
+              quality: input.quality,
+              ...(input.easy_km !== undefined ? { easy_km: input.easy_km } : {}),
+            },
+          })
+        );
       }
       // No days, but cross-training and/or a note: patch them onto the stored run week.
       const stored = input.days === undefined ? before : null;
@@ -206,7 +227,7 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
         ...(input.cross_training !== undefined
           ? { cross_training: input.cross_training }
           : stored?.cross_training
-            ? { cross_training: stored.cross_training }
+            ? { cross_training: stored.cross_training, cross_training_stated_on: stored.cross_training_stated_on }
             : {}),
         note: input.note !== undefined ? input.note : (stored?.note ?? undefined),
         source: "athlete",
@@ -227,6 +248,7 @@ export function registerTrainingStatusTools(server: McpToolRegistrar) {
       // The quality session as said (null clears); omitted, setProfile keeps the stored one.
       if (input.optional_long_run !== undefined) next.optional_long_run = input.optional_long_run;
       if (input.quality !== undefined) next.quality = input.quality;
+      if (input.easy_km !== undefined) next.easy_km = input.easy_km;
       return stated(setProfile({ endurance_schedule: next }));
     }
   );

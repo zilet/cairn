@@ -44,7 +44,7 @@ import { prioritizeMarkers } from "../../repo/propagation.js";
 import { presentMarkerRow } from "../../repo/lab-display.js";
 import { labUnitSystem } from "../../repo/settings.js";
 import type { LabUnitSystem } from "../../repo/lab-units.js";
-import { localDateISO } from "../../repo/shared.js";
+import { localDateISO, stampLocalDay } from "../../repo/shared.js";
 import { isoDate } from "../../lib/dates.js";
 import { markerOptimalTrusted, publicMarkerRow } from "./marker-public.js";
 
@@ -206,7 +206,7 @@ function documentHit(d: any, tokens: string[]): ClientRecordsDocumentHit | null 
   const markerNames = markers.map((x: any) => String(x?.name ?? "")).filter(Boolean);
   const parsedText = textLeaves(d?.parsed).join(" ");
   const body = [summary ?? "", parsedText].join(" ");
-  const date = dayOf(d?.doc_date) ?? dayOf(d?.created_at);
+  const date = dayOf(d?.doc_date) ?? dayOf(stampLocalDay(d?.created_at));
   if (!matches(tokens, [title, kind, kindLabel, date ?? "", markerNames.join(" "), body].join(" "))) return null;
   return {
     type: VISIT_NOTE_KINDS.has(kind) ? "visit_note" : "document",

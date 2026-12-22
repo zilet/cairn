@@ -19,7 +19,7 @@
       g.num,
       g.done ? "✓" : "",
       g.extra ? "+" : "",
-      g.lift?.abbr || (!g.lift && !g.run && !g.activity ? "·" : ""),
+      g.lift?.abbr || (!g.lift && !g.run && !g.activity && !g.cross ? "·" : ""),
     ]
       .map((part) => (part == null ? "" : String(part).trim()))
       .filter((part) => part !== "")
@@ -54,7 +54,9 @@
     const act = g.activity ? `<span class="tstrip-act"></span>` : "";
     // The run and the activity share one line under the lift, so a busy day stays a short cell.
     const moved = run || act ? `<span class="tstrip-moved">${run}${act}</span>` : "";
-    const marks = lift || moved ? `${lift}${moved}` : `<span class="tstrip-rest">·</span>`;
+    // A cross-training day ahead is a short word, never the rest day's dot.
+    const cross = g.cross ? `<span class="tstrip-cross">${escHtml(g.cross === "Cross-training" ? "Cross" : g.cross)}</span>` : "";
+    const marks = lift || moved ? `${lift}${moved}` : cross || `<span class="tstrip-rest">·</span>`;
     // The tick: the plan is in. The disc with a plus: work beyond the plan, in the same place
     // (beside the tick when both). Shape and colour together, never colour alone.
     const tick = g.done ? `<span class="tstrip-tick">✓</span>` : "";
@@ -103,7 +105,9 @@
       : "";
     const act = g.activity
       ? `<span class="pahead-item is-endurance"><span class="pahead-run-t">${escHtml(g.activity.label)}</span></span>`
-      : "";
+      : g.cross
+        ? `<span class="pahead-item is-endurance"><span class="pahead-run-t">${escHtml(g.cross)}</span></span>`
+        : "";
     const rest = !lift && !run && !act;
     const body = rest ? `<span class="pahead-rest">Rest</span>` : `<span class="pahead-what">${lift}${run}${act}</span>`;
     const extra = g.extra ? `<span class="pahead-extra">Extra work logged</span>` : "";

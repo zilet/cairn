@@ -88,3 +88,29 @@ test("a rejected reply is recorded with its reason code and never its prose", as
   assert.equal(prose.error_class, "invalid_json");
   assert.equal(prose.error_message, "invalid_json: no_json");
 });
+
+test("a check that says nothing, or throws, is still explained on the row, never by its words", async () => {
+  db.exec("DELETE FROM agent_runs");
+  setAgentRunSink((r) => recordAgentRun(r));
+  const schema = { type: "object", required: ["kind", "days"], properties: { kind: { type: "string" } } };
+  const run = (op, opts) => assert.rejects(runAgentWithFallback(["wordy"], "go", { op, ...opts }));
+  try {
+    await run("silent", { acceptParsed: () => false });
+    await run("by_schema", { acceptParsed: () => false, schema });
+    await run("throwing", {
+      acceptParsed: () => {
+        throw new Error("move however feels good");
+      },
+    });
+  } finally {
+    setAgentRunSink(null);
+  }
+  const row = (op) => db.prepare("SELECT error_message, failure_tail FROM agent_runs WHERE op = ? ORDER BY id").get(op);
+  assert.match(row("silent").error_message, /^invalid_contract: op_check_refused/);
+  assert.match(row("silent").failure_tail, /kind/);
+  assert.equal(row("by_schema").error_message, "invalid_contract: schema_required:days");
+  assert.match(row("by_schema").failure_tail, /^first: rule=schema_required path=days .*after repair: rule=schema_required path=days/);
+  assert.match(row("throwing").error_message, /^invalid_contract: check_threw/);
+  for (const op of ["silent", "by_schema", "throwing"])
+    assert.doesNotMatch(JSON.stringify(row(op)), /accept_parsed_false|however|feels good/);
+});

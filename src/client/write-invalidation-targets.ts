@@ -60,6 +60,8 @@ type WriteInvalidationTargetsApi = {
     set_endurance_goal: t(DAY, GOAL, ["@endurance"]),
     set_endurance_schedule: t(DAY, GOAL, ["@endurance", "today:daily-session:"]),
     set_strength_schedule: t(DAY, GOAL, PLAN),
+    move_training: t(DAY, GOAL, PLAN),
+    set_equipment: t(DAY, GOAL, PLAN, LIFE),
     set_movement_considerations: t(DAY, GOAL, ["plan:"]),
     set_strength_objective: t(DAY, GOAL, ["progress:program"]),
     add_memory: t(["me:memory", "health:learned"]),

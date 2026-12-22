@@ -32,7 +32,7 @@ function enduranceBlockHtml(end: ProgramEnduranceBlock | null | undefined, idx: 
   const figs: string[] = [];
   if (end.last_week_km != null) figs.push(`${fmtKm(end.last_week_km)} km last week`);
   if (end.longest_km_4wk != null) figs.push(`${fmtKm(end.longest_km_4wk)} km longest · 4wk`);
-  const statusWord = enduranceStatusWord(end.status);
+  const statusWord = end.by_choice ? "Holding" : enduranceStatusWord(end.status);
   return `<div class="pend reveal" style="${stagger(idx)}">
     <div class="pend-head lbl">Endurance</div>
     ${statusWord ? `<div class="pend-status">${escHtml(statusWord)}</div>` : ""}

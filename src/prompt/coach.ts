@@ -7,7 +7,10 @@ import { examplesForGroup } from "../repo/exercise-variations.js";
 import { liftAlternatives } from "../repo/exercise-suggestions.js";
 import { pressSlotKey } from "../repo/plan-quality.js";
 import { getProgramState } from "../repo/program-state.js";
-import { availableEquipment } from "../repo/equipment.js";
+import { steadyRungsOnly } from "../repo/steadiness.js";
+import { refusedRungs } from "../repo/rung-refusals.js";
+import { equipmentPromptBlock } from "../repo/equipment-capability.js";
+import { availableEquipment, standingEquipment } from "../repo/equipment.js";
 import { programBalance } from "../repo/progression.js";
 import { localDateISO } from "../repo/shared.js";
 import { promptData } from "./context-projection.js";
@@ -226,6 +229,7 @@ export function buildProgramEvolutionPrompt(userInstruction?: string, state?: an
   // COMPOUND loading (their explicit goal), never re-suggesting what's already planned.
   const equip = (() => { try { return availableEquipment(); } catch { return []; } })();
   const equipList = equip.length ? equip : undefined;
+  const capability = standingEquipment();
   const plannedNames = (Array.isArray(ctx?.plan) ? ctx.plan : [])
     .flatMap((day: any) => Array.isArray(day?.items) ? day.items : [])
     .filter((item: any) => String(item?.kind ?? "strength") !== "cardio")
@@ -240,6 +244,7 @@ export function buildProgramEvolutionPrompt(userInstruction?: string, state?: an
         injuryAreas,
         preferCompound: true,
         availableEquipment: equipList,
+        capability,
         excludeNames: plannedNames,
       }) as any[])
         .map((v) => v.name)
@@ -259,7 +264,9 @@ export function buildProgramEvolutionPrompt(userInstruction?: string, state?: an
     : "";
   // The user's persisted equipment, so any rotated/introduced movement is one they
   // can actually load. Empty → no constraint.
-  const equipBlock = equip.length
+  const equipBlock = capability.restricted
+    ? `\n${equipmentPromptBlock(capability, { steady: steadyRungsOnly(), refused: [...refusedRungs()] })} Only rotate in movements that follow this.\n`
+    : equip.length
     ? `\nAVAILABLE EQUIPMENT: ${equip.join(", ")}. Only rotate in movements the user can load with this; bias toward heavier compound options for progressive overload.\n`
     : "";
   // Weak-point read: which canonical groups are chronically UNDER their productive
@@ -273,7 +280,7 @@ export function buildProgramEvolutionPrompt(userInstruction?: string, state?: an
     const due: string[] = Array.isArray(bal?.due) ? bal.due : [];
     const over: string[] = Array.isArray(bal?.over) ? bal.over : [];
     if (due.length || over.length) {
-      const ex = (g: string) => (examplesForGroup(g, 2) as string[]).join(", ");
+      const ex = (g: string) => (examplesForGroup(g, 2, capability, { steady: capability.restricted && steadyRungsOnly() }) as string[]).join(", ");
       weakBlock = `\nVOLUME BALANCE — REBALANCE toward weak points (this is how a real coach builds a body, not by repeating the same lifts):\n${
         due.length ? `- LAGGING (under their productive set range or untrained lately): ${due.slice(0, 6).join(", ")}. Bias any added/rotated movement to a lagging group — e.g. ${due.slice(0, 2).map((g) => `${g} (${ex(g)})`).join("; ")}.\n` : ""
       }${over.length ? `- WELL-SERVED (running high): ${over.join(", ")} — you may redirect a set or two from here to a lagging group rather than adding net volume.\n` : ""}`;
@@ -378,6 +385,7 @@ ${MECHANICS_ENCODING}
 ${MOVEMENT_NOTES_CONTRACT}
 - Read each recent session's soreness/performance/joint_pain: high soreness / low performance / a named
   joint → pull volume or load back there, don't progress through it. Autoregulation is a brake, not the driver.
+- A rewritten week keeps as many lifting sessions as DATA.plan has now, unless their request asks for fewer.
 - Prefer 1-3 focused, well-justified changes over a sweeping rewrite. Restructure the split (a "days"
   rewrite) only when frequency/recovery/plateaus clearly call for it.
 ${VOLUME_FLOOR_RULE}
@@ -443,7 +451,10 @@ export function buildWeekComposePrompt(userInstruction?: string): string {
   // What the athlete can actually load. On a blank slate this is often the only
   // hard constraint on movement selection, so it leads rather than trails.
   const equip = (() => { try { return availableEquipment(); } catch { return []; } })();
-  const equipBlock = equip.length
+  const capability = standingEquipment();
+  const equipBlock = capability.restricted
+    ? `\n${equipmentPromptBlock(capability, { steady: steadyRungsOnly(), refused: [...refusedRungs()] })}\n`
+    : equip.length
     ? `\nAVAILABLE EQUIPMENT: ${equip.join(", ")}. Every movement in this week must be one they can load with this. Bias the main lifts toward heavier compound options they can progress on.\n`
     : `\nNO EQUIPMENT PROFILE ON RECORD: prefer movements that work in a normal gym, and keep at least one option per pattern that needs nothing but bodyweight.\n`;
   return `${CAIRN_PERSONA}

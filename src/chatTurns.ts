@@ -77,7 +77,7 @@ import {
   type AgentResult,
 } from "./agents.js";
 import { createChatStreamFilter, type LiveReplyEvent } from "./chatStreamFilter.js";
-import { groundReply, LIFTING_FACT_REFUSED, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
+import { groundReply, LIFTING_FACT_REFUSED, replyClaimsFoodLogged, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
 import { completedRaceRows } from "./repo/race-results.js";
 import { datedWeek, datedWeekDay, type DatedWeek } from "./domain/training/dated-week.js";
 import { strengthPlanDayOn, thisWeekPlanDayMap } from "./repo/plan-selection.js";
@@ -99,8 +99,10 @@ import {
 import {
   amendFoodIngredients,
   explicitFoodMealLabel,
+  foodEntryWords,
   isObviouslySnackCapture,
   normalizeFoodCaptureParsed,
+  statedMealSlot,
 } from "./foodCapture.js";
 import { recordBloodPressureReading } from "./domain/health/blood-pressure.js";
 import { settleNewHealthRecords } from "./domain/health/record-dedupe.js";
@@ -114,13 +116,20 @@ import { clinicalPlanProvenance, type ClinicalPlanProvenance } from "./domain/br
 // src/domain/brain/structure-request.ts — both doors (chat and the Plan tab) have to
 // resolve to the ONE standing flag, so one module owns both.
 import { describeLandingDay, requestStructureRedraw } from "./domain/brain/structure-request.js";
+import { hearRungAnswers } from "./domain/training/rung-answers.js";
 import { setTrainingDrive } from "./domain/training/training-drive.js";
+import { moveTraining } from "./domain/training/lift-move.js";
+import { recordStatedEquipment } from "./domain/training/stated-equipment.js";
 import { recordRunWeekMove, recordStatedRunWeek } from "./domain/training/stated-input.js";
 import { applyChatStartSession, applyChatTodaySession } from "./domain/training/chat-today-session.js";
 import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { enqueueAgentJob } from "./agentJobs.js";
 import { diagnosticErrorName, recordAsyncFailure } from "./diagnostics.js";
 import { asksForFirstLiftingPlan, asksToClearLiftingDays, liftingStatementInContext, type LiftingStatement } from "./repo/lifting-words.js";
+import { ambiguousFoodRemoval, removeFoodEntry, whichFoodQuestion } from "./domain/nutrition/food-removal.js";
+import { rememberStatedBloodDraw } from "./repo/blood-draw.js";
+import { statedBloodDraw } from "./repo/blood-draw-words.js";
+import { contextEventReadsAsLabDraw } from "./repo/context-effect.js";
 import { hasPlannedTraining } from "./repo/first-run.js";
 import { isLifting } from "./repo/training-intent.js";
 import {
@@ -128,6 +137,8 @@ import {
   chatLaneBindingClass,
   chatMessageWantsCurrentResearch,
   classBoundChatModel,
+  classifyChatRoute,
+  concreteFoodWords,
   decideChatRouting,
   resolveChatProfile,
   type ChatLane,
@@ -155,6 +166,7 @@ import {
   hasSelfContainedPlanEditIntent,
   isFoodOnlyTurn,
   isInstantFoodCaptureDecision,
+  asksToMoveTrainingInContext,
   isLeadingQuestion,
   hasExplicitStartSessionIntent,
   todaySessionGoAhead,
@@ -217,7 +229,6 @@ export {
   DECISION_REVERT_FAILED_VARIANTS,
   DECISION_REVERT_NOT_AUTHORIZED_VARIANTS,
   describeRun,
-  GOAL_NONE_SAVED_VARIANTS,
   GOAL_NOT_SAVED_VARIANTS,
   PLAN_NO_CHANGE_APPENDED_VARIANTS,
   PLAN_NOT_LIVE_VARIANTS,
@@ -244,7 +255,6 @@ export {
   RUN_HELD_FOR_REVIEW_VARIANTS,
   RUN_NOT_LIVE_VARIANTS,
   RUN_NOT_SAVED_VARIANTS,
-  STRENGTH_OBJECTIVE_NONE_SAVED_VARIANTS,
   STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS,
   STRENGTH_OBJECTIVE_UNVERIFIED_VARIANTS,
   TRAINING_STRUCTURE_NOT_FLAGGED_VARIANTS,
@@ -346,7 +356,7 @@ export function enqueueChatTurn(id: number): void {
 // rather than a stretched dinner. Time → label only: no time is ever stored from this.
 export function inferCaptureMeal(message: string | null | undefined, hour = nowContext().hour): string {
   const text = String(message ?? "");
-  const explicit = explicitFoodMealLabel(text);
+  const explicit = statedMealSlot(text) ?? explicitFoodMealLabel(text);
   if (explicit) return explicit;
   if (isObviouslySnackCapture(text)) return "snack";
   const h = Math.trunc(Number(hour));
@@ -418,7 +428,9 @@ export function completeInstantFoodCapture(id: number, rawMessage?: string) {
   const exactText = foodCaptureWords(rawMessage ?? turn.message, !!turn.image_path);
   const meal = inferCaptureMeal(turn.message);
   const words = foodCaptureWords(turn.message, !!turn.image_path);
-  const summary = (words || "Photo meal awaiting estimate").slice(0, 200);
+  // The row is named after the food, not the command ("Add one pear as snack" is a pear);
+  // raw_output keeps every word they typed.
+  const summary = (foodEntryWords(words).replace(/^(?:breakfast|brunch|lunch|dinner|supper|snacks?)\s*:\s*(?=\S)/i, "") || "Photo meal awaiting estimate").slice(0, 200);
   const note = repo.addChatCaptureFoodNote({
     turn_id: id,
     meal,
@@ -472,13 +484,15 @@ export async function runQueuedChatTurn(id: number, deps: ChatCompletionDeps = {
   // AFTER the request returned, so X-Cairn-TZ is no longer in scope. With it,
   // "now", the chat-history time labels, and any day-keyed log this turn writes
   // (log_food / log_activity) all frame in the athlete's actual zone.
-  await runWithTimeZone(turn.tz, () => processChatTurnInner(id, turn, deps));
+  await runWithTimeZone(turn.tz ?? repo.recordedClientTimeZone(), () => processChatTurnInner(id, turn, deps));
 }
 
 async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionDeps = {}): Promise<void> {
   // What they just said about pregnancy, their kidneys, an allergy or a protein number holds
   // before anything below reads a target (food-care-learn.ts).
-  learnFoodCare(turn.message, { own: "chat" });
+  const said = repo.listChatMessagesBefore(turn.user_message_id ?? Number.MAX_SAFE_INTEGER, 1)[0] as any;
+  learnFoodCare(turn.message, { own: "chat", reply_to: said?.role === "assistant" ? said.content : null });
+  const bloodDraw = rememberBloodDraw(turn.message);
   // A receipt the lane declines (completeInstantFoodCapture -> null) runs as an ordinary turn.
   if (isInstantFoodCaptureDecision(turn.routing, turn.message) && completeInstantFoodCapture(id, turn.message ?? "")) {
     return;
@@ -563,6 +577,9 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       }
     );
     if (photoFood) applied.unshift({ type: "log_food", result: photoFood });
+    const recovered = photoFood ? null : recoverUnloggedFood(turn, actions, proposedReply);
+    if (recovered) applied.unshift({ type: "log_food", result: recovered });
+    if (bloodDraw) applied.unshift({ type: "add_context_event", result: bloodDraw });
     // What LANDED this turn, as data (chat-reconcile.ts chatChangeReceipts): read off the
     // ledger, so a refused or failed part never earns one.
     const receipts = (() => {
@@ -668,6 +685,71 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     controllers.delete(id);
     streamFilters.delete(id);
   }
+}
+
+// The reply says the food is logged and no food action came with it. When the athlete's
+// message is one the receipt lane would have filed with no agent at all (a plain, unambiguous
+// food log), the food is filed the same way, so the sentence is true. Anything less plain is
+// left unlogged and groundReply says so.
+function recoverUnloggedFood(turn: any, actions: ChatAction[], reply: string): { id: number; [key: string]: unknown } | null {
+  if (turn.image_path || turnMealId(turn) || turn.capture_food_note_id) return null;
+  if (actions.some((a) => a.type === "log_food" || a.type === "update_food_note")) return null;
+  if (/\balready\b/i.test(reply) || !replyClaimsFoodLogged(reply, turn.message)) return null;
+  const routing = classifyChatRoute({
+    message: turn.message,
+    recent_food_capture: true,
+    recent_food_meals: repo.recentFoodMeals(),
+  });
+  if (!isInstantFoodCaptureDecision(routing, turn.message)) return null;
+  try {
+    const text = foodCaptureWords(turn.message);
+    const summary = foodEntryWords(text).slice(0, 200);
+    const note = repo.addChatCaptureFoodNote({
+      turn_id: Number(turn.id),
+      meal: inferCaptureMeal(turn.message),
+      raw: text,
+      parsed: explicitFoodMealLabel(turn.message) ? { summary } : { summary, meal_inferred: true },
+      image_path: null,
+      kind: "text",
+    }) as any;
+    return note && typeof note.id === "number" ? note : null;
+  } catch (err) {
+    recordAsyncFailure("chat_turns", "food_recovery", err);
+    return null;
+  }
+}
+
+// "I had blood drawn today" is remembered from their own words, before the reply is written,
+// so the prompt can say so and the checkup reads stop offering that draw.
+function rememberBloodDraw(message: unknown): any | null {
+  try {
+    return rememberStatedBloodDraw(message);
+  } catch (err) {
+    recordAsyncFailure("chat_turns", "blood_draw", err);
+    return null;
+  }
+}
+
+// "Did you log that pear?" is answered from the log. A model that logs it again to be safe
+// would double the day, so the entry that is already there stands in for the new one.
+const ASKS_WHETHER_LOGGED_RE =
+  /^(?:(?:so|and|wait|hey|sorry)[\s,]+)*(?:did|have|has|is|was|are|were)\b[^?]*\b(?:log(?:ged)?|sav(?:e|ed)|add(?:ed)?|record(?:ed)?|track(?:ed)?)\b/i;
+
+function alreadyLoggedToday(message: string, parsed: Record<string, unknown>, date: unknown): any | null {
+  if (!ASKS_WHETHER_LOGGED_RE.test(message.trim())) return null;
+  const items = Array.isArray(parsed.ingredients) ? parsed.ingredients.map((row: any) => String(row?.item ?? "")) : [];
+  const foods = (items.length ? items : [String(parsed.summary ?? "")])
+    .map((item) => item.toLowerCase().match(/[a-z]{4,}/g) ?? [])
+    .filter((words) => words.length);
+  if (!foods.length) return null;
+  const day = typeof date === "string" && date ? date : localDateISO();
+  return (
+    (repo.listFoodNotes(40) as any[]).find((note) => {
+      if (note.date !== day) return false;
+      const text = `${note.raw_output ?? ""} ${JSON.stringify(note.parsed ?? {})}`.toLowerCase();
+      return foods.every((words) => words.some((word) => text.includes(word.replace(/s$/, ""))));
+    }) ?? null
+  );
 }
 
 // Create a food note for a photo turn, with image_path set, and enqueue the
@@ -1024,7 +1106,7 @@ export function hasExplicitDecisionRevertIntent(
       )
     )
       return true;
-    if (/^(?:put|roll)\s+(?:it|this|that|the\s+.{1,80})\s+back\b/.test(command)) return true;
+    if (/^(?:put|roll|bring|add)\s+(?:it|this|that|(?:the|my)\s+.{1,80})\s+back\b/.test(command)) return true;
 
     // Cancel/stop are intentionally object-bound. "Stop" in a health or workout
     // conversation is otherwise far too broad. A pronoun is accepted only when
@@ -1509,7 +1591,8 @@ function applyBackgroundPlanUpdate(
   changes: unknown[],
   explicitUserRequest: boolean,
   clinicalProvenance: ClinicalPlanProvenance | null,
-  todayScoped = false
+  todayScoped = false,
+  askedIn = ""
 ): unknown {
   // An endurance-shaped change is a RUN, and runs have their own writer. Splitting
   // it out here is what keeps the receipt honest: left among the strength changes an
@@ -1545,6 +1628,7 @@ function applyBackgroundPlanUpdate(
     clinical: Boolean(clinicalProvenance),
     clinical_provenance: clinicalProvenance ?? undefined,
     today_scoped: todayScoped,
+    asked_in: askedIn,
   }) as any;
   const stored = repo.getProposal((proposal as any).id) as any;
   const persisted = stored?.status === "applied";
@@ -1632,7 +1716,8 @@ function routeChatPlanRestructure(
   agent: string,
   summary: unknown,
   rawDays: unknown[],
-  clinicalProvenance: ClinicalPlanProvenance | null
+  clinicalProvenance: ClinicalPlanProvenance | null,
+  askedIn: string
 ): unknown {
   let days = rawDays;
   try {
@@ -1652,6 +1737,7 @@ function routeChatPlanRestructure(
     explicit_user_request: true,
     clinical: Boolean(clinicalProvenance),
     clinical_provenance: clinicalProvenance ?? undefined,
+    asked_in: askedIn,
   }) as any;
   const stored = repo.getProposal((proposal as any).id) as any;
   const status = String(result?.decision?.status ?? stored?.autonomy?.status ?? "");
@@ -1788,7 +1874,7 @@ function logPhotoFood(actions: ChatAction[], turn: any): { id: number; [key: str
   // A photo of last night's plate is still last night's meal, so the agent's resolved
   // date/time rides along exactly as it does on the text path — and `lenient` for the
   // same reason: a misread clock must never cost the athlete the plate they captured.
-  const meal = (lf?.meal ?? "meal").toString();
+  const meal = statedMealSlot(message) ?? (lf?.meal ?? "meal").toString();
   let note: { id: number; [key: string]: unknown } | null = null;
   try {
     const created = repo.addFoodNote(meal, "", parsedNote, turn.image_path, {
@@ -3363,6 +3449,50 @@ function foodAmendment(id: number, a: { ingredients?: unknown; remove_items?: un
   return amended;
 }
 
+// "Delete the plum", "I never had that", "that's a duplicate": the athlete taking an entry back.
+const TAKES_FOOD_BACK =
+  /\b(?:delete|remove|erase|scrap|undo|drop|get\s+rid\s+of|duplicate\w*|twice|by\s+mistake|take\b.{0,40}\b(?:off|out)|(?:never|did\s*n['’]?t|did\s+not)\s+(?:actually\s+)?(?:had?|have|ate|eat|drink|drank))\b|^\s*(?:yes|yep|yeah|sure|ok(?:ay)?|go\s+ahead|please\s+do|do\s+it)\b/i;
+
+// The coach's own "which one?" about a removal, in whatever order it was worded.
+const askedWhichFood = (text: string) =>
+  /\bwhich\b[^?]*\?/i.test(text) && /\b(?:tak(?:e|en|ing)|off|remov\w*|delet\w*|go|gone)\b/i.test(text);
+
+// The whole entry comes off when they asked for that and the action says so, or leaves
+// nothing in it. Null when this is an ordinary amendment.
+function foodEntryRemoval(
+  note: any,
+  a: { remove?: unknown; remove_items?: unknown; kcal?: unknown },
+  rows: unknown[] | null,
+  message: string | null | undefined,
+  prior: () => string
+): Record<string, unknown> | null {
+  if (!note) return null;
+  // "The lunch one" answers the coach's own "which one should I take off?".
+  const said = prior();
+  const question = askedWhichFood(said) ? said : null;
+  const asked = question != null || TAKES_FOOD_BACK.test(String(message ?? ""));
+
+  const emptied = rows ? rows.length === 0 : a.kcal != null && Number(a.kcal) === 0;
+  if (a.remove !== true && !(asked && emptied)) {
+    // One item off a meal, when two meals carry it and the words name neither.
+    if (!Array.isArray(a.remove_items) || !a.remove_items.length || !/\b(?:delete|remove|erase)\b/i.test(String(message ?? ""))) return null;
+    const fits = ambiguousFoodRemoval(Number(note.id), message, question);
+    return fits ? { error: "not removed: more than one entry fits, ask which", id: note.id, which: whichFoodQuestion(fits) } : null;
+  }
+  if (!asked) return { error: "not removed: they did not ask for the entry to go", id: note.id };
+  const items = (Array.isArray(note.parsed?.ingredients) ? note.parsed.ingredients : []).map((row: any) =>
+    String(row?.item ?? "").toLowerCase()
+  );
+  const named = concreteFoodWords(message).map((word) => word.toLowerCase().replace(/s$/, ""));
+  const hit = items.filter((item: string) => named.some((word) => item.includes(word)));
+  if (!emptied && hit.length && hit.length < items.length) {
+    return { error: "not removed: they named one item of this meal, use remove_items", id: note.id };
+  }
+  const which = ambiguousFoodRemoval(Number(note.id), message, question);
+  if (which) return { error: "not removed: more than one entry fits, ask which", id: note.id, which: whichFoodQuestion(which) };
+  return removeFoodEntry(Number(note.id), message) ?? { error: "not found", id: note.id };
+}
+
 // ---------- the per-turn action gates ----------
 // Eight action types are refused after the reply unless the athlete's own message (or
 // their yes to the coach's own offer) authorizes them. Each predicate depends only on
@@ -3382,6 +3512,8 @@ export interface ChatActionGateInputs {
 
 export interface ChatActionGates {
   foodOnly: boolean;
+  /** One lift or one day moved: asked for, or their answer to the coach's own offer. A dinner is a reason, not a meal. */
+  moveTraining: boolean;
   trainingDrive: boolean;
   nutritionTarget: boolean;
   strengthObjective: boolean;
@@ -3417,6 +3549,7 @@ export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
   return {
     foodOnly,
     foodCare: mayCarryCareFlag(message),
+    moveTraining: asksToMoveTrainingInContext(message, priorMessage),
     // The training drive is the athlete's own stance: only their sentence sets it — or
     // their plain "yes" right after the coach ASKED whether to push (the coach's previous
     // message offering it, e.g. relaying the open push offer). A bare "yes" with no such
@@ -3558,6 +3691,7 @@ export function applyChatActions(
   // read as "nothing was applied"); reconcileChatRevertReply is their only consumer.
   const refusedReverts: number[] = [];
   const message = ctx.message ?? "";
+  hearRungAnswers(message);
   // The same gates the prompt was built from (chatActionGates), from the same inputs.
   const gates = chatActionGates(ctx);
   const foodOnly = gates.foodOnly;
@@ -3717,6 +3851,16 @@ export function applyChatActions(
             break;
           }
           const statesOptionalLongRun = typeof a.optional_long_run === "boolean";
+          const easyRun = a.easy_km !== undefined ? { easy_km: a.easy_km } : {};
+          // Only the easy-run length was said: that alone changes (profile.ts).
+          if (a.easy_km !== undefined && !Array.isArray(a.days) && !statesQuality && !statesOptionalLongRun) {
+            applied.push({
+              type: a.type,
+              result: { ...repo.setProfile({ endurance_schedule: { ...easyRun, source: "chat" } }), said: ["easy_km"] },
+            });
+            recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
+            break;
+          }
           // Only the quality session or optional_long_run was said: change it alone; the run week stands.
           if (!Array.isArray(a.days)) {
             if (!statesQuality && !statesOptionalLongRun) {
@@ -3731,7 +3875,7 @@ export function applyChatActions(
                 }
                 applied.push({
                   type: a.type,
-                  result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, source: "chat" } }),
+                  result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, ...easyRun, source: "chat" } }),
                 });
               } else {
                 applied.push({
@@ -3742,6 +3886,7 @@ export function applyChatActions(
                       note: scheduleBefore.note,
                       source: "chat",
                       optional_long_run: a.optional_long_run,
+                      ...easyRun,
                       ...(statesQuality ? { quality: a.quality ?? null } : {}),
                     },
                   }),
@@ -3750,7 +3895,7 @@ export function applyChatActions(
             } else {
               applied.push({
                 type: a.type,
-                result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, source: "chat" } }),
+                result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, ...easyRun, source: "chat" } }),
               });
             }
             recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
@@ -3765,11 +3910,30 @@ export function applyChatActions(
           // stored one stays (profile.ts serializeEnduranceSchedule).
           applied.push({
             type: a.type,
-            result: repo.setProfile({
-              endurance_schedule: { ...schedule, ...(a.optional_long_run !== undefined ? { optional_long_run: a.optional_long_run } : {}), ...(statesQuality ? { quality: a.quality ?? null } : {}) },
-            }),
+            result: {
+              ...repo.setProfile({
+                endurance_schedule: { ...schedule, ...(a.optional_long_run !== undefined ? { optional_long_run: a.optional_long_run } : {}), ...easyRun, ...(statesQuality ? { quality: a.quality ?? null } : {}) },
+              }),
+              said: ["days", ...Object.keys(easyRun)],
+            },
           });
           recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
+          break;
+        }
+        case "move_training": {
+          // One lift or one day, moved by the server alone; asked for, never inferred.
+          if (!gates.moveTraining) {
+            applied.push({ type: a.type, error: "Nothing moved. Say which lift or day you want where, and I'll move it." });
+            break;
+          }
+          const moved = moveTraining({ ...a, words: message });
+          applied.push(moved.ok ? { type: a.type, result: moved } : { type: a.type, error: moved.error });
+          break;
+        }
+        case "set_equipment": {
+          const earlier = () => (ctx.recentAthleteMessages ?? recentAthleteStatements(ctx.userMessageId)).at(-1);
+          const stated = recordStatedEquipment({ ...a, message, earlier });
+          applied.push(stated.ok ? { type: a.type, result: stated } : { type: a.type, error: stated.error });
           break;
         }
         case "set_strength_schedule": {
@@ -3937,17 +4101,24 @@ export function applyChatActions(
             summary: (a.summary ?? a.name ?? foodCaptureWords(message, !!ctx.imagePath)).toString(),
             fallbackBasis: "estimated_from_foods",
           });
+          const already = alreadyLoggedToday(message, parsedNote, a.date);
+          if (already) {
+            applied.push({ type: a.type, result: already });
+            break;
+          }
           const explicitMeal = explicitFoodMealLabel(message);
           if (!explicitMeal) parsedNote.meal_inferred = true;
           const noteKcal = Number(parsedNote.kcal);
           const candidateMeal = String(a.meal || "meal").trim().toLowerCase();
+          // The label they put on the food outranks the model's reading of it.
           const mealSlot =
-            !explicitMeal &&
+            statedMealSlot(message) ??
+            (!explicitMeal &&
             (candidateMeal === "breakfast" || candidateMeal === "lunch" || candidateMeal === "dinner" || candidateMeal === "meal") &&
             (!Number.isFinite(noteKcal) || noteKcal <= 180) &&
             (isObviouslySnackCapture(message) || isObviouslySnackCapture(parsedNote.summary))
               ? "snack"
-              : String(a.meal || "meal");
+              : String(a.meal || "meal"));
           applied.push({
             type: a.type,
             // `lenient` throughout this lane: the model resolved when the meal
@@ -3966,6 +4137,17 @@ export function applyChatActions(
         case "update_food_note": {
           const existingNote = repo.getFoodNote(Number(a.id)) as any;
           const rows = foodAmendment(Number(a.id), a);
+          const removal = foodEntryRemoval(
+            existingNote,
+            a,
+            rows,
+            message,
+            () => (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).message ?? ""
+          );
+          if (removal) {
+            applied.push({ type: a.type, result: removal });
+            break;
+          }
           let result = repo.updateFoodNote(Number(a.id), {
             meal: a.meal,
             summary: a.summary,
@@ -4093,6 +4275,8 @@ export function applyChatActions(
           break;
         }
         case "add_context_event":
+          // The draw their words stated is already on the timeline (rememberStatedBloodDraw).
+          if (contextEventReadsAsLabDraw(a) && statedBloodDraw(message, localDateISO())) break;
           // A just-mentioned event (a late concert, travel, illness) shapes TODAY via
           // the active-context effect; addContextEvent busts the cached Brief at the
           // repo layer now (so EVERY surface reacts, not just chat).
@@ -4322,7 +4506,8 @@ export function applyChatActions(
               explicitPlanEdit,
               clinicalProvenance,
               // A change dated to another day is not today's, whatever the sentence said.
-              planUpdateTodayScoped && !dated.changes.some((change) => datedAwayFromToday(change))
+              planUpdateTodayScoped && !dated.changes.some((change) => datedAwayFromToday(change)),
+              String(message ?? "")
             );
             applied.push({
               type: a.type,
@@ -4354,7 +4539,8 @@ export function applyChatActions(
               ctx.agent,
               a.summary,
               a.days,
-              clinicalPlanProvenance({ message, action: a, imagePath: ctx.imagePath }) ?? inheritedClinical
+              clinicalPlanProvenance({ message, action: a, imagePath: ctx.imagePath }) ?? inheritedClinical,
+              String(message ?? "")
             ),
           });
           break;

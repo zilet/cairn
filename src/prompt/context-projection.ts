@@ -27,7 +27,8 @@
 // serialized string, which would hand the agent malformed JSON.
 import type { CoachContextEnvelope, PartialCoachContext } from "../brain/coach-context-contract.js";
 import type { CoachReadToolName } from "../brain/read-tools.js";
-import { foodCareRule } from "../repo/food-care-voice.js";
+import { foodCareRule, goalForPrompt } from "../repo/food-care-voice.js";
+import { foodSwapRule } from "../repo/food-taste.js";
 
 export type PromptContextKey = keyof CoachContextEnvelope;
 
@@ -262,6 +263,9 @@ const CHAT_CORE_KEYS = [
   // The plateau ladder's next lever per stalled movement (a few short rows at most): the
   // guardrail that keeps a suggested change to the ladder's lever names it.
   "unit_plateau",
+  // When the team last met, which seats have an opinion on file, what it is holding: a few
+  // hundred bytes, so "what does the team think" is looked up, never improvised.
+  "team_standing",
 ] as const satisfies readonly PromptContextKey[];
 
 /**
@@ -325,6 +329,7 @@ export const CHAT_CORE_PARTIAL_KEYS: Readonly<Partial<Record<PromptContextKey, C
   week_training_load: "read_run_week",
   directives: "read_health_summary",
   coaching_focus: "read_goal_progress",
+  team_standing: "read_team_standing", // the opinions themselves
   underfueling: "read_nutrition_window", // its channels and evidence
   health_review: "read_health_summary", // its headline and follow-ups
 });
@@ -800,7 +805,7 @@ export const PROMPT_CONTEXT_SITES = {
   // `unit_plateau` (the ladder's next lever per stalled movement) beside it: chat's "keep
   // training fresh" guardrail names it, so a suggested change is the ladder's lever.
   chat: {
-    keys: [...ALL_KEYS, "typical_training_hour", "dated_week", "capability", "unit_plateau"],
+    keys: [...ALL_KEYS, "typical_training_hour", "dated_week", "capability", "unit_plateau", "team_standing"],
     sessions: SESSIONS_FULL,
   },
 
@@ -2009,6 +2014,10 @@ export function projectCoachContext(ctx: PartialCoachContext, site: PromptSite):
   // At every site, and only while something about them changes their food targets.
   const care = foodCareRule(source.goal);
   if (care) out.food_care = care;
+  // Only the reply being written may make the offer, and only once.
+  const swap = site === "chat" || site === "chat_core" ? foodSwapRule() : null;
+  if (swap) out.food_swap = swap;
+  if (out.goal) out.goal = goalForPrompt(out.goal, source.goal);
   return out as PartialCoachContext;
 }
 
@@ -2045,6 +2054,7 @@ export function projectCoachContextKeys(
   }
   const care = foodCareRule(source.goal);
   if (care) out.food_care = care;
+  if (out.goal) out.goal = goalForPrompt(out.goal, source.goal);
   return out;
 }
 

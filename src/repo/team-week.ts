@@ -852,6 +852,7 @@ function landedItems(windowStart: string, asOf: string, voice: Voice): TeamWeekL
            JOIN brain_expectations x ON x.id = e.expectation_id
            JOIN brain_decisions d ON d.id = x.decision_id
           WHERE substr(e.evaluated_at, 1, 10) >= ? AND substr(e.evaluated_at, 1, 10) <= ?
+            AND d.kind <> 'observation'
           ORDER BY e.evaluated_at DESC, e.id DESC
           LIMIT 24`
       )
@@ -923,6 +924,7 @@ function seatLastLanded(voice: Voice): Map<TeamSeatKey, string> {
         `SELECT e.verdict AS verdict, e.evaluated_at AS evaluated_at, x.id AS expectation_id, x.decision_id AS decision_id
            FROM brain_evaluations e
            JOIN brain_expectations x ON x.id = e.expectation_id
+           JOIN brain_decisions d ON d.id = x.decision_id AND d.kind <> 'observation'
           WHERE e.verdict IN ('aligned', 'not_aligned') AND x.metric_key != ?
           ORDER BY e.evaluated_at DESC, e.id DESC
           LIMIT 200`

@@ -233,7 +233,10 @@ function enduranceSportOf(ctx: any): string | null {
 export function renderNow(ctx: any): string {
   const n = ctx?.now;
   if (!n?.time) return "";
-  return `\nRIGHT NOW: ${n.weekday}, ${n.time} (${n.part_of_day}). Anchor every time-relative word to this clock — "today", "tonight", "this morning", "yesterday", "last night" must match it. Don't ask about something that hasn't happened yet (at 5 PM dinner is still ahead — ask how the day's going, not how dinner landed), and don't re-ask about a meal or moment already covered earlier in this conversation.\n`;
+  const zone = n.tz
+    ? `their own local time, ${n.tz}`
+    : "the server's clock; no device time zone has been seen, so say so if they ask about the clock";
+  return `\nRIGHT NOW: ${n.weekday}, ${n.date ? `${n.date}, ` : ""}${n.time} (${n.part_of_day}; ${zone}). Anchor every time-relative word to this clock — "today", "tonight", "this morning", "yesterday", "last night" must match it. Don't ask about something that hasn't happened yet (at 5 PM dinner is still ahead — ask how the day's going, not how dinner landed), and don't re-ask about a meal or moment already covered earlier in this conversation.\n`;
 }
 
 // The athlete's own push / steady stance (DATA.training_drive, src/repo/training-drive-read.ts).
@@ -1741,10 +1744,11 @@ export function renderRunPlan(ctx: PartialCoachContext): string {
             sq.held && sq.stated_work_km != null ? `; held below the stated ${sq.stated_work_km} km this week (${sq.held.reason})` : ""
           }]`
         : "";
-      lines.push(`  - Provisional day ${r.day_number}: ${r.label || "Run"}${dist ? ` ${dist}` : ""}${zone}${ivl}${stated}.`);
+      lines.push(`  - Provisional day ${r.day_number}: ${r.label || "Run"}${dist ? ` ${dist}` : ""}${zone}${ivl}${stated}${r.optional ? " [optional: they may leave it; never count it as missed]" : ""}.`);
     }
-    if (Array.isArray(rp.rationale) && rp.rationale.length) {
-      lines.push(`  Why this week: ${rp.rationale.join(" ")}`);
+    const why = rp.rationale_facts ?? rp.rationale;
+    if (Array.isArray(why) && why.length) {
+      lines.push(`  Why this week: ${why.join(" ")}`);
     }
     const schedule = ctx?.endurance_schedule as { days?: Array<{ dow?: number; kind?: string }> } | null;
     if (schedule && Array.isArray(schedule.days) && schedule.days.length) {

@@ -145,8 +145,12 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
 // One authoritative number per card: the standing verdict then keeps its word and
 // its why but drops its own load/sets/reps arithmetic, so the athlete is never
 // asked to reconcile two prescriptions for the same lift.
-function exRxLineHtml(rx: ClientPrescriptionLike, options: { supporting?: boolean } = {}): string {
-  if (!rx) return "";
+// `sets` is today's composed set count: the standing line may add its load, never a second
+// count beside the header's.
+function exRxLineHtml(given: ClientPrescriptionLike, options: { supporting?: boolean; sets?: unknown } = {}): string {
+  if (!given) return "";
+  const sets = finiteNumber(options.sets);
+  const rx = sets != null && given.suggested ? { ...given, suggested: { ...given.suggested, sets } } : given;
   const action = rx.action && Object.hasOwn(TODAY_RX_ACTION, rx.action) ? rx.action : "hold";
   const meta = TODAY_RX_ACTION[action];
   const why = rx.why ? `<div class="ex-rx-why">${escHtml(rx.why)}</div>` : "";

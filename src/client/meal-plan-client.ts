@@ -172,7 +172,7 @@ type MealPlannerPaint = {
               <span class="lbl">${escHtml(kcalHeadlineUnit(parsed))}</span>
             </div>
             <div class="mp-hero-protein">
-              <span class="numeral numeral-lg">${escHtml(String(parsed.daily_protein_g ?? "?"))}g</span>
+              <span class="numeral numeral-lg">${escHtml(String(parsed.protein_target_g ?? parsed.daily_protein_g ?? "?"))}g</span>
               <span class="lbl">protein</span>
             </div>
           </div>
@@ -286,7 +286,7 @@ type MealPlannerPaint = {
         </div>
         <div class="mp-hero-nums">
           <div><span class="numeral numeral-xl" data-cu="${Number(parsed.daily_kcal) || 0}">0</span><span class="lbl mp-hero-unit">${escHtml(kcalHeadlineUnit(parsed))}</span></div>
-          <div><span class="numeral numeral-lg" data-cu="${Number(parsed.daily_protein_g) || 0}">0</span><span class="lbl mp-hero-unit">g protein</span></div>
+          <div><span class="numeral numeral-lg" data-cu="${Number(parsed.protein_target_g ?? parsed.daily_protein_g) || 0}">0</span><span class="lbl mp-hero-unit">g protein</span></div>
         </div>
         ${parsed.summary ? `<div class="sess-line">${escHtml(parsed.summary)}</div>` : ""}
         ${isDraft ? verifiedBadgeHtml(verified) : ""}

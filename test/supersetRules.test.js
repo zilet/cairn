@@ -75,7 +75,7 @@ test("footprints: free weights travel, machines and stations do not, and unknown
   assert.equal(stationFootprint("Lat Pulldown").footprint, "fixed");
   assert.equal(stationFootprint("Barbell Bench Press").footprint, "fixed", "bench-bound barbell work");
   assert.equal(stationFootprint("Landmine Press").footprint, "fixed");
-  assert.equal(stationFootprint("Pull-Up").station, "pullup_bar", "the bar is a station even for bodyweight");
+  assert.equal(stationFootprint("Pull-Up").station, "pull_up_bar", "the bar is a station even for bodyweight");
   assert.equal(stationFootprint("Assisted Pull-Up").implement, "machine");
   assert.equal(stationFootprint("Barbell Curl").footprint, "portable", "a standing curl needs no rack");
   assert.equal(stationFootprint("Barbell Preacher Curl").footprint, "fixed", "a preacher bench is a station");

@@ -3,6 +3,7 @@
 // layer (consolidation, about-me growth, reaction narrative).
 // Split out of the former single-file src/coachOps.ts — behavior-preserving.
 
+import { recordStatedEquipment } from "../domain/training/stated-equipment.js";
 import { fingerprint, getAiCache, saveAiCache, saveDistilledMemories } from "../repo/chat.js";
 import { addContextEvent } from "../repo/health.js";
 import { insightIntentCorpus, isDuplicateInsightIntent, resolveInsightIntent } from "../repo/insight-intent.js";
@@ -56,6 +57,14 @@ import {
   type RefreshInputs,
 } from "../repo/refresh-gate.js";
 import { localDateISO } from "../repo/shared.js";
+import { settleInsightThreads, type InsightThread } from "../repo/brain/insight-threads.js";
+import {
+  followInsightThread,
+  holdInsight,
+  readThreadFollowUp,
+  renderOpenThreads,
+} from "../domain/brain/insight-threads.js";
+import { measurablePredictions, renderMeasurablePredictions } from "../domain/brain/measurable-predictions.js";
 import { agentFailure, agentStatusFor } from "./shared.js";
 import type { OpHooks } from "./shared.js";
 
@@ -91,6 +100,8 @@ export function insightVerdict(opts: {
   recentTexts: string[];
   /** Themes still inside their cooldown window (e.g. weekly lifting adherence). */
   recentThemes?: ReadonlySet<string> | string[];
+  /** The territory of the open thread this answer follows: its own link is not a repeat. */
+  following?: { key: string | null };
   /** false when the fuel read does not back an under-eating claim; undefined skips the check. */
   underEatingSupported?: boolean;
 }): InsightVerdict {
@@ -99,6 +110,12 @@ export function insightVerdict(opts: {
   const text = String(p.text ?? "").trim();
   if (p.found === false || !text) return { accept: false, agent_ran: true };
   if (unbackedFuelClaim(p, opts.underEatingSupported)) return { accept: false, agent_ran: true };
+  // The answer to a held question is on the same territory by definition. Only the text
+  // guard still applies: what it may not do is say the same sentence again.
+  if (opts.following) {
+    if (isDuplicateInsight(text, opts.recentTexts)) return { accept: false, agent_ran: true };
+    return { accept: true, text, key: opts.following.key };
+  }
   const keyed = opts.kind === "connection";
   const named = keyed
     ? resolveInsightIntent(p.connection, text, p.rationale)
@@ -165,6 +182,13 @@ function fuelReadBacksUnderEating(): boolean | undefined {
   }
 }
 
+export interface InsightOpts {
+  freshForMs?: number;
+  gate?: boolean;
+  /** Look at this open thread instead of hunting for a new connection. */
+  followThread?: number;
+}
+
 // Run ONE agentic pass over the whole picture for a single genuine cross-domain
 // connection (or a weekly read), dedupe against what's already been said, and
 // store it. ok:false is the designed failure signal — found:false, no text, a
@@ -173,7 +197,7 @@ export async function generateInsight(
   agent: string | undefined,
   kind?: string,
   hooks?: OpHooks,
-  opts?: { freshForMs?: number; gate?: boolean }
+  opts?: InsightOpts
 ) {
   if (kind === "weekly_read") return generateInsightOnce(agent, kind, hooks, opts);
   // Connection asks run one at a time in this process: two signals landing together
@@ -196,13 +220,21 @@ export async function generateInsight(
   }
 }
 
+function openThreadsFor(asOf: string): InsightThread[] {
+  try {
+    return settleInsightThreads(asOf);
+  } catch {
+    return []; // no readable ledger: the pass runs as it did before threads
+  }
+}
+
 let connectionAskInFlight: Promise<unknown> | null = null;
 
 async function generateInsightOnce(
   agent: string | undefined,
   kind?: string,
   hooks?: OpHooks,
-  opts?: { freshForMs?: number; gate?: boolean }
+  opts?: InsightOpts
 ) {
   const k = kind === "weekly_read" ? "weekly_read" : "connection";
   const recent = recentInsightTexts(12);
@@ -216,7 +248,16 @@ async function generateInsightOnce(
   // guard identity are the same model (a new connection can't be masked by a stale
   // hit, and an identical same-window repeat returns instantly with no agent run).
   const cacheKind = k === "weekly_read" ? "weekly_read" : "insight";
-  const cacheKey = insightCacheKey(k, recent, corpus.keys, [...recentThemes]);
+  // The questions still open (finished ones close here, quietly), and their state in the
+  // cache identity: a thread that was followed or answered is a different ask.
+  const today = localDateISO();
+  const threads = k === "connection" ? openThreadsFor(today) : [];
+  const follow = threads.find((thread) => thread.id === opts?.followThread) ?? null;
+  const cacheKey = insightCacheKey(k, recent, corpus.keys, [
+    ...recentThemes,
+    ...threads.map((thread) => `thread:${thread.id}:${thread.follow_ups.length}:${thread.verdict?.id ?? ""}`),
+    ...(follow ? [`follow:${follow.id}`] : []),
+  ]);
   const cached = getAiCache(cacheKind, cacheKey);
   if (cached && !cached.stale) {
     hooks?.onPhase?.("served from cache");
@@ -267,10 +308,22 @@ async function generateInsightOnce(
     }
   };
   hooks?.onPhase?.(k === "weekly_read" ? "reading your week" : "looking for a connection");
+  const measurable = k === "connection" ? measurablePredictions(today) : null;
+  const openKeys = new Set(threads.map((thread) => thread.intent_key));
   const prompt =
     k === "weekly_read"
       ? buildWeeklyReadPrompt()
-      : buildInsightPrompt(undefined, corpus.unkeyedTexts, upvotedInsightTexts(), corpus.keys);
+      : buildInsightPrompt(
+          undefined,
+          corpus.unkeyedTexts.filter((text) => !threads.some((thread) => text.startsWith(thread.noticed.slice(0, 80)))),
+          upvotedInsightTexts(),
+          corpus.keys.filter((key) => !openKeys.has(key)),
+          {
+            open: renderOpenThreads(threads, today),
+            follow: follow?.id ?? null,
+            measurable: measurable ? renderMeasurablePredictions(measurable) : "",
+          }
+        );
   // Only the weekly read is reshaped to the streaming contract + wired for deltas; a
   // connection insight keeps the bare-JSON prompt and (with no onDelta) delegates
   // straight to the one-shot rotation — unchanged.
@@ -304,6 +357,10 @@ async function generateInsightOnce(
   }
   const p: any = result.parsed;
   const underEating = fuelReadBacksUnderEating();
+  // Recorded whether or not there is anything to tell: "it did not hold" with no text is
+  // a finished question, and finishing it quietly is the point.
+  const followUp = k === "connection" ? readThreadFollowUp(p, threads) : null;
+  if (followUp) followInsightThread(followUp.thread.id, followUp, today);
   const verdict =
     k === "weekly_read"
       ? weeklyReadVerdict({ parsed: p, underEatingSupported: underEating })
@@ -313,6 +370,7 @@ async function generateInsightOnce(
           keyCorpus: corpus.keys,
           recentTexts: recent,
           recentThemes,
+          following: followUp ? { key: followUp.thread.intent_key } : undefined,
           underEatingSupported: underEating,
         });
   if (!verdict.accept) {
@@ -321,7 +379,14 @@ async function generateInsightOnce(
     // DID parse a result, it succeeded — found:false is calm 'ok'.
     const status = verdict.agent_ran ? ("ok" as const) : agentStatusFor({ ok: false, agent: chosen, tried });
     recordAnswer(verdict.agent_ran ? "answered" : "failed");
-    return { ok: false as const, error: "no genuine new insight", agent: chosen, tried, agent_status: status };
+    return {
+      ok: false as const,
+      error: "no genuine new insight",
+      agent: chosen,
+      tried,
+      agent_status: status,
+      ...(followUp ? { followed_thread: followUp.thread.id } : {}),
+    };
   }
   // A weekly read stores through its own path: ONE suggestion per read (a change the
   // week earned wins, else its step toward the nearest milestone), what it said is
@@ -338,6 +403,14 @@ async function generateInsightOnce(
           status: "new",
           intent_key: verdict.key,
         });
+  // A new connection is held as a question; an answered one was its thread's last word.
+  if (measurable && !followUp) {
+    try {
+      holdInsight(insight as Record<string, unknown>, p.check, measurable, p.settled_by);
+    } catch (error) {
+      log.warn("[insight] stored without a thread", { error });
+    }
+  }
   recordAnswer("answered");
   const out = { ok: true as const, insight, agent: chosen, tried, agent_status: "ok" as const };
   // Short freshness by default (a quiet insight should refresh within the hour);
@@ -465,6 +538,8 @@ export interface OnboardApplied {
   lift_days: number[];
   /** The split they named for the lifting week ("upper/lower"), when one landed. */
   lift_split: string | null;
+  /** What they said they have to train with, when it landed. */
+  equipment?: string;
   /** The weekdays they named for running (0 = Sunday), when they landed. */
   run_days: number[];
   supplements: number;
@@ -568,7 +643,7 @@ export function applyOnboardParsed(p: any, applied: OnboardApplied, opts: { raw?
   if (opts.raw && Array.isArray(p.food_care_flags)) for (const flag of p.food_care_flags.slice(0, 6)) raiseCareFlag(flag ?? {}, opts.raw);
   if (typeof p.about_me === "string" && p.about_me.trim()) {
     try {
-      setProfile({ about_me: p.about_me.trim().slice(0, 8000) });
+      setProfile({ about_me: p.about_me.trim().slice(0, 8000) }, { about_me_by: "agent" });
       applied.about_me = true;
     } catch (err) { log.warn("[onboard] could not store the agent's about_me", { error: err }); }
   }
@@ -631,6 +706,15 @@ export function applyOnboardParsed(p: any, applied: OnboardApplied, opts: { raw?
     } catch (err) { log.warn("[onboard] could not store the stated split", { error: err }); }
   }
   applyStatedLifting(p, applied, opts.raw ?? "");
+  // What they have to train with, in their words, so the first week is built for it.
+  let awaySaved = false;
+  if (typeof p.equipment === "string" && p.equipment.trim() && opts.raw) {
+    try {
+      const stated = recordStatedEquipment({ equipment: p.equipment, message: opts.raw, quoted_only: true });
+      if (stated.ok) applied.equipment = p.equipment.trim().slice(0, 200);
+      awaySaved = stated.ok && stated.until != null;
+    } catch (err) { log.warn("[onboard] could not store the stated equipment", { error: err }); }
+  }
   // Weekdays they NAMED for running are the stated endurance schedule — the same fact
   // chat's set_endurance_schedule records — so the run engine places the runs where they
   // said. Without it the engine fits the runs around the lifting week, and a first week
@@ -698,6 +782,8 @@ export function applyOnboardParsed(p: any, applied: OnboardApplied, opts: { raw?
     }
   if (Array.isArray(p.context_events))
     for (const ev of p.context_events) {
+      // The same time away, already kept above with its dates.
+      if (awaySaved && ev?.kind === "trip" && !ev.start_date) continue;
       if (ev?.title || ev?.kind) {
         try {
           addContextEvent({
@@ -925,7 +1011,7 @@ export async function growAboutMe(agent: string | undefined) {
   }
   const before = String((getProfile() || {}).about_me ?? "").trim();
   if (text === before) return { ok: true as const, changed: false, agent: chosen, tried };
-  const profile = setProfile({ about_me: text });
+  const profile = setProfile({ about_me: text }, { about_me_by: "agent" });
   return { ok: true as const, changed: true, profile, agent: chosen, tried };
 }
 

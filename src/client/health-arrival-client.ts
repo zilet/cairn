@@ -74,6 +74,7 @@
       ${opts.heading ? `<div class="lbl">${escHtml(opts.heading)}</div>` : ""}
       ${dexa.headline ? `<p class="health-arrival-dexa-h"><strong>${escHtml(dexa.headline)}</strong>${escHtml(span)}</p>` : ""}
       ${items ? `<ul>${items}</ul>` : ""}
+      ${dexa.now_words ? `<p>${escHtml(dexa.now_words)}</p>` : ""}
     </section>`;
   }
 

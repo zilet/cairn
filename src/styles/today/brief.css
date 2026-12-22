@@ -125,6 +125,17 @@
 .brief-asks-slot:empty{display:none}
 .today-wrap .brief-asks-slot{margin-top:var(--today-gap)}
 .brief-asks-slot{display:grid;gap:var(--space-5)}
+/* The optional balance block: one closed line with a full tap target, then name over detail. */
+.balance-work{padding:0 var(--space-7);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md)}
+.sess-primer-slot .balance-work{margin-bottom:var(--space-6)}
+.balance-work>summary{display:flex;align-items:center;justify-content:space-between;min-height:48px;cursor:pointer;list-style:none}
+.balance-work>summary::-webkit-details-marker{display:none}
+.balance-work-chev{color:var(--muted)}
+.balance-work[open] .balance-work-chev{transform:rotate(180deg)}
+.balance-work ul{list-style:none;margin:var(--space-6) 0;padding:0;display:grid;gap:var(--space-6)}
+.balance-work li{display:grid;gap:var(--space-1);font-size:var(--text-md);line-height:var(--leading-normal)}
+.balance-work li span{color:var(--ink-2);font-size:var(--text-sm)}
+.balance-work .tpush-offer-btns{padding-bottom:var(--space-7)}
 .brief-ask[aria-busy="true"]{border-color:var(--line-strong);opacity:.8}
 
 /* the week-wins reassurance on a rest/easy Brief — same sentence + rules as the
@@ -205,6 +216,10 @@
 /* when evidence freshness and the read's own stamp disagree, they are two facts and
    get two lines — "As of 7:35 AM sync" over "Read at 7:39 AM" */
 .brief-stamp-line{display:block}
+.brief-sync{position:relative;background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;
+  text-decoration:underline;text-underline-offset:var(--link-offset);text-decoration-color:var(--line-strong);cursor:pointer}
+.brief-sync[disabled]{opacity:.6}
+.brief-sync-note{display:block;text-transform:none;letter-spacing:0}
 
 /* the optional "tap to see why" detail — plain language, never a number */
 .brief-why-more{

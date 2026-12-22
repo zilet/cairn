@@ -4,6 +4,7 @@
 // again and again, each sized as ONE MEAL of the rest of today (never sized up),
 // inside the observed intake band, protein first. An idea never trades protein away
 // to fit the band, never names alcohol, is never logged, and never drafts a plan.
+import { setAppState } from "../dist/repo/app-state.js";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo, resetTables, localDaysAgo, seedIntake, seedWeight } from "./_seed.js";
@@ -320,6 +321,8 @@ test("recurring components build an idea in the athlete's own food words", () =>
 });
 
 test("never alcohol: stripped from a staple's words and numbers, a mostly-alcohol staple is skipped", () => {
+  // Room for the whole dinner, so nothing is scaled down to what is left of the day.
+  setAppState("protein_target", JSON.stringify({ in_force_g: 180 }));
   const rows = [
     { item: "Chicken breast", kcal: 330, protein_g: 62 },
     { item: "Pinto beans", kcal: 200, protein_g: 12, fiber_g: 10 },

@@ -9,15 +9,17 @@
 // minutes_ago and the string-date comparisons are TZ-independent by construction.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setAppState } from "../dist/repo/app-state.js";
 import { dayFuelState } from "../dist/repo/fuel-state.js";
 import { runWithTimeZone } from "../dist/tz.js";
 import { db, repo, resetTables } from "./_seed.js";
 
 const TODAY = "2026-07-13";
-// weight 180 lb, maintain → protein target round(180 * 0.9) = 162 g.
+// The protein in force: a plain number the pace arithmetic below is easy to read against.
 const TARGET_G = 162;
 
 function seedProfile() {
+  setAppState("protein_target", JSON.stringify({ in_force_g: TARGET_G }));
   repo.setProfile({
     age: 40,
     height_cm: 178,

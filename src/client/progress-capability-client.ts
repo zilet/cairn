@@ -75,6 +75,30 @@ function capMuscleHtml(muscle: CapabilityMuscleRow, index: number): string {
   </div>`;
 }
 
+// Rows that read the same way fold into one line naming them; a tap opens each one's own
+// sentence. A group of one prints as itself.
+function capGroupedHtml<T extends { verdict: unknown }>(
+  rows: T[],
+  noun: string,
+  keyOf: (row: T) => string,
+  nameOf: (row: T) => string,
+  rowHtml: (row: T, index: number) => string,
+  next: () => number
+): string {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) groups.set(keyOf(row), [...(groups.get(keyOf(row)) ?? []), row]);
+  return Array.from(groups, ([key, members]) => {
+    if (members.length === 1) return rowHtml(members[0], next());
+    return `<details class="pcap-unit reveal" style="${stagger(next())}">
+      <summary>
+        <span class="pcap-unit-head"><span class="pcap-unit-name">${escHtml(capGroupLabel(key))}</span><span class="pcap-word lbl">${members.length} ${escHtml(noun)}</span></span>
+        <span class="pcap-line">${escHtml(members.map(nameOf).join(", "))}</span>
+      </summary>
+      <div class="pcap-contribs">${members.map((row) => rowHtml(row, next())).join("")}</div>
+    </details>`;
+  }).join("");
+}
+
 // The lead of the Program read. "" when the read is unavailable: the page stays as it was.
 function capabilityHtml(read: CapabilityRead | null | undefined): string {
   if (!read || read.available !== true) return "";
@@ -88,10 +112,24 @@ function capabilityHtml(read: CapabilityRead | null | undefined): string {
     ? `<div class="pcap-hero reveal" style="${stagger(idx++)}"><h2 class="prog-lifts-line">${escHtml(read.overall.line)}</h2></div>`
     : "";
   const unitsHtml = onPlan.length
-    ? `<div class="prow-section-head lbl reveal" style="${stagger(idx++)}">Movements</div><div class="pcap-list">${onPlan.map((unit) => capUnitHtml(unit, idx++)).join("")}</div>`
+    ? `<div class="prow-section-head lbl reveal" style="${stagger(idx++)}">Movements</div><div class="pcap-list">${capGroupedHtml(
+        onPlan,
+        "movements",
+        (u) => [capVerdictWord(u.verdict), ...(u.qualifiers || []).map((q) => capQualifierWord(q, u.verdict))].filter(Boolean).join(", "),
+        (u) => u.label,
+        capUnitHtml,
+        () => idx++
+      )}</div>`
     : "";
   const musclesHtml = muscles.length
-    ? `<div class="prow-section-head lbl reveal" style="${stagger(idx++)}">Muscles</div><div class="pcap-list">${muscles.map((m) => capMuscleHtml(m, idx++)).join("")}</div>`
+    ? `<div class="prow-section-head lbl reveal" style="${stagger(idx++)}">Muscles</div><div class="pcap-list">${capGroupedHtml(
+        muscles,
+        "muscles",
+        (m) => capVerdictWord(m.verdict),
+        (m) => capGroupLabel(m.group),
+        capMuscleHtml,
+        () => idx++
+      )}</div>`
     : "";
   const offHtml = offPlan.length
     ? `<details class="full-read pcap-also reveal" style="${stagger(idx++)}"><summary>Also trained lately (${offPlan.length})</summary><div class="full-read-body pcap-list">${offPlan.map((unit) => capUnitHtml(unit, idx++)).join("")}</div></details>`

@@ -808,7 +808,7 @@ function reconcileOneSuggestion(
   const date = String(s.date);
   const p = s.payload || {};
   if (s.kind === "day_read") {
-    const sess = getSessionByDate(date) as any;
+    const sess = getSessionByDate(date, { reactions: false }) as any;
     const summary = sess ? sessionSummary(sess.id) : null;
     const trained = !!(summary && summary.sets > 0);
     const fb = sess ? { soreness: sess.soreness, performance: sess.performance, joint_pain: sess.joint_pain } : null;
@@ -840,7 +840,7 @@ function reconcileOneSuggestion(
     return { outcome, lesson: null };
   }
   if (s.kind === "session_suggest") {
-    const sess = getSessionByDate(date) as any;
+    const sess = getSessionByDate(date, { reactions: false }) as any;
     const summary = sess ? sessionSummary(sess.id) : null;
     const suggestedMin = Number(p.est_minutes ?? p.minutes);
     const outcome = {

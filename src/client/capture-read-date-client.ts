@@ -16,8 +16,31 @@ function captureReadWeekRangeLabel(iso: unknown): string {
     : `${CairnFmt.date(mon, { year: false })} – ${CairnFmt.date(sun, { year: false })}`;
 }
 
+// The newest finished week has no read yet: say so, so an older one never passes for it.
+function captureReadMissingWeekHtml(ins: CaptureInsight, deps: Pick<CaptureReadCardDeps, "escapeHtml" | "weekRangeLabel">): string {
+  const range = ins.missing_week_start ? deps.weekRangeLabel(ins.missing_week_start) : "";
+  return range ? `<p class="weekly-stale">${deps.escapeHtml(`No read for ${range} yet.`)}</p>` : "";
+}
+
+/** The newest weekly read as Horizon > Behind you leads with it; "" with none. */
+function captureReadBehindWeekHtml(list: unknown): string {
+  const ins = (Array.isArray(list) ? (list as CaptureInsight[]) : []).find((i) => i?.kind === "weekly_read");
+  const text = String(ins?.text || "").trim();
+  if (!ins || !text) return "";
+  const range = captureReadWeekRangeLabel(ins.week_start || ins.created_at);
+  const change = String(ins.next_step || "").trim();
+  return `<section class="weekly-card well-accent well-accent-sage">
+      <div class="weekly-head"><span class="weekly-kicker lbl">The week</span>${range ? `<span class="weekly-range">${escHtml(range)}</span>` : ""}</div>
+      ${captureReadMissingWeekHtml(ins, { escapeHtml: escHtml, weekRangeLabel: captureReadWeekRangeLabel })}
+      <p class="weekly-text">${escHtml(text)}</p>
+      ${change ? `<div class="weekly-change well-accent-sm"><span class="weekly-change-lbl lbl">One change</span><p class="weekly-change-text">${escHtml(change)}</p></div>` : ""}
+    </section>`;
+}
+
 const CAIRN_CAPTURE_READ_DATE: CaptureReadDateApi = {
   weekRangeLabel: captureReadWeekRangeLabel,
+  missingWeekHtml: captureReadMissingWeekHtml,
+  behindWeekHtml: captureReadBehindWeekHtml,
 };
 
 Object.assign(globalThis, { CairnCaptureReadDate: CAIRN_CAPTURE_READ_DATE });

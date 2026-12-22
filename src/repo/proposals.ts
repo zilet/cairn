@@ -1,3 +1,4 @@
+import { noteWeekLaidDown } from "./age-work-today.js";
 import { db } from "../db.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import {
@@ -20,7 +21,9 @@ import {
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { invalidateDayRead } from "./intelligence.js";
-import { setNutritionTarget } from "./nutrition.js";
+import { getActiveNutritionTarget, setNutritionTarget } from "./nutrition.js";
+import { PROTEIN_MAX_STEP_G } from "./protein-recommendation.js";
+import { finite } from "../lib/numbers.js";
 import {
   type AccountablePlanChangeRecord,
   type ClampAdjustment,
@@ -494,7 +497,7 @@ export function supersedeAutoProgressionDrafts(dayNumber: number) {
 // Returns the (possibly-adjusted) nutrition object plus transparent clamp records.
 function clampNutritionTarget(
   nutrition: any,
-  opts: { preserveReviewedKcal?: boolean } = {}
+  opts: { preserveReviewedKcal?: boolean; proteinStep?: number | null } = {}
 ): { nutrition: any; clamped: ClampAdjustment[] } {
   const clamped: ClampAdjustment[] = [];
   if (!nutrition || typeof nutrition !== "object") return { nutrition, clamped };
@@ -506,8 +509,8 @@ function clampNutritionTarget(
     /* profile incomplete → only the absolute floors apply */
   }
   const recIntake = goal?.ok ? Number(goal.recommended?.target_intake_kcal) : NaN;
-  // The same bounds the write itself applies: the recommended floor, or what a clinician's
-  // number, their own lower one or a kidney finding sets (food-care.ts).
+  // The same bounds the write itself applies: the protein in force today, or what a clinician's
+  // number, their own or a kidney finding sets (food-care.ts).
   const { proteinFloor, proteinCeiling, kcalCeiling: given } = nutritionFloorsFor(goal);
   // Mode-aware wording: the same floor protects against a crash deficit (lose),
   // an accidental shortfall below maintenance, or eating below the lean-gain anchor.
@@ -524,7 +527,7 @@ function clampNutritionTarget(
     ? Math.max(given ?? KCAL_ABSOLUTE_FLOOR, goal?.care?.deficit.off && Number.isFinite(recIntake) ? recIntake : 0)
     : Math.max(given ?? KCAL_ABSOLUTE_FLOOR, Number.isFinite(recIntake) ? recIntake : 0);
   const reqKcal = Number(out.target_kcal);
-  if (Number.isFinite(reqKcal) && reqKcal < kcalFloor) {
+  if (out.target_kcal != null && Number.isFinite(reqKcal) && reqKcal < kcalFloor) {
     clamped.push({
       exercise: "nutrition target",
       field: "target_kcal",
@@ -544,9 +547,15 @@ function clampNutritionTarget(
     });
     out.target_kcal = given;
   }
-  // protein floor: hold/raise, never below the recommended protein target.
+  // protein floor: hold/raise, never below the protein in force.
   const reqProtein = Number(out.protein_g);
-  if (out.protein_g != null && proteinFloor != null && Number.isFinite(reqProtein) && reqProtein < proteinFloor) {
+  if (
+    opts.proteinStep == null &&
+    out.protein_g != null &&
+    proteinFloor != null &&
+    Number.isFinite(reqProtein) &&
+    reqProtein < proteinFloor
+  ) {
     clamped.push({
       exercise: "nutrition target",
       field: "protein_g",
@@ -566,7 +575,20 @@ function clampNutritionTarget(
     });
     out.protein_g = proteinCeiling;
   }
+  // Cairn's own number is the server's to move (protein-target.ts): the one in force, or the
+  // step this draft carries while that step still starts from it.
+  if (goal?.protein) out.protein_g = opts.proteinStep ?? goal.protein.in_force_g;
   return { nutrition: out, clamped };
+}
+
+/** The step a draft carries, while the protein in force is still the one it starts from. */
+function proteinStepInDraft(parsed: any): number | null {
+  const step = parsed?.protein_step;
+  if (!step) return null;
+  const path = (computeGoalCheck() as any)?.protein;
+  const to = Number(step.to_g);
+  if (!path || path.in_force_g !== Number(step.from_g) || !(Math.abs(to - path.in_force_g) <= PROTEIN_MAX_STEP_G)) return null;
+  return path.limit_g != null ? Math.min(to, path.limit_g) : to;
 }
 
 function reviewedNutritionTargetIncompatibility(nutrition: any): string | null {
@@ -788,7 +810,9 @@ function recordAppliedProposalDecision(
       : { weigh_ins: 6, intake_days: 10 };
     const nutritionEvaluator = nutritionIsTrendLever ? "weight_trend" : "intake_response";
     const nutritionEvaluatorVersion = nutritionIsTrendLever ? "nutrition-weight-v2" : "nutrition-intake-response-v2";
-    if (nutrition && accepted?.target_kcal != null) {
+    // A protein step leaves calories where they were, so it predicts nothing about weight.
+    const movesKcal = nutrition && accepted?.target_kcal != null && !(p.parsed?.protein_step && p.parsed.nutrition?.target_kcal == null);
+    if (movesKcal) {
       try {
         const estimate = estimateExpenditure(21);
         if (
@@ -830,7 +854,7 @@ function recordAppliedProposalDecision(
         nutritionBaseline = null;
       }
     }
-    if (nutrition && accepted?.target_kcal != null && !expectations.length) {
+    if (movesKcal && !expectations.length) {
       let expectedTrend = 0;
       let tolerance = 0.75;
       nutritionExpectationBasis = "cold_start_broad_band";
@@ -1074,6 +1098,7 @@ function recordAppliedProposalDecision(
           carbs_g: result?.nutrition?.carbs_g ?? null,
           fat_g: result?.nutrition?.fat_g ?? null,
           plan_proposal_id: p.id,
+          ...(p.parsed?.protein_step ? { protein_step: p.parsed.protein_step } : {}),
         }
       : recoveryCycle
         ? {
@@ -1376,10 +1401,25 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
     const boundaryTrimmed = Number.isFinite(revalidatedKcal);
     const reviewedNutrition = boundaryTrimmed
       ? { ...parsed.nutrition, target_kcal: Math.round(revalidatedKcal) }
-      : parsed.nutrition;
-    const incompatibility = reviewedNutritionTargetIncompatibility(reviewedNutrition);
+      : { ...parsed.nutrition };
+    // A protein step with no calorie number moves protein alone (domain/brain/protein-step.ts).
+    const proteinStep = proteinStepInDraft(parsed);
+    const proteinOnly = !!parsed.protein_step && parsed.nutrition?.target_kcal == null;
+    const eating = proteinOnly ? getActiveNutritionTarget() : null;
+    if (proteinOnly && proteinStep == null)
+      throw new ProposalRefusedError("Your protein number has moved since, so this step no longer applies.");
+    if (proteinOnly) {
+      // The calories in force as this lands stay, and so does whose they are; the room the
+      // protein leaves, or takes, is carbs.
+      const carbs = finite(eating?.carbs_g);
+      reviewedNutrition.target_kcal = eating?.target_kcal ?? null;
+      reviewedNutrition.fat_g = eating?.fat_g ?? null;
+      reviewedNutrition.carbs_g =
+        carbs != null && eating?.protein_g != null ? Math.max(0, carbs + eating.protein_g - proteinStep!) : carbs;
+    }
+    const incompatibility = proteinOnly ? null : reviewedNutritionTargetIncompatibility(reviewedNutrition);
     if (incompatibility) throw new ProposalRefusedError(incompatibility);
-    const { nutrition, clamped } = clampNutritionTarget(reviewedNutrition, { preserveReviewedKcal: true });
+    const { nutrition, clamped } = clampNutritionTarget(reviewedNutrition, { preserveReviewedKcal: true, proteinStep });
     // Close the loop: PERSIST the accepted (clamped, lean-safe) target so the fuel
     // card, goal math and next check-in read THIS number instead of re-deriving the
     // formula. Effective from today. Persistence is the authoritative mutation: if
@@ -1392,13 +1432,13 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
           protein_g: nutrition.protein_g,
           carbs_g: nutrition.carbs_g,
           fat_g: nutrition.fat_g,
-          source: "checkin",
+          source: eating?.freshness === "explicit" ? eating.source : "checkin",
           // The draft's reason was written about the number it asked for. When the
           // boundary trimmed that number, quoting it here would leave the stored
           // target explaining a raise nobody applied.
           note: boundaryTrimmed ? revalidatedTargetNote(nutrition.target_kcal) : (nutrition.reason ?? null),
         },
-        { recordDecision: false, preserveReviewedKcal: true }
+        { recordDecision: false, preserveReviewedKcal: reviewedNutrition.target_kcal != null, proteinStep }
       );
     } catch (error) {
       const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
@@ -1486,6 +1526,8 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
     const prescriptionsBefore = planPrescriptionSnapshot();
     // A drafted week authors its set counts on purpose (prescription-authorship.ts).
     replacePlan(orderedDays, { by: "restructure" });
+    // A new week carries the optional balance and bone block by itself, for whom it is for.
+    if (!String(p?.instruction ?? "").startsWith(RECOVERY_WEEK_INSTRUCTION_PREFIX)) noteWeekLaidDown();
     const itemChanges = planPrescriptionDiff(
       prescriptionsBefore,
       planPrescriptionSnapshot(),

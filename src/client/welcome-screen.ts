@@ -270,7 +270,7 @@
     state.day = null;
     state.dayPicked = false;
     state.dayPickedOn = null;
-    ["plan", "profile", "stats", "progress:weight", "progress:energy", "supplements", "memory", "coach-link"].forEach(swrInvalidate);
+    ["plan", "profile", "stats", "progress:weight", "progress:energy", "supplements", "memory", "coach-link"].forEach((key) => swrInvalidate(key));
     swrInvalidate("today:session:");
     if (typeof hideSaveBar === "function") hideSaveBar();
     activateTab("today", { replace: true });

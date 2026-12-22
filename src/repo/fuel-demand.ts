@@ -23,8 +23,11 @@
 //     fixed weekday), so re-deriving them off the weekly template would answer a
 //     different question than the app already answers on screen.
 //   • STRENGTH days come from `planDayStrengthGroups()` (which owns the heavy-lower
-//     classification) laid onto the date by the lifting week's weekday map
-//     (plan-selection's strengthPlanDayOn) — a run or rest weekday carries none.
+//     classification). TODAY's is the day today's one strength line names, and the rest
+//     of this week's are the week placement's (week-strength-placement.ts: the log, a swap,
+//     a displaced day re-placed), so Fuel names the day Today and Train do. Any other week
+//     is the lifting week's weekday map (strengthPlanDayOn) — a run or rest weekday
+//     carries none.
 //   • A REST day is the calendar's: a weekday the athlete neither lifts nor runs
 //     (calendarDayRead). Plan days hold strength only, so no plan row stands for it.
 //   • LOGGED work refines a date that has already started, via `dayLoad` and
@@ -42,6 +45,7 @@ import type { PlanDayGroups } from "./training-read.js";
 import { dayLoad, hybridDayContext, planDayStrengthGroups } from "./training-read.js";
 import { calendarDayRead, planDayCandidates, strengthPlanDayOn, thisWeekPlanDayMap } from "./plan-selection.js";
 import { todayStrengthLine } from "./today-strength-line.js";
+import { weekStrengthPlacement, type WeekStrengthPlacement } from "./week-strength-placement.js";
 import { LB_PER_KG, addDaysISO, localDateISO } from "./shared.js";
 import { resolvedCurrentBodyweight } from "./bodyweight.js";
 import { mondayOf } from "../lib/dates.js";
@@ -226,7 +230,17 @@ interface CalendarReader {
   restDay(date: string): boolean;
 }
 
-function calendarReader(planDays: readonly PlanDayGroups[]): CalendarReader {
+// A session the athlete chose over the plan day: lifting, but not a plan day's legs.
+const CHOSEN_SESSION: PlanDayGroups = {
+  day_number: 0,
+  name: null,
+  focus: null,
+  day_type: "training",
+  groups: ["chosen"],
+  heavy_lower: false,
+};
+
+function calendarReader(planDays: readonly PlanDayGroups[], today: string): CalendarReader {
   const byNumber = new Map(planDays.map((day) => [day.day_number, day]));
   let candidates: ReturnType<typeof planDayCandidates> = [];
   try {
@@ -235,10 +249,22 @@ function calendarReader(planDays: readonly PlanDayGroups[]): CalendarReader {
     candidates = [];
   }
   const weeks = new Map<string, ReturnType<typeof thisWeekPlanDayMap>>();
+  let placed: WeekStrengthPlacement | null = null;
   return {
     strengthDay(date: string): PlanDayGroups | null {
       if (!candidates.length) return null;
       try {
+        if (date === today) {
+          const line = todayStrengthLine(date);
+          if (line.role !== "strength") return null;
+          return line.day_number == null ? CHOSEN_SESSION : (byNumber.get(line.day_number) ?? null);
+        }
+        if (mondayOf(date) === mondayOf(today)) {
+          placed ??= weekStrengthPlacement(today);
+          const cell = placed.on(date);
+          if (cell && (placed.lifting_week || cell.logged))
+            return cell.placed_day_number == null ? null : (byNumber.get(cell.placed_day_number) ?? null);
+        }
         const monday = mondayOf(date);
         const week = weeks.get(monday) ?? thisWeekPlanDayMap(date);
         weeks.set(monday, week);
@@ -462,7 +488,7 @@ export function dayFuelDemand(date?: string, opts?: FuelDemandOpts): DayFuelDema
   try {
     return classify(d, {
       runs: agendaForWeek(mondayOf(d), today, opts),
-      calendar: calendarReader(planDayStrengthGroups()),
+      calendar: calendarReader(planDayStrengthGroups(), today),
       today,
       carbBasis: opts?.carbBasis,
     });
@@ -493,7 +519,7 @@ export function fuelDemandWeek(date?: string, days = 7, opts?: FuelDemandOpts): 
   }
   const through = dates.length ? dates[dates.length - 1] : start;
   try {
-    const calendar = calendarReader(planDayStrengthGroups());
+    const calendar = calendarReader(planDayStrengthGroups(), today);
     // One agenda per ISO week the window touches — never one per day, which would
     // re-anchor "as of" seven times and hand back seven mutually inconsistent
     // placements of the same movable intentions.

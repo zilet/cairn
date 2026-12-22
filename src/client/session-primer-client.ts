@@ -26,6 +26,7 @@ type SessionPrimerData = {
   decision_kind_label?: unknown;
   decision_bounds?: unknown[] | null;
   provenance_label?: unknown;
+  balance_work?: unknown;
 } | null | undefined;
 
 type PrimerRuntimeGlobals = typeof globalThis & {
@@ -245,7 +246,8 @@ type PrimerHydrateOpts = {
       slot.innerHTML = "";
       return;
     }
-    const html = sessionPrimerCardHtml(primer, { collapsed: true });
+    const asks = (globalThis as { CairnTodayBriefAsks?: { balanceSlotHtml?(work: unknown, date: string): string } }).CairnTodayBriefAsks;
+    const html = sessionPrimerCardHtml(primer, { collapsed: true }) + (asks?.balanceSlotHtml?.(primer.balance_work, String(opts.date ?? "")) ?? "");
     slot.innerHTML = html;
     if (!html) return;
     mountPrimerToggle(slot);

@@ -111,10 +111,9 @@ test("rows are grouped by day and print the server's words verbatim", () => {
   const bench = host.querySelector('[data-chfeed-id="12"]');
   assert.equal(bench.querySelector(".chfeed-title").textContent, "Bench Press moves to 185 lb");
   assert.equal(bench.querySelector(".chfeed-why").textContent, "Your last three sessions hit every rep at 180.");
-  assert.equal(bench.querySelector(".chfeed-outcome").textContent, "we can't tell yet");
-  assert.ok(bench.querySelector(".chfeed-outcome").classList.contains("chfeed-outcome-quiet"));
+  assert.equal(bench.querySelector(".chfeed-outcome"), null, "no answer yet goes unsaid");
   assert.equal(bench.querySelector(".chfeed-status").textContent, "Landed today");
-  assert.match(bench.querySelector(".chfeed-conf").textContent, /confidence observed/);
+  assert.equal(bench.querySelector(".chfeed-conf").textContent, "Based on what your log has shown");
   assert.equal(bench.querySelector(".chfeed-new").textContent, "New");
   assert.ok(bench.classList.contains("is-new"));
   assert.ok(bench.classList.contains("is-applied"));

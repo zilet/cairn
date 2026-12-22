@@ -1,4 +1,5 @@
 import { db } from "../db.js";
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { emitBrainEvent } from "../brainEvents.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import {
@@ -17,7 +18,9 @@ import {
 } from "./exercises.js";
 import { relatedLiftStart } from "./related-lift.js";
 import { enteringVariantStart } from "./variant-start.js";
+import { ladderRungInForce } from "./bodyweight-progress.js";
 import { invalidateDayRead } from "./intelligence.js";
+import { type AppliedPlanChanges, appliedPlanChanges } from "./applied-plan-changes.js";
 import { localDateISO, localDayOfStamp } from "./shared.js";
 import { memoNeutralWrite } from "./request-memo.js";
 import {
@@ -31,11 +34,12 @@ import { statedLiftSplit } from "./stated-split.js";
 import { readVolumeFloorContext } from "./volume-floor-context.js";
 import { type PrescriptionWriter, restampSlot, stampForWrite, stampNow } from "./prescription-authorship.js";
 import { afterSqliteCommit, withSqliteSavepoint } from "./sqlite-savepoint.js";
+import { withoutUndoWords } from "./recovery-voice.js";
 import { type ReasonProvenance, normalizeHistoricalReason, validReasonProvenance } from "./proposal-truth.js";
 import { isItemSpecificChangeReason } from "../domain/training/exercise-notes.js";
 import { orderPlanItemsForEffect, planItemsOutOfOrder } from "../domain/training/plan-item-order.js";
 import { changeMatchesPrescription, isPersonSuperseded, personSupersededMarker } from "./plan-annotation-release.js";
-import { planDayRewriteGuard, supersedePlanAdaptationsForDeletedDay } from "./plan-adaptations.js";
+import { adaptationWordsAreOver, planDayRewriteGuard, supersedePlanAdaptationsForDeletedDay } from "./plan-adaptations.js";
 
 export { PlanQualityError, pressSlotKey, validateTrainingPlan } from "./plan-quality.js";
 
@@ -221,20 +225,22 @@ function planMutationSignature(): string {
 // watches. A structuredClone on the way out leaves the cached map untouchable: `before`
 // rides onto a plan item as `brain_change_before`, and getPlanDay hands those items
 // straight to a caller.
-let accountableChangesCache: { key: string; value: Map<string, AccountablePlanChange> } | null = null;
+let accountableChangesCache: KeptRead<Map<string, AccountablePlanChange>> | null = null;
 registerTrainingCacheClear(() => {
   accountableChangesCache = null;
   planCache = null;
 });
 
 function accountablePlanChanges(): Map<string, AccountablePlanChange> {
-  const key = accountableBackstopSignature();
-  if (accountableChangesCache && accountableChangesCache.key === key) {
-    return structuredClone(accountableChangesCache.value);
-  }
-  const value = computeAccountablePlanChanges();
-  accountableChangesCache = { key, value };
-  return structuredClone(value);
+  // The day is an argument: a scoped change stops speaking the day after it ends, and the
+  // signature alone would keep serving yesterday's answer.
+  accountableChangesCache = keptRead(
+    accountableChangesCache,
+    localDateISO(),
+    accountableBackstopSignature,
+    computeAccountablePlanChanges
+  );
+  return structuredClone(accountableChangesCache.value);
 }
 
 function computeAccountablePlanChanges(): Map<string, AccountablePlanChange> {
@@ -242,6 +248,7 @@ function computeAccountablePlanChanges(): Map<string, AccountablePlanChange> {
   // A key the athlete's own save took over (plan-annotation-release.ts) is claimed by
   // no OLDER decision either: newest first, the first word on a key is final.
   const released = new Set<string>();
+  const today = localDateISO();
   try {
     const rows = db
       .prepare(
@@ -279,15 +286,21 @@ function computeAccountablePlanChanges(): Map<string, AccountablePlanChange> {
           released.add(key);
           continue;
         }
+        // An adaptation that is over keeps its claim on the key (nothing older speaks for
+        // the lift either) but puts no words on the plan.
+        if (adaptationWordsAreOver({ action, context }, change?.exercise, today)) {
+          released.add(key);
+          continue;
+        }
         const reasonProvenance = validReasonProvenance(change?.reason_provenance)
           ? change.reason_provenance
           : null;
         const fallbackAsOf = String(
           reasonProvenance?.as_of_date ??
             context?.proposal_as_of_date ??
-            row.proposal_created_at ??
+            localDayOfStamp(row.proposal_created_at) ??
             row.effective_date ??
-            row.created_at ??
+            localDayOfStamp(row.created_at) ??
             localDateISO()
         ).slice(0, 10);
         map.set(key, {
@@ -298,7 +311,7 @@ function computeAccountablePlanChanges(): Map<string, AccountablePlanChange> {
             fallbackAsOf
           ),
           rationale: isItemSpecificChangeReason(change?.reason, row.summary)
-            ? normalizeHistoricalReason(change.reason, reasonProvenance, fallbackAsOf)
+            ? withoutUndoWords(normalizeHistoricalReason(change.reason, reasonProvenance, fallbackAsOf))
             : null,
           reason_provenance: reasonProvenance,
           reversible: !!row.reversible,
@@ -508,33 +521,15 @@ function countAppliedProgressionChanges(
   const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(asOfISO ?? "").slice(0, 10))
     ? String(asOfISO).slice(0, 10)
     : localDateISO();
-  let rows: Array<{ parsed_json: string | null; created_at: string }> = [];
+  let applied: readonly AppliedPlanChanges[];
   try {
-    // `since`/`asOf` are LOCAL days and `created_at` is a UTC stamp, so SQLite's
-    // date() cannot bound this window on its own — an evening apply would land in
-    // the wrong day. The query widens by a day on each side (it can only
-    // over-collect) and the local day of each stamp bounds it exactly below.
-    rows = db
-      .prepare(
-        `SELECT parsed_json, created_at FROM plan_proposals
-          WHERE status = 'applied' AND parsed_json IS NOT NULL
-            AND date(created_at) >= date(?, '-1 day') AND date(created_at) <= date(?, '+1 day')`
-      )
-      .all(since, asOf) as Array<{ parsed_json: string | null; created_at: string }>;
+    applied = appliedPlanChanges();
   } catch {
     return 0;
   }
   let count = 0;
-  for (const row of rows) {
-    const day = localDayOfStamp(row?.created_at);
-    if (day == null || day < since || day > asOf) continue;
-    let parsed: any = null;
-    try {
-      parsed = JSON.parse(String(row?.parsed_json ?? ""));
-    } catch {
-      continue;
-    }
-    const changes = Array.isArray(parsed?.changes) ? parsed.changes : [];
+  for (const { day, changes } of applied) {
+    if (day < since || day > asOf) continue;
     const hit = changes.some(
       (change: any) => matches(change) && normalizedExerciseKey(String(change?.exercise ?? "")) === key
     );
@@ -618,22 +613,24 @@ function decorateAccountablePlan(days: any[]): any[] {
 // ledger signature above, so any write that can change a prescription or its "why"
 // lands a new key. structuredClone on the way out because callers mutate what they get:
 // the daily composition writes onto items, and several readers sort them in place.
-let planCache: { key: string; value: any[] } | null = null;
+let planCache: KeptRead<any[]> | null = null;
 
 function planCacheKey(): string {
   // planMutationSignature() is what makes this key honest for an in-place prescription
   // rewrite whose training-version bump is deferred to the apply's commit — see the
   // odometer above. Without it the post-apply quality gate re-reads a cached plan that
   // predates the mutation it is supposed to be judging.
-  return `${currentTrainingDataVersion()}|${trainingBackstopSignature()}|${accountableBackstopSignature()}|${planMutationSignature()}`;
+  return `${localDateISO()}|${currentTrainingDataVersion()}|${trainingBackstopSignature()}|${accountableBackstopSignature()}|${planMutationSignature()}`;
 }
 
 export function getPlan() {
-  const key = planCacheKey();
-  if (planCache && planCache.key === key) return structuredClone(planCache.value);
-  const value = computePlan();
-  planCache = { key, value };
-  return structuredClone(value);
+  return structuredClone(planForReading()) as any[];
+}
+
+/** The plan itself, uncopied, for a caller that only looks something up in it. NEVER write to it. */
+export function planForReading(): readonly any[] {
+  planCache = keptRead<any[]>(planCache, "", planCacheKey, computePlan);
+  return planCache.value;
 }
 
 // Plan days hold STRENGTH work only (migration 110): runs are the run engine's
@@ -1795,6 +1792,9 @@ function groundIncomingMovement(ex: {
       grounding: { kind: "direct", label: ownLoad != null ? `${seconds}s at ${swapLoadLabel(ownLoad)}` : `${seconds}s` },
     };
   }
+  // A bodyweight rung for someone with nothing to load it with starts as itself: a gym
+  // history or a sibling lift must not put a number on it (bodyweight-progress.ts).
+  if (ladderRungInForce(ex.name)) return none;
   const ownWeight = recentWorkingWeight(ex.name);
   // TIER 2b, THE UNIT (variant-start.ts). No history of its own (or only a stale one with a
   // learned ratio on record): a sibling variant's current working load across the unit's

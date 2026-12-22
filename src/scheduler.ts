@@ -53,8 +53,11 @@ import { runUnderfuelingControlLoop } from "./domain/brain/underfueling-service.
 import { runEnergyDeficiencyWatch } from "./domain/brain/energy-deficiency-service.js";
 import { closePlanCoverageGap } from "./domain/brain/coverage-change.js";
 import { settleEarnedRecoveryWeek } from "./domain/brain/recovery-week-change.js";
+import { holdProteinHeading } from "./domain/brain/protein-step.js";
 import { settleVolumeStep } from "./domain/brain/volume-step.js";
+import { settleInsightThreads } from "./repo/brain/insight-threads.js";
 import { settleUnitPlateau } from "./domain/brain/unit-plateau-change.js";
+import { offerAgeWork } from "./repo/age-work-today.js";
 import { routeTripVersions } from "./domain/today/brief-asks.js";
 import {
   MEAL_REFRESH_INSTRUCTION_KEY,
@@ -1171,7 +1174,8 @@ export function startScheduler() {
           const result = closePlanCoverageGap({ date: localToday(now), act: true });
           if (result.status === "changed")
             log.info(`[proactive] the plan left a gap; a coverage change was routed (${result.tier ?? "?"}).`);
-          if (result.status === "asked") log.info(`[proactive] the plan leaves a gap; policy holds the change for a yes.`);
+          if (result.status === "asked")
+            log.info(`[proactive] the plan leaves a gap; policy holds the change for a yes.`);
           const acted = result.status === "changed" || result.status === "asked";
           return { outcome: acted ? "succeeded" : "no_op", value: result };
         });
@@ -1417,7 +1421,9 @@ export function startScheduler() {
           const result = settleUnitPlateau({ date: localToday(now), act: true });
           if (result.status === "routed")
             log.info(`[proactive] a plateau lever (${result.lever ?? "?"}) was routed (${result.tier ?? "?"}).`);
-          const acted = result.status === "routed" || result.withdrawn.length > 0;
+          // One quiet question for whoever the balance and bone block is for (age-work-today.ts).
+          const offered = offerAgeWork(localToday(now));
+          const acted = result.status === "routed" || result.withdrawn.length > 0 || offered;
           return { outcome: acted ? "succeeded" : "no_op", value: result };
         });
       }
@@ -1638,6 +1644,8 @@ export function startScheduler() {
           if (evaluated.evaluated > 0) {
             log.info(`[brain] evaluated ${evaluated.evaluated}/${evaluated.scanned} matured expectation(s).`);
           }
+          // Held questions whose time is up close here too, without an agent or a word.
+          settleInsightThreads(stamp);
           // A change that missed its prediction used to stay applied forever with
           // nobody told. File ONE quiet in-app note per such change on the
           // attention schedule, and retire the notes that have had their say.
@@ -1691,7 +1699,9 @@ export function startScheduler() {
         try {
           const offer = offerPushStanceIfEarned(stamp);
           if (offer.filed || offer.lapsed) {
-            log.info(`[brain] push offer: ${offer.filed ? "filed" : offer.reason}${offer.lapsed ? `, ${offer.lapsed} lapsed` : ""}.`);
+            log.info(
+              `[brain] push offer: ${offer.filed ? "filed" : offer.reason}${offer.lapsed ? `, ${offer.lapsed} lapsed` : ""}.`
+            );
           }
         } catch (e: any) {
           recordSchedulerFailure("push_offer", e);
@@ -1853,6 +1863,7 @@ export function startScheduler() {
     const now = new Date();
     if (!dailySlotDue(now, "directive_derive_date")) return;
     propagationBusy = true;
+    holdProteinHeading(localToday(now));
     try {
       await runScheduled("directive_derive_date", localToday(now), "directive_derive_date", () => {
         // No markers on file → nothing to propagate. Calm no-op (mirrors the

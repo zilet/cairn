@@ -133,7 +133,7 @@ function findSeries(marker: string, markers: MarkerSeries[]): MarkerSeries | nul
 }
 
 function baselineForDirective(directive: any, series: MarkerSeries): Baseline | null {
-  const anchor = dateOnly(directive?.trigger_date) ?? dateOnly(directive?.created_at);
+  const anchor = dateOnly(directive?.trigger_date) ?? dateOnly(stampLocalDay(directive?.created_at));
   if (!anchor) return null;
   const trigger = numeric(directive?.trigger_value);
   if (trigger != null) return { date: anchor, value: trigger };

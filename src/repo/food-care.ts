@@ -5,13 +5,14 @@
 //   PROTEIN, first match wins:
 //     1. a number their clinician gave (said, or in a visit note they added);
 //        A nutritionist, or a note about them, never outranks what is on record about their kidneys;
-//     2. a lower number they chose themselves: it stands on write and on read, never raised
-//        (against reduced lab readings with no diagnosis, a higher one stands too);
+//     2. a number they chose themselves: it stands on write and on read, higher or lower. While
+//        kidneys or a rule below hold, only a lower one does (against reduced lab readings with
+//        no diagnosis, a higher one stands too);
 //     3. dialysis, or kidney disease under 18, with neither: no Cairn number at all, because
 //        only the care team can set it (dialysis raises the need);
 //     4. kidney function that stayed reduced, or a kidney disease diagnosis: the usual number
 //        held at KDIGO's upper bound, never raised by Cairn, and never set to 0.8 on its word;
-//     5. the usual formula (protein-reference.ts), untouched.
+//     5. the usual number: Cairn's own, the one in force today (protein-target.ts).
 //   THE DEFICIT: whether Cairn may set one at all, and why not. An eating disorder goes further:
 //     no food numbers, until the person says they are fine with them. After a pregnancy ends it
 //     stays off for six weeks, and an older cut stays paused until they ask for it.
@@ -26,7 +27,7 @@
 //
 // Nothing here is a diagnosis or advice: it says what was read, and holds Cairn back.
 
-import { db, sqliteRollbackCount } from "../db.js";
+import { db } from "../db.js";
 import { getAppState } from "./app-state.js";
 import { resolvedCurrentBodyweight } from "./bodyweight.js";
 import {
@@ -39,9 +40,10 @@ import {
   type ProteinNumber,
 } from "./food-care-words.js";
 import { canonicalMarker } from "./marker-canon.js";
-import { currentMarkerDataVersion } from "./marker-cache.js";
+import { type KeptRead, keptRead, nothingWritten } from "./kept-read.js";
 import { readingAgeDays, readingPastValidity } from "./marker-validity.js";
-import { copyDeep, requestMemo, writeOdometer } from "./request-memo.js";
+import { proteinOrigin } from "./protein-origin.js";
+import { copyDeep, requestMemo } from "./request-memo.js";
 import { addDaysISO, daysBetweenISO, LB_PER_KG, localDateISO, stampLocalDay } from "./shared.js";
 import { registerTrainingSignature } from "./training-cache.js";
 
@@ -187,6 +189,8 @@ export interface FoodCareFacts {
   feeding_part?: boolean;
   /** Whole years since an age under 18 was stated. */
   years_since_age?: number;
+  /** A number they stated in a target saved before its origin was recorded (protein-origin.ts). */
+  stated_target_g?: number | null;
   kidney_labs: "persistent" | "single" | null;
   acr: "raised" | null;
 }
@@ -572,22 +576,31 @@ interface DocumentRead {
   facts: Fact[];
   labs: Pick<FoodCareFacts, "kidney_labs" | "acr">;
 }
-let documentCache: { key: string; read: DocumentRead } | null = null;
+let documentsKept: KeptRead<DocumentRead> | null = null;
 
-// Every goal read asks, and documents rarely change: kept while the marker version (moved by
-// every document write) and the table's own size both stand still, as getMarkerHistory does.
+// Every goal read asks, inside a request or not, and documents rarely change.
 function documentsRead(date: string): DocumentRead {
-  const size = rows(
-    `SELECT COUNT(*) AS n, MAX(id) AS id, TOTAL(octet_length(parsed_json)) AS p, TOTAL(octet_length(summary)) AS s FROM health_documents`
-  )[0];
-  const key = size
-    ? [date, currentMarkerDataVersion(), sqliteRollbackCount(), size.n, size.id, size.p, size.s].join("|")
-    : null;
-  if (key && documentCache?.key === key) return documentCache.read;
-  const docs = size?.n ? careDocuments(date) : [];
-  const read = { facts: documentFacts(docs), labs: kidneyLabs(docs, date) };
-  documentCache = key ? { key, read } : null;
-  return read;
+  documentsKept = keptRead(documentsKept, date, nothingWritten, () => {
+    const docs = careDocuments(date);
+    return { facts: documentFacts(docs), labs: kidneyLabs(docs, date) };
+  });
+  return documentsKept.value;
+}
+
+/**
+ * The number they stated in a target written before origins were recorded, or null. Rows since
+ * then carry `protein_origin`, and what they said is a memory row above, deletable there; so an
+ * inferred one yields to anything said about it on that day or later.
+ */
+function statedInTargets(date: string, said: Fact | undefined): number | null {
+  const history = rows(
+    `SELECT id, effective_date AS date, source, note, protein_g, protein_origin FROM nutrition_targets
+      WHERE effective_date <= ? AND protein_g > 0 ORDER BY effective_date, id`,
+    date
+  );
+  if (!history.length || history[history.length - 1].protein_origin != null) return null;
+  const read = proteinOrigin(history);
+  return read?.origin === "stated" && !(said && said.date >= read.since) ? read.protein_g : null;
 }
 
 // The day an age under 18 was stated is kept beside it (food-care-learn.ts), so nobody stays 17.
@@ -659,11 +672,12 @@ function readFacts(date: string): FoodCareFacts {
     clinician_kcal: on("clinician_kcal")?.kcal ?? null,
     own_protein: on("own_protein")?.protein ?? null,
     years_since_age: yearsSinceAge(date),
+    stated_target_g: statedInTargets(date, last.get("own_protein")),
     ...docs.labs,
   };
 }
 
-/** What is on record as of a date. Read once per request while nothing is written. */
+/** What is on record as of a date: kept until something it was read from is written. */
 export function foodCareFacts(date: string = localDateISO()): FoodCareFacts {
   return requestMemo(`food_care_facts:${date}`, () => readFacts(date), copyDeep);
 }
@@ -792,10 +806,13 @@ export function proteinCare(facts: FoodCareFacts, body: FoodCareBody, usualG: nu
   // A nutritionist, or a retelling, does not lift what a kidney finding holds.
   const over = facts.clinician_protein?.nutritionist && (careTeamOnly || (kidneyRule && (theirs ?? 0) > ceiling));
   const given = over ? null : theirs;
-  // A choice counts when it is lower than Cairn's own number; a higher one is an ordinary target,
-  // unless only lab readings hold Cairn's number down: then theirs stands as well.
-  const chosen = grams(facts.own_protein);
-  const own = chosen != null && (base == null || chosen < base || (labsOnly && kidneyRule)) ? chosen : null;
+  // Their own number stands, higher or lower. Where kidneys, a clinician or a deficit that is
+  // off speak too, it counts only when it is lower than what those give; held down by lab
+  // readings alone, a higher one stands as well.
+  const plain = !kidneys && !facts.dialysis && given == null && !deficitCare(facts, body).off;
+  const chosen = grams(facts.own_protein) ?? (plain ? (facts.stated_target_g ?? null) : null);
+  const own =
+    chosen != null && (plain || base == null || chosen < base || (labsOnly && kidneyRule)) ? chosen : null;
   const labs = labsOnly ? ({ labs_only: true } as const) : {};
 
   if (given != null) {
@@ -923,17 +940,13 @@ export function deficitOff(date: string = localDateISO()): boolean {
 
 // Program state, weekly stats and maintenance are cached on the profile they personalize on,
 // and none of those tables shows this.
-registerTrainingSignature(() => (deficitOffUnlessWritten() ? "no_deficit" : null));
+registerTrainingSignature(() => (deficitOffKept() ? "no_deficit" : null));
 
-// Those caches ask on every hit, so between two writes the answer costs one statement.
-let lastOff: { key: string; off: boolean } | null = null;
-function deficitOffUnlessWritten(): boolean {
-  const written = writeOdometer();
-  const key = written == null ? null : `${written}|${sqliteRollbackCount()}|${localDateISO()}`;
-  if (key && lastOff?.key === key) return lastOff.off;
-  const off = deficitOff();
-  lastOff = key ? { key, off } : null;
-  return off;
+// Those caches ask on every hit, so it is kept until something it was read from is written.
+let offKept: KeptRead<boolean> | null = null;
+function deficitOffKept(): boolean {
+  offKept = keptRead(offKept, localDateISO(), nothingWritten, () => deficitOff());
+  return offKept.value;
 }
 
 /** Their clinician gave a daily calorie number: it stands as said, on every day. */
@@ -947,8 +960,7 @@ export const noFoodNumbers = (date: string = localDateISO()): boolean =>
  * The protein number a person themselves stated in a target they are saving, or null.
  * A target row with source "user" is no proof: often only calories were spoken of and Cairn's
  * own earlier protein was carried along. So the caller says whether THIS number was stated, and
- * one equal to the number already in force reads as carried. A row's stored origin, once there
- * is one, is one more input here and nowhere else.
+ * one equal to the number already in force reads as carried.
  */
 export function statedOwnProtein(input: {
   protein_g?: number | null;

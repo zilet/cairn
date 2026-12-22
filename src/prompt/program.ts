@@ -24,6 +24,7 @@ const ONBOARD_FIELDS = `
   "goal": "lose|maintain|gain|recomp|null",
   "lifting": "no" | null,
   "lift_days": [ <weekday number 0-6, 0 = Sunday, ONLY for weekdays they named as lifting / gym days> ],
+  "equipment": "<their exact words about what they have to train with, quoted, or null>",
   "lift_split": "<the split they NAMED for their lifting week, in their own words, e.g. upper/lower, push/pull/legs, full body — null if they named none>",
   "endurance_schedule": { "days": [ { "dow": <weekday number 0-6, 0 = Sunday, ONLY a weekday they named for running>, "kind": "easy|quality|long|any" } ] } | null,
   "endurance_goal": { "mode": "race|standing", "event": "<race name or kind, race mode>", "date": "YYYY-MM-DD (race mode)", "label": "<readiness label, e.g. 10k-ready, standing mode>", "distance_km": <number|null>, "target": "<their stated time or aim, e.g. sub-1:50|null>", "weekly_km": <number|null>, "weekly_sessions": <runs per week they said|null> } | null,
@@ -59,9 +60,10 @@ no exclamation marks, no numbers about their body, no scores or grades, never "y
 Never name a weekday for a run they did not name themselves: Cairn places the runs on their calendar
 after this conversation, so a weekday you guess here may not be the one it shows.
 Write "fuel_start" only from what they said: protein_g from their bodyweight when they gave one (about
-0.7-1 g per lb, toward the top when cutting or building; when they have a good deal to lose, count it from
-their goal weight, or from a sensible weight for their height when they gave no goal, never from their
-total weight; when they do not lift, about 0.6-0.7 g per lb), target_kcal only when their weight and goal
+1.6 g per kg when they lift, about 2 g per kg when they lift and are losing, about 1.2-1.4 g per kg when they do
+not lift; when they have a good deal to lose, count it from a sensible weight for their height, never from
+their total weight; Cairn works out the exact number and may set another, so name no protein number in
+"welcome_reply"), target_kcal only when their weight and goal
 make a sensible estimate possible (a modest deficit for "lose", maintenance for "maintain"/"recomp", a
 small surplus for "gain"); leave either null when you would be guessing. "why" says what it rests on.
 When "lifting" is "no", "welcome_reply" promises no first week, no lifting and no training plan, and does
@@ -88,6 +90,8 @@ on. Never infer a condition they did not state. No medical advice. Fill "lift_da
 they actually named for lifting or the gym; a count of days alone ("three days a week") is
 profile.days_per_week, never invented weekdays. Fill "lift_split" only with a split they named
 ("upper/lower", "PPL", "full body"), in their words; never infer one from a count of days. Fill
+"equipment" with their exact words about what they have to train with ("two dumbbells and a band at home",
+"I go to a big gym", "no gym this week, I'm travelling"), quoted from the intro; null when they did not say. Fill
 "endurance_schedule" only with weekdays they named for running; a day's "kind" is what they said that
 run is (a long run on Sunday is "long"), else "any" — never invent run days, and leave it null when
 they gave none. Fill "lifting" with "no" ONLY when they said they do not lift ("I don't lift", "no weights,

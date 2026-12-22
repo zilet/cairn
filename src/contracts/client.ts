@@ -482,6 +482,8 @@ export interface ClientDayIntake {
   known: Record<keyof ClientMacroTotals, boolean>;
   entries: ClientFoodEntry[];
   count: number;
+  /** Entries whose estimate has not landed; they are in no total. Absent on older payloads. */
+  pending?: number;
   target: ClientNutritionTarget | null;
   remaining: { kcal: number; protein_g: number | null } | null;
   // Present on GET /nutrition/day; never on an optimistically patched local copy's

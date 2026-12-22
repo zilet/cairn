@@ -2,11 +2,23 @@
 // plain sentence the person gets, once. It says what was read and what Cairn will not do, points
 // to their own clinician, and never says what a condition means. After that Cairn is quiet.
 
+import { db } from "../db.js";
 import { getAppState, setAppState } from "./app-state.js";
-import { AGE_STATED_KEY, type DeficitReason, type FoodCare, foodCareFacts, resolveFoodCare } from "./food-care.js";
+import {
+  AGE_STATED_KEY,
+  careSentence,
+  type DeficitReason,
+  FOOD_CARE_SOURCE,
+  type FoodCare,
+  foodCareFacts,
+  resolveFoodCare,
+} from "./food-care.js";
 import { careNews, markAgeStated } from "./food-care-learn.js";
 import { careStatements } from "./food-care-words.js";
 import { computeGoalCheck, getProfile } from "./profile.js";
+import { markFoodSwapsTold } from "./food-taste.js";
+import { type ProteinPath, proteinHeadingLine } from "./protein-target.js";
+import { localDateISO } from "./shared.js";
 
 const REASON: Record<DeficitReason, string> = {
   pregnancy: "you're pregnant",
@@ -33,6 +45,46 @@ export function currentFoodCare(goal?: any): CurrentFoodCare | null {
   if (read?.ok) return null;
   const care = resolveFoodCare(foodCareFacts(), (getProfile() as any) ?? {}, 0);
   return care.active ? care : null;
+}
+
+/**
+ * What a prompt is told about Cairn's own protein number: today's, the one place it is heading,
+ * and why it last moved. Null while it stands still. Read from a goal check, so it costs nothing.
+ */
+export function proteinPathRule(goal: any): string | null {
+  const path = goal?.protein as ProteinPath | undefined;
+  if (!path) return null;
+  const heading = proteinHeadingLine(path);
+  const step = path.last_step;
+  if (!heading && !step) return null;
+  return [
+    `Protein today is ${path.in_force_g} g; use that number everywhere.`,
+    heading ? `What Cairn recommends for them is about ${path.heading_g} g.` : null,
+    heading && handedBackToday()
+      ? `Today they handed the number back to Cairn, so it is no longer their own fixed choice: when they ask for what you recommend, say that is done, that it is ${path.in_force_g} g today and moves towards ${path.heading_g} g.`
+      : null,
+    heading ? `${heading}${path.why ? ` Why: ${path.why}` : ""}` : null,
+    step ? `It went from ${step.from_g} to ${step.to_g} g on ${step.date}.${step.why ? ` Why: ${step.why}` : ""} They can undo it in the app under what changed; never offer to put it back from chat.` : null,
+    "The server moves it; never set it yourself, and speak of where it is heading only if they ask about protein. If they name a protein number of their own, it stands.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** They ended a protein number of their own today, in words (food-care-learn.ts). */
+function handedBackToday(): boolean {
+  const said = careSentence({ topic: "own_protein", state: "off" }, localDateISO());
+  return !!db
+    .prepare(`SELECT 1 FROM memory WHERE source = ? AND superseded_by IS NULL AND content = ?`)
+    .get(FOOD_CARE_SOURCE, said);
+}
+
+/** The goal block as a prompt carries it (a site may have trimmed it): the protein path in words, or not at all. */
+export function goalForPrompt(block: any, goal: any): any {
+  if (!goal?.protein) return block;
+  const { protein: _path, ...rest } = block;
+  const said = proteinPathRule(goal);
+  return said ? { ...rest, protein: said } : rest;
 }
 
 /** The binding line a prompt carries, or null. Read from a goal check, so it costs nothing. */
@@ -66,7 +118,7 @@ export function foodCareRule(goal: any): string | null {
     if (protein.source === "clinician")
       lines.push(`Protein is their care team's number: ${about}. Never suggest another.`);
     else if (protein.source === "own")
-      lines.push(`Protein is the number they chose: ${about}. It stands; never raise it or argue for more.`);
+      lines.push(`Protein is the number they chose: ${about}. It stands; never change it or argue with it.`);
     else if (protein.source === "care_team_only")
       lines.push("Only their care team can set their protein. Give no protein number, high or low.");
     else if (protein.source === "kidney")
@@ -84,7 +136,9 @@ export function foodCareRule(goal: any): string | null {
 
 const TOLD_KEY = "food_care_told";
 
-const proteinKey = ({ source, labs_only }: FoodCare["protein"]): string => (labs_only ? `${source}_labs` : source);
+// One note per number they choose: the same one is never explained twice.
+const proteinKey = ({ source, labs_only, target_g }: FoodCare["protein"]): string =>
+  labs_only ? `${source}_labs` : source === "own" ? `own_${target_g}` : source;
 
 const keysOf = (care: CurrentFoodCare | null): string[] =>
   !care
@@ -107,7 +161,7 @@ function told(): string[] {
 }
 
 // These can cross their line and back with an ordinary weigh-in, so they are never told twice.
-const TOLD_FOR_GOOD = /^(?:underweight|repeat_)/;
+const TOLD_FOR_GOOD = /^(?:underweight|repeat_|own_)/;
 
 function sentences(care: CurrentFoodCare, fresh: ReadonlySet<string>): string[] {
   const out: string[] = [];
@@ -154,7 +208,7 @@ function sentences(care: CurrentFoodCare, fresh: ReadonlySet<string>): string[] 
     );
   } else if (protein.source === "own") {
     out.push(
-      `Protein stays at ${protein.target_g} g a day, your number.${protein.usual_g != null ? ` The usual range for you is nearer ${protein.usual_g} g, if you ever want it.` : ""}`
+      `Protein stays at ${protein.target_g} g a day, your number.${protein.usual_g != null && Math.abs(protein.usual_g - (protein.target_g ?? 0)) >= 5 ? ` The usual range for you is nearer ${protein.usual_g} g, if you ever want it.` : ""}`
     );
   } else if (protein.source === "care_team_only") {
     out.push(
@@ -322,9 +376,13 @@ export function withFoodCare(reply: string, message: string | null | undefined):
   const plain = { reply, sent: () => {} };
   try {
     const owed = foodCareLineOwed(message);
-    if (!owed) return { reply: withoutCutTalk(reply), sent: () => {} };
+    if (!owed) return { reply: withoutCutTalk(reply), sent: markFoodSwapsTold };
     const said = owed.line === AFTER_A_LOSS ? afterALoss(reply, currentFoodCare()) : `${withoutCutTalk(reply)}\n\n${owed.line}`;
-    return { reply: said, sent: () => markFoodCareTold(owed.keys) };
+    const sent = () => {
+      markFoodCareTold(owed.keys);
+      markFoodSwapsTold();
+    };
+    return { reply: said, sent };
   } catch {
     return plain;
   }

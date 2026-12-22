@@ -6,6 +6,7 @@
 // never a scripted stand-in for an agent. No agent ⇒ the designed {ok:false} and nothing
 // pretends to coach.
 
+import { describeRejection, valueShape } from "../contractRejection.js";
 import { addChatMessage, listChatMessages } from "../repo/chat.js";
 import { violatesReadingGrammar } from "../repo/day-read-grammar.js";
 import { pickDayVariant } from "../repo/brain/day-read-rules.js";
@@ -15,11 +16,11 @@ import { getPlan } from "../repo/plan.js";
 import { executionProfileForOp, getSettings, interactiveTimeoutForOp, setSettings } from "../repo/settings.js";
 import { localDateISO } from "../repo/shared.js";
 import { liftingOnHold } from "../repo/lifting-words.js";
-import { noFoodNumbers } from "../repo/food-care.js";
+import { foodCareFacts, noFoodNumbers } from "../repo/food-care.js";
 import { learnFoodCare } from "../repo/food-care-learn.js";
 import { foodCareRule, withFoodCare } from "../repo/food-care-voice.js";
 import { computeGoalCheck, currentBodyFatEstimate, effectiveGoalMode, getProfile } from "../repo/profile.js";
-import { measuredLeanEnd, proteinForDay, proteinReferenceWeightLb } from "../repo/protein-reference.js";
+import { proteinToday } from "../repo/protein-target.js";
 import { automaticLiftingStandsDown, doesNotLift } from "../repo/training-intent.js";
 import { applyDueAnnouncedDecisions } from "../domain/brain/autonomy-service.js";
 import { classifyAgentFailure, resourceFailureHeadline, type AgentFailure } from "../agentAvailability.js";
@@ -164,7 +165,14 @@ async function verifyAgentOnce(name: string, opts: { timeoutMs?: number }): Prom
         status: errorClass === "invalid_contract" || errorClass === "invalid_json" ? "invalid_output" : errorClass,
         error_class: errorClass,
         error_message: parsed ? "hello reply outside the requested contract" : "hello reply had no valid JSON",
-        failure_tail: result.failure_tail ?? null,
+        failure_tail: parsed
+          ? describeRejection({
+              code: "wrong_value",
+              path: "ok",
+              got: valueShape((result.parsed as any).ok),
+              want: "true",
+            })
+          : (result.failure_tail ?? null),
         ...usage,
       });
     }
@@ -550,25 +558,26 @@ function fuelStartFrom(
   return { target_kcal, protein_g, why };
 }
 
-// A lifter's number may sit a little over the rule (up to 1.1 g per lb); past that, and for
-// anyone whose weight is capped or who does not lift, the rule's own number is the most a
-// first conversation sets. With no weight on file there is nothing to count from, so only
-// a plainly high figure is held.
-const PROTEIN_HEADROOM_G_PER_LB = 1.1;
+// With no weight on file there is nothing to count protein from, so only a plainly high
+// figure from the first conversation is held.
 const PROTEIN_WITHOUT_WEIGHT_G = 200;
 
-function mostStartingProtein(): number {
-  const stored: any = getProfile();
-  const weight = Number(stored?.weight_lb);
-  if (!(weight > 0)) return PROTEIN_WITHOUT_WEIGHT_G;
-  const profile = {
-    ...stored,
-    losing: effectiveGoalMode(stored) === "lose",
-    lean_end_body_fat_pct: measuredLeanEnd(currentBodyFatEstimate(stored)),
-  };
-  const noLifting = doesNotLift(stored);
-  const capped = proteinReferenceWeightLb(profile) < weight;
-  return proteinForDay(noLifting || capped ? 1 : PROTEIN_HEADROOM_G_PER_LB, profile, noLifting);
+/**
+ * Cairn's own number once there is a weight, even before the goal check has enough to run;
+ * else what the conversation set, held.
+ */
+function startingProtein(said: number | null): number | null {
+  const person: any = getProfile();
+  if (!(Number(person?.weight_lb) > 0)) return said == null ? null : Math.min(said, PROTEIN_WITHOUT_WEIGHT_G);
+  const { care, path } = proteinToday({
+    person,
+    mode: effectiveGoalMode(person),
+    facts: foodCareFacts(),
+    body_fat: currentBodyFatEstimate(person),
+  });
+  if (path) return path.in_force_g;
+  // A clinician's number, their own or a kidney finding is set by the write itself.
+  return said == null ? null : Math.min(said, care.protein.usual_g ?? said);
 }
 
 /**
@@ -591,11 +600,11 @@ function welcomeFuel(parsed: any): {
     }
     const start = fuelStartFrom(parsed);
     if (!start) return { fuel: null, fuel_state: "none" };
-    const most = mostStartingProtein();
-    const held = (start.protein_g != null && start.protein_g > most) || foodCareRule(computeGoalCheck()) != null;
+    const protein = startingProtein(start.protein_g);
+    const held = (start.protein_g != null && start.protein_g !== protein) || foodCareRule(computeGoalCheck()) != null;
     const saved: any = setNutritionTarget({
       target_kcal: start.target_kcal,
-      protein_g: start.protein_g == null ? null : Math.min(start.protein_g, most),
+      protein_g: protein,
       source: "onboard",
       // The model's reason may quote the number that was not kept.
       note: (held ? null : start.why) ?? "A starting point from your first conversation with the coach.",

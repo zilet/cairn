@@ -10,13 +10,17 @@
 // these paths) and rowids can collide across a wipe, so it calls resetMarkerHistoryCache()
 // (health.ts), which moves this counter on too. The Automatic lab-unit verdict
 // (lab-reported-system.ts) is cached on it alone.
+import { noteMemoryRead, noteMemoryWrite } from "../readTracking.js";
+
 let markerDataVersion = 0;
 
 export function bumpMarkerDataVersion(): void {
   markerDataVersion++;
+  noteMemoryWrite("memory:markers");
 }
 
 export function currentMarkerDataVersion(): number {
+  noteMemoryRead("memory:markers");
   return markerDataVersion;
 }
 
@@ -24,4 +28,5 @@ export function currentMarkerDataVersion(): number {
 // the version FORWARD — back to 0 it could land on a value a pre-wipe cache still holds.
 export function resetMarkerDataVersion(): void {
   markerDataVersion++;
+  noteMemoryWrite("memory:markers");
 }

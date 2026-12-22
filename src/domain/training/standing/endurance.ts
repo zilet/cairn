@@ -11,6 +11,7 @@ import type {
   WeekReadStandingRow,
 } from "../../../contracts/week-read.js";
 import { db } from "../../../db.js";
+import { chosenRunVolume, CHOSEN_RUN_WORDS } from "../../../repo/chosen-run-volume.js";
 import { addDaysISO, daysBetweenISO, mondayOf } from "../../../lib/dates.js";
 import {
   clockWords,
@@ -278,6 +279,22 @@ export function enduranceRow(today: string, units: AthleteUnits, build?: RaceBui
     safe(() => aerobicLine(today)),
   ].filter((p): p is Clause => p != null);
   if (!parts.length) return null;
+  const chosen = parts.some((p) => p.line.direction === "worse") ? safe(() => chosenRunVolume(today)) : null;
+  if (chosen) {
+    // Less running by choice is not slipping: the distance holds at the level they chose.
+    for (const p of parts) {
+      if (p.line.direction !== "worse") continue;
+      const volume = p.line.id === "endurance:weekly_distance";
+      if (volume) {
+        // No "best recent week" beside it: that is the old peak they stepped down from.
+        p.line = { ...p.line, direction: "holding", move_words: CHOSEN_RUN_WORDS[chosen], note: null };
+        p.clause = CHOSEN_RUN_WORDS[chosen];
+      } else if (chosen === "lowered") {
+        p.line = { ...p.line, direction: null };
+        p.clause = null;
+      }
+    }
+  }
   const clauses = parts.map((p) => p.clause).filter((c): c is string => !!c);
   const long = parts.find((p) => p.line.id === "endurance:long_run")?.line;
   const words = clauses.length

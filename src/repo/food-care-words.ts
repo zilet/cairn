@@ -351,6 +351,8 @@ const P_FRAME = new Set(
 const OWN_LEAD = new RegExp(
   String.raw`^(?:(?:(?:can|could) we |let's |lets )?(?:keep|set|make|change|lower|drop|cut|reduce|put|bring|hold) (?:my |the )?(?:daily )?protein|use|i(?:'d| would)? (?:want|prefer|rather|like|choose|chose|decided|plan)|${IM} (?:aiming|going|sticking|happy|comfortable)|my (?:daily )?(?:own )?protein (?:target|goal|number|limit)|i(?:'ll| will) (?:stick|stay|aim|go|keep|do|eat))\b`
 );
+/** "My protein target is 160 g" may only repeat the number Cairn gave them. */
+const OWN_REPORT = /^my (?:daily )?protein (?:target|goal|number|limit)\b/;
 const OWN_FRAME = new Set([
   ...words(`my the an i i'm me it is to be at of on for and a per day daily each protein intake target goal number eating
     use eat have having get keep stay stick go aim aiming set put want only about around lower reduce cut down please should
@@ -493,6 +495,10 @@ const NOT_ALLERGIC = [
   full(String.raw`${IVE} (?:outgrown|outgrew) (?:my|the) ${FOOD_LIST} allerg(?:y|ies)`),
 ];
 
+const A_FOOD = new RegExp(String.raw`\b(?:${FOODS}|yogh?urts?|skyr|kefir|oatmeal|bread|pasta|steak|ham|bacon|sausages?|broccoli|zucchini|peppers?|cauliflower|kale|cabbage|cucumbers?|coffee|protein (?:shakes?|powder|bars?)|edamame|tempeh|couscous|smoothies?|hummus|olives?|curry|chili)\b`);
+/** Does this short phrase name a food? "Running makes me feel sick" does not. */
+export const namesFood = (phrase: string): boolean => A_FOOD.test(phrase.toLowerCase());
+
 function foodsOf(list: string): string[] {
   return list
     .split(new RegExp(FOOD_JOIN))
@@ -546,8 +552,21 @@ export function normalizeCareText(text: string | null | undefined): string {
     .replace(/\bn(?:e|u)phrol?ogist\b/g, "nephrologist")
     .replace(/\bdi[ea]t[ia]?[tc]i?[ao]n\b/g, "dietitian")
     .replace(/\bprot(?:ien|ein|iene|een)\b/g, "protein")
-    .replace(/\bcal(?:ories|lories|ores|orys)\b/g, "calories");
+    .replace(/\bcal(?:ories|lories|ores|orys)\b/g, "calories")
+    // "Keep my protein at 170": a number for their protein is grams a day.
+    .replace(
+      /\b((?:keep|hold|set|make|put|change) (?:my |the )?(?:daily )?protein (?:at|to) [4-9]\d|(?:keep|hold|set|make|put|change) (?:my |the )?(?:daily )?protein (?:at|to) [1-3]\d\d)(?=\s*(?:$|[.,;!?\n]|(?:please|thanks|from now on|for now|then|and)\b))/g,
+      "$1 g a day"
+    );
 }
+
+const THEIR_YES = new RegExp(
+  String.raw`^(?:(?:ok|okay|yes|yeah|sure|fine|alright|all right|great|then|well|let's|please|just)[ ,.!]*)*(?:do|go with|use|follow|set|take) (?:it to )?(?:what(?:ever)? you(?:'d| would)? (?:recommend|suggest|think is best|think)|your (?:recommendation|recommended (?:number|amount)|suggestion|number|advice))(?: then| please| instead)?[.! ]*$`
+);
+
+/** "OK, do what you recommend", said to a reply about protein: the number is Cairn's again. */
+export const takesOurProtein = (text: string, coachSaid: string | null | undefined): boolean =>
+  /\bprotein\b/i.test(String(coachSaid ?? "")) && THEIR_YES.test(normalizeCareText(text).trim());
 
 const sentencesOf = (text: string): string[] =>
   text
@@ -899,7 +918,7 @@ function readProtein(clause: string, clinicianSpoke: boolean, register: CareRegi
   }
   if (register === "record") return null;
   return OWN_LEAD.test(clause) && /\bprotein\b/.test(clause) && onlyWords(named.rest, OWN_FRAME)
-    ? { topic: "own_protein", state: "on", protein: named.number }
+    ? { topic: "own_protein", state: "on", protein: named.number, ...(OWN_REPORT.test(clause) ? { soft: true } : {}) }
     : null;
 }
 

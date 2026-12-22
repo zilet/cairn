@@ -152,7 +152,8 @@ everywhere. Details: `docs/ARCHITECTURE.md`'s "Enforced structured output" secti
 dedupes pure reads inside one request (and, under 5 s old with no write, across back-to-back requests),
 invalidated by SQLite's `total_changes()` and any ROLLBACK (so every rollback must go through `db.exec`); `memoNeutralWrite`
 exempts two bookkeeping writes (a memory stamp, a queued week-ahead job). Never route a write a memoized read can see through it, and key a read
-that consults a re-entrancy guard by that guard. Details: `docs/ARCHITECTURE.md` "HTTP caching".
+that consults a re-entrancy guard by that guard. Only a read listed in `OUTLIVES_WRITES` survives a write to
+tables it did not read (`src/readTracking.ts`); list one only if it is a function of its key, the DB and a declared clock. Details: `docs/ARCHITECTURE.md` "HTTP caching".
 
 **Tests wipe the DB before every single test.** `test/run.mjs` runs files off one longest-first queue
 across workers (each with its own throwaway temp `DATA_DIR`/`DB_PATH`) and injects `test/_isolate.mjs` via `--import` — a root
@@ -338,6 +339,10 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   strength session landed on in 3 of the last 6 weeks, labelled
   `source:"observed"` everywhere it is spoken; an explicitly EMPTIED stated schedule stays silent
   rather than reopening the log. Chat is the only setter UI — there is no settings form, by design.
+- **An all-easy week is sized from the usual run, never a split total** (`usualEasyRunKm`), and a length
+  they ask for is `endurance_schedule.easy_km`. A hard cross-training day in season has an eve like a key
+  run's (`hardCrossTrainingDays`, `crossTrainingAwarePlacement`), and a week order they asked for outranks
+  the ring's phase. Details: `docs/ARCHITECTURE.md` "A week planned around the person".
 - **The race build is a read OVER the run engine, never a second engine** — `raceBuild()`
   (`src/repo/race-build.ts`) walks `raceRamp()` Monday by Monday for the ladder, so a week's km is
   always the engine's own next step; its `kind` follows the engine's arrival count in CALENDAR
@@ -614,6 +619,13 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   structural change per lift per week (`lift-structural-change.ts`). A same-unit lift logged in
   place of a planned one satisfies the slot but is never an exposure of the planned lift. Details:
   `docs/ARCHITECTURE.md` "Units drive the decisions, the plateau ladder, lifts and runs as one week".
+- **Equipment has ONE capability and one filter**: `equipment-capability.ts` (unstated reads as a gym,
+  stated-none and a partial list restrict) and `fitOrSubstitute` (`equipment-fit.ts`): a lift that
+  cannot be done here gets a same-pattern stand-in or is named on the card, never dropped in silence.
+  With no external load at all, a harder rung is the next step (`bodyweight-ladder.ts`,
+  `bodyweight-progress.ts`); gym lifters never reach it. A `needs_yes` rung is a question in every
+  lead mode, and `steadiness.ts` keeps unsteady rungs from 65+, unknown age, falls or low bone density. Details in `docs/ARCHITECTURE.md`
+  "Equipment as a filter, and the bodyweight ladder".
 - **RIR is optional, and its absence is not weakness** — with no RIR logged, capping the prescribed
   rep range on every working set IS the strength signal (`program-state.ts`/`progression-voice.ts`).
   Details in `docs/ARCHITECTURE.md`.

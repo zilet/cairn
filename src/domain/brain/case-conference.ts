@@ -4,23 +4,24 @@ import { db } from "../../db.js";
 import { CASE_CONFERENCE_DECISION_SCHEMA, SPECIALIST_OPINION_SCHEMA } from "../../agent-contracts.js";
 import { decideAutonomyTier, leadModelCeiling } from "../../brain/autonomy.js";
 import {
+  conferenceRepairHint,
   normalizeStrictCaseConferenceDecision,
+  readConductorDecision,
   type CaseConferenceDecision,
+  type ConductorReading,
 } from "../../brain/case-conference-contract.js";
 import { AUTONOMY_TIERS, BRAIN_DOMAINS, BRAIN_RISK_CLASSES } from "../../brain/decision-contract.js";
 import {
-  BRAIN_METRIC_KEYS,
   EXPECTATION_CONFIDENCE,
-  EXPECTATION_CONFOUNDER_POLICIES,
   EXPECTATION_DIRECTIONS,
-  EXPECTATION_EVALUATORS,
-  expectationConcludabilityIssue,
+  type ProposedExpectation,
 } from "../../brain/expectation-contract.js";
 import { normalizeJsonObject } from "../../brain/contract-utils.js";
 import { createImmutableBrainSnapshot, type ImmutableBrainSnapshot } from "../../brain/snapshot-id.js";
 import {
   isSpecialistOpinion,
   normalizeSpecialistOpinion,
+  PRIOR_STANCES,
   SPECIALIST_DOMAINS,
   type SpecialistDomain,
   type SpecialistOpinion,
@@ -41,7 +42,10 @@ import {
 import { getCoachContext } from "../../repo/coach.js";
 import { projectCoachContext } from "../../prompt/context-projection.js";
 import { renderStatedInputLine } from "../../prompt/shared.js";
-import { addDaysISO, localDateISO } from "../../repo/shared.js";
+import { addDaysISO, clipText, localDateISO } from "../../repo/shared.js";
+import { resolveExerciseName } from "../../repo/exercise-canon.js";
+import { seatOpinions, type SeatOpinion } from "../../repo/brain/seat-opinions.js";
+import { noteContractRejection, refuseContract } from "../../contractRejection.js";
 import { listTrainingSymptoms } from "../../repo/training-symptoms.js";
 import { recentlySettledPlaces } from "../../repo/injury-symptom-link.js";
 import { getSettings } from "../../repo/settings.js";
@@ -55,6 +59,12 @@ import { AGENT_BUSY_MAX_DEFERRALS, AGENT_BUSY_RETRY_MS, AgentBusyError, isAgentB
 import { applyProposalWithAutonomy } from "./autonomy-service.js";
 import { conferenceClinicianNotes, recordConferenceClinicianNotes } from "./conference-clinician-notes.js";
 import { specialistCharter } from "./specialist-charters.js";
+import {
+  measurablePredictions,
+  renderMeasurablePredictions,
+  settlePrediction,
+  type MeasurablePredictions,
+} from "./measurable-predictions.js";
 import { blockPriority, type PriorityTrack } from "../../repo/road-ahead.js";
 
 // The conflict layer lives in its own module (typed predicates over context
@@ -265,6 +275,8 @@ export interface CaseConferenceResult {
     reasons: string[];
   };
   degraded?: boolean;
+  /** Parts of the conductor's reply left out because they could not be read, as codes. */
+  dropped_parts?: string[];
   error?: string;
   /** What the conference's input looked like, for the next one's gate (machine register). */
   input_signal?: ConferenceInputSignal;
@@ -416,7 +428,9 @@ export function conferenceGlobalSignature(input: {
       JSON.stringify({
         conflicts: [...input.conflicts].map(String).sort(),
         phase: trajectory?.phase ?? null,
-        unexplained: Array.isArray(trajectory?.unexplained_worse) ? [...trajectory.unexplained_worse].map(String).sort() : [],
+        unexplained: Array.isArray(trajectory?.unexplained_worse)
+          ? [...trajectory.unexplained_worse].map(String).sort()
+          : [],
         lead: String(input.leadMode ?? ""),
         standing: String(input.standing ?? ""),
       })
@@ -527,40 +541,31 @@ export interface CaseConferenceDeps {
   watermarks?: (domains: readonly SpecialistDomain[]) => Partial<Record<SpecialistDomain, string>>;
   /** The standing-input fingerprint (conferenceStandingInputs); tests inject. */
   standingInputs?: () => string;
+  /** What this record can settle (measurablePredictions); tests inject. */
+  measurable?: (asOf: string) => MeasurablePredictions;
+  /** Each seat's own last opinion (seatOpinions); tests inject. */
+  lastOpinions?: () => SeatOpinion[];
   /** The last conference's recorded input and opinions (lastConferenceRecord); tests inject. */
   priorConference?: () => PriorConference | null;
   signal?: AbortSignal;
 }
 
-const EXPECTATION_PROMPT_SCHEMA = {
+// The prose twin of PREDICTION_SCHEMA (src/agent-contracts.ts). Which metrics may be named,
+// their units and their windows are the MEASURABLE HERE list printed beside it.
+const PREDICTION_PROMPT_SCHEMA = {
   type: "object",
-  required: [
-    "metric_key",
-    "subject_key",
-    "direction",
-    "baseline",
-    "target",
-    "window_start",
-    "window_end",
-    "minimum_data",
-    "confounder_policy",
-    "confidence",
-    "evaluator",
-    "evaluator_version",
-  ],
+  required: ["metric_key", "direction", "window_end"],
   properties: {
-    metric_key: { type: "string", enum: BRAIN_METRIC_KEYS },
+    metric_key: { type: "string" },
     subject_key: { type: ["string", "null"] },
     direction: { type: "string", enum: EXPECTATION_DIRECTIONS },
-    baseline: { type: ["object", "null"] },
-    target: { type: "object" },
+    target: {
+      type: "object",
+      properties: { value: { type: "number" }, min: { type: "number" }, max: { type: "number" } },
+    },
     window_start: { type: "string", format: "YYYY-MM-DD" },
     window_end: { type: "string", format: "YYYY-MM-DD" },
-    minimum_data: { type: ["object", "null"] },
-    confounder_policy: { type: "string", enum: EXPECTATION_CONFOUNDER_POLICIES },
     confidence: { type: "string", enum: EXPECTATION_CONFIDENCE },
-    evaluator: { type: "string", enum: EXPECTATION_EVALUATORS },
-    evaluator_version: { type: "string" },
   },
 };
 
@@ -585,8 +590,13 @@ const SPECIALIST_PROMPT_SCHEMA = JSON.stringify({
     risks: { type: "array", items: { type: "string" } },
     contraindications: { type: "array", items: { type: "string" } },
     uncertainties: { type: "array", items: { type: "string" } },
-    expected_outcomes: { type: "array", items: EXPECTATION_PROMPT_SCHEMA },
+    expected_outcomes: { type: "array", items: PREDICTION_PROMPT_SCHEMA },
     autonomy_ceiling: { type: "string", enum: AUTONOMY_TIERS },
+    on_prior: {
+      type: ["object", "null"],
+      required: ["stance", "reason"],
+      properties: { stance: { enum: PRIOR_STANCES }, reason: { type: "string" } },
+    },
   },
 });
 
@@ -598,18 +608,14 @@ const PLAN_ITEM_PROMPT_SCHEMA = {
     sets: { type: ["integer", "null"], minimum: 1, maximum: 20 },
     rep_low: { type: ["integer", "null"], minimum: 1, maximum: 100 },
     rep_high: { type: ["integer", "null"], minimum: 1, maximum: 100 },
-    target_weight: { type: ["number", "null"], minimum: 0, maximum: 5_000 },
+    target_weight: { type: ["number", "null"], minimum: -1_000, maximum: 5_000 },
     note: { type: ["string", "null"] },
     warmup_sets: { type: ["integer", "null"], minimum: 0, maximum: 20 },
     target_seconds: { type: ["integer", "null"], minimum: 1, maximum: 3_600 },
     superset_group: { type: ["integer", "null"], minimum: 1, maximum: 100 },
     mode: { enum: ["reps", "timed", null] },
-    kind: { enum: ["strength", "cardio", null] },
-    target_distance_km: { type: ["number", "null"], minimum: 0, maximum: 1_000 },
-    target_duration_min: { type: ["number", "null"], minimum: 0, maximum: 1_440 },
-    target_zone: { type: ["string", "null"] },
-    interval: { type: ["object", "null"] },
-    interval_json: { type: ["string", "null"] },
+    // No run fields: plan days hold strength only, and a run item voids the whole revision.
+    kind: { enum: ["strength", null] },
   },
 };
 
@@ -621,7 +627,7 @@ const PLAN_CHANGE_PROMPT_SCHEMA = {
     day_number: { type: "integer", minimum: 1, maximum: 14 },
     exercise: { type: ["string", "null"] },
     remove: { type: ["boolean", "null"] },
-    target_weight: { type: ["number", "null"], minimum: 0, maximum: 5_000 },
+    target_weight: { type: ["number", "null"], minimum: -1_000, maximum: 5_000 },
     target_seconds: { type: ["integer", "null"], minimum: 1, maximum: 3_600 },
     sets: { type: ["integer", "null"], minimum: 0, maximum: 20 },
     rep_low: { type: ["integer", "null"], minimum: 1, maximum: 100 },
@@ -679,9 +685,9 @@ const CONFERENCE_PROMPT_SCHEMA = JSON.stringify({
       },
     },
     deferred: { type: "array", items: { type: "string" } },
-    expectations: { type: "array", items: EXPECTATION_PROMPT_SCHEMA },
+    expectations: { type: "array", items: PREDICTION_PROMPT_SCHEMA },
     review_window: { type: "string" },
-    user_explanation: { type: "string" },
+    user_explanation: { type: "string", maxLength: 700 },
     revision: {
       oneOf: [
         { type: "null" },
@@ -750,28 +756,101 @@ const CONFERENCE_PROMPT_SCHEMA = JSON.stringify({
   },
 });
 
+// One rule for both prompts, and the menu it chooses from (measurable-predictions.ts).
+function predictionLines(field: string, measurable: string): string {
+  return `${field}: at most three, and only from MEASURABLE HERE, in the unit it names, with a window long enough to read; an empty list is right when nothing there tests your view.
+MEASURABLE HERE:
+${measurable}`;
+}
+
+/** A seat's own last opinion, so it argues with itself over weeks instead of starting over. */
+function priorOpinionLines(prior: SeatOpinion | null | undefined): string {
+  if (!prior) return " This is the first opinion on record for your seat, so leave on_prior null.";
+  return ` YOUR OWN LAST OPINION, ${prior.date}: ${JSON.stringify({
+    recommendation: prior.recommendation,
+    rationale: clipText(prior.rationale, 500, { wordBoundary: true }),
+    uncertainties: prior.uncertainties.slice(0, 3).map((item) => clipText(item, 160, { wordBoundary: true })),
+  })}. Check it against what the data shows since. In on_prior say whether you hold, change or withdraw it, and the evidence that decided it. Having said it before is not a reason to hold it.`;
+}
+
 function specialistPrompt(
   domain: SpecialistDomain,
   question: string,
   snapshot: ImmutableBrainSnapshot,
   conflicts: ConferenceConflictKey[],
-  painState: ConferencePainState | null = null,
-  stated = ""
+  input: { painState: ConferencePainState | null; stated: string; prior: SeatOpinion | null; measurable: string }
 ): string {
-  return `You are Cairn's ${domain} specialist in a multidisciplinary case conference — ${specialistCharter(domain)} Return ONLY a SpecialistOpinion JSON object; no hidden reasoning or transcript. The literal contract is ${SPECIALIST_PROMPT_SCHEMA}. domain MUST be exactly ${JSON.stringify(domain)}. Use evidence_keys for the facts that matter, name uncertainty, and never exceed clinical or safety boundaries. Snapshot id: ${snapshot.id}. Question: ${question}. Deterministic conflicts already detected: ${JSON.stringify(conflicts)}.${painStateLine(painState)}${stated} Immutable bounded context: ${JSON.stringify(snapshot.context)}`;
+  return `You are Cairn's ${domain} specialist in a multidisciplinary case conference — ${specialistCharter(domain)} Return ONLY a SpecialistOpinion JSON object; no hidden reasoning or transcript. The literal contract is ${SPECIALIST_PROMPT_SCHEMA}. domain MUST be exactly ${JSON.stringify(domain)}. Use evidence_keys for the facts that matter, name uncertainty, and never exceed clinical or safety boundaries. ${predictionLines("expected_outcomes", input.measurable)}
+Snapshot id: ${snapshot.id}. Question: ${question}. Deterministic conflicts already detected: ${JSON.stringify(conflicts)}.${painStateLine(input.painState)}${input.stated}${priorOpinionLines(input.prior)} Immutable bounded context: ${JSON.stringify(snapshot.context)}`;
 }
 
 const TRACK_WORDS: Record<PriorityTrack, string> = { muscle: "muscle & strength", race: "the race", cut: "the cut" };
+
+/** What the conductor reconciles: each opinion, with its predictions down to the claim. */
+function opinionForConductor(opinion: SpecialistOpinion): Record<string, unknown> {
+  return {
+    ...opinion,
+    expected_outcomes: opinion.expected_outcomes.map(({ metric_key, subject_key, direction, target, window_end }) => ({
+      metric_key,
+      subject_key,
+      direction,
+      target,
+      window_end,
+    })),
+  };
+}
+
+/**
+ * The plan the revision names slots in: day numbers and their lifts, nothing else. The
+ * conductor used to see only the opinions, so it could address a slot only when some
+ * specialist happened to quote its day number, and guessed or gave up on the rest.
+ */
+function planSlots(context: unknown): string {
+  const plan = (context as { plan?: unknown } | null)?.plan;
+  if (!Array.isArray(plan)) return "";
+  const days = plan.slice(0, 14).flatMap((raw) => {
+    const day = raw as { day_number?: unknown; name?: unknown; items?: unknown };
+    if (!Array.isArray(day?.items) || !day.items.length) return [];
+    const lifts = day.items.slice(0, 16).map((item: any) => {
+      const reps = item.target_seconds
+        ? `${item.target_seconds}s`
+        : [item.rep_low, item.rep_high].filter((n) => n != null).join("-");
+      return `${item.exercise} ${item.sets ?? "?"}x${reps || "?"}${item.target_weight != null ? ` @${item.target_weight}` : ""}`;
+    });
+    return [`day_number ${day.day_number} (${day.name}): ${lifts.join("; ")}`];
+  });
+  return days.length
+    ? `CURRENT PLAN SLOTS, the only day numbers and lifts a plan_update can name:\n${days.join("\n")}\n`
+    : "";
+}
+
+/** The assistance the plan carries per assisted lift, for the one rule that reads a load's sign. */
+function planAssistance(context: unknown): (exercise: string) => number | null {
+  const plan = (context as { plan?: unknown } | null)?.plan;
+  const key = (lift: unknown) => resolveExerciseName(String(lift ?? "")).key;
+  const assist = new Map<string, number>();
+  for (const day of Array.isArray(plan) ? plan : [])
+    for (const item of Array.isArray(day?.items) ? day.items : []) {
+      const weight = Number(item?.target_weight);
+      if (weight < 0) assist.set(key(item.exercise), Math.max(-weight, assist.get(key(item.exercise)) ?? 0));
+    }
+  return (exercise) => assist.get(key(exercise)) ?? null;
+}
 
 function conductorPrompt(
   question: string,
   snapshot: ImmutableBrainSnapshot,
   opinions: SpecialistOpinion[],
   conflicts: ConferenceConflictKey[],
-  priority: readonly PriorityTrack[],
-  painState: ConferencePainState | null = null,
-  stated = ""
+  input: {
+    priority: readonly PriorityTrack[];
+    painState: ConferencePainState | null;
+    stated: string;
+    measurable: string;
+    plan: string;
+  }
 ): string {
+  const { priority, painState, stated } = input;
   // Say honestly what makes a resolution VALID. The old line ("every conflict must
   // appear in resolved_conflicts or the server will demote") trained the model to
   // echo the server's own list, which dissolved every conflict without evidence.
@@ -783,11 +862,12 @@ function conductorPrompt(
         : `${conflict} (NOT closeable by citation — a revision that acts on what the act-now finding governs stays clinician-directed whatever you write)`;
     })
     .join("; ");
-  return `You are Cairn's conductor. Reconcile the structured specialist opinions into ONE CaseConferenceDecision JSON object. The literal contract is ${CONFERENCE_PROMPT_SCHEMA}. kind MUST be "case_conference". A resolved_conflicts entry is only counted when its evidence_key is one of the evidence_keys of a specialist whose domain is a party to that conflict, and its resolution says in one line how that evidence settles it — naming a conflict without a real citation leaves it unresolved and the decision is safely demoted, so leave a conflict you cannot honestly close out of the array. ${conflicts.length ? `Conflicts open here: ${resolvable}.` : "No deterministic conflicts were detected, so resolved_conflicts should be empty."} revision is null for advice only, exactly {"type":"plan_update","summary":"...","changes":[...]} for bounded existing-plan changes, {"type":"plan_restructure","summary":"...","days":[...]} for a full split rewrite, or {"type":"nutrition_target","summary":"...","nutrition":{"target_kcal":1200,"protein_g":0,"carbs_g":null,"fat_g":null,"delta_kcal":0},"notes":"..."} for a bounded fueling adjustment. Never claim a change is live in prose; the server owns proposal creation, safety clamps, autonomy, and natural-boundary application. Never output a debate transcript. Clinical decisions stay clinician-directed: keep any clinical step (a medication, a referral, a clinical test) in its own parallel_actions sentence and out of the revision — the server routes it to the athlete and their doctor, and it never holds the non-clinical changes beside it. ${
+  return `You are Cairn's conductor. Reconcile the structured specialist opinions into ONE CaseConferenceDecision JSON object. The literal contract is ${CONFERENCE_PROMPT_SCHEMA}. kind MUST be "case_conference". A resolved_conflicts entry is only counted when its evidence_key is one of the evidence_keys of a specialist whose domain is a party to that conflict, and its resolution says in one line how that evidence settles it — naming a conflict without a real citation leaves it unresolved and the decision is safely demoted, so leave a conflict you cannot honestly close out of the array. ${conflicts.length ? `Conflicts open here: ${resolvable}.` : "No deterministic conflicts were detected, so resolved_conflicts should be empty."} revision is null for advice only, exactly {"type":"plan_update","summary":"...","changes":[...]} for bounded existing-plan changes, {"type":"plan_restructure","summary":"...","days":[...]} for a full split rewrite, or {"type":"nutrition_target","summary":"...","nutrition":{"target_kcal":1200,"protein_g":0,"carbs_g":null,"fat_g":null,"delta_kcal":0},"notes":"..."} for a bounded fueling adjustment. Fill only the keys of the shape you chose. A negative target_weight is ASSISTANCE (-30 = 30 lb of help, and less help is harder): use one only for a lift whose plan slot already shows a negative load. ${predictionLines("expectations", input.measurable)}
+Never claim a change is live in prose; the server owns proposal creation, safety clamps, autonomy, and natural-boundary application. Never output a debate transcript. Clinical decisions stay clinician-directed: keep any clinical step (a medication, a referral, a clinical test) in its own parallel_actions sentence and out of the revision — the server routes it to the athlete and their doctor, and it never holds the non-clinical changes beside it. ${
     priority.length
       ? `RECONCILE BY THE BLOCK'S PRIORITY ORDER: ${priority.map((track) => TRACK_WORDS[track]).join(" > ")}. When two opinions pull against each other, the earlier goal's next step wins and the later goal's step is protected or deferred, never silently dropped; name the deferral in deferred. `
       : ""
-  }${painStateLine(painState).trimStart()}${painStateLine(painState) ? " " : ""}${stated ? `${stated.trimStart()} When your revision gives the athlete LESS than they said they want, its user_explanation must say so in their terms — what holds, and what would release it. ` : ""}Snapshot id: ${snapshot.id}. Question: ${question}. Conflicts: ${JSON.stringify(conflicts)}. Opinions: ${JSON.stringify(opinions)}`;
+  }${painStateLine(painState).trimStart()}${painStateLine(painState) ? " " : ""}${stated ? `${stated.trimStart()} When your revision gives the athlete LESS than they said they want, its user_explanation must say so in their terms — what holds, and what would release it. ` : ""}${input.plan}Snapshot id: ${snapshot.id}. Question: ${question}. Conflicts: ${JSON.stringify(conflicts)}. Opinions (on_prior is what a seat does with its own last opinion): ${JSON.stringify(opinions.map(opinionForConductor))}`;
 }
 
 const TIER_ORDER = ["observe", "quiet_apply", "announce", "ask", "clinician"] as const;
@@ -1011,6 +1091,33 @@ export async function runCaseConference(
     };
   }
   const convened = domains.filter((domain) => !carried.has(domain));
+  // ONLY PREDICTIONS THAT CAN CONCLUDE ARE RECORDED (2026-10-17, tightened 2026-12-21).
+  // The seats and the conductor are shown what this record can settle, and every prediction
+  // either of them writes is held to the same read (measurable-predictions.ts). What was
+  // dropped, and why, stays on the record (`dropped_expectations`). The conference's own
+  // clock (deps.now), on the local day.
+  const measurable = (deps.measurable ?? measurablePredictions)(localDateISO(now));
+  const measurableText = renderMeasurablePredictions(measurable);
+  const droppedExpectations: Array<{ metric_key: string; subject_key: string | null; reason: string; by: string }> = [];
+  const settleAll = (rows: readonly unknown[], by: string): ProposedExpectation[] =>
+    rows.flatMap((row) => {
+      const { expectation, issue } = settlePrediction(row, measurable);
+      if (expectation) return [expectation];
+      const raw = (row && typeof row === "object" ? row : {}) as { metric_key?: unknown; subject_key?: unknown };
+      droppedExpectations.push({
+        metric_key: String(raw.metric_key ?? "").slice(0, 60),
+        subject_key: typeof raw.subject_key === "string" ? raw.subject_key.slice(0, 80) : null,
+        reason: issue ?? "unreadable",
+        by,
+      });
+      return [];
+    });
+  const withSettledOutcomes = (opinion: SpecialistOpinion): SpecialistOpinion => ({
+    ...opinion,
+    expected_outcomes: settleAll(opinion.expected_outcomes, opinion.domain),
+  });
+  // Each seat argues with what it said last time, whichever conference that was.
+  const lastOpinions = (deps.lastOpinions ?? (() => seatOpinions().opinions))();
   const perSpecialistCalls = Math.max(
     1,
     Math.min(Math.floor(12 / Math.max(1, domains.length)), Math.trunc(Number(input.maxCallsPerSpecialist)) || 12)
@@ -1047,7 +1154,9 @@ export async function runCaseConference(
         // and a per-turn leash, so a wedged first turn leaves a fallback agent a turn.
         timeoutMs: leash?.timeoutMs,
         turnTimeoutMs: leash?.turnTimeoutMs,
-        acceptParsed: (parsed) => isSpecialistOpinion(parsed) && parsed.domain === domain,
+        acceptParsed: (parsed) =>
+          isSpecialistOpinion(parsed) &&
+          (parsed.domain === domain || refuseContract("wrong_seat", "domain", parsed.domain, domain)),
         // Forwarded for the protocol turn as well as the final opinion (one schema
         // for the whole loop), which is why it carries the coach_read protocol.
         schema: SPECIALIST_OPINION_SCHEMA,
@@ -1091,7 +1200,12 @@ export async function runCaseConference(
         elapsed_ms: Math.max(0, clock() - seatStarted),
       },
     });
-    const prompt = specialistPrompt(domain, question, snapshot, conflicts, painState, statedLine);
+    const prompt = specialistPrompt(domain, question, snapshot, conflicts, {
+      painState,
+      stated: statedLine,
+      prior: lastOpinions.find((opinion) => opinion.domain === domain) ?? null,
+      measurable: measurableText,
+    });
     for (;;) {
       assertActive();
       if (!fitsInPhase()) return seat(null, busy ? "host_busy" : "not_convened");
@@ -1118,7 +1232,7 @@ export async function runCaseConference(
         const failure = failureOutcome(error);
         return seat(null, failure.reason, failure.detail);
       }
-      const opinion = isSpecialistOpinion(value) ? normalizeSpecialistOpinion(value) : null;
+      const opinion = isSpecialistOpinion(value) ? normalizeSpecialistOpinion(withSettledOutcomes(value)) : null;
       if (!opinion || opinion.domain !== domain) return seat(null, "invalid_opinion");
       return seat(opinion, "ok");
     }
@@ -1129,7 +1243,14 @@ export async function runCaseConference(
     if (carry)
       seats[index] = {
         opinion: carry.opinion,
-        outcome: { domain, reason: "carried_forward", detail: carry.formed_on, attempts: 0, busy_deferrals: 0, elapsed_ms: 0 },
+        outcome: {
+          domain,
+          reason: "carried_forward",
+          detail: carry.formed_on,
+          attempts: 0,
+          busy_deferrals: 0,
+          elapsed_ms: 0,
+        },
       };
   });
   const toConvene = convened.map((domain) => ({ domain, index: domains.indexOf(domain) }));
@@ -1184,19 +1305,40 @@ export async function runCaseConference(
         ? `quorum not met (${opinions.length} of ${domains.length} specialists); deterministic floors hold`
         : "specialists unavailable; use deterministic floors",
     };
+  // PART BY PART (readConductorDecision). A reply with a voice but a change that cannot be
+  // read earns the rotation's ONE repair, naming the rule it broke; after that the voice
+  // stands without the change. It is remembered here too, so a repair that times out or a
+  // fallback agent that is out of quota can never cost the reading already in hand.
+  const assistance = planAssistance(rawContext);
+  let partial: ConductorReading | null = null;
+  const acceptConductor = (parsed: unknown): boolean => {
+    const reading = readConductorDecision(parsed, { assistance });
+    if (reading.issue) noteContractRejection(reading.issue, reading.at);
+    if (!reading.decision) return false;
+    if (!reading.issue || partial) return true;
+    partial = reading;
+    return false;
+  };
   const conductorRun =
     deps.conductorRun ??
     (async (chosen, prompt) =>
       (
         await (deps.chosen ?? runChosen)(chosen, prompt, {
           op: "case_conference",
-          acceptParsed: (parsed) => normalizeStrictCaseConferenceDecision(parsed) !== null,
+          acceptParsed: acceptConductor,
+          contractRepairHint: conferenceRepairHint,
           schema: CASE_CONFERENCE_DECISION_SCHEMA,
           signal: deps.signal,
         })
       ).result.parsed);
   const conductorOutcome: ConductorOutcome = { reason: "ok", detail: null, busy_deferrals: 0 };
-  const conductorText = conductorPrompt(question, snapshot, opinions, conflicts, priority, painState, statedLine);
+  const conductorText = conductorPrompt(question, snapshot, opinions, conflicts, {
+    priority,
+    painState,
+    stated: statedLine,
+    measurable: measurableText,
+    plan: planSlots(rawContext),
+  });
   let rawDecision: unknown = null;
   for (;;) {
     try {
@@ -1215,7 +1357,9 @@ export async function runCaseConference(
       // cannot mutate anything and keeps every conflict unresolved — and it says why.
       const failure = isAgentBusyError(error) ? { reason: "host_busy" as const, detail: null } : failureOutcome(error);
       conductorOutcome.reason =
-        failure.reason === "invalid_opinion" || failure.reason === "not_convened" || failure.reason === "carried_forward"
+        failure.reason === "invalid_opinion" ||
+        failure.reason === "not_convened" ||
+        failure.reason === "carried_forward"
           ? "error"
           : failure.reason;
       conductorOutcome.detail = failure.detail;
@@ -1224,39 +1368,30 @@ export async function runCaseConference(
     }
   }
   assertActive();
-  const normalizedDecision = normalizeStrictCaseConferenceDecision(rawDecision);
-  const degraded = normalizedDecision == null;
+  const fresh = readConductorDecision(rawDecision, { assistance });
+  const reading: ConductorReading = fresh.decision ? fresh : ((partial as ConductorReading | null) ?? fresh);
+  const degraded = reading.decision == null;
   if (degraded && conductorOutcome.reason === "ok") conductorOutcome.reason = "invalid_decision";
+  if (degraded && !conductorOutcome.detail) conductorOutcome.detail = reading.issue;
+  if (!degraded) conductorOutcome.reason = "ok";
   // Valid specialist work must never disappear because the conductor emitted a
   // malformed envelope. Preserve one conservative, advice-only voice, leave all
   // conflicts unresolved, and hold it for review. No mutation is synthesized.
   const decision =
-    normalizedDecision ?? fallbackConferenceDecision(opinions, conflicts, unavailable, priority, unavailableReasons);
+    reading.decision ?? fallbackConferenceDecision(opinions, conflicts, unavailable, priority, unavailableReasons);
+  if (reading.decision) decision.expectations = settleAll(reading.raw_expectations, "conductor");
+  // The words were written beside a change that is not going anywhere: say so, plainly.
+  if (reading.decision && reading.issue)
+    decision.user_explanation = `${clipText(decision.user_explanation, 600, { wordBoundary: true, sentenceBoundary: true })} This is advice only: nothing in your plan or targets was changed.`;
   // A conference is the server's own initiative: for someone who said they do not lift and
   // has no plan it may advise, and set food, but never draft them a lifting week.
   if (decision.revision && decision.revision.type !== "nutrition_target" && automaticLiftingStandsDown())
     decision.revision = null;
-  const outcomeReport = { ...seatReport, conductor_outcome: conductorOutcome };
-  // ONLY PREDICTIONS THAT CAN CONCLUDE ARE RECORDED (2026-10-17). The windows and
-  // subjects here are the agents' own, and an unanswerable one — already closed, too
-  // short for its metric, an exercise prediction with no exercise — came back
-  // inconclusive forever and was re-probed nightly (103 of 104 conference verdicts).
-  // Each window also starts no earlier than today: an advisory row has no applied_at,
-  // so the evaluator's pre-change filter cannot keep the days before the conference
-  // out of a prediction about what follows it. What was dropped, and why, stays on
-  // the record (`dropped_expectations`).
-  // The conference's own clock (deps.now), on the local day.
-  const expectationDay = localDateISO(now);
-  const droppedExpectations: Array<{ metric_key: string; subject_key: string | null; reason: string }> = [];
-  decision.expectations = decision.expectations
-    .map((expectation) =>
-      expectation.window_start < expectationDay ? { ...expectation, window_start: expectationDay } : expectation
-    )
-    .filter((expectation) => {
-      const reason = expectationConcludabilityIssue(expectation, expectationDay);
-      if (reason) droppedExpectations.push({ metric_key: expectation.metric_key, subject_key: expectation.subject_key, reason });
-      return !reason;
-    });
+  const outcomeReport = {
+    ...seatReport,
+    conductor_outcome: conductorOutcome,
+    ...(reading.dropped.length ? { dropped_parts: reading.dropped } : {}),
+  };
   // The clinical floor the server ENFORCES is judged against the revision itself: an
   // act-now finding gates only a change that acts on what it governs (same domain and
   // area, or the change names the marker). The pre-revision rule above was the
@@ -1400,6 +1535,8 @@ export async function runCaseConference(
       conductor_reversible: conductorReversible,
       clinician_note_count: clinicianNotes.length,
       ...(droppedExpectations.length ? { dropped_expectations: droppedExpectations.slice(0, 10) } : {}),
+      // Parts of the conductor's reply that could not be read, as codes.
+      ...(reading.dropped.length ? { dropped_parts: reading.dropped.slice(0, 10) } : {}),
       trajectory,
       optimizes: boundedStrings(focus.optimizes),
       parks: boundedStrings(focus.parks),
@@ -1408,6 +1545,7 @@ export async function runCaseConference(
     normalizeJsonObject({
       snapshot_id: snapshot.id,
       opinions,
+      opinion_dates: opinionDates,
       trajectory,
       optimizes: boundedStrings(focus.optimizes),
       parks: boundedStrings(focus.parks),

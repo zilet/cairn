@@ -16,7 +16,16 @@
 import { db } from "../db.js";
 import { log } from "../log.js";
 import { getAppState, setAppState } from "./app-state.js";
-import { AGE_STATED_KEY, ageNow, careSentence, FOOD_CARE_SOURCE, type FoodCareFacts, foodCareFacts, readCareRow } from "./food-care.js";
+import {
+  AGE_STATED_KEY,
+  ageNow,
+  careSentence,
+  deficitOff,
+  FOOD_CARE_SOURCE,
+  type FoodCareFacts,
+  foodCareFacts,
+  readCareRow,
+} from "./food-care.js";
 import {
   type CareRegister,
   type CareStatement,
@@ -24,7 +33,9 @@ import {
   careStatements,
   lastCareStatements,
   normalizeCareText,
+  takesOurProtein,
 } from "./food-care-words.js";
+import { learnFoodTaste } from "./food-taste.js";
 import { computeGoalCheck, getProfile, setProfile } from "./profile.js";
 import { deriveDirectives } from "./propagation.js";
 import { invalidateDayRead } from "./day-read-cache.js";
@@ -167,13 +178,14 @@ function fileAge(statement: CareStatement, date: string, own: boolean): boolean 
 /** The protein Cairn would give with no clinician's number and no choice of theirs. */
 export function usualProteinG(): number | null {
   const goal: any = computeGoalCheck();
-  const g = goal?.care ? goal.care.protein?.usual_g : goal?.recommended?.protein_g;
+  const g = goal?.care?.protein ? goal.care.protein.usual_g : goal?.recommended?.protein_g;
   return Number(g) > 0 ? Number(g) : null;
 }
 
 /**
- * A protein number they stated for themselves. Lower than Cairn's own, it is kept and stands;
- * at or above it there is nothing to hold, and an earlier lower choice is over.
+ * A protein number they stated for themselves. It is kept and stands, higher or lower than
+ * Cairn's own. While kidneys, a clinician or a deficit that is off decide, only a lower one is:
+ * at or above theirs there is nothing to hold, and an earlier lower choice is over.
  */
 export function recordOwnProtein(
   protein: NonNullable<CareStatement["protein"]>,
@@ -182,14 +194,18 @@ export function recordOwnProtein(
   if (protein.bound === "minimum") return false;
   const kg = Number((getProfile() as any)?.weight_lb) / LB_PER_KG;
   const grams = protein.g_per_day ?? (protein.g_per_kg != null && kg > 0 ? protein.g_per_kg * kg : null);
-  const usual = usualProteinG();
   const facts = foodCareFacts(date);
   // Held down by lab readings alone, with no diagnosis: a higher number of theirs is a choice too.
   const labsOnly = facts.kidney_labs === "persistent" && !facts.ckd && !facts.dialysis;
-  if (!labsOnly && grams != null && usual != null && grams >= usual)
+  const theirs = facts.ckd || facts.dialysis || facts.clinician_protein != null;
+  const usual = theirs || (!labsOnly && deficitOff(date)) ? usualProteinG() : null;
+  if (grams != null && usual != null && grams >= usual)
     return facts.own_protein ? file({ topic: "own_protein", state: "off" }, date) : false;
   return file({ topic: "own_protein", state: "on", protein }, date);
 }
+
+/** The number in force while it is Cairn's: repeating it back chooses nothing. */
+const cairnProteinInForce = (): number | null => (computeGoalCheck() as any)?.protein?.in_force_g ?? null;
 
 // What a text that is not their own message may never do.
 const OWN_WORDS_ONLY = new Set<CareTopic>(["food_numbers", "own_protein", "cut"]);
@@ -237,7 +253,10 @@ function learnOne(statement: CareStatement, date: string, own: boolean): boolean
     return false;
   if (!own && topic === "clinician_kcal") return false;
   if (topic === "breastfeeding" && facts.breastfeeding && statement.child_days == null && !statement.part) return false;
-  if (topic === "own_protein") return statement.protein ? recordOwnProtein(statement.protein, date) : false;
+  if (topic === "own_protein") {
+    if (!statement.protein || (soft && statement.protein.g_per_day === cairnProteinInForce())) return false;
+    return recordOwnProtein(statement.protein, date);
+  }
   return file(statement, date);
 }
 
@@ -267,15 +286,27 @@ function takeBackLast(text: string, date: string): LearnedCare[] {
 /**
  * Learn from words the person wrote. `date` is the day they were about, `previous` the text these
  * words replace: what it already said is not news. `own` is set only where the text is theirs to
- * Cairn, never a model's rewrite: only then may it end or loosen anything. Returns what changed.
+ * Cairn, never a model's rewrite: only then may it end or loosen anything. `reply_to` is what the
+ * coach had just told them, for a bare "do what you recommend". `description` marks a text about
+ * themselves: a protein target it mentions, or any in one an agent wrote, is no choice of theirs.
+ * Returns what changed.
  */
 export function learnFoodCare(
   text: string | null | undefined,
-  opts: { date?: string | null; previous?: string | null; own?: "chat" | "about_me" } = {}
+  opts: {
+    date?: string | null;
+    previous?: string | null;
+    own?: "chat" | "about_me";
+    reply_to?: string | null;
+    description?: "by_them" | "written_for_them";
+  } = {}
 ): LearnedCare[] {
   const words = String(text ?? "");
   const own = opts.own != null;
   const register: CareRegister = opts.own === "chat" ? "first_person" : "about_me";
+  // What they leave out or no longer do is read from the same words (food-taste.ts).
+  if (opts.previous !== words) learnFoodTaste(words);
+  const ours = own && takesOurProtein(words, opts.reply_to);
   const today = localDateISO();
   const date = opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date) && opts.date < today ? opts.date : today;
   const learned: LearnedCare[] = [];
@@ -285,7 +316,9 @@ export function learnFoodCare(
       clearCareNews();
     }
     if (words.trim()) {
-      const said = lastCareStatements(careStatements(words, register));
+      const said = ours
+        ? [{ topic: "own_protein", state: "off" } as CareStatement]
+        : lastCareStatements(careStatements(words, register));
       const before = new Set(
         opts.previous ? careStatements(opts.previous, register).map((s) => JSON.stringify(s)) : []
       );
@@ -294,6 +327,8 @@ export function learnFoodCare(
       const last = (s: CareStatement) => (s.topic === "food_numbers" || s.topic === "cut" ? 1 : 0);
       for (const statement of [...said].sort((a, b) => last(a) - last(b))) {
         if (before.has(JSON.stringify(statement))) continue;
+        const described = opts.description === "written_for_them" || (opts.description && statement.soft);
+        if (statement.topic === "own_protein" && statement.state === "on" && described) continue;
         if (learnOne(statement, date, own)) learned.push({ topic: statement.topic, state: statement.state });
       }
       const noted = learned.filter((l) => l.state === "on").map((l) => l.topic);

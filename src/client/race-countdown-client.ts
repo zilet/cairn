@@ -73,7 +73,7 @@
     if (row.adapted.length) cls.push("is-adapted");
     const body = row.race
       ? `${raceBodyHtml(model)}${adaptedHtml(row)}`
-      : `${runHtml(row)}${liftHtml(row)}${row.rest ? `<p class="race-cd-line race-cd-rest">Rest</p>` : ""}${adaptedHtml(row)}`;
+      : `${runHtml(row)}${liftHtml(row)}${row.rest ? `<p class="race-cd-line race-cd-rest">${escHtml(row.cross || "Rest")}</p>` : ""}${adaptedHtml(row)}`;
     const travel = row.travel ? `<p class="race-cd-line race-cd-travel">${escHtml(row.travel)}</p>` : "";
     const label = [row.when, row.out].filter(Boolean).join(", ");
     // The name is "Open <day>" followed by the row's own words (aria-labelledby), so an

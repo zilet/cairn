@@ -13,7 +13,7 @@ import {
 } from "./propagation.js";
 import { listWeight } from "./profile.js";
 import { dailyManualWeighIns } from "./bodyweight.js";
-import { localDateISO, addDaysISO } from "./shared.js";
+import { localDateISO, addDaysISO, sameUntil, stampLocalDay } from "./shared.js";
 import { injuryClosuresOn } from "./injury-symptom-link.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { presentMarkerRow, renderLabQuantities } from "./lab-display.js";
@@ -228,7 +228,11 @@ function healthFocusRead(): HealthFocus {
       ms.every((m) => {
         if (!isAcuteMarker(m?.name)) return false;
         const dt = m?.latest?.date ? Date.parse(String(m.latest.date)) : Number.NaN;
-        return Number.isFinite(dt) && (Date.now() - dt) / 864e5 > ACUTE_DIRECTIVE_STALE_DAYS;
+        if (!Number.isFinite(dt)) return false;
+        const staleAt = dt + ACUTE_DIRECTIVE_STALE_DAYS * 864e5;
+        if (Date.now() > staleAt) return true;
+        sameUntil(staleAt);
+        return false;
       });
 
     // PAST ITS WINDOW: the same treatment, generalized per marker class — a group whose
@@ -630,11 +634,11 @@ export function getHealthSynthesisView(): {
   // stale comparison can't drift from how source_doc_at was derived.
   const newestDoc = newestHealthDocDate();
   // Compare on the day string. source_doc_at is a date (YYYY-MM-DD); generated_at is
-  // an ISO timestamp — slice it to a day so a same-day generate doesn't read stale.
+  // a UTC timestamp — read on the athlete's own day so a same-day generate doesn't read stale.
   const against =
     typeof synthesis.source_doc_at === "string" && synthesis.source_doc_at.trim()
       ? synthesis.source_doc_at.trim().slice(0, 10)
-      : String(synthesis.generated_at ?? "").slice(0, 10);
+      : stampLocalDay(synthesis.generated_at);
   if (newestDoc && against && newestDoc > against) {
     return staleSynthesisView(synthesis, "new_labs");
   }

@@ -119,15 +119,21 @@
     return `<button class="linkbtn-quiet chfeed-day" type="button" data-open-day="${escAttr(day)}">See ${escHtml(label)}</button>`;
   }
 
-  function metaHtml(change: BrainChange): string {
+  // How much a change leans on the athlete's own record, in plain words. A tentative one
+  // says nothing: every new change is, so the word told no rows apart.
+  const CONFIDENCE_WORDS: Record<string, string> = {
+    observed: "Based on what your log has shown",
+    strong: "A pattern your log shows clearly",
+  };
+
+  function metaHtml(change: BrainChange, until = ""): string {
     const status = text(change.status_line);
     const confidence = text(change.confidence);
     const parts: string[] = [];
     if (status) parts.push(`<span class="chfeed-status">${escHtml(status)}</span>`);
-    if (confidence) {
-      parts.push(
-        `<span class="chfeed-conf" data-conf="${escAttr(confidence)}"><span class="chfeed-conf-k">confidence</span> ${escHtml(confidence)}</span>`
-      );
+    if (until) parts.push(`<span class="chfeed-status">${escHtml(until)}</span>`);
+    if (CONFIDENCE_WORDS[confidence]) {
+      parts.push(`<span class="chfeed-conf" data-conf="${escAttr(confidence)}">${escHtml(CONFIDENCE_WORDS[confidence])}</span>`);
     }
     return parts.length
       ? `<p class="chfeed-meta">${parts.join('<span class="chfeed-sep" aria-hidden="true"> · </span>')}</p>`
@@ -135,7 +141,8 @@
   }
 
   function outcomeHtml(change: BrainChange): string {
-    const phrase = text(change.outcome?.phrase);
+    // "Too early to say" is every fresh row's state, so it is left unsaid until there is an answer.
+    const phrase = change.outcome?.key === "too_early" ? "" : text(change.outcome?.phrase);
     if (!phrase) return "";
     const tone = OUTCOME_TONE[String(change.outcome?.key)] || "quiet";
     return `<p class="chfeed-outcome chfeed-outcome-${tone}">${escHtml(phrase)}</p>`;
@@ -178,7 +185,9 @@
       !options.enter && options.index != null ? ` style="--i:${Math.max(0, Math.trunc(options.index))}"` : "";
     const why = whyAfterSaid(text(change.why), said);
     // The change's receipt (what · how long · its state); the row's own server-labelled Undo stays the way back.
-    const receipt = change.receipt;
+    // A receipt that only repeats the title is not drawn; how long it lasts joins the meta line.
+    const echo = text(change.receipt?.what) === title;
+    const receipt = echo ? null : change.receipt;
     const fresh = change.new === true ? `<span class="chfeed-new">New</span>` : "";
     const folds = why.length > WHY_FOLD_CHARS;
     const whyHtml = why
@@ -192,7 +201,7 @@
       <div class="chfeed-head">${dotHtml(change)}${arrowHtml(title)}<p class="chfeed-title">${escHtml(title)}</p>${fresh}</div>
       ${whyHtml}
       ${outcomeHtml(change)}
-      ${metaHtml(change)}
+      ${metaHtml(change, echo ? text(change.receipt?.until_words) : "")}
       ${receipt && typeof CairnChangeReceipt !== "undefined" ? CairnChangeReceipt.listHtml([receipt], { readonly: true }) : ""}
       <div class="chfeed-acts">${undoHtml(change)}${dayLinkHtml(change)}${talk}</div>
     </li>`;

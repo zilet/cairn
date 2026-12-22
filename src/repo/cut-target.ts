@@ -38,10 +38,9 @@
 
 import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
-import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
-import { doesNotLift } from "./training-intent.js";
-import { deficitGuard, foodCare, foodCareFacts, heldProtein } from "./food-care.js";
-import { currentBodyFatEstimate, effectiveGoalMode, getProfile, KCAL_PER_LB, leannessAwareLossRates, protectiveBodyFatPct } from "./profile.js";
+import { proteinToday } from "./protein-target.js";
+import { deficitGuard, foodCareFacts, heldProtein } from "./food-care.js";
+import { computeGoalCheck, currentBodyFatEstimate, effectiveGoalMode, getProfile, KCAL_PER_LB, leannessAwareLossRates, protectiveBodyFatPct } from "./profile.js";
 import { getAttentionSchedule } from "./attention.js";
 import { activeBlockContext } from "./program-blocks.js";
 import { getProgramState, strengthBlockPeaking } from "./program-state.js";
@@ -628,9 +627,7 @@ export function cutTargetState(
   let proteinFloor: number | null = null;
   let activeTarget: number | null = null;
   try {
-    // The protein already in force wins; the goal formula only ever floors it. The
-    // same accepted row carries the calories rule 5 measures a deepening against,
-    // so one read answers both.
+    // The accepted row carries the calories rule 5 measures a deepening against.
     const accepted = getLatestNutritionTarget(today);
     proteinFloor = finite(accepted?.protein_g);
     activeTarget = finite(accepted?.target_kcal);
@@ -646,25 +643,26 @@ export function cutTargetState(
   } catch {
     bodyFat = null;
   }
-  // Nothing in force: the goal formula's own number (computeGoalCheck's rule for a cut).
-  if (proteinFloor == null && weight != null) {
-    let leanEnd: number | null = null;
+  // Cairn's own protein number is the goal check's, so the two never say different numbers;
+  // where somebody else decides it, the same read answers (protein-target.ts).
+  const goal = weight == null ? null : (computeGoalCheck() as any);
+  if (goal?.protein) proteinFloor = goal.protein.in_force_g;
+  else if (weight != null) {
     try {
-      leanEnd = measuredLeanEnd(currentBodyFatEstimate(profile));
+      const { care, path } = proteinToday({
+        person: { ...profile, weight_lb: weight },
+        mode: "lose",
+        facts: foodCareFacts(today),
+        body_fat: currentBodyFatEstimate(profile),
+        date: today,
+      });
+      proteinFloor =
+        path || care.protein.source !== "usual"
+          ? heldProtein(care.protein, path ? path.in_force_g : proteinFloor)
+          : (proteinFloor ?? care.protein.target_g);
     } catch {
-      leanEnd = null;
+      /* the accepted number stands */
     }
-    proteinFloor = proteinForDay(
-      1,
-      { ...profile, weight_lb: weight, losing: true, lean_end_body_fat_pct: leanEnd },
-      doesNotLift(profile)
-    );
-  }
-
-  // A clinician's number, a lower one they chose, or a kidney finding outranks both.
-  if (proteinFloor != null) {
-    const care = foodCare(proteinFloor, { ...profile, weight_lb: weight }, today).protein;
-    if (care.source !== "usual") proteinFloor = heldProtein(care, proteinFloor);
   }
 
   // Is the plate still being logged at all? Read over the SAME trailing window the

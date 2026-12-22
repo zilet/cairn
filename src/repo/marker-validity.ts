@@ -22,6 +22,7 @@
 // INFORMATIONAL, never medical advice: nothing here decides what a value MEANS,
 // only how long the reading can still speak for itself.
 // ============================================================================
+import { daysSinceInstant } from "./shared.js";
 
 export type MarkerValidityClass = "genetic" | "slow" | "standard" | "fast";
 
@@ -257,7 +258,8 @@ export function readingAgeDays(readingDate: string | null | undefined, today?: s
   if (!readingDate) return null;
   const t = Date.parse(String(readingDate).slice(0, 10));
   if (!Number.isFinite(t)) return null;
-  const now = today ? Date.parse(today) : Date.now();
+  if (!today) return daysSinceInstant(t);
+  const now = Date.parse(today);
   if (!Number.isFinite(now)) return null;
   return Math.floor((now - t) / 864e5);
 }

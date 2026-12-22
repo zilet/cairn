@@ -195,7 +195,7 @@ function agentActivityCard(stats: unknown, options: SettingsDateFns = {}): strin
       const op = escHtml(agentOpLabel(row.op));
       const agent = row.agent ? `<span class="actlog-agent">${escHtml(String(row.agent))}</span>` : "";
       const when = created
-        ? `<span class="actlog-when" title="${escAttr(options.absDate ? options.absDate(created.slice(0, 10)) : created.slice(0, 10))}">${escHtml(options.relTime ? options.relTime(`${created.replace(" ", "T")}Z`) : created)}</span>`
+        ? `<span class="actlog-when" title="${escAttr(options.absDate ? options.absDate(stampLocalDay(created)) : stampLocalDay(created))}">${escHtml(options.relTime ? options.relTime(`${created.replace(" ", "T")}Z`) : created)}</span>`
         : "";
       const status = settingsAttemptStatus(row);
       const model = row.model
@@ -232,7 +232,7 @@ function noticedCard(data: unknown, options: SettingsDateFns = {}): string {
       if (!text) return "";
       const noticedAt = String(row.noticed_at || "");
       const when = noticedAt
-        ? `<span class="noticed-when" title="${escAttr(options.absDate ? options.absDate(noticedAt.slice(0, 10)) : noticedAt.slice(0, 10))}">${escHtml(options.relTime ? options.relTime(`${noticedAt.replace(" ", "T")}Z`) : noticedAt)}</span>`
+        ? `<span class="noticed-when" title="${escAttr(options.absDate ? options.absDate(stampLocalDay(noticedAt)) : stampLocalDay(noticedAt))}">${escHtml(options.relTime ? options.relTime(`${noticedAt.replace(" ", "T")}Z`) : noticedAt)}</span>`
         : "";
       return `<div class="noticed-row">
         <span class="noticed-dot" aria-hidden="true">·</span>

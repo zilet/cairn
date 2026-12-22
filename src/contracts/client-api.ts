@@ -1043,6 +1043,8 @@ export interface ClientPlanWeekDay {
   extra?: boolean;
   missed?: boolean;
   activity?: { family: string; label: string } | null;
+  /** A cross-training day still ahead with nothing else on it, in the server's one label. */
+  cross?: { label: string; short: string };
   /** Today's cell only: the day read's suggestion, from the one strength line. */
   suggestion?: { kind: "easy" | "rest"; label: string; caveat: string | null };
 }
@@ -1196,6 +1198,8 @@ export interface ClientPlanLookAheadDay {
   run: ClientPlanLookAheadRun | null;
   rest: boolean;
   hard: boolean;
+  /** A cross-training day's one label, when nothing else is on the day. */
+  cross?: string;
 }
 
 export interface ClientPlanLookAheadMarker {
@@ -1480,6 +1484,9 @@ export interface ClientDailySessionItem extends ClientSessionSuggestionItem {
   reach?: ClientDailySessionReach | null;
   // Present on an agent-composed one-set top set: the lift whose block it leads.
   top_set_of?: string | null;
+  // "recovery" while a running recovery week eases this lift: the card says nothing about
+  // the dose it replaced, and the session's `eased_line` says why once.
+  eased?: "recovery";
 }
 
 export interface ClientDailySessionComposition {
@@ -1494,7 +1501,11 @@ export interface ClientDailySessionComposition {
   focus: string | null;
   why: string | null;
   est_minutes: number | null;
+  /** Optional work beside the card: never an item, never counted. */
+  balance_work?: import("./brief-asks.js").OptionalBalanceWork;
   items: ClientDailySessionItem[];
+  /** The one line a session eased by a recovery week says above its lifts; absent otherwise. */
+  eased_line?: string;
   constraints: unknown;
   provenance: unknown;
   /** The normalized daily-decision context that authored this accepted composition, when available. */
@@ -1545,6 +1556,20 @@ export interface ClientDailySessionPreview {
   est_minutes: number | null;
   constraints: string[];
   primary_rationale: string;
+  /** The composed doses Start would open (absent from an older cached read). */
+  items?: Array<{
+    exercise: string | null;
+    kind: string | null;
+    mode: string | null;
+    sets: number | null;
+    rep_low: number | null;
+    rep_high: number | null;
+    target_weight: number | null;
+    target_seconds: number | null;
+    eased?: "recovery";
+  }>;
+  /** Set while a recovery week eases the session (the composed session's own line). */
+  eased_line?: string | null;
 }
 
 export interface ClientDailySessionAthleteRead {
@@ -2609,6 +2634,7 @@ export interface ClientProgramEnduranceState {
   has_quality: boolean;
   pace_trend: "improving" | "declining" | "stable" | null;
   status: "building" | "maintaining" | "detraining" | "spiking" | null;
+  by_choice?: boolean;
   suggested_action: "build" | "hold" | "add-quality" | "ease" | null;
   why: string;
 }
@@ -2779,6 +2805,8 @@ export interface ClientStrengthJourney {
     span_days: number;
   };
   phase: ClientStrengthJourneyPhase | null;
+  /** The goal's lift is no longer on the plan. */
+  off_plan?: boolean;
   /** Set only while a recorded plan swap carries the goal: the lift now trained and counted. */
   tracked?: { exercise: string; from: string; since: ISODateString | string } | null;
   /** Set only on a bodyweight_reps goal; every est-1RM field above is then null. */
@@ -2863,6 +2891,8 @@ export interface ClientSessionPrimer {
   decision_kind_label: "Training session" | "Easy session" | "Rest-day movement" | null;
   decision_bounds: string[];
   provenance_label: "Adapted for today" | "Training by choice" | null;
+  /** Optional work beside the card, never on it (src/domain/training/balance-work-card.ts). */
+  balance_work?: import("./brief-asks.js").OptionalBalanceWork;
 }
 
 export interface ClientStrengthJourneysResponse {
@@ -4173,6 +4203,8 @@ export interface ClientNextCheckup {
   prep: ClientCheckupPrep;
   // Optional for older cached payloads; the server always sends it (null when nothing is due).
   visit?: ClientCheckupVisit | null;
+  // A draw they said happened whose results are not in yet; `lede` then says the same line.
+  awaiting?: { drawn_on: string; line: string } | null;
   has_content: boolean;
   frame: string;
 }

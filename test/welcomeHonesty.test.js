@@ -194,19 +194,20 @@ test("a stored no-lifting fact beside a live plan leaves the protein number alon
   assert.ok(protein() < before);
 });
 
-test("the goal formula and its floor use the same number, and are unchanged for a lean lifter", () => {
+test("the goal check and what a write is held to use the same number", () => {
   const protein = (p) => {
     repo.setProfile({ sex: "male", age: 41, activity_factor: 1.5, goal_date: null, goal_weight_lb: null, training_intent: null, ...p });
     return repo.computeGoalCheck().recommended.protein_g;
   };
   assert.equal(
     protein({ weight_lb: 210, height_cm: 178, goal_mode: "lose", training_intent: { strength_role: "none" } }),
-    139
+    125
   );
-  assert.equal(repo.setNutritionTarget({ target_kcal: 2100, protein_g: 130 }).protein_g, 139, "the floor no longer lifts it to 210");
-  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "gain" }), 175);
-  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "maintain" }), 158);
-  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "lose", goal_weight_lb: 165 }), 175);
+  assert.equal(repo.setNutritionTarget({ target_kcal: 2100, protein_g: 100 }).protein_g, 125, "never the 1 g per lb of all of him");
+  db.exec("DELETE FROM nutrition_targets");
+  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "gain" }), 145);
+  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "maintain" }), 125);
+  assert.equal(protein({ weight_lb: 175, height_cm: 180, goal_mode: "lose", goal_weight_lb: 165 }), 140);
 });
 
 const DAYS = [
@@ -283,7 +284,7 @@ test("welcome, a pause: nothing is composed, the reply says so, the usual days a
   assert.equal(out.none, false, "a pause is never 'I don't lift'");
   assert.deepEqual(out.days, [1, 3, 5]);
   assert.equal(out.week.state, "none", "no failure notice");
-  assert.equal(out.r.fuel.protein_g, 170);
+  assert.equal(out.r.fuel.protein_g, 130);
 });
 
 test("welcome, a pause: a resume and a handed-off week respect it, and asking for a week still works", () => {
@@ -322,7 +323,7 @@ test("welcome, a narrower limit: the week is composed around it", () => {
   assert.match(out.r.reply, /no overhead pressing/);
 });
 
-test("welcome fuel: an implausible protein number never lands, a lean lifter's own does", () => {
+test("welcome fuel: the protein number is the one Cairn counts, never the model's", () => {
   const start = (profile, fuel_start, extra, text) =>
     isolated(
       { ...REPLY, lift_days: [], ...extra, profile: { ...REPLY.profile, ...profile }, fuel_start },
@@ -335,7 +336,7 @@ test("welcome fuel: an implausible protein number never lands, a lean lifter's o
     { goal: "lose", lifting: "no" },
     "I'm 52, about 210 lb and 5'10. I'd like to lose some belly fat. I don't lift weights."
   );
-  assert.equal(walker.fuel.protein_g, 139);
+  assert.equal(walker.fuel.protein_g, 125);
   assert.doesNotMatch(walker.note, /210 g/, "the reason never quotes a number that was not kept");
   const lifter = start(
     { age: 41, weight_lb: 175 },
@@ -343,8 +344,8 @@ test("welcome fuel: an implausible protein number never lands, a lean lifter's o
     { goal: "gain" },
     "41, 175 lb, I lift Monday, Wednesday and Friday and want to get stronger."
   );
-  assert.equal(lifter.fuel.protein_g, 175);
-  assert.match(lifter.note, /About 1 g per lb/);
+  assert.equal(lifter.fuel.protein_g, 145);
+  assert.doesNotMatch(lifter.note, /About 1 g per lb/);
   const wild = start({ age: 41, weight_lb: 175 }, { target_kcal: 2800, protein_g: 350, why: null }, { goal: "gain" }, "I lift.");
-  assert.equal(wild.fuel.protein_g, 193);
+  assert.equal(wild.fuel.protein_g, 145);
 });

@@ -27,7 +27,7 @@ import {
   violatesReadingGrammar,
 } from "./repo/day-read.js";
 import { log } from "./log.js";
-import { noteContractRejection } from "./contractRejection.js";
+import { noteContractRejection, noteSchemaRejection } from "./contractRejection.js";
 import { isAgentBusyError } from "./agent-busy.js";
 import { AgentFallbackError } from "./agents.js";
 import { clearDayReadAgentFailure, noteDayReadAgentFailure } from "./dayread-refresh.js";
@@ -719,7 +719,12 @@ export function isValidDayReadAgentResult(
   opts: { override?: boolean } = {}
 ): boolean {
   const rejection = dayReadAgentRejection(value, baseline, trainingSignals, opts);
-  if (rejection) noteContractRejection(rejection);
+  if (rejection === "schema_mismatch") noteSchemaRejection(DAY_READ_SCHEMA, value);
+  // The grammar and consistency codes already name their field; a shape miss names it here.
+  if (rejection) {
+    const field = /^(?:missing|bad)_field:(\w+)$/.exec(rejection)?.[1];
+    noteContractRejection(rejection, field ? { path: field, got: value?.[field] } : { got: value });
+  }
   return rejection === null;
 }
 
@@ -799,6 +804,7 @@ export function dayReadRepairHint(
     case "coach_read_malformed":
       return `Either return the final read now ("kind" one of ${dayReadFinalKinds(baseline?.kind).join(", ")}, with a "why"), or request a read in exactly the coach_read shape shown, with a tool from the list.`;
     case "missing_field":
+      return `Your reply had no "why". Return the whole read again with "why" as one non-empty plain sentence the athlete reads, beside "kind" (one of ${dayReadFinalKinds(baseline?.kind).join(", ")}) and "headline". The sentence goes in "why", under no other key.`;
     case "bad_field":
     case "schema_mismatch":
     case "bad_shape":

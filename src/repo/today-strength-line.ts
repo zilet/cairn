@@ -17,6 +17,7 @@
 //
 // Deterministic and cheap: it reads the persisted day read, and computes the
 // deterministic floor only when no row exists at all (the floor the Brief would serve).
+import { crossTrainingDayName } from "./cross-training-day.js";
 import { db } from "../db.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { getCachedDayRead } from "./day-read-cache.js";
@@ -58,6 +59,8 @@ export interface TodayStrengthLine {
   trim?: LegTrim | null;
   role: WeekdayPlanDayRole | null;
   state: TodayStrengthState;
+  /** A `rest_day` the week keeps for cross-training: `text` names it. */
+  cross?: boolean;
   /**
    * The read's suggestion for today, carried as a caveat on the plan day. Null once the
    * athlete CHOSE today's session (`open_session.chosen`): a chosen session is never
@@ -343,7 +346,10 @@ function lineText(
       }
       return `${title} · logged`;
     case "rest_day":
-      return run ? "Rest day · run in" : "Rest day";
+    {
+      const day = crossTrainingDayName(date) ?? "Rest day";
+      return run ? `${day} · run in` : day;
+    }
     case "no_lift":
       return run ? `${title} · run in` : `${title} · no lift today`;
     default:
@@ -559,6 +565,7 @@ function todayStrengthLineRead(d: string): TodayStrengthLine {
     trim,
     role,
     state,
+    ...(state === "rest_day" && crossTrainingDayName(d) ? { cross: true } : {}),
     suggestion,
     suggestion_label: suggestion && name ? SUGGESTION_LABEL[suggestion] : null,
     caveat:

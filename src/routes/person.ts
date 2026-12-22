@@ -84,7 +84,7 @@ personRouter.put("/profile", (req, res) => {
   // Typed into their own profile, so here their words may also end or loosen something.
   const learned = (["about_me", "notes"] as const).flatMap((field) =>
     typeof body[field] === "string" && body[field] !== (before?.[field] ?? "")
-      ? learnFoodCare(body[field], { previous: before?.[field], own: "about_me" })
+      ? learnFoodCare(body[field], { previous: before?.[field], own: "about_me", description: "by_them" })
       : []
   );
   res.json(learned.length ? getProfile() : saved);

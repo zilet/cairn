@@ -165,6 +165,7 @@ function twkNextHtml(next: TwkNext | null, detail: TwkDetail | null, today: stri
   if (liftOpen) {
     const title = twkText(d?.lift?.title) || g.lift!.name;
     const caveat = isToday ? twkText(twkTodayLine(line, next.date)?.caveat) : "";
+    const eased = twkText(d?.lift?.eased_line);
     const exercises = d?.lift?.exercises?.length
       ? `<ol class="twk-exs">${d.lift.exercises.map(twkExerciseHtml).join("")}</ol>`
       : next.lifts
@@ -172,7 +173,7 @@ function twkNextHtml(next: TwkNext | null, detail: TwkDetail | null, today: stri
         : "";
     lift = `<div class="twk-lift"><h3 class="twk-next-t" id="twkNextTitle">${escHtml(title)}</h3>${
       caveat ? `<p class="twk-caveat">${escHtml(caveat)}</p>` : ""
-    }${exercises}</div>`;
+    }${eased ? `<p class="twk-caveat">${escHtml(eased)}</p>` : ""}${exercises}</div>`;
   }
   const runWords = g.run?.words || "";
   const run = runOpen ? twkRunHtml(d?.run || null, runWords, !!lift) : "";
@@ -243,7 +244,7 @@ function twkDaysHtml(week: TwkWeek | null, ahead: TwkAhead | null): string {
     .map((text) => `<p class="twk-line" data-twk-unplaced>${escHtml(text)}</p>`)
     .join("");
   return `<div class="twk-week pahead-group">
-    <div class="pahead-group-head"><span class="pahead-group-k lbl">This week</span></div>
+    <div class="pahead-group-head"><span class="pahead-group-k lbl">This week</span>${CairnTrainWeekFrame.marksHtml(ahead, "This week", "recovery")}</div>
     ${line ? `<p class="twk-line">${escHtml(line)}</p>` : ""}
     <ol class="pahead-days" aria-label="This week, day by day">${rows}</ol>${unplaced}
   </div>`;
@@ -254,7 +255,7 @@ function twkNextWeekHtml(ahead: TwkAhead | null): string {
   const view = CairnProgramWeekModel.programWeekModel(ahead);
   const group = view?.mode === "calendar" ? view.groups.find((g) => g.label === "Next week") : null;
   if (!group?.rows.length) return "";
-  const marks = group.markers.map((m) => `<span class="pahead-mark is-${escAttr(m.kind.replace(/[^a-z_]/g, ""))}">${escHtml(m.word)}</span>`).join("");
+  const marks = CairnTrainWeekFrame.marksHtml(ahead, "Next week");
   const rows = group.rows
     .map((row) => CairnDayGlanceView.rowHtml(row.glance, { line: null, lifts: row.lift?.lifts || "", hard: row.hard }))
     .join("");

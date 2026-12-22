@@ -17,7 +17,8 @@ import { pickDayVariant } from "./brain/day-read-rules.js";
 import { normalizedExerciseKey } from "./exercise-canon.js";
 import { getHrModel, type HrModel } from "./hr-model.js";
 import { getEnduranceGoal } from "./profile.js";
-import { daysBetweenISO, localDateISO, localDayOfStamp } from "./shared.js";
+import { appliedPlanChanges } from "./applied-plan-changes.js";
+import { daysBetweenISO, localDateISO } from "./shared.js";
 import { isoDay } from "../lib/dates.js";
 import { finite as num } from "../lib/numbers.js";
 
@@ -480,28 +481,10 @@ function slideFromDays(days: LiftDay[], asOf: string): SlideRead {
 // it moved it to.
 function progressionsSince(lift: MainLift, sinceISO: string | null, asOf: string): number {
   const from = sinceISO ?? shiftISO(asOf, -STRENGTH_HISTORY_DAYS);
-  // The window is a range of LOCAL days, and `created_at` is UTC — so SQLite's own
-  // date() cannot answer it. The query widens by a day on each side (cheap, and it
-  // can only over-collect), and the local day of each stamp does the real bounding
-  // below. See localDayOfStamp.
-  const rows = db
-    .prepare(
-      `SELECT parsed_json, created_at FROM plan_proposals
-       WHERE status = 'applied' AND parsed_json IS NOT NULL
-         AND date(created_at) > date(?, '-1 day') AND date(created_at) <= date(?, '+1 day')`
-    )
-    .all(from, asOf) as Array<{ parsed_json: string; created_at: string }>;
   let count = 0;
-  for (const row of rows) {
-    const day = localDayOfStamp(row.created_at);
-    if (day == null || day <= from || day > asOf) continue;
-    let parsed: any = null;
-    try {
-      parsed = JSON.parse(row.parsed_json);
-    } catch {
-      continue;
-    }
-    const changes = Array.isArray(parsed?.changes) ? parsed.changes : [];
+  // The window is a range of LOCAL days, which is what appliedPlanChanges stamps.
+  for (const { day, changes } of appliedPlanChanges()) {
+    if (day <= from || day > asOf) continue;
     const hit = changes.some((change: any) => {
       const name = String(change?.exercise ?? "");
       if (!name || normalizedExerciseKey(name) !== lift.key) return false;

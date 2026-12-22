@@ -34,7 +34,15 @@ import type { OpHooks } from "./coachOps.js";
 import { extractMarkedJson } from "./prompt.js";
 import { createJobStreamFilter } from "./jobStreamFilter.js";
 import { isAgentBusyError } from "./agent-busy.js";
-import { noteContractRejection } from "./contractRejection.js";
+import {
+  type ContractRejection,
+  describeRejection,
+  explainContractRejection,
+  noteContractRejection,
+  rejectionSlug,
+  resetContractRejection,
+  takeContractRejection,
+} from "./contractRejection.js";
 
 // Pick the agent order for an op left "auto"/blank by the caller — generalized over
 // EVERY task class via repo.pickAgentOrderForTask, which itself resolves a pin
@@ -113,13 +121,14 @@ const COACH_READ_ARGS_CONTRACT: Readonly<Record<CoachReadToolName, string>> = Ob
   read_body_composition_history: '{"limit":"1..120"}',
   read_life_context_window: '{"start_date":"YYYY-MM-DD","end_date":"YYYY-MM-DD"} (max 366 days)',
   read_decision_history:
-    '{"kind":"day_read|session_suggestion|training_target|training_structure|exercise_rotation|nutrition_target|meal_plan|recovery_adjustment|health_directive|lifestyle_adjustment|goal_change|case_conference|null","subject_key":"specific subject|null","limit":"1..50"} (both null = the most recent decisions of every kind)',
+    '{"kind":"day_read|session_suggestion|training_target|training_structure|exercise_rotation|nutrition_target|meal_plan|recovery_adjustment|health_directive|lifestyle_adjustment|goal_change|case_conference|observation|null","subject_key":"specific subject|null","limit":"1..50","before_id":"next_before_id from the last page|null"} (kind and subject_key both null = the most recent decisions of every kind)',
   read_current_plan_detail: '{"scope":"training","day_number":"1..14"} OR {"scope":"meal","day":"day name"}',
   read_activity_detail: '{"activity_id":"integer activity_id from the RECENT RUNS lines or read_training_window"}',
   read_run_week: "{} (no arguments)",
   read_health_summary: "{} (no arguments)",
   read_strength_progress: "{} (no arguments)",
   read_goal_progress: "{} (no arguments)",
+  read_team_standing: "{} (no arguments)",
   read_today_session: '{"date":"YYYY-MM-DD|null"} (null = today)',
 });
 
@@ -199,19 +208,23 @@ function streamingCoachRun(
         gate.finish();
         const parsed = (opts.extract ?? extractMarkedJson)(res.raw);
         let accepted = !!parsed && typeof parsed === "object";
+        let refusal: ContractRejection | null = null;
         if (accepted && opts.acceptParsed) {
+          resetContractRejection();
           try {
             accepted = opts.acceptParsed(parsed) === true;
           } catch {
             accepted = false;
           }
+          const noted = takeContractRejection();
+          if (!accepted) refusal = explainContractRejection(noted, opts.schema, parsed);
         }
         if (accepted) {
           recordStreamedRun(op, streamAgent, started, true, true, res, undefined, requested);
           return { agent: streamAgent, result: { ...res, parsed }, tried: [] };
         }
         // Missing JSON / contract miss → the non-streaming rotation owns repair + fallthrough.
-        recordStreamedRun(op, streamAgent, started, !!parsed, false, res, undefined, requested);
+        recordStreamedRun(op, streamAgent, started, !!parsed, false, res, undefined, requested, refusal);
       } catch (e: any) {
         if (opts.signal?.aborted) throw e; // a deliberate Stop — never retry elsewhere
         // No spawn permit is a fact about the HOST, not about this agent or streaming:
@@ -409,15 +422,12 @@ export async function runChosenWithCoachReads(
     const acceptParsed = (parsed: unknown): boolean => {
       if (isCoachReadQueryTurn(parsed)) {
         if (normalizeCoachReadQueryTurn(parsed) !== null) return true;
-        noteContractRejection("coach_read_malformed");
+        noteContractRejection("coach_read_malformed", { path: "requests", got: (parsed as { requests?: unknown })?.requests });
         return false;
       }
       if (!opts.acceptParsed) return true;
-      try {
-        return opts.acceptParsed(parsed) === true;
-      } catch {
-        return false;
-      }
+      // A check that throws is the rotation's to record (acceptsParsed), like any other.
+      return opts.acceptParsed(parsed) === true;
     };
     return awaitBounded(
       run(chosenAgent, nextPrompt, {
@@ -505,7 +515,8 @@ function recordStreamedRun(
   accepted: boolean,
   res: AgentResult | null,
   error?: string,
-  requested?: { model?: string; reasoning?: string }
+  requested?: { model?: string; reasoning?: string },
+  refusal?: ContractRejection | null
 ): void {
   try {
     recordAgentRun({
@@ -528,7 +539,8 @@ function recordStreamedRun(
       model: res?.usage?.model ?? null,
       input_tokens: res?.usage?.input_tokens ?? null,
       output_tokens: res?.usage?.output_tokens ?? null,
-      failure_tail: accepted ? null : (res?.failure_tail ?? null),
+      reject_reason: accepted || error ? null : refusal ? rejectionSlug(refusal) : "no_json",
+      failure_tail: accepted ? null : refusal ? describeRejection(refusal) : (res?.failure_tail ?? null),
       requested_model: requested?.model ?? null,
       requested_reasoning: requested?.reasoning ?? null,
       effective_reasoning: requested?.reasoning ?? null,

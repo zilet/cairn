@@ -119,6 +119,8 @@ export interface DayChip {
     /** A stated run weekday whose run already landed earlier this week. */
     covered: boolean;
   } | null;
+  /** A cross-training day with no lift or run on it, in the server's one label. */
+  cross?: { label: string; short: string };
   rest: boolean;
   /** A heavy-leg lift, a quality or a long run. */
   hard: boolean;

@@ -116,6 +116,7 @@ the same answer.
 
 - `emitBrainEvent()` is wired at training, activity, recovery, nutrition, health, medication, supplement, body, context, profile, goal, and plan write chokepoints.
 - Fingerprinting, coalescing, significance, and durable cooldowns ensure a finished session yields one review rather than one review per set.
+- An insight is also an observe-tier `observation` decision: a question with, where one can be measured, a falsifiable expectation. It is followed and closed quietly and can never change a plan or a target. A conference seat is shown its own last opinion and may hold, change or withdraw it. See ARCHITECTURE.md "An insight is a question that gets followed".
 - `brain_review` and `case_conference` use the existing durable job lifecycle and never block a user-facing request. All agentic MCP coaching operations now return a durable job immediately and expose list/get/cancel job tools.
 - `decideAutonomyTier()` owns all five postures. Settings exposes only Lead, Announce first, and Review everything.
 - **Heads-up autonomy under `lead` only (2026-08-17 ruling).** Two cases that used to stop and ask now announce with the server-owned one-tap Undo: a REVERSIBLE high-risk change, and a goal change (`goal_change`, or the `goal_identity` flag). What did not move: clinical stays `clinician`, an irreversible action stays `ask`, a `user_locked` decision stays `ask`, and a refused safety clamp stays `ask`. `announce_first` and `review_everything` return exactly their previous answers in every case. Pinned by `test/headsUpAutonomy.test.js`.

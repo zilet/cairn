@@ -50,7 +50,13 @@ function runComplianceReadFor(weekStart: string): RunCompliance {
 
   let prescribed_km = 0;
   let prescribed_min = 0;
-  for (const run of runs as any[]) {
+  // An optional run is prescribed only once it has been taken.
+  const owed = (runs as any[]).filter((run) => !run.optional);
+  const taken = (runs as any[])
+    .filter((run) => run.optional)
+    .slice(0, Math.max(0, actuals.actual_sessions - owed.length));
+  const counted = [...owed, ...taken];
+  for (const run of counted) {
     const km = Number(run.target_distance_km);
     const min = Number(run.target_duration_min);
     if (Number.isFinite(km) && km > 0) prescribed_km += km;
@@ -58,7 +64,7 @@ function runComplianceReadFor(weekStart: string): RunCompliance {
   }
   prescribed_km = Math.round(prescribed_km * 10) / 10;
   prescribed_min = Math.round(prescribed_min);
-  const prescribed_sessions = runs.length;
+  const prescribed_sessions = counted.length;
 
   return {
     ...actuals,

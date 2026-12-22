@@ -1,0 +1,344 @@
+{
+ "clinician target below usual": {
+  "first": {
+   "recommended": 90,
+   "in_force": 90,
+   "source": "clinician",
+   "no_numbers": false
+  },
+  "day": 90,
+  "cut": 90,
+  "plan_floor": 90,
+  "wrote_low": 90,
+  "wrote_high": 90,
+  "after": {
+   "recommended": 90,
+   "in_force": 90,
+   "source": "clinician",
+   "no_numbers": false
+  }
+ },
+ "clinician target above usual": {
+  "first": {
+   "recommended": 170,
+   "in_force": 170,
+   "source": "clinician",
+   "no_numbers": false
+  },
+  "day": 170,
+  "cut": 170,
+  "plan_floor": 170,
+  "wrote_low": 170,
+  "wrote_high": 170,
+  "after": {
+   "recommended": 170,
+   "in_force": 170,
+   "source": "clinician",
+   "no_numbers": false
+  }
+ },
+ "clinician limit": {
+  "first": {
+   "recommended": 110,
+   "in_force": 110,
+   "source": "clinician",
+   "no_numbers": false
+  },
+  "day": 110,
+  "cut": 110,
+  "plan_floor": 72,
+  "wrote_low": 72,
+  "wrote_high": 72,
+  "after": {
+   "recommended": 110,
+   "in_force": 72,
+   "source": "clinician",
+   "no_numbers": false
+  }
+ },
+ "clinician minimum": {
+  "first": {
+   "recommended": 198,
+   "in_force": 198,
+   "source": "clinician",
+   "no_numbers": false
+  },
+  "day": 198,
+  "cut": 198,
+  "plan_floor": 100,
+  "wrote_low": 100,
+  "wrote_high": 100,
+  "after": {
+   "recommended": 198,
+   "in_force": 100,
+   "source": "clinician",
+   "no_numbers": false
+  }
+ },
+ "own lower number in words": {
+  "first": {
+   "recommended": 140,
+   "in_force": 140,
+   "source": "own",
+   "no_numbers": false
+  },
+  "day": 140,
+  "cut": 140,
+  "plan_floor": 140,
+  "wrote_low": 140,
+  "wrote_high": 140,
+  "after": {
+   "recommended": 140,
+   "in_force": 140,
+   "source": "own",
+   "no_numbers": false
+  }
+ },
+ "own lower number set": {
+  "first": {
+   "recommended": 130,
+   "in_force": 130,
+   "source": "own",
+   "no_numbers": false
+  },
+  "day": 130,
+  "cut": 130,
+  "plan_floor": 130,
+  "wrote_low": 130,
+  "wrote_high": 130,
+  "after": {
+   "recommended": 130,
+   "in_force": 130,
+   "source": "own",
+   "no_numbers": false
+  }
+ },
+ "own number, then a clinician": {
+  "first": {
+   "recommended": 100,
+   "in_force": 100,
+   "source": "clinician",
+   "no_numbers": false
+  },
+  "day": 100,
+  "cut": 100,
+  "plan_floor": 100,
+  "wrote_low": 100,
+  "wrote_high": 100,
+  "after": {
+   "recommended": 100,
+   "in_force": 100,
+   "source": "clinician",
+   "no_numbers": false
+  }
+ },
+ "kidney disease": {
+  "first": {
+   "recommended": 117,
+   "in_force": 117,
+   "source": "kidney",
+   "no_numbers": false
+  },
+  "day": 117,
+  "cut": 117,
+  "plan_floor": 72,
+  "wrote_low": 72,
+  "wrote_high": 72,
+  "after": {
+   "recommended": 117,
+   "in_force": 72,
+   "source": "kidney",
+   "no_numbers": false
+  }
+ },
+ "kidney labs, twice": {
+  "first": {
+   "recommended": 117,
+   "in_force": 117,
+   "source": "kidney",
+   "no_numbers": false
+  },
+  "day": 117,
+  "cut": 117,
+  "plan_floor": 72,
+  "wrote_low": 72,
+  "wrote_high": 72,
+  "after": {
+   "recommended": 117,
+   "in_force": 72,
+   "source": "kidney",
+   "no_numbers": false
+  }
+ },
+ "kidney disease, own lower number": {
+  "first": {
+   "recommended": 95,
+   "in_force": 95,
+   "source": "own",
+   "no_numbers": false
+  },
+  "day": 95,
+  "cut": 95,
+  "plan_floor": 95,
+  "wrote_low": 95,
+  "wrote_high": 95,
+  "after": {
+   "recommended": 95,
+   "in_force": 95,
+   "source": "own",
+   "no_numbers": false
+  }
+ },
+ "dialysis": {
+  "first": {
+   "recommended": null,
+   "in_force": null,
+   "source": "care_team_only",
+   "no_numbers": false
+  },
+  "day": null,
+  "cut": null,
+  "plan_floor": null,
+  "wrote_low": null,
+  "wrote_high": null,
+  "after": {
+   "recommended": null,
+   "in_force": null,
+   "source": "care_team_only",
+   "no_numbers": false
+  }
+ },
+ "pregnant": {
+  "first": {
+   "recommended": 135,
+   "in_force": 135,
+   "source": "usual",
+   "no_numbers": false
+  },
+  "day": 135,
+  "cut": 150,
+  "plan_floor": 135,
+  "wrote_low": 135,
+  "wrote_high": 260,
+  "after": {
+   "recommended": 135,
+   "in_force": 260,
+   "source": "usual",
+   "no_numbers": false
+  }
+ },
+ "pregnant, own lower number": {
+  "first": {
+   "recommended": 90,
+   "in_force": 90,
+   "source": "own",
+   "no_numbers": false
+  },
+  "day": 90,
+  "cut": 90,
+  "plan_floor": 90,
+  "wrote_low": 90,
+  "wrote_high": 90,
+  "after": {
+   "recommended": 90,
+   "in_force": 90,
+   "source": "own",
+   "no_numbers": false
+  }
+ },
+ "breastfeeding": {
+  "first": {
+   "recommended": 135,
+   "in_force": 135,
+   "source": "usual",
+   "no_numbers": false
+  },
+  "day": 135,
+  "cut": 150,
+  "plan_floor": 135,
+  "wrote_low": 135,
+  "wrote_high": 260,
+  "after": {
+   "recommended": 135,
+   "in_force": 260,
+   "source": "usual",
+   "no_numbers": false
+  }
+ },
+ "eating disorder": {
+  "first": {
+   "recommended": null,
+   "in_force": null,
+   "source": "usual",
+   "no_numbers": true
+  },
+  "day": null,
+  "cut": 150,
+  "plan_floor": null,
+  "wrote_low": null,
+  "wrote_high": null,
+  "after": {
+   "recommended": null,
+   "in_force": null,
+   "source": "usual",
+   "no_numbers": true
+  }
+ },
+ "eating disorder, fine with numbers": {
+  "first": {
+   "recommended": 135,
+   "in_force": 135,
+   "source": "usual",
+   "no_numbers": false
+  },
+  "day": 135,
+  "cut": 150,
+  "plan_floor": 135,
+  "wrote_low": 135,
+  "wrote_high": 260,
+  "after": {
+   "recommended": 135,
+   "in_force": 260,
+   "source": "usual",
+   "no_numbers": false
+  }
+ },
+ "under 18": {
+  "first": {
+   "recommended": 135,
+   "in_force": 135,
+   "source": "usual",
+   "no_numbers": false
+  },
+  "day": 135,
+  "cut": 150,
+  "plan_floor": 135,
+  "wrote_low": 135,
+  "wrote_high": 260,
+  "after": {
+   "recommended": 135,
+   "in_force": 260,
+   "source": "usual",
+   "no_numbers": false
+  }
+ },
+ "underweight": {
+  "first": {
+   "recommended": 99,
+   "in_force": 99,
+   "source": "usual",
+   "no_numbers": false
+  },
+  "day": 99,
+  "cut": 110,
+  "plan_floor": 99,
+  "wrote_low": 99,
+  "wrote_high": 260,
+  "after": {
+   "recommended": 99,
+   "in_force": 260,
+   "source": "usual",
+   "no_numbers": false
+  }
+ }
+}

@@ -232,14 +232,16 @@ export function pushHolds(input: {
           push({
             code: "not_vouched",
             words:
-              "nothing has vouched for a heavier look yet — no strong rated session, no full recovery read, no clean run of your own week",
+              "nothing clearly calls for a heavier set yet — no session rated strong, no full recovery read, no clean week of your own",
           });
         }
       }
       // The lifts themselves: a compound holding its load says why in its own words.
       // A top-set-earned hold on a reach day is not a "why not more": that lift is where
       // the heavier look goes (daily-composition.ts reachHostCandidateAllows).
-      const holds = envelope.candidates.filter(
+      // In a recovery week every lift is eased by the week, said above: a lift's own words
+      // about its next load ("70 lb is the next one to own") are not today's.
+      const holds = (envelope.recovery_cycle ? [] : envelope.candidates).filter(
         (c) =>
           (c.action === "hold" || c.action === "deload") &&
           !(envelope.reach.level === "push" && !!c.progression_evidence?.top_set_earned) &&

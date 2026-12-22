@@ -1,3 +1,4 @@
+import { primerRead, withBalanceWork } from "../../domain/training/balance-work-card.js";
 import { z } from "zod";
 import {
   appendDailySessionItemsUseCase,
@@ -15,7 +16,6 @@ import {
   decideDailySession,
   getActiveDailySession,
   recordDailySessionDecision,
-  sessionPrimer,
 } from "../../repo.js";
 import { localDateISO } from "../../repo/shared.js";
 import { whatIfDo } from "../../coachOps.js";
@@ -44,17 +44,17 @@ export function registerDayCoachTools(server: McpToolRegistrar) {
 
   server.tool(
     "get_today_asks",
-    "The Brief's quiet questions for a day (mirror of GET /api/today-asks): an unanswered return of a race adaptation on the clinician floor, back ONCE on the day it was stamped for (answers bring_back / keep). A lift day inside a trip is no longer asked about — the coach lays the lighter trip version down the day before, with its Undo — and a change made around pain alone comes back by itself once that pain settles. Pull-only — each is asked at most once and nothing is a gate.",
+    "The Brief's quiet questions for a day (mirror of GET /api/today-asks): an unanswered return of a race adaptation on the clinician floor, back ONCE on the day it was stamped for (answers bring_back / keep). A lift day inside a trip is no longer asked about — the coach lays the lighter trip version down the day before, with its Undo — and a change made around pain alone comes back by itself once that pain settles. age_work offers an optional balance and bone block, once, to someone it fits (answers yes / no). Pull-only — each is asked at most once and nothing is a gate.",
     { date: z.string().optional().describe("YYYY-MM-DD; defaults to today") },
     async ({ date }) => asText(briefAsks({ date }))
   );
 
   server.tool(
     "answer_today_ask",
-    "Answer one Brief question by its key (mirror of POST /api/today-asks/answer). trip_lift (the retired trip question, still answered for older clients; where the coach already laid the trip version down, yes and skip take it back first and easier keeps it): yes changes nothing, skip holds that day as rest (a claims_day calendar event), easier lands a one-day lighter version — each lift with a bodyweight twin swaps to it in a bodyweight rep range, every other lift stays a set lighter (the message names which) — laid over any race adaptation, which stays in force; the plan as it stood comes back the day after. adaptation_return: bring_back applies the held return, keep discards it (the adaptation stays); only a return the Brief actually asked answers. Answer only with the athlete's own answer. ok:false with the reason when it cannot land.",
+    "Answer one Brief question by its key (mirror of POST /api/today-asks/answer). trip_lift (the retired trip question, still answered for older clients; where the coach already laid the trip version down, yes and skip take it back first and easier keeps it): yes changes nothing, skip holds that day as rest (a claims_day calendar event), easier lands a one-day lighter version — each lift with a bodyweight twin swaps to it in a bodyweight rep range, every other lift stays a set lighter (the message names which) — laid over any race adaptation, which stays in force; the plan as it stood comes back the day after. adaptation_return: bring_back applies the held return, keep discards it (the adaptation stays); only a return the Brief actually asked answers. age_work: yes puts an optional balance and bone block beside the training, no leaves it out for good. Answer only with the athlete's own answer. ok:false with the reason when it cannot land.",
     {
       key: z.string().describe("the ask's key, e.g. 'trip_lift:2026-10-23' or 'adaptation_return:812'"),
-      answer: z.enum(["yes", "easier", "skip", "bring_back", "keep"]),
+      answer: z.enum(["yes", "easier", "skip", "bring_back", "keep", "no"]),
       date: z.string().optional().describe("YYYY-MM-DD; today, the day the answer is given"),
     },
     async ({ key, answer, date }) => asText(answerBriefAsk({ key, answer, date }))
@@ -130,9 +130,9 @@ export function registerDayCoachTools(server: McpToolRegistrar) {
 
   server.tool(
     "get_daily_session",
-    "Read the active durable daily-session composition for a date, including its exact prescribed strength/cardio items and session_id. Returns null when none has been prepared.",
+    "Read the active durable daily-session composition for a date, including its exact prescribed strength/cardio items and session_id. balance_work, when present, is an optional balance and bone block beside the card, never an item on it: it is not logged or counted. Returns null when none has been prepared.",
     { date: z.string().optional().describe("YYYY-MM-DD; defaults to today") },
-    async ({ date }) => asText(getActiveDailySession(date))
+    async ({ date }) => asText(withBalanceWork(getActiveDailySession(date)))
   );
 
   server.tool(
@@ -314,7 +314,7 @@ export function registerDayCoachTools(server: McpToolRegistrar) {
       day: z.number().int().optional().describe("explicit plan-day number to prime; omit to use the adaptive pick"),
     },
     async ({ date, day }) =>
-      asText(sessionPrimer(date, { dayNumber: day != null && Number.isFinite(day) ? day : null }))
+      asText(primerRead(date, { dayNumber: day != null && Number.isFinite(day) ? day : null }))
   );
 
   server.tool(

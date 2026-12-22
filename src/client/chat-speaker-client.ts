@@ -17,6 +17,8 @@
     flag_training_structure: "strength",
     set_strength_objective: "strength",
     set_strength_schedule: "strength",
+    move_training: "strength",
+    set_equipment: "strength",
     set_training_intent: "strength",
     log_activity: "endurance",
     set_run: "endurance",

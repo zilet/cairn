@@ -1349,7 +1349,8 @@ test("chat action write contract stays typed and prompt-aligned", () => {
   assert.doesNotMatch(actionProse, /DRAFTS for the user to review and apply/);
   assert.doesNotMatch(actionSchema, /"kind": "[^"]*(?:^|\\|)imaging(?:\\||[^"]*)"/);
   assert.match(actionProse, /Do NOT use log_health for MRI, CT, X-ray/);
-  assert.match(actionProse, /Stand → Records/);
+  assert.match(actionProse, /You, then \+ Add/);
+  assert.doesNotMatch(actionProse, /Stand →|Me →/);
 
   for (const actionType of CHAT_ACTION_TYPES) {
     assert.match(chatActions, new RegExp(`"${actionType}"`), `${actionType} should be owned by chatActions.ts`);
@@ -2034,10 +2035,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(clientGlobals, /ClientWeekAheadDayKind/);
   assert.match(clientGlobals, /CairnTodayContext/);
   assert.match(clientGlobals, /contextBannerHtml\(events: unknown, todayISO\?: string, spoken\?: string\): string/);
-  assert.match(
-    clientGlobals,
-    /goalLineHtml\(stats: unknown, currentWeight: unknown, isToday: unknown, todayISO\?: string\): string/
-  );
   assert.match(clientGlobals, /healthFocusBannerHtml\(data: unknown\): string/);
   assert.match(clientGlobals, /CairnTodayCompass/);
   assert.doesNotMatch(clientGlobals, /paceOffer\(stats: unknown/);
@@ -4490,10 +4487,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(todayWeekAheadSource, /function todayWeekAheadCardHtml\(value: unknown\): string/);
   assert.match(todayWeekAheadSource, /CairnTodayWeekAhead/);
   assert.match(todayContextSource, /function contextBannerHtml\(events: unknown, todayISO\?: string, spoken\?: string\): string/);
-  assert.match(
-    todayContextSource,
-    /function goalLineHtml\(statsValue: unknown, currentWeight: unknown, isToday: unknown, todayISO\?: string\): string/
-  );
   assert.match(todayContextSource, /function healthFocusBannerHtml\(value: unknown\): string/);
   assert.match(todayContextSource, /CairnTodayContext/);
   assert.match(todayCompassSource, /type TodayCompassBuild = \{/);
@@ -6109,7 +6102,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(todayContextClient, /Object\.assign\(globalThis, \{ CairnTodayContext: CAIRN_TODAY_CONTEXT \}\)/);
   assert.match(todayContextClient, /window\.CairnTodayContext = CAIRN_TODAY_CONTEXT/);
   assert.match(todayContextClient, /contextBannerHtml,/);
-  assert.match(todayContextClient, /goalLineHtml,/);
   assert.match(todayContextClient, /healthFocusBannerHtml,/);
   assert.doesNotMatch(
     todayContextClient,

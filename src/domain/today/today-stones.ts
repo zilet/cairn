@@ -187,7 +187,8 @@ export const TODAY_STONE_LINES = {
   } satisfies Record<RaceWeekKind, readonly string[]>,
   running: ["Recent runs are on record.", "You've been running lately."],
   moving: ["Recent time out moving is on record.", "You've been out and moving lately."],
-  fuel_complete: ["Today reads as a full day of eating.", "Today's meals cover the whole day."],
+  // Says the LOG is complete enough to count, never that the day's targets are met.
+  fuel_complete: ["Today's food log is full enough to count.", "Enough is logged today to read your eating."],
   fuel_settled: [
     "Your intake and weight trend agree on your energy balance.",
     "Your energy balance has a settled read.",
@@ -349,7 +350,7 @@ function strengthStone(state: UnifiedSignalState | null, ctx: Voiced, lifting: b
   }
   // The Brief's own easy/rest read rides the strength line as a caveat; the stone agrees.
   if (line.state === "not_started" && line.suggestion) return stone("strength", W.gently, "watch", line.caveat ?? text);
-  if (line.state === "rest_day") return stone("strength", W.rest_day, "ok", text);
+  if (line.state === "rest_day") return stone("strength", line.cross ? W.off : W.rest_day, "ok", text);
   if (line.state === "no_lift") return stone("strength", W.off, "ok", text);
   if (line.state === "none") {
     // No plan today: only lifting evidence with a voice of its own may name the stone

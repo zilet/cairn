@@ -46,7 +46,10 @@ import type {
   DayDetailWeek,
   DayDetailZoneKey,
 } from "../../contracts/day-detail.js";
+import { crossTrainingDayOn, crossDayName } from "../../repo/cross-training-day.js";
+import { sleepWords } from "./standing/words.js";
 import { addDaysISO, mondayOf } from "../../lib/dates.js";
+import { type DayCard, composedDayCard, recoveryDayCard } from "./day-card.js";
 import { getActiveDailySession } from "../../repo/adaptive-session.js";
 import { round1 } from "../../lib/numbers.js";
 import { raceEffortRunLabel } from "../../repo/race-recovery.js";
@@ -78,7 +81,7 @@ import {
   loadWords,
   type WeightUnit,
 } from "../../repo/display-words.js";
-import { rungStage } from "../../repo/week-stage.js";
+import { asLivedStage, rungStage } from "../../repo/week-stage.js";
 import { STAGE_PHRASE, stageKeyOfBlockPhase } from "../../repo/stage-words.js";
 import { localDateISO } from "../../repo/shared.js";
 import { planDayStrengthGroups } from "../../repo/training-read.js";
@@ -414,9 +417,11 @@ const POINT_RACE_WEEK: Partial<Record<LegTrim, readonly string[]>> = {
     "The days after the race keep you moving — a lighter dose, smooth reps, plenty in the tank.",
   ],
 };
-const POINT_PLAIN: readonly ((what: string) => string)[] = [
-  (what) => `${cap(what)} work — steady sets, form first.`,
-  (what) => `Keep ${lower(what)} moving forward: good reps, nothing ground out.`,
+// Never built around the plan day's focus: that is free text, often a whole sentence,
+// and splicing it in front of "work" printed broken lines.
+const POINT_PLAIN: readonly string[] = [
+  "Steady sets today, form first.",
+  "Good reps and nothing ground out: that is the whole job today.",
 ];
 
 function liftPoint(
@@ -424,7 +429,6 @@ function liftPoint(
   anchor: DayDetailExercise | null,
   p: Prescription | undefined,
   phase: string | null,
-  what: string,
   trim: LegTrim | null = null
 ): string {
   const parts: string[] = [];
@@ -448,7 +452,7 @@ function liftPoint(
   const phaseLines = phase ? POINT_PHASE[phase] : null;
   if (raceLines) parts.push(pickDayVariant(raceLines, date, `day-detail:point:race:${trim}`));
   else if (phaseLines) parts.push(pickDayVariant(phaseLines, date, `day-detail:point:phase:${phase}`));
-  if (!parts.length) parts.push(pickDayVariant(POINT_PLAIN, date, "day-detail:point:plain")(what));
+  if (!parts.length) parts.push(pickDayVariant(POINT_PLAIN, date, "day-detail:point:plain"));
   return parts.join(" ");
 }
 
@@ -535,8 +539,9 @@ function planDayExercisesOf(
   date: string,
   ahead: boolean,
   phase: string | null,
-  units: WeightUnit
-): { items: PlanItem[]; exercises: DayDetailExercise[]; byName: Map<string, Prescription> } {
+  units: WeightUnit,
+  today = localDateISO()
+): { items: PlanItem[]; exercises: DayDetailExercise[]; byName: Map<string, Prescription>; easedLine: string | null } {
   const items = planItemsFor(dayNumber);
   const progression = ahead ? safe(() => planDayProgression(dayNumber, { readDate: date }), [] as Prescription[]) : [];
   const byItem = new Map<number, Prescription>();
@@ -589,7 +594,85 @@ function planDayExercisesOf(
     if (e.load && slot.target_weight != null)
       e.load = { ...e.load, weight: slot.target_weight, text: loadWords(slot.target_weight, units), change: null };
   }
-  return { items, exercises, byName };
+  const card = ahead && !trim ? cardOf(dayNumber, date, today, items, prescriptionOf) : null;
+  if (!card) return { items, exercises, byName, easedLine: null };
+  return { items, exercises: cardExercises(card, exercises, byName, units), byName, easedLine: card.eased_line };
+}
+
+// The card this day opens as (day-card.ts): today's composition, or a later day of a
+// running recovery week under its overlay. Null leaves the plain prescription standing.
+function cardOf(
+  dayNumber: number,
+  date: string,
+  today: string,
+  items: PlanItem[],
+  prescriptionOf: (item: PlanItem) => Prescription | undefined
+): DayCard | null {
+  if (date === today) {
+    const composed = safe(() => composedDayCard(date, dayNumber), null);
+    if (composed?.items.length) return composed;
+  }
+  return safe(
+    () =>
+      recoveryDayCard(
+        date,
+        items.map((item) => {
+          const s = prescriptionOf(item)?.suggested as any;
+          const timed = String(item.mode ?? "") === "timed";
+          return {
+            ...item,
+            exercise: text(item.exercise),
+            note: text(item.note) || null,
+            sets: num(s?.sets) ?? num(item.sets),
+            rep_low: num(s?.rep_low) ?? num(item.rep_low),
+            rep_high: num(s?.rep_high) ?? num(item.rep_high),
+            target_weight: s && s.weight !== undefined ? num(s.weight) : num(item.target_weight),
+            target_seconds: timed ? (num(s?.seconds) ?? num(item.target_seconds)) : null,
+          };
+        })
+      ),
+    null
+  );
+}
+
+// The day's lifts at the card's doses. A lift whose dose the card kept keeps the engine's
+// own words about it; one the card changed drops them (`byName`), so a step the day does
+// not take is never the day's story. The card's list is the day's list.
+function cardExercises(
+  card: DayCard,
+  planned: DayDetailExercise[],
+  byName: Map<string, Prescription>,
+  units: WeightUnit
+): DayDetailExercise[] {
+  return card.items.map((item) => {
+    const name = text(item.exercise);
+    const key = name.toLowerCase();
+    const base =
+      planned.find((e) => e.name.toLowerCase() === key) ??
+      exerciseOf(item as unknown as PlanItem, undefined, false, units, true);
+    const weight = num(item.target_weight);
+    const seconds = base.mode === "reps" ? null : (num(item.target_seconds) ?? base.target_seconds);
+    const sets = num(item.sets) ?? base.sets;
+    const repLow = base.mode === "timed" ? null : (num(item.rep_low) ?? base.rep_low);
+    const repHigh = base.mode === "timed" ? null : (num(item.rep_high) ?? base.rep_high);
+    const eased = card.eased_line != null;
+    const sameLoad = weight == null ? !eased : base.load?.weight === weight;
+    if (eased || !sameLoad || seconds !== base.target_seconds) byName.delete(key);
+    return {
+      ...base,
+      sets,
+      rep_low: repLow,
+      rep_high: repHigh,
+      target_seconds: seconds,
+      prescription: prescriptionText(base.mode, sets, repLow, repHigh, seconds),
+      load: sameLoad
+        ? base.load
+        : weight == null
+          ? null
+          : { weight, text: loadWords(weight, units), source: "plan", change: null, action: null },
+      note: eased ? (text(item.note) || null) : base.note,
+    };
+  });
 }
 
 /**
@@ -677,13 +760,12 @@ function buildLift(
   if (!title) return null;
 
   const ahead = status === "today" || status === "upcoming";
-  const { items, exercises, byName } = plan
-    ? planDayExercisesOf(plan.day_number, date, ahead, phase, units)
-    : { items: [] as PlanItem[], exercises: [] as DayDetailExercise[], byName: new Map<string, Prescription>() };
+  const { items, exercises, byName, easedLine } = plan
+    ? planDayExercisesOf(plan.day_number, date, ahead, phase, units, ctx.today)
+    : { items: [] as PlanItem[], exercises: [] as DayDetailExercise[], byName: new Map<string, Prescription>(), easedLine: null };
   const anchor = exercises.find((e) => e.anchor) ?? null;
   const anchorP = anchor ? byName.get(anchor.name.toLowerCase()) : undefined;
   const totalSets = exercises.filter((e) => e.mode !== "mobility").reduce((n, e) => n + (e.sets ?? 0), 0);
-  const what = text(plan?.focus) || title;
 
   const isToday = date === ctx.today;
   const suggestion =
@@ -703,9 +785,10 @@ function buildLift(
     focus: legTrimFocus(text(plan?.focus) || null, trim, date),
     trim,
     intent: plan ? liftIntent(date, exercises, anchor) : "A session off the plan — what was lifted is below.",
-    point: plan ? liftPoint(date, anchor, anchorP, phase, what, trim) : "The log is the record of this one.",
+    point: plan ? (easedLine ?? liftPoint(date, anchor, anchorP, phase, trim)) : "The log is the record of this one.",
     anchor: anchor?.name ?? null,
     exercises,
+    ...(easedLine ? { eased_line: easedLine } : {}),
     total_sets: totalSets,
     heavy_lower: plan ? ctx.heavyLower.has(plan.day_number) : false,
     today_line: isToday ? text(todayLine?.text) || null : null,
@@ -1210,7 +1293,7 @@ function weekOf(date: string, today: string, build: RaceBuild | null): DayDetail
   const rung = build?.available ? (build.weeks ?? []).find((w) => w.week_start === weekStart) : null;
   // The week's name is the ONE stage word (stage-words.ts), the same Horizon, Today and
   // the plan look-ahead print for this week.
-  const stage = rungStage(rung);
+  const stage = asLivedStage(rungStage(rung), date, today);
   const race =
     rung && stage
       ? {
@@ -1468,10 +1551,15 @@ function stackOf(
   return null;
 }
 
-function focusLine(lift: DayDetailLift | null, run: DayDetailRun | null, status: DayDetailStatus): string {
+function focusLine(
+  lift: DayDetailLift | null,
+  run: DayDetailRun | null,
+  status: DayDetailStatus,
+  cross?: string
+): string {
   const parts = [lift?.title, run?.label].filter((s): s is string => !!s);
   if (parts.length) return parts.join(" · ");
-  return status === "done" ? "Logged" : "Rest";
+  return status === "done" ? "Logged" : (cross ?? "Rest");
 }
 
 /** A run label inside a sentence: a leading acronym keeps its case ("VO2 intervals"). */
@@ -1487,11 +1575,35 @@ function runPhrase(run: DayDetailRun): string {
   return `the quality session (${runNoun(run.label)})`;
 }
 
+const HEAD_CROSS: readonly ((sport: string) => string)[] = [
+  (sport) => `${sport}, if you feel like it.`,
+  (sport) => `The day is yours for ${lower(sport)}.`,
+  (sport) => `Room for ${lower(sport)}, if you want it.`,
+];
 const HEAD_LIFT: readonly ((lift: string) => string)[] = [(lift) => `${lift}.`, (lift) => `The lift: ${lift}.`];
 const HEAD_LIFT_RUN: readonly ((lift: string, run: string) => string)[] = [
   (lift, run) => `${lift}, then ${run}.`,
   (lift, run) => `${lift} first, then ${run}.`,
 ];
+
+const CROSS_USUAL: readonly ((time: string) => string)[] = [
+  (time) => `Yours usually runs about ${time}.`,
+  (time) => `About ${time} is what you usually do.`,
+];
+const CROSS_LOG: readonly string[] = [
+  "Tell chat how it went and it counts toward your week.",
+  "Say how it went in chat and it joins your week.",
+];
+
+/** A cross-training day's two quiet facts: what is usual for it, and how to log it. */
+function crossWhy(date: string, ahead: boolean): string {
+  const usual = safe(() => crossTrainingDayOn(date)?.typical_min ?? null, null);
+  const parts = [
+    ahead && usual ? pickDayVariant(CROSS_USUAL, date, "day-detail:cross:usual")(sleepWords(Math.round(usual / 5) * 5)) : "",
+    pickDayVariant(CROSS_LOG, date, "day-detail:cross:log"),
+  ];
+  return parts.filter(Boolean).join(" ");
+}
 
 function headlineOf(
   date: string,
@@ -1499,7 +1611,8 @@ function headlineOf(
   lift: DayDetailLift | null,
   run: DayDetailRun | null,
   done: DayDetailDone | null,
-  past: boolean
+  past: boolean,
+  cross?: string
 ): string {
   const runWords = run ? runPhrase(run) : "";
   if (status === "done") {
@@ -1517,6 +1630,7 @@ function headlineOf(
   if (lift) return pickDayVariant(HEAD_LIFT, date, "day-detail:headline:lift")(cap(title));
   if (run) return `${cap(runWords)}.`;
   if (status === "open") return "Nothing was logged this day.";
+  if (cross) return pickDayVariant(HEAD_CROSS, date, "day-detail:headline:cross")(cross);
   return past ? "A rest day." : "A rest day. Nothing is planned.";
 }
 
@@ -1539,9 +1653,10 @@ function caveatsOf(date: string): string[] {
     const why = text(item.reason).split("; ")[0];
     if (why) add(`${text(item.title)} — ${why}`);
   }
+  // Only a dated draw can shape a day: an undated one is active on every date.
   for (const e of events) {
     const title = text(e?.title);
-    if (title && contextEventReadsAsLabDraw(e)) add(`${title} — a blood draw: keep any training for after it`);
+    if (title && e?.start_date && contextEventReadsAsLabDraw(e)) add(`${title} — a blood draw: keep any training for after it`);
   }
   return out.slice(0, 4);
 }
@@ -1644,9 +1759,13 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
     today,
     status,
     placed,
-    focus: focusLine(lift, run, status),
-    headline: headlineOf(day, status, lift, run, done, day < today),
-    why: whyLine(day, asOf, weekRead, lift, run, covered, build, liftSlot, runUnits),
+    focus: focusLine(lift, run, status, cell?.cross?.label),
+    ...(status === "rest" && cell?.cross ? { cross: crossDayName(cell.cross.label) } : {}),
+    headline: headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
+    why:
+      status === "rest" && cell?.cross
+        ? crossWhy(day, day >= today)
+        : whyLine(day, asOf, weekRead, lift, run, covered, build, liftSlot, runUnits),
     week: weekRead,
     lift,
     run,

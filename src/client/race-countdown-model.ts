@@ -93,6 +93,7 @@
       race: day.race_day === true,
       done: day.status === "done",
       rest: day.rest === true && !day.race_day,
+      cross: text(day.cross),
       run: runModel(day),
       lift: liftModel(day),
       travel: travelWords(day),

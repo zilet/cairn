@@ -77,6 +77,7 @@ type TodayOfflineStageInput = {
   plan: Array<Record<string, unknown>>;
   selectedDay: number | null;
   suggestedSession?: Record<string, unknown> | null;
+  preview?: import("../contracts/client-api.js").ClientDailySessionPreview | null;
   localPrepareId: string;
 };
 
@@ -181,7 +182,7 @@ type TodaySnapshotRecovery = {
             ? pickOfflineDayVariant(SESSION_WHY_OVERRIDE, input.date, "adaptive-session:why:override")
             : null, // the start already said "saved on this device" once
         est_minutes: null,
-        items: recordArray(planDay.items),
+        items: CairnTodayPlanSessionModel.composedOver(recordArray(planDay.items), input.preview),
       };
     } else if (source === "agent_suggest") {
       payload = input.suggestedSession || null;
@@ -206,6 +207,7 @@ type TodaySnapshotRecovery = {
       focus: payload.focus ?? null,
       why: payload.why ?? null,
       est_minutes: payload.est_minutes ?? null,
+      ...(planSource && input.preview?.eased_line ? { eased_line: input.preview.eased_line } : {}),
       items: recordArray(payload.items).map((item, position) => ({ ...item, position })),
       constraints: input.request.constraints ?? null,
       provenance: input.request.provenance ?? null,
@@ -221,14 +223,10 @@ type TodaySnapshotRecovery = {
     return { ok: true, staged: true, reused: false, daily_session: dailySession, session };
   }
 
-  // Freeze the exact accepted local composition into an athlete override before
-  // any mutable weekly-plan lookup can drift. The first replay still uses the
-  // ordinary request; only an explicit "Use saved session" recovery uses this
-  // immutable body with replace:true.
-  function snapshotRecovery(
-    dailySessionValue: unknown,
-    originalRequestValue: unknown,
-  ): TodaySnapshotRecovery | null {
+  // Freeze the accepted local composition into an athlete override before any weekly-plan
+  // lookup can drift. The first replay uses the ordinary request; this immutable body goes
+  // when the day came back as other lifts, or on an explicit "Use saved session".
+  function snapshotRecovery(dailySessionValue: unknown, originalRequestValue: unknown): TodaySnapshotRecovery | null {
     if (!dailySessionValue || typeof dailySessionValue !== "object") return null;
     const daily = dailySessionValue as Record<string, unknown>;
     const request = originalRequestValue && typeof originalRequestValue === "object"
@@ -270,6 +268,7 @@ type TodaySnapshotRecovery = {
     const body = {
       date,
       source: "athlete_override",
+      ...(Number(request.day_number) > 0 ? { day_number: Number(request.day_number) } : {}), // never the day composed instead
       session,
       constraints,
       provenance,

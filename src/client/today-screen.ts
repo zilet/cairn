@@ -137,16 +137,11 @@ async function refreshTodayBrief(): Promise<void> { await todayRuntimeRefreshBri
 const todayRailDeps = () => todayDeps().rail();
 
 // ---- warm instant-paint for the Today plan surface (mirrors Stand/Train) ------
-// The fetch chain behind the plan surface is several network round trips deep
-// (session prep + brief, see the Promise.all above), so a bare re-entry — a cold
-// app load, or switching back from another tab — otherwise shows nothing useful
-// for that whole duration: switchTab's paintTabSkeleton() actually skips its own
-// skeleton once "plan" is SWR-warm, which leaves the PREVIOUS tab's stale markup
-// on screen rather than anything Today-shaped. Cache the exact wrapped HTML this
-// function last wrote, keyed by date, and repaint it immediately, before any
-// fetch; the normal fetch-then-write flow below still always runs afterward and
-// settles on the true content, so this is purely an earlier, best-effort paint —
-// never a substitute for it.
+// Several round trips stand behind the plan surface, so a bare entry showed nothing
+// useful (or the previous tab) for that long. The exact HTML last written for a date
+// is repainted before any fetch; the normal fetch-then-write below always follows and
+// settles on the true content. today-instant-paint-client.ts owns what survives a
+// closed app and what a save lays on top.
 const TODAY_PLAN_SNAP_KEY = "cairn.today.plan.v2";
 const todaySlotHold = (): TodaySlotHoldApi | undefined =>
   (globalThis as unknown as { CairnTodaySlotHold?: TodaySlotHoldApi }).CairnTodaySlotHold;
@@ -199,10 +194,11 @@ async function renderToday(opts: any = {}) {
     if (typeof skeleton === "function") todayView.innerHTML = skeleton();
   }
   if (!opts?.soft && !showingFreshToday && todayState.tab === "today") {
-    const snap = todayLoadSurfaceSnapshot(enteredDate);
+    const snap = todayLoadSurfaceSnapshot(enteredDate) ?? CairnTodayInstantPaint.loadFrame(enteredDate);
     if (snap) {
       todayView.innerHTML = snap;
       paintedSnapshot = true;
+      CairnTodayInstantPaint.raise(todayView, todayState, briefHtml);
     }
   }
 
@@ -459,7 +455,7 @@ async function renderToday(opts: any = {}) {
         minutes: folded.minutes,
         count: folded.count,
         lines: [folded.guardrails, folded.journey].filter(Boolean),
-        rx: window.CairnTodayBriefVoice?.prescriptionLine(prep.dailySession?.items?.length ? prep.dailySession.items : activeItems, strengthJourney?.available ? strengthJourney.objective?.exercise : null) ?? null,
+        rx: window.CairnTodayBriefVoice?.prescriptionLine(prep.dailySession?.items?.length ? prep.dailySession.items : sessionPreview?.items?.length ? sessionPreview.items : activeItems, strengthJourney?.available ? strengthJourney.objective?.exercise : null) ?? null,
         preview: sessionPreview,
         live: folded.started ? window.CairnTodayBriefVoice?.liveFacts({ name: folded.name, done: exDone, total: exTotal, items: activeItems, logged: loggedByEx }) : null,
       }
@@ -564,6 +560,8 @@ async function renderToday(opts: any = {}) {
   // hydrated surface replaces it once phase two has settled (saveHydratedSnapshot).
   todayPaintedRealFor = enteredDate;
   todaySaveSurfaceSnapshot(enteredDate, todayWrappedHtml);
+  const paintedOptions = { showPlan, showDone, isToday, nothingToStart };
+  CairnTodayInstantPaint.painted(todayWrappedHtml, { date: enteredDate, read, options: paintedOptions, session: todayState.briefSession, open, name: folded?.name ?? "", items: strengthItems, logged: loggedByEx });
 
   // The lead entry: one tap opens the isolated Session destination.
   (todayView.querySelector("#sessLaunch") as HTMLElement | null)?.addEventListener("click", (event: Event) => {
@@ -632,6 +630,7 @@ async function renderToday(opts: any = {}) {
   CairnTodaySessionSetActions.restoreExDrafts(todayView, todayDrafts);
 
   todayDataLoader.scheduleSoftRepaint(todayData, todayDeps().dataRefresh());
+  CairnTodayInstantPaint.settle(todayView);
 
   // ---- PHASE 2: hydrate the conductor thread + agenda rail as they resolve ----
   // Everything above painted without waiting on these two network reads. Fold them in
@@ -838,16 +837,14 @@ const todaySessionSuggestController = CairnTodaySessionSuggestController as type
     continuation: { session: Record<string, unknown>; daily_session: Record<string, unknown> },
     localPrepareId: string,
   ): Record<string, unknown> | null;
-  snapshotRecovery(
-    dailySession: unknown,
-    originalRequest: unknown,
-  ): { body: Record<string, unknown>; intent: Record<string, unknown> } | null;
+  snapshotRecovery(dailySession: unknown, originalRequest: unknown): { body: Record<string, unknown>; intent: Record<string, unknown> } | null;
   stagedPrepareResponse(input: {
     date: string;
     request: Record<string, unknown>;
     plan: Array<Record<string, unknown>>;
     selectedDay: number | null;
     suggestedSession?: Record<string, unknown> | null;
+    preview?: import("../contracts/client-api.js").ClientDailySessionPreview | null;
     localPrepareId: string;
   }): Record<string, unknown> | null;
 };
@@ -893,8 +890,10 @@ function sessionPrepareBusy(trigger: HTMLElement | null | undefined, busy: boole
 
 // Queue a prepare for replay when Cairn is back; its local id ("" when it could not be queued).
 async function queuePrepare(body: import("../contracts/client-api.js").ClientDailySessionPrepareRequest, intent: Record<string, unknown> | null): Promise<string> {
-  const recovery = todaySessionSuggestController.snapshotRecovery(intent, body);
-  const queued = await outboxEnqueue("daily_session_prepare", "/daily-session/prepare", body, {
+  const planDay = todayState.plan.find((day) => intent?.plan_day_id != null && Number(day.id) === Number(intent.plan_day_id));
+  const recovery = todaySessionSuggestController.snapshotRecovery(intent, { ...body, day_number: body.day_number ?? planDay?.day_number });
+  const { expected_input_fingerprint: _reviewed, ...start } = body; // started: a moved preview must not refuse the session their sets wait behind
+  const queued = await outboxEnqueue("daily_session_prepare", "/daily-session/prepare", start, {
     prepareIntent: intent,
     retryBody: recovery?.body,
     retryIntent: recovery?.intent,
@@ -1098,8 +1097,8 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
     // only this date's staged pair and latch the mounted surface until a fresh
     // server reconciliation succeeds.
     outboxBlockSessionPrerequisite(targetDate);
-    swrInvalidate(`today:session:${targetDate}`);
-    swrInvalidate(`today:daily-session:${targetDate}`);
+    swrInvalidate(`today:session:${targetDate}`, true);
+    swrInvalidate(`today:daily-session:${targetDate}`, true);
   }
   if (todaySessionSuggestController.meaningfulLegacySession(cachedSession, explicitReplacement)) {
     // An open log with sets and no composition is adopted by the plain prepare; offline it opens as saved.
@@ -1205,6 +1204,7 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
       source === "agent_suggest" && todayState.suggestedSession
         ? (todayState.suggestedSession as unknown as Record<string, unknown>)
         : null,
+    preview: source === "adaptive_plan" ? adaptivePreview : null,
   };
   const canStageOffline = todaySessionSuggestController.stagedPrepareResponse({
     ...offlineStageInput,

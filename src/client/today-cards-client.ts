@@ -229,7 +229,10 @@ function exerciseCardHtml(
   // uses. Step it aside and let the rx line carry the grounded number instead;
   // still exactly one dose, just the true one. Loaded work only: the server emits
   // `reground` on the reps branch alone.
-  const regrounding = rx?.reground === true;
+  // While a recovery week eases the lift, the composed dose is the only one: no standing
+  // prescription steps in for its load or speaks under it.
+  const recoveryEased = item.eased === "recovery";
+  const regrounding = rx?.reground === true && !recoveryEased;
   // A loaded carry/hold carries its load in the header too ("2 × 0:40 @ 55"); an
   // unloaded hold is time alone.
   const showTargetLoad = timed
@@ -339,7 +342,7 @@ function exerciseCardHtml(
   // card: the athlete would be told to reach and to stay put in one breath. The top
   // set is today's instruction, so the standing verdict steps aside on that card.
   const rxAction = todayString(todayRecord(rx).action);
-  const rxSilenced = !!reachLine && !!rx && rxAction !== "overload";
+  const rxSilenced = recoveryEased || (!!reachLine && !!rx && rxAction !== "overload");
   // Decision-level narration and Undo live once above the cards. A card keeps
   // only a cue unique to this movement (swap, straps, start light).
   // Only the renderer's own two position tokens ever reach the class list.
@@ -358,7 +361,7 @@ function exerciseCardHtml(
       ${!noteIsReach && cue ? `<div class="ex-note">${escHtml(cue)}</div>` : ""}
       ${item.constraint_note ? `<div class="ex-flag">${escHtml(item.constraint_note)}</div>` : ""}
       ${item.journey_line ? `<div class="ex-journey" data-journey-role="${escAttr(item.journey_role || "support")}">${escHtml(item.journey_line)}</div>` : ""}
-      ${!complete && !rxSilenced ? CairnTodayTraining.exRxLineHtml(rx, { supporting: headlineDose }) : ""}
+      ${!complete && !rxSilenced ? CairnTodayTraining.exRxLineHtml(rx, { supporting: headlineDose, sets: item.fromSession === true ? blockSets : null }) : ""}
       ${reachLine}
       <div class="logged" data-logged>${loggedSets.map(todayCardsSetChip).join("")}</div>${typeof CairnTodaySetNotes === "undefined" ? "" : CairnTodaySetNotes.reactionHtml(loggedSets)}
       ${lastSetLine}

@@ -24,6 +24,7 @@
 // DEFAULT row asks for, and that a mobility prescription never carries a load target.
 
 import { db } from "../db.js";
+import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
 import {
   canonicalGroup,
   classifyMuscleGroup,
@@ -196,6 +197,12 @@ function storedRowFor(name: string): any {
 // never been logged) is still read from its name alone, so a brand-new "Couch
 // Stretch" is mobility on its very first card.
 export function exerciseInputFor(name: string, modeHint?: string | null): ExerciseInput {
+  const key = memoKey([name, modeHint]);
+  if (key == null) return exerciseInputRead(name, modeHint);
+  return requestMemo(`exercise_input:${key}`, () => exerciseInputRead(name, modeHint), copyDeep);
+}
+
+function exerciseInputRead(name: string, modeHint?: string | null): ExerciseInput {
   const row = storedRowFor(String(name ?? "").trim());
   if (!row) return deriveExerciseInput({ name, mode: modeHint ?? null });
   let loadedHistory = false;

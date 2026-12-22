@@ -1,4 +1,5 @@
 import { bpSeries } from "./bp-series.js";
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { SETTLED_MIN_DAYS } from "./blood-pressure-read.js";
 import fs from "node:fs";
 import { db } from "../db.js";
@@ -11,7 +12,7 @@ import { safeUploadPath } from "../uploadPaths.js";
 import { invalidateDayRead } from "./intelligence.js";
 import { injuriesResolvedBySymptoms, type SymptomResolution } from "./injury-symptom-link.js";
 import { sensorAgeDays } from "./sensor-freshness.js";
-import { daysBetweenISO, localDateISO } from "./shared.js";
+import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { listExercises } from "./exercises.js";
 import { bodyRegion, resolveGroup } from "./exercise-canon.js";
@@ -117,7 +118,7 @@ function healthDocumentSignalState(row: any): { markers: boolean; medications: b
 function emitHealthDocumentSignals(row: any, changed?: { markers?: boolean; medications?: boolean }): void {
   if (!row) return;
   const state = healthDocumentSignalState(row);
-  const date = validHealthSignalDate(row.doc_date ?? row.created_at);
+  const date = validHealthSignalDate(stampLocalDay(row.doc_date || row.created_at));
   const entityId = row.source_doc_id ?? row.id;
   if (changed?.markers ?? state.markers) {
     emitBrainEvent({
@@ -1058,14 +1059,15 @@ export function newestHealthDocDate(): string | null {
   try {
     const row = db
       .prepare(
-        `SELECT COALESCE(doc_date, substr(created_at, 1, 10)) AS d
+        `SELECT doc_date, created_at
          FROM health_documents
         WHERE COALESCE(enrichment_status,'') != 'pending_confirm'
         ORDER BY COALESCE(doc_date, substr(created_at, 1, 10)) DESC, id DESC
         LIMIT 1`
       )
       .get() as any;
-    const d = row?.d ? String(row.d).trim().slice(0, 10) : "";
+    // An undated record falls back to its upload stamp, which is UTC.
+    const d = stampLocalDay(row?.doc_date || row?.created_at);
     return d || null;
   } catch {
     return null; // table absent / no docs
@@ -1678,7 +1680,7 @@ export function labSeriesTrend(
 // test/_isolate.mjs wipes ALL tables directly (bypassing these repo functions) before
 // every test, and rowids can COLLIDE across a wipe — so the SQL signature alone can
 // serve a stale cache from a prior test. The wipe therefore calls resetMarkerHistoryCache().
-let markerHistoryCache: { key: string; value: { markers: any[]; groups: any[] } } | null = null;
+let markerHistoryCache: KeptRead<{ markers: any[]; groups: any[] }> | null = null;
 
 // Bumped by every marker-data write path (add/update/delete health docs, BP insert/
 // delete). Also drops the cached value eagerly so memory doesn't hold a stale copy.
@@ -1751,23 +1753,17 @@ export function isHomeReadingFinding(marker: unknown): boolean {
 // in computeMarkerHistory below.
 export function getMarkerHistory(): { markers: any[]; groups: any[] } {
   // Request-memoized over the process memo below: one Today open reads the marker
-  // history about eighteen times, each paying the signature and a structuredClone. The
-  // key carries the in-process marker version the signature folds in, and the local date.
+  // history about eighteen times, each paying the signature and a structuredClone.
   return requestMemo(
-    `marker_history:${currentMarkerDataVersion()}:${localDateISO()}`,
+    "marker_history",
     getMarkerHistoryCached,
     copyDeep
   );
 }
 
 function getMarkerHistoryCached(): { markers: any[]; groups: any[] } {
-  const key = markerHistorySignature();
-  if (markerHistoryCache && markerHistoryCache.key === key) {
-    return structuredClone(markerHistoryCache.value);
-  }
-  const value = computeMarkerHistory();
-  markerHistoryCache = { key, value };
-  return structuredClone(value);
+  markerHistoryCache = keptRead(markerHistoryCache, "", markerHistorySignature, computeMarkerHistory);
+  return structuredClone(markerHistoryCache.value);
 }
 
 function computeMarkerHistory() {
@@ -1869,7 +1865,7 @@ function computeMarkerHistory() {
       parsed = null;
     }
     const markers = Array.isArray(parsed?.markers) ? parsed.markers : [];
-    const date = (d.doc_date && String(d.doc_date).trim()) || String(d.created_at ?? "").slice(0, 10);
+    const date = (d.doc_date && String(d.doc_date).trim()) || stampLocalDay(d.created_at);
     for (const m of markers) {
       if (!m || typeof m !== "object") continue;
       const rawName = String(m.name ?? "")

@@ -12,6 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo } from "./_seed.js";
 import { runCaseConference } from "../dist/domain/brain/case-conference.js";
+import { AGENT_PREDICTION_VERSION } from "../dist/domain/brain/measurable-predictions.js";
 import { getBrainDecision, listBrainExpectations, transitionBrainDecision } from "../dist/repo/brain-decisions.js";
 import { recordDecision } from "../dist/domain/brain/decision-service.js";
 import { insertBrainEvaluation } from "../dist/repo/brain-evaluations.js";
@@ -86,6 +87,14 @@ function seedPlan() {
   repo.savePlanDay(1, "Push", "Chest", [
     { exercise: "Barbell Bench Press", sets: 3, rep_low: 6, rep_high: 8, target_weight: 115 },
   ]);
+  // Four plan days trained in four weeks: enough for an adherence prediction to conclude.
+  const day = db.prepare(`SELECT id FROM plan_days ORDER BY id LIMIT 1`).get();
+  for (const ago of [3, 10, 17, 24])
+    db.prepare(`INSERT INTO sessions (date, plan_day_id, finished_at) VALUES (?, ?, ?)`).run(
+      isoPlus(-ago),
+      day.id,
+      `${isoPlus(-ago)} 18:00:00`
+    );
 }
 
 const benchStep = {
@@ -177,7 +186,7 @@ test("a parked prediction thaws onto the decision that finally applies the propo
     .get(String(result.proposal_id));
   assert.ok(appliedDecision, "the apply recorded its own decision");
   const thawed = listBrainExpectations({ decisionId: appliedDecision.id }).find(
-    (e) => e.metric_key === "plan_day_adherence" && e.evaluator_version === "case-conference-v1"
+    (e) => e.metric_key === "plan_day_adherence" && e.evaluator_version === AGENT_PREDICTION_VERSION
   );
   assert.ok(thawed, "the conference prediction reached the change that actually happened");
   // Local frame, NOT UTC: window_start is a local day key, and toISOString()
@@ -220,7 +229,7 @@ test("parked predictions are consumed exactly once, however many park rows exist
     )
     .get(String(result.proposal_id));
   const thawed = listBrainExpectations({ decisionId: appliedDecision.id }).filter(
-    (e) => e.evaluator_version === "case-conference-v1"
+    (e) => e.evaluator_version === AGENT_PREDICTION_VERSION
   );
   assert.equal(thawed.length, 1, "two park rows for one proposal thaw ONE set of predictions");
 
@@ -507,10 +516,11 @@ test("a conference records only the predictions that can still conclude, and say
   seedPlan();
   repo.setSettings({ lead_mode: "lead" });
   const closed = { ...conferenceExpectation, window_start: "2026-01-01", window_end: "2026-01-15" };
-  const tooShort = { ...liveConferenceExpectation(), metric_key: "vo2max_trend", evaluator: "vo2max_trend", window_end: isoPlus(5) };
+  const tooShort = { ...liveConferenceExpectation(), metric_key: "vo2max_trend", direction: "increase", evaluator: "vo2max_trend", window_end: isoPlus(5) };
   const noSubject = {
     ...liveConferenceExpectation(),
     metric_key: "exercise_est_1rm_trend",
+    direction: "increase",
     evaluator: "exercise_est_1rm",
     subject_key: null,
     window_end: isoPlus(21),
@@ -525,6 +535,6 @@ test("a conference records only the predictions that can still conclude, and say
   assert.equal(live[0].window_start, isoPlus(0), "never earlier than the conference");
   assert.deepEqual(
     recorded.context.dropped_expectations.map((d) => `${d.metric_key}:${d.reason}`),
-    ["plan_day_adherence:window_closed", "vo2max_trend:window_too_short", "exercise_est_1rm_trend:subject_missing"]
+    ["plan_day_adherence:window_closed", "vo2max_trend:vo2max_too_sparse", "exercise_est_1rm_trend:no_lift_trained_often_enough"]
   );
 });

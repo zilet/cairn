@@ -19,10 +19,12 @@ import {
 import { recentWorkingWeight } from "./exercises.js";
 import { type AcuteGateReading, acuteGates } from "./hybrid-load.js";
 import { loadAtOrAbove } from "./outcome-comparability.js";
-import { type EnduranceScheduleKind, getEnduranceSchedule } from "./profile.js";
+import { type CrossTrainingRegion, hardCrossTrainingDays } from "./cross-training-day.js";
+import { type LiftPlacement, type PlacedSession, stillOnPlan, type WeekPlacement, weekPlacement } from "./lift-placement.js";
+import { type EnduranceScheduleKind, getEnduranceSchedule, getLiftPlacement } from "./profile.js";
 import { programBalance } from "./progression.js";
-import { liftDows } from "./strength-schedule.js";
-import { nearKeyRun } from "./key-run-proximity.js";
+import { liftDows, usualLiftDows } from "./strength-schedule.js";
+import { dowAfter, dowBefore, nearKeyRun } from "./key-run-proximity.js";
 import { registerHybridForwardProjection } from "./hybrid-forward-projection.js";
 import { daysBetweenISO, joinList, localDateISO } from "./shared.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
@@ -650,6 +652,137 @@ export function keyRunAwarePlacement<T extends WeekdayMappablePlanDay>(
   return { map: out, swaps };
 }
 
+// ---------- hard cross-training days: the leg day keeps off their eve ----------
+//
+// A Saturday on skis, a long ride or a mountain hike loads the legs like a key run, and
+// nothing above knows about it. The week keeps every session and every lifting weekday the
+// athlete named; only WHICH day lands on which weekday changes. Every order of the
+// weekdays still open is tried and the best kept, in this order: the fewest worked regions
+// on an eve; then the fewest leg days on or right after such a day; then the fewest and
+// shortest moves. An order that brings a leg day nearer a key run, or beside another leg
+// day, than the one it replaces is no answer. When no order clears the eve the week stays
+// as it is and the stress budget eases that day (stress-budget.ts, the standing eve).
+
+export function crossTrainingAwarePlacement<T extends WeekdayMappablePlanDay>(
+  map: ReadonlyMap<number, T>,
+  opts: {
+    hardDays: readonly { dow: number; region: CrossTrainingRegion }[];
+    keyRunDows: readonly number[];
+    open: Iterable<number>;
+    isLower: (day: T) => boolean;
+    isPull: (day: T) => boolean;
+    lived?: Iterable<number>;
+    loggedLower?: Iterable<number>;
+  }
+): { map: Map<number, T>; swaps: KeyRunSwap[] } {
+  const same = { map: new Map(map), swaps: [] as KeyRunSwap[] };
+  const open = normalizeDows([...opts.open]).filter((dow) => map.has(dow));
+  if (!opts.hardDays.length || open.length < 2) return same;
+  const eves = (region: CrossTrainingRegion) =>
+    new Set(opts.hardDays.filter((d) => d.region === region).map((d) => dowBefore(d.dow)));
+  const legEves = eves("legs");
+  const pullEves = eves("pull");
+  const legDays = new Set(opts.hardDays.filter((d) => d.region === "legs").map((d) => d.dow));
+  const keyRuns = new Set(normalizeDows(opts.keyRunDows));
+  const lived = new Set(normalizeDows([...(opts.lived ?? [])]));
+  const loggedLower = new Set(normalizeDows([...(opts.loggedLower ?? [])]));
+  const start = open.map((dow) => map.get(dow)!);
+  // An order is the index in `start` each open weekday takes (a short plan repeats days).
+  const cost = (order: readonly number[]) => {
+    const at = new Map(map);
+    open.forEach((dow, i) => at.set(dow, start[order[i]]));
+    const lowerOn = (dow: number) =>
+      loggedLower.has(dow) || (!lived.has(dow) && at.has(dow) && opts.isLower(at.get(dow)!));
+    let eve = 0;
+    let nearRun = 0;
+    let beside = 0;
+    let onOrAfter = 0;
+    let moved = 0;
+    let distance = 0;
+    open.forEach((dow, i) => {
+      const day = start[order[i]];
+      if (order[i] !== i) {
+        moved++;
+        distance += Math.abs(weekdayOrder(dow) - weekdayOrder(open[order[i]]));
+      }
+      if (pullEves.has(dow) && opts.isPull(day)) eve++;
+      if (!opts.isLower(day)) return;
+      if (legEves.has(dow)) eve++;
+      if (nearKeyRun(dow, keyRuns)) nearRun++;
+      if (lowerOn(dowBefore(dow)) || lowerOn(dowAfter(dow))) beside++;
+      if (legDays.has(dow) || legDays.has(dowBefore(dow))) onOrAfter++;
+    });
+    return { nearRun, beside, rank: [eve, onOrAfter, moved, distance] };
+  };
+  const identity = open.map((_, i) => i);
+  const base = cost(identity);
+  if (!base.rank[0]) return same;
+  let best = { order: identity, rank: base.rank };
+  const walk = (picked: number[], rest: number[]) => {
+    if (rest.length) {
+      rest.forEach((n, i) => walk([...picked, n], [...rest.slice(0, i), ...rest.slice(i + 1)]));
+      return;
+    }
+    const got = cost(picked);
+    if (got.nearRun > base.nearRun || got.beside > base.beside) return;
+    const at = got.rank.findIndex((value, i) => value !== best.rank[i]);
+    if (at >= 0 && got.rank[at] < best.rank[at]) best = { order: picked, rank: got.rank };
+  };
+  walk([], identity);
+  if (best.rank[0] >= base.rank[0]) return same;
+  const swaps = best.order.flatMap((n, i) =>
+    n === i ? [] : [{ day_number: start[n].day_number, from_dow: open[n], to_dow: open[i] }]
+  );
+  open.forEach((dow, i) => same.map.set(dow, start[best.order[i]]));
+  return { map: same.map, swaps };
+}
+
+/** A pulling day: at least half its lifts, and at least two, are back or biceps. */
+export function isHeavyPullPlanDay(day: { names?: readonly string[] | null }): boolean {
+  const names = day.names ?? [];
+  const pulls = names.filter((name) => {
+    const group = classifyMuscleGroup(name);
+    return group === "back" || group === "biceps";
+  }).length;
+  return pulls >= 2 && pulls * 2 >= names.length;
+}
+
+/**
+ * Whether the plan's day order is a week the athlete asked for: the last whole-week
+ * rewrite applied was their own request (chat-day words, not the coach's initiative), and
+ * it holds as many days as they lift. Then plan day 1 IS their first lifting weekday every
+ * week. The ring's phase would walk away from it: one session done out of order re-dealt
+ * the rest, dropped a day and handed the next week a different Monday. Returns the day it
+ * was applied, or null when the ring decides.
+ */
+function weekOrderAskedOn(liftDayCount: number, poolSize: number): string | null {
+  if (liftDayCount !== poolSize || poolSize < 2) return null;
+  const asked = lastAskedWeek();
+  return asked?.day_count === poolSize ? asked.at.slice(0, 10) : null;
+}
+
+/** The last whole-week rewrite in force, when the athlete asked for it. */
+function lastAskedWeek(): { at: string; day_count: number } | null {
+  try {
+    const row = db
+      .prepare(
+        `SELECT context_json, COALESCE(applied_at, created_at) AS at, json_extract(action_json, '$.day_count') AS day_count FROM brain_decisions
+          WHERE kind = 'training_structure' AND domain = 'training' AND status = 'applied' AND reverted_at IS NULL
+            AND json_extract(action_json, '$.plan_proposal_id') IS NOT NULL
+            AND json_extract(action_json, '$.day_count') IS NOT NULL
+          ORDER BY COALESCE(applied_at, created_at) DESC, id DESC LIMIT 1`
+      )
+      .get() as { context_json: string | null; at: string; day_count: number } | undefined;
+    if (!row) return null;
+    const context = JSON.parse(row.context_json || "{}");
+    return context.explicit_user_request === true || context.athlete_requested_restructure === true
+      ? { at: String(row.at), day_count: Number(row.day_count) }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The stated quality and long run weekdays of `asOf`'s week (default today) — the key runs
  * the leg day keeps off. A one-week move counts inside its own week only.
@@ -681,6 +814,8 @@ export function thisWeekPlanDayMap(
   strength_start: number;
   /** Heavy-lower days the week moved off a key run (omitted when none moved). */
   key_run_swaps?: KeyRunSwap[];
+  /** Days the week reordered to clear the eve of a hard cross-training day (omitted when none). */
+  cross_training_swaps?: KeyRunSwap[];
 } {
   const liftAsOf = opts.liftAsOf || date;
   return requestMemo(
@@ -695,6 +830,44 @@ function weekDateOf(monday: number, dow: number): string {
   return new Date((monday + weekdayOrder(dow)) * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** The sessions fixed to a weekday in the week opening `monday`. Empty when they moved none. */
+function placedSessions(
+  placement: LiftPlacement | null,
+  week: WeekPlacement | null,
+  monday: string,
+  lift: readonly number[],
+  pool: readonly PlanDayCandidate[]
+): Map<number, PlanDayCandidate> {
+  const lay = (days: readonly PlacedSession[]) =>
+    new Map(
+      days
+        .filter((d) => lift.includes(d.dow))
+        .map((d) => [d.dow, pool.find((p) => p.day_number === d.day_number)!] as const)
+    );
+  if (week && stillOnPlan(week.days, pool).length === week.days.length) return lay(week.days);
+  const standing = placement?.standing;
+  if (!standing || standing.from > monday) return new Map();
+  const rewritten = Date.parse(lastAskedWeek()?.at ?? "");
+  // A whole week they asked for since is their newer word.
+  if (rewritten > Date.parse(standing.at)) return new Map();
+  const held = stillOnPlan(standing.days, pool);
+  // A whole laid week holds only while it answers for every lifting day they have now.
+  const covers = held.length === standing.days.length && lift.every((dow) => held.some((d) => d.dow === dow));
+  return standing.full && !covers ? new Map() : lay(held);
+}
+
+/** A session logged in a week they moved, read as the one the ring had there: the week after goes on as usual. */
+function asIfUnmoved(anchor: SessionAnchor, placement: LiftPlacement | null, date: string): SessionAnchor {
+  const week = weekPlacement(placement, anchor.date);
+  if (!week?.usual.length || !anchor.resolved || week === weekPlacement(placement, date)) return anchor;
+  const dow = new Date(`${anchor.date}T00:00:00Z`).getUTCDay();
+  if (week.days.find((d) => d.dow === dow)?.day_number !== anchor.resolved.day_number) return anchor;
+  const usual = week.usual
+    .filter((d) => weekdayOrder(d.dow) <= weekdayOrder(dow))
+    .sort((a, b) => weekdayOrder(b.dow) - weekdayOrder(a.dow))[0];
+  return usual ? { ...anchor, resolved: { ...anchor.resolved, day_number: usual.day_number } } : anchor;
+}
+
 function thisWeekPlanDayMapRead(
   date: string,
   liftAsOf: string
@@ -703,14 +876,17 @@ function thisWeekPlanDayMapRead(
   lift_dows: number[];
   strength_start: number;
   key_run_swaps?: KeyRunSwap[];
+  cross_training_swaps?: KeyRunSwap[];
 } {
   const candidates = planDayCandidates();
-  const lift = normalizeDows(liftDows(liftAsOf));
+  const placement = getLiftPlacement();
+  const movedWeek = weekPlacement(placement, date);
+  const lift = normalizeDows(movedWeek ? liftDows(date) : usualLiftDows(liftAsOf));
   if (!lift.length || !candidates.length) {
     return { map: new Map(), lift_dows: [], strength_start: 0 };
   }
-  const anchors = recentSessionAnchors(date, candidates);
   const pool = candidates.filter((day) => planDayRole(day) === "strength");
+  const anchors = recentSessionAnchors(date, candidates).map((a) => asIfUnmoved(a, placement, date));
   const dateIndex = dayIndexOf(date);
   if (dateIndex == null) {
     const anchor = anchors.find((a) => a.resolved) ?? null;
@@ -720,6 +896,20 @@ function thisWeekPlanDayMapRead(
   const monday = dateIndex - ((dateIndex + EPOCH_DOW + 6) % 7);
   const mondayIso = weekDateOf(monday, 1);
   const keyRunDows = statedKeyRunDows(date);
+  // Read as of the day before the week opens, so a Saturday's own ride never re-lays the
+  // week it happens in.
+  const hardDays = hardCrossTrainingDays(weekDateOf(monday - 7, 0));
+  // Sessions they put on a weekday themselves: the ring deals only what is left.
+  const pinned = placedSessions(placement, movedWeek, mondayIso, lift, pool);
+  const wholeWeek = pinned.size > 0 && lift.every((dow) => pinned.has(dow));
+  const pinnedDays = new Set([...pinned.values()].map((day) => day.day_number));
+  const openLift = lift.filter((dow) => !pinned.has(dow));
+  const openPool = pool.filter((day) => !pinnedDays.has(day.day_number));
+  const askedOn = weekOrderAskedOn(lift.length, pool.length);
+  const asked = askedOn != null || wholeWeek;
+  // They laid this order knowing about a day already stated by then: it stands, and the
+  // stress budget eases its eve instead. A day stated since, or seen in the log, is news.
+  const newsDays = hardDays.filter((day) => askedOn == null || day.since == null || day.since > askedOn);
   // The week is REPLAYED off its own log, oldest first. The phase starts from the last
   // session before this Monday; a logged day that matches what the week laid there
   // (the swap included) keeps the week as laid, and one that does not re-phases the
@@ -727,10 +917,12 @@ function thisWeekPlanDayMapRead(
   // a moved leg day no longer re-deals the days after it. Each (re)phase moves only the
   // weekdays after the anchor it phases from, so a day already lived never moves.
   const inWeek = anchors.filter((a) => a.date >= mondayIso).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-  const preWeekAnchor = anchors.find((a) => a.resolved && a.date < mondayIso) ?? null;
-  const placeFrom = (anchor: SessionAnchor | null) => {
-    const start = strengthStartForWeek(date, lift, pool, anchor);
-    const open = lift.filter((dow) => !anchor || anchor.date < mondayIso || weekDateOf(monday, dow) > anchor.date);
+  const preWeekAnchor =
+    anchors.find((a) => a.resolved && a.date < mondayIso && !pinnedDays.has(a.resolved.day_number)) ?? null;
+  const placeFrom = (anchor: SessionAnchor | null, laid?: Map<number, PlanDayCandidate>) => {
+    if (wholeWeek) return { start: 0, map: laid ?? pinned, swaps: [], crossSwaps: [] };
+    const start = asked ? 0 : strengthStartForWeek(date, openLift, openPool, anchor);
+    const open = openLift.filter((dow) => !anchor || anchor.date < mondayIso || weekDateOf(monday, dow) > anchor.date);
     // The week's days already lived, and the leg sessions logged on them (any weekday):
     // a trade never lands beside a leg day the athlete has already done.
     const livedAnchors = anchor && anchor.date >= mondayIso ? inWeek.filter((a) => a.date <= anchor.date) : [];
@@ -742,14 +934,26 @@ function thisWeekPlanDayMapRead(
         return !!did && isHeavyLowerPlanDay(did);
       })
       .map((a) => dowOf(a.date));
-    const placed = keyRunAwarePlacement(weekdayPlanDayMap(candidates, lift, start), {
-      keyRunDows,
-      open,
-      isLower: isHeavyLowerPlanDay,
-      lived,
-      loggedLower,
+    const placing = { keyRunDows, open, isLower: isHeavyLowerPlanDay, lived, loggedLower };
+    const placed = keyRunAwarePlacement(laid ?? new Map([...weekdayPlanDayMap(openPool, openLift, start), ...pinned]), placing);
+    const cleared = crossTrainingAwarePlacement(placed.map, {
+      ...placing,
+      hardDays: laid ? hardDays : newsDays,
+      isPull: isHeavyPullPlanDay,
     });
-    return { start, ...placed };
+    return { start, map: cleared.map, swaps: placed.swaps, crossSwaps: cleared.swaps };
+  };
+  // In a week the athlete asked for, a session done out of order trades places with the
+  // one it displaced, so every session of the week still has its day.
+  const tradeWithin = (dow: number, did: number, onDate: string): Map<number, PlanDayCandidate> => {
+    const map = new Map(placed.map);
+    const displaced = map.get(dow);
+    const slot = lift.find((n) => weekDateOf(monday, n) > onDate && map.get(n)?.day_number === did);
+    if (displaced && slot != null) {
+      map.set(dow, map.get(slot)!);
+      map.set(slot, displaced);
+    }
+    return map;
   };
   let placed = placeFrom(preWeekAnchor);
   const logged = new Map<number, PlanDayCandidate>();
@@ -758,7 +962,10 @@ function thisWeekPlanDayMapRead(
     const dow = new Date(`${anchor.date}T00:00:00Z`).getUTCDay();
     const did = candidates.find((c) => c.day_number === anchor.resolved!.day_number);
     if (did && lift.includes(dow)) logged.set(dow, did);
-    if (placed.map.get(dow)?.day_number !== anchor.resolved.day_number) placed = placeFrom(anchor);
+    // A placed session done on another day says nothing about where the ring has got to.
+    if (!wholeWeek && pinnedDays.has(anchor.resolved.day_number)) continue;
+    if (placed.map.get(dow)?.day_number !== anchor.resolved.day_number)
+      placed = placeFrom(anchor, asked ? tradeWithin(dow, anchor.resolved.day_number, anchor.date) : undefined);
   }
   // The log is the truth for a day already lived.
   const map = new Map(placed.map);
@@ -768,6 +975,7 @@ function thisWeekPlanDayMapRead(
     lift_dows: lift,
     strength_start: placed.start,
     ...(placed.swaps.length ? { key_run_swaps: placed.swaps } : {}),
+    ...(placed.crossSwaps.length ? { cross_training_swaps: placed.crossSwaps } : {}),
   };
 }
 

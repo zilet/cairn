@@ -1515,6 +1515,61 @@ reaches Sunday's morning as `harm_yesterday` by intensity alone. A hard run that
 still counts, and the next-morning physiology arm still judges what it cost. Run km stays run km: cross-training is in the whole-week read, the muscle dose and fuel, never ACWR,
 capacity or the ladder.
 
+### A week planned around the person (`run-capacity.ts`, `plan-selection.ts`, 2026-12-21)
+
+**Fewer runs are not shorter runs.** On a week whose runs are all easy (one or two stated days, or an
+optional long run) the run comes first and the total follows: each one is `usualEasyRunKm`, the median
+running day of the last six weeks, a race, a harmed day and the longest of any week with three or more
+runs left out. The week's own protective factor eases it, the total stays inside the ACWR ceiling, a
+closed week that did harm gets no more than the week's own total, and a return from a gap starts at
+`EASY_RUN_REENTRY_SHARE`. The every-fourth-week reset does not apply to runs that are not building. A
+taper, race week and the post-race window are untouched, and a dated race keeps its own volume. A week
+still ahead reads the last lived week, never the starter default. Splitting a weekly total here once
+stacked a protective cut, a cut for a third run the calendar never had and a cap off an unscheduled
+long run into 3 km runs for a 7 km runner. A stated calendar's constrained week is charged only for the
+runs it names.
+
+**The length they ask for is stored**: `endurance_schedule.easy_km` (chat and MCP
+`set_endurance_schedule`, null clears; kept by every write that does not state it, on the ledger with
+Undo). It sizes the easy runs of any week, one step past the running already shown at most, and a week
+that holds under it says so. A complaint about run length is this action, never an explanation. The chat
+receipt (`easyRunLengthReceipt`, `chat-reconcile.ts`) reads the week's plan back, so a held week says its real length.
+The receipt and the ledger title answer in the unit their own words used (`distanceUnitSaid`), else the setting's.
+
+**A hard cross-training day has an eve.** `hardCrossTrainingDays(asOf)` names the recurring non-run days
+that load the legs (ride, hike, ski, snow, court) or the pulling muscles (climb, paddle, row), stated and
+observed together. A day stated as `other` takes its sport from the schedule note when it names exactly
+one; a walk counts only as a hike or when logged at moderate load. It has a SEASON: a stated day is live
+while the log has shown it in the last six weeks, or for `CROSS_TRAINING_SEASON_WEEKS` after it was last
+said (`cross_training_stated_on`, which a run-day write never renews). `thisWeekPlanDayMap` then runs
+`crossTrainingAwarePlacement` after the key-run trade: over the weekdays still open it takes the order
+with no leg (or pulling) day on an eve, never nearer a key run or beside another leg day than before,
+then sparing the day after, then the fewest moves. Every session and stated weekday stays. When no order
+clears it, the standing eve trims through the ordinary `reduced` list (`cross_training_eve`, one set off
+each lower accessory, load held, every stand-down of `key_run_eve`).
+
+**An order they asked for holds.** When the last applied whole-week rewrite was the athlete's own request
+and the plan holds as many days as they lift, plan day 1 is their first lifting weekday every week
+(`weekOrderAskedOn`), not the ring's phase. A session done out of order trades places with the one it
+displaced, so no session of the week is lost. A cross-training day already stated when they asked does
+not reorder it (the eve trim answers); one said later does. `test/weekAroundThePerson.test.js`;
+`test/weekPlanGolden.test.js` holds the weeks that must not change.
+
+**A small request makes a small change.** Chat's `move_training` ("squats on Monday, not Tuesday") is
+`moveTraining` (`src/domain/training/lift-move.ts`): no agent, no rebuild. When the lift is its session's main
+compound, or they named a session or two days, the SESSION trades weekdays with the one it displaces and no plan
+row changes. The placement rides `strength_schedule_json.placement` (`src/repo/lift-placement.ts`), and
+`thisWeekPlanDayMap` lays the week around it: `standing` from its Monday on (the whole week when the plan holds no
+more sessions than they lift days, else the moved session alone while the ring deals the rest), `weeks` for one week
+only, after which the ring carries on as if nothing had moved. A weekday that already passed starts next week; a day
+they do not lift on takes the other's place, so the count of lifting days never changes. A placement ends when its
+plan day is renamed or gone, when they state other lifting weekdays, or when they ask for a new whole week. A smaller
+lift moves alone: its `plan_items` row changes day and nothing else. Each move is an observe-tier decision with Undo
+(rollback kind `strength_schedule`) and one server sentence naming a real cost (heavy legs beside a hard
+cross-training day, a key run or another leg day). `asksToMoveTraining` (`chat-intent.ts`) is the gate.
+A drafted week with fewer lifting days than the plan has waits for a yes unless their words asked for fewer
+(`lostLiftingDays`, `src/domain/brain/lost-lifting-days.ts`). `test/moveTraining.test.js`.
+
 ### Every logged activity is a dose (`endurance-sports.ts`, `heavy-load.ts`, 2026-10-04)
 
 No Garmin type reads as dose 0 except an empty row or a strength row (a lift is a Cairn session).
@@ -1587,6 +1642,8 @@ that speaks:
    a group that guarantee holds (`weekHeldGroups`), stands down when `lowerSafetyFloor` already governs
    the legs, and stands down when the endurance-led key-run protect already lightens every lower group
    for the same run (one rule per run).
+   **The eve of a hard cross-training day** (`cross_training_eve`) is the standing eve's trim for a leg
+   day the week could not move off it, whatever the endurance role ("A week planned around the person").
 4. No day-after-a-hard-run rule of its own — `acuteGate` (hybrid-load.ts) already answers that
    question.
 
@@ -1850,7 +1907,9 @@ untouched, and the offline `stub` agent is unchanged. A test that needs its own 
   up to; `logged_extra_kcal` is what logged work added on its own days) and `sum_words` say so
   plainly. What was eaten rides along only as `logged_kcal` on a lived day whose log reads complete
   (`completedIntakeRange` → `classifyIntakeDay`, today included once it is): a partial or unlogged
-  day is null, absent and never low, and nothing is ever graded against the day's number. The line
+  day is null, absent and never low, and nothing is ever graded against the day's number. Food whose
+  estimate has not landed (`awaitsEstimate`) is in no total, keeps its day from reading complete and is
+  counted as `pending`; the coach is told `still_estimating` and that nothing is known to be left. The line
   above the strip (`words`) is composed from the numbers — the average, the day given most (with its
   work) and the day given least — and rotates through `pickDayVariant`. It costs the Intake open one
   statement (the week's food notes, read once).
@@ -4140,7 +4199,15 @@ to be kept or given a read. The four reads behind the core — `read_run_week`, 
 (`current`), `read_recovery_window` (`summary`) and `read_body_composition_history` (`current`) return the
 SAME context blocks the full DATA carried, through `projectCoachContextKeys` (deep-copied before the byte
 budget trims anything; a slice that still cannot fit sheds whole blocks and names them in `omitted`).
-`read_decision_history` with neither kind nor subject is the recent ledger. `read_today_session` returns
+`read_decision_history` with neither kind nor subject is the recent ledger. It is paged by bytes as well as
+rows: a page ends before the budget does and `next_before_id` is the `before_id` of the next one; a row's
+own large `context`/`action` is shed first (named in `omitted`), and specialist opinions are not in it.
+**What the team said is `read_team_standing`** (`src/repo/team-standing.ts`): the team's week, the last
+conference, each seat's latest opinion with its date (`seatOpinions`), the areas with none on file, the last
+three insights with their status, and the open questions. It repeats what is stored and derives nothing, so
+a subject that appears nowhere in it is one the team has not looked at, and chat says so. Chat always carries
+the pointer to it, `DATA.team_standing` (dates and clipped questions only, a few hundred bytes).
+`read_today_session` returns
 the day's composed session as Today serves it, and whether it is started. When a slice is over its byte
 budget mostly because of one large non-array block, that block is shed (named in `omitted`) before any
 rows are trimmed (`finalizeCoachRead`). The week's runs ride as the
@@ -4749,13 +4816,9 @@ connected, then letting it talk. Three server pieces:
   start nothing (`week_state: "on_hold"`), the reply is held to that, and the usual days stay stored.
   It takes their own "I can't lift" and a real pause (weeks, or a body that hurts). A narrower limit
   ("no overhead pressing"), someone else's injury, or a lifting week asked for anyway composes a week.
-- **Starting protein** is bounded by the rule every protein number shares, `src/repo/protein-reference.ts`:
-  0.9-1 g per lb of body weight, with the weight capped when they are losing and have a good deal to
-  lose (10% over the goal weight, else a BMI of 27.5; never below 25), at a BMI of 30 otherwise. The
-  cap eases off over 8 points as the leaner end of a MEASURED body-fat estimate nears 20% (men) or 28%
-  (women); a height outside 120-230 cm counts as unknown; and at most 1.6 g per kg for
-  someone who does not lift. `computeGoalCheck` (so the floor in `setNutritionTarget`) and `cut-target.ts`
-  read it; `welcomeFuel` holds the model's number to it, a lifter's up to 1.1 g per lb.
+- **Starting protein** is Cairn's own number, never the model's: `startingProtein` reads `proteinToday`
+  ("Cairn's own protein number", below). With no weight on file there is nothing to count from, so only a
+  plainly high figure is held.
 - **The one follow-up** (`src/coachOps/welcome-follow-up.ts`): read after the first message lands,
   `welcomeRunFollowUp` asks ONE question — only when running or a race was mentioned and the run
   days (or, with a goal to anchor it, the weekly distance) are still unsaid. It rides the phase meta
@@ -4951,6 +5014,14 @@ empty run as `[agents] <agent> attempt failed` with `op`, `exit`, `signal`, `ms`
 column (migration 126) for failed attempts only; `error_message` stays taxonomy-only. Prompts are
 never an input. A streamed run's `error_text` (the lifted error report) is what lets the chat
 classifier read claude's `is_error` result line, which its assistant-text-only `raw` never held.
+
+**A refused contract always names its rule (`src/contractRejection.ts`).** Every `acceptParsed` refusal
+is explained in one order: the check's own note (`refuseContract` / `noteContractRejection`, with the
+path), else the op's schema (`jsonSchemaMismatch`, the evaluator `matchesJsonSchema` itself runs), else
+`op_check_refused` with the reply's field names. `agent_runs.error_message` carries `<rule>:<path>` and
+`failure_tail` carries `first: rule= path= got= want=` and, when the one repair ran, `after repair: …`.
+`got` is a SHAPE (type, length, field names), never the reply's words; the only literal kept is one plain
+identifier in a closed vocabulary's slot. A row's `latency_ms` covers the first run AND its repair.
 
 ---
 
@@ -5942,6 +6013,36 @@ leaves the candidate set (`evaluation-service.ts`), except a `next_draw` predict
 its draw. NOT changed: an advisory conference's prediction is still confounded by an applied decision
 on the same metric (whether a forecast should be is a ruling for the owner, not a fix).
 
+**A conductor's reply is read part by part (2026-12-21, `src/brain/case-conference-contract.ts`).**
+`readConductorDecision` keeps every part that is valid and names what it dropped (`dropped_parts` on the
+decision): one malformed prediction or conflict no longer voids the whole reply. The revision is the
+exception, read whole or not at all (`readConferenceRevision`), because half a plan change is a different
+change. An empty slot of another revision type is the schema's own shape, not a mistake. When a revision
+could not be read, the reply gets one repair turn that says what was wrong (`conferenceRepairHint`); if that
+fails too, the conclusion is kept as advice and its text says nothing was changed. The clinician floor, the
+tiers and the conflict checks run on whatever survives, exactly as before.
+A negative `target_weight` (assistance) is accepted only on a lift the plan already carries as assisted
+(`planAssistance`); on any other lift it drops the revision as `change_assisted_weight`. An unsigned load
+within 1.5x of that assistance is read as assistance, the logger's own rule; a larger one is refused.
+
+**A model picks a prediction from what can be measured here
+(`src/domain/brain/measurable-predictions.ts`).** The conference and the insight are shown the metrics this
+athlete logs often enough to settle, each with its target shape and window; `settlePrediction` fills in the
+evaluator, baseline and minimum data, and drops anything else with a reason (`dropped_expectations`). A model
+never names an evaluator or a baseline.
+
+**Each seat meets its own last opinion.** `seatOpinions()` (`src/repo/brain/seat-opinions.ts`) finds the
+latest opinion a domain gave in any conference; the prompt hands it back to that seat only, dated, and the
+seat may answer `on_prior` (hold, change or withdraw, with a reason).
+
+**An insight is a question that gets followed (`src/repo/brain/insight-threads.ts`).** A new insight is also
+filed as an observe-tier `observation` decision, with an expectation when one can be measured. Later insight
+runs see the OPEN THREADS (what was noticed, what would settle it, what has happened since) and may follow
+one instead of finding something new. A thread closes itself as supported, refuted, stale, waved off or to
+make room (`settleInsightThreads`, nightly, no agent); five may be open, deduped by the facets they join. An
+`observation` changes nothing: it carries no action, and every read of changes, learning and the team's week
+excludes the kind. A background review signal with no thread to follow spends no agent run.
+
 **The conference earns its cost (2026-10-17, `case-conference.ts`).** Each conference records
 `input_signal` on its job result: a watermark per specialist domain over the tables it reads (row
 count, newest row, newest update) and a global signature (the conflict set, the trajectory's phase and
@@ -6897,7 +6998,16 @@ its kind) and `stageKeyOfBlockPhase` names a week with no race. `weekStage(date)
 headline ("26 days to Cambridge Half"), the line ("Sharpen · block week 6 of 6 · push through Nov
 15") and Today's one glance into Horizon. Day detail's `week.race.word`, the look-ahead's rung
 marker, the race build's `weeks[].stage_word`, Today's path `week.phase` and the conductor's
-`block_line` (input `weekStage`) all read it (`test/oneStageWord.test.js`).
+`block_line` (input `weekStage`) all read it (`test/oneStageWord.test.js`). A week the athlete is living as a recovery week
+says so everywhere: `asLivedStage` lets an applied recovery week outrank the race rung or block phase
+for the days it covers, so no surface prints "Base week" beside "Recovery week".
+
+**Today's doses have one source.** `GET /api/daily-session/preview` carries the composed `items` and
+one `eased_line`, and `src/domain/training/day-card.ts` hands the composed session to the day detail
+and the look-ahead for today, so the Brief, Train and the Session screen print the same sets and load.
+What an eased lift SAYS is `src/repo/recovery-voice.ts`: a recovery week retires that lift's
+progression note, the session says why once, and an adaptation that has ended is cleaned out of the
+words at read time (`adaptationWordsAreOver`), with Undo named only where it still exists.
 
 **One weight trend.** `weightTrendRead()` (`src/repo/weight-trend.ts`) is the rate (goal pace's
 21-day slope read off one 90-day window, rounded once to a tenth), the ask, the on-pace verdict
@@ -7789,11 +7899,11 @@ Someone with nothing on record gets exactly the ordinary numbers (`care` is abse
 | Protein, first match wins | What is in force |
 |---|---|
 | A clinician's number, said or in a visit note | that number; a limit is a ceiling under which less is fine |
-| A number they stated themselves | that number, on write and on read, never raised; `protein_stated` must say so, a source of `user` does not |
+| A number they stated themselves | that number, higher or lower, on write and on read (`protein_stated` must say so, a source of `user` does not); where a row below or an off deficit decides too, only a lower one |
 | Dialysis; diagnosed kidney disease under 18 or with no weight on file | no Cairn number: the care team sets it |
 | A kidney disease diagnosis, any stage | the usual number held at 1.3 g/kg, their own higher one too; never raised, never sent below 0.8 g/kg |
 | No diagnosis, but two eGFR under 60 at least 90 days apart, neither stale (`marker-validity.ts`) | Cairn's number held at 1.3 g/kg; their own higher one stands with one note, and confirming (cystatin C) is suggested |
-| Nothing above | the usual formula (`protein-reference.ts`) |
+| Nothing above | Cairn's own number ("Cairn's own protein number", below) |
 
 A raised urine albumin (ACR) holds Cairn's own increases until it is repeated; one low eGFR changes nothing.
 Both are mentioned once. **The deficit is off** for pregnancy, six weeks after any pregnancy ends,
@@ -7818,10 +7928,44 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
 - **Allergens** (`allergen-foods.ts`): the EU 14 and US 9 groups with the dishes that hide them and the names that
   only sound like them (coconut milk, corn tortilla).
 - **A `nutrition_targets` row with source `user` is no proof they chose its protein.** `statedOwnProtein` is the
-  one check, and takes the origin when one exists.
+  one check, and takes the origin when one exists. `nutrition_targets.protein_origin` records it from v138 on.
 - **Telling** (`food-care-voice.ts`): one line, once, appended by the server to the chat or welcome reply; each
   prompt carries `food_care` only while something holds. Nothing here is logged or in a health export.
 - **Fuel ideas** pass `foodIdeaGuard()` (`food-guard.ts`): the meal plan's allergy and diet guards plus stated dislikes.
+- **Foods they leave out** (`food-taste.ts`): a disliked food, or one that sits badly, is one `memory` line
+  (`source: "food_taste"`) read from the same words. Ideas, a drafted week and a meal swap leave it out, after the
+  allergy guard. Two or three stand-ins are offered in that one reply; one eaten on two days is kept as a line.
+
+## Cairn's own protein number (`src/repo/protein-target.ts`)
+
+The last row of the table above: one best-supported number per person, and one read for what is in force today.
+
+- **The calculation** is pure (`protein-recommendation.ts`: no database, evidence ids and rates beside the code).
+  It counts from the weight that fits their size, or from fat-free mass while a scan is recent; then goal, lifting,
+  endurance, age, the deficit, a muscle goal they stated, and, at a check-in only, strength by movement, two scans
+  and the pace of the loss. A GLP-1 medicine caps Cairn's own number under 2 g/kg, never a stated one.
+- **In force** (`proteinToday`): the newest target's protein, else the one a check-in held, else the
+  recommendation. The goal check, the cut target, the day's intake target, the plan floors and every prompt read
+  it, so a step lands on all of them the same day. No read raises or lowers it, and no model sets it. A live
+  meal plan carries `parsed.protein_target_g` beside its own headline, which stays the sum of its meals.
+- **The step** (`src/domain/brain/protein-step.ts`): a nutrition check-in works the recommendation out, keeps it
+  in `app_state.protein_target`, and moves the number at most 10 g towards it, on the calorie change when there is
+  one, else as its own `protein-step` proposal through `applyProposalWithAutonomy`. Calories stay; carbs take the
+  room. At least 6 days apart; an Undo or a refusal stops the steps for 42 days; the premise withdraws a waiting
+  step once the number in force has changed. A raised urine albumin holds upward steps.
+- **Whose rules stay on the old formula**: a clinician, kidneys, dialysis or an off deficit get `proteinForDay`
+  (`protein-reference.ts`), which their rows were built on. `test/fixtures/protein-protected.json` pins them.
+- **The deficit it counts** (`cut-deficit.ts`) is the planned pace (lean-safe, or faster when the goal date needs
+  it, up to the safe ceiling), moved at most halfway to what four weeks of weigh-ins show. Maintenance minus the
+  calorie target is not used: a small difference between two estimates would swing the number.
+- **The destination holds** between check-ins (`recommended_g`, 28 days, a 5 g dead band at the next one); the daily
+  propagation tick keeps the first one shown (`holdProteinHeading`).
+- **Rows from before origins were kept** (`protein-origin.ts`): the row that brought the number in says whose it is,
+  then only insisting on it makes it theirs and only agreeing makes it Cairn's. "Keeping 140 g protein" in a calorie
+  edit carries it. A target described in about me, or repeated back while it is Cairn's, chooses nothing.
+- **People already here** (migration 138 writes `start: "formula"`) begin at the number they were shown and step.
+- **One sentence says where it is heading** (`proteinHeadingLine`): the Fuel page's protein why, and
+  `goal.protein` in a prompt (`goalForPrompt`), which also carries the last step and its reason.
 
 ## Food capture (`src/foodCapture.ts`, `src/repo/nutrition.ts`)
 
@@ -8200,6 +8344,22 @@ guard is a no-op, exactly as before.
   their TEMP counter rows (`src/repo/plan.ts`, a table nothing read before it existed) — a write any
   memoized read can see must never go through it. The Intake and Today fan-ins hand the day read's
   guides to the ideas (`dayCarbsRoom`, `src/repo/fuel-ideas-day.ts`), so one open derives them once.
+- **Reads kept across writes** (`src/readTracking.ts`, `OUTLIVES_WRITES` in `request-memo.ts`): a save
+  used to retire every memoized read, so a check-in recomputed the whole lift history. SQLite's
+  authorizer (`setAuthorizer`, Node 24.10+) names the tables each statement reads and writes, views,
+  triggers and cascades included, so a LISTED read is served until one of ITS tables is written, the
+  calendar day turns (when it asked for today), the device zone changes, or an instant it declared
+  passes. A write that cannot be placed (`db.exec` outside a plain transaction, a ROLLBACK, DDL,
+  another process) retires everything, and a runtime without the authorizer keeps the old behaviour.
+  Listing a read is a claim: its answer is a function of its key, the database and a declared clock,
+  and it reads no in-memory state outside them. A read that compares with the time of day declares it
+  through `shared.ts` (`daysSinceInstant`, `localDateDaysAgo`, `sameUntil(instant)`); one that calls
+  `Date.now()` directly is not listable. `keptRead` (`src/repo/kept-read.ts`) gives single-slot caches
+  the same rule; `nothingWritten` is its signature when a read has no cheaper one. A stamp a row
+  gets for being SHOWN (`memory.last_referenced_at`, `STAMP_COLUMNS`) is tracked as its own column:
+  only a statement naming it reads it. `test/rememberedReads.test.js` (saves) and
+  `test/rememberedReadsPerson.test.js` (what a person says, and each Undo) recompute every remembered
+  answer from nothing and compare; the first counts the plan's progression passes per Today open.
 - **Fan-ins** (`src/routes/today-responses.ts`, `src/routes/screen-responses.ts`):
   `/today?surface=today` carries `responses` — the exact body of every other GET a Today
   open makes, keyed by path — and `/today?surface=session` (Session), `/horizon-race?dates=`
@@ -8226,6 +8386,11 @@ guard is a no-op, exactly as before.
   for 1.5 s without the wire (any answer from Cairn, or the device coming online, clears
   it), and a failed early fetch is a network failure, never a second request. A timeout
   or an HTTP error is not proof of an outage: those reads still ask for themselves.
+- **Today's instant paint** (`src/client/today-instant-paint-client.ts`): the hydrated screen is kept per
+  tab (sessionStorage), and the bare frame of the last real write (no health slot filled) on disk
+  beside the SWR reads, so a closed app opens on today's last frame instead of a blank page. Both are
+  dated: another day's never paints. Sets the page saw saved, and a food day Intake refreshed, are laid
+  on it at once; a Start tapped before the screen is live is answered when it is.
 - **Early fetch**: `index.html`'s one inline script starts `/today-read`,
   `/daily-session/preview` and `/today?surface=today` before the bundles parse; its CSP
   hash is computed at boot from the served file (`src/earlyFetch.ts`), and api() takes
@@ -8462,6 +8627,21 @@ resume and resize (debounced) on soft-keyboard devices. When `viewportAnomalies(
 per code per 60 s, 6 per page life. The probe never changes layout, scroll, focus, classes or styles.
 A Session repaint requested while a field is being typed in is held at PAINT time
 (`CairnSessionEntry.typing`), not only when it was requested.
+The rest-bar check measures against the TRUE visible height, so an iOS viewport left at its keyboard
+size reports `viewport_stuck` alone, not a second, false `rest_bar_adrift`.
+
+**A set logged offline is never refused by this device's own prepare.** A queued
+`daily_session_prepare` in this outbox is ours: later sets queue behind it (`depends_on`), leaving
+and returning reopens the staged session, and `swrInvalidate` keeps a `_staged_offline` entry unless
+forced. Only another tab's or another device's session holds a log back. The queued start drops
+the preview fingerprint; replay accepts the day when it holds the same lifts whatever the doses
+(`sameLifts`, `outbox-replay.ts`). An adaptive start that comes back as other lifts is resent once as
+the frozen card the sets were logged on; a chosen plan day whose lifts changed waits for the athlete.
+Undo on a waiting set withdraws it from the queue (`CairnOutbox.withdraw`).
+
+**The lift in progress owns the filled Log button.** `currentCard()` (`today-session-repeat-client.ts`)
+marks one card `.ex-now`: the last lift logged while it is open, its pair partner in turn, then the
+next open one. It only moves emphasis; every card still logs in any order.
 
 ### Runs are not plan items (client)
 
@@ -8657,8 +8837,45 @@ the instant lane declines, the turn falls through to the normal agent turn rathe
 
 **The day's running total is the server's arithmetic.** A food log lands after the reply is generated, so
 the model cannot know the new total. `reconcileChatIntakeReply` (`src/chat-reconcile.ts`) drops a
-sentence that states a day total or what is left when its figures disagree with `getDayIntake()` and
+sentence that states a day total or what is left when its figures disagree with the day and
 appends the server's own line; a reply with no total claim, or a correct one, is untouched.
+
+**One target for today.** `flexedDayIntake()` (`src/repo/day-intake.ts`) is the day's intake with its own
+flexed target and `remaining`. The screens, chat's checks, both chat prompts, the Today agenda,
+`get_day_intake` and `read_nutrition_window` all read that number. `goal.effective_target` is the week's
+daily average and is only ever spoken as that.
+
+**A named food with its own meal is a new entry.** "Add one pear as a snack" is a log, not a correction of
+the last meal (`isOwnMealEntry`, `chatRouting.ts`, against `recentFoodMeals()`); "add 2 eggs to my breakfast"
+stays with the agent that can amend it. A meal label the athlete put on the food (`statedMealSlot`,
+`foodCapture.ts`) outranks the model's and the clock's; a label never invents a time. Both chat prompts
+also list the last two days' meals with their ids, so yesterday's dinner is amended rather than logged
+again. If an agent says it logged a plain food message and sent no action, `recoverUnloggedFood`
+(`chatTurns.ts`) files the food before the reply is checked.
+
+**A food taken off the log has an Undo, and a guess never deletes.** "Delete the plum" is
+`update_food_note` with `remove: true`, honoured only when their words ask for it (`foodEntryRemoval`,
+`chatTurns.ts`). `removeFoodEntry` (`src/domain/nutrition/food-removal.ts`) deletes the row and keeps it whole
+as the `food_note` rollback of an observe-tier `food_log_edit` decision, in one savepoint: no Undo, no removal.
+The turn's receipt carries the Undo, "put the plum back" reaches it as `revert_decision`, and
+`restoreFoodNote` writes the row back under its own id with every column as it was (a pending estimate is
+queued again). The kind is not a coaching change, so the changes feed, the team's week and the learned timeline
+skip it. When the words fit two entries (`ambiguousFoodRemoval`), neither goes, and `groundReply` puts the
+question ("Which one should I take off: … or …?") in place of any "done"; the answer is read against the entries
+that question named.
+
+**A stated blood draw** ("I had blood drawn today") is read deterministically (`statedBloodDraw`,
+`src/repo/blood-draw-words.ts`: theirs, past, a day or a named stretch) and stored as an already-finished life event
+with `meta.blood_draw`, so it claims no part of a day. `awaitedBloodResults` (`src/repo/blood-draw.ts`)
+answers until bloodwork dated on or after the draw arrives, or 21 days pass; meanwhile the next checkup, the
+Blood row, the timeline and evidence-wanted say results are awaited and offer no blood recheck due within
+45 days. Deleting the event ends the wait.
+"Last week" or "the other day" is a stretch with `meta.approximate`: every surface says "around" its middle, and
+bloodwork from any day of the stretch on covers it. "Last year" stores nothing.
+
+**The clock** is the turn's stored zone, else the device's last known one (`recordedClientTimeZone`); with
+neither, `renderNow` tells the model the time is the server's. `APP_MAP` (`src/prompt/chat.ts`) is the one map
+of the app both chat lanes get; update it when a tab or door is renamed.
 
 **Reply grounding is the one owner of "I've done it" claims** (`groundReply`, `src/chatGrounding.ts`,
 called in `chatTurns.ts` after every action and reconciler has run). It reads the model's own sentences
@@ -8666,7 +8883,9 @@ and sorts a state-change CLAIM into a class (plan, timeline, goal, food, log, me
 by what the sentence NAMES (a Pull day, a city, a figure), held against the actions that landed, not by
 the turn merely applying something. An ungrounded claim becomes a calm rotating "that hasn't happened
 yet" sentence; offers, questions and a future "I'll" are never judged, and a server-written receipt is
-never rewritten. It leans toward NOT rewriting (a wrong rewrite of a true reply is worse than a missed
+never rewritten. A food claim
+("logged a pear as a snack", in any order) needs a landed food action or, when they ask about an earlier
+one, a row on the day. Nothing is appended for a claim the reply never made. It leans toward NOT rewriting (a wrong rewrite of a true reply is worse than a missed
 claim), and it is also the day-total backstop on a turn that logged no food. Extend the module's
 class tables for a new claim shape; never patch one claim in another file. A landed run write
 (`set_run`, `set_endurance_schedule`) grounds a plan claim unless the claim changes LIFTING — a lift as
@@ -8789,6 +9008,115 @@ detection on every tick of the window.
 `get_goal_review`, `review_goal` (`src/surfaces/mcp/goal-reviews.ts`). DTOs in
 `src/contracts/goal-reviews.ts`. The PWA: `src/client/horizon-behind-client.ts` (lazy horizon bundle),
 styles in `src/styles/horizon/behind.css`.
+
+## Equipment as a filter, and the bodyweight ladder (2026-12-21)
+
+**One capability.** `src/repo/equipment-capability.ts` is the only equipment vocabulary and parser.
+A statement is one of four things: `unstated` (nothing said, or nothing recognised: today's gym
+reading), `none` ("no equipment", "bodyweight only"), `partial` (a named list), `gym` (gym words,
+or a barbell beside machines or cables). Only `none` and `partial` restrict anything. The store
+keeps no date for the statement, so `none` and any "only / just / no ..." wording is strict: the
+log never overrides it. An open partial list gains an implement the log shows on two different
+days inside 42 days, never one the person ruled out (`standingEquipment`, `src/repo/equipment.ts`).
+`equipmentOn(date)` is the day's answer: a request for the session wins, then a trip whose own
+words speak of equipment, then the standing statement. Plan-level reads use the standing one.
+**What they say they have** (chat's `set_equipment`, the welcome's `equipment` field) goes through
+`recordStatedEquipment` (`src/domain/training/stated-equipment.ts`), which tells three reaches in time apart: about
+today only, nothing is stored; for a while, a dated `trip` event (or, when nobody travels, a `life_event` with
+`meta.equipment`) that always has an end and never touches the standing words; lasting, the standing words with a
+decision and Undo (rollback kind `equipment`). Only a closed list ("only", "just", nothing) or a gym replaces what
+was said before; something bought, something gone and an open list join it. What is "at home" never replaces a gym
+the log shows them using (two days in six weeks): the answer says so, and their next word ("yes, home from now on")
+can. `test/statedEquipment.test.js`.
+`stateEquipment(text)` is the setter for a capture surface, `equipmentPromptBlock` the prompt
+block, and `personFacts(date)` (`src/repo/person-facts.ts`) the read-only sheet that carries the
+capability beside age band and ambition. A pull-up bar or dip station an open list does not
+mention is `unmentioned`: the person's own lift stays, and it is never newly suggested.
+
+**One filter.** `fitOrSubstitute(exercise, capability)` (`src/repo/equipment-fit.ts`) answers fits,
+a stand-in, or none. The stand-in is the rung of the same pattern nearest to where the person is,
+else a same-pattern variant that fits; it never carries the old load over. The decision envelope
+carries it as the candidate's `stand_in`, composition (the agent's card and the deterministic one
+alike) applies it through `applyStandIn`, and a lift with no stand-in is named in the card's `why`
+(`NO_STAND_IN_NOTES`). `on_hand` rides the envelope only when the day is restricted, so a gym or
+unstated day produces the same bytes as before (`test/equipmentGymGolden.test.js`). Injury, pain
+and hold gates still outrank the stand-in. Variations, plateau candidates and lift alternatives
+read the same capability.
+
+**The ladder.** `src/repo/bodyweight-ladder.ts` holds the rungs per movement pattern with what each
+needs, its range and its step-back floor (8 reps for general rungs, 5 for strength rungs). It is
+coaching convention; no body publishes an official ladder. Nothing on it pulls on furniture.
+`climbsByRung` puts it in force only for a restricted capability with no external load, so gym,
+unstated and dumbbell-only people never reach it. `bodyweightLadderSteps`
+(`src/repo/bodyweight-progress.ts`) reads the log per rung:
+
+- up after every prescribed set tops the range in two comparable sessions running, once the
+  existing single rep-range move is spent, does not apply, or has not come in four capped sessions;
+- back after the best set lands under the floor in two sessions running;
+- pain, an injury, a plan adaptation or a constraint note stops the way up, never the way back;
+- a rung just started settles for two comparable sessions before the shared rep-range move may fire
+  on it (`rungSettling`, ladder rungs only). A step back returns to the range they had earned there.
+- an Undo or a no holds that rung for the block (42 days without one), and a rung stepped back from
+  waits 21 days.
+
+**Their yes.** A rung marked `needs_yes` (inverted, anchored, hard on a joint at end range, or a
+fall to take), and any step up in an area a movement consideration names, waits as ONE question in
+every lead mode. The draft carries `unit_plateau.needs_yes`; `applyProposalWithAutonomy` reads it
+through the registered premise as a refused clamp (`safety_floor`), the existing hold that no sweep
+re-offers and no silence lands. The question names what they can do where they are: more reps, a
+slower lowering, a pause. A softer session keeps it open; pain, a step back or a moved lift
+withdraws it. Only the person's own apply lands it. The consideration holds no load and reduces
+nothing. Such a rung is never a stand-in unless they are on it already, and an agent's plan draft
+or card that brings one to a rung climber is held or refused (`riskyRungsBrought`).
+
+**A yes and a no in their own words.** `rung-words.ts` reads both, and is the only reader.
+`rungsAskedFor` needs a clear request the rung is the object of ("add pistols", "yes to the
+pistols"); a mention, a story, a question, a worry, a wish for later, a negation or somebody else's
+training is not one, and a missed ask only costs the question. The most exact name counts alone:
+"box pistols" is no yes to a pistol squat. A tap on a change as shown is a yes to all of it
+(`tapped_yes`). `rungsRefused` reads a plain no; `hearRungAnswers`
+(`src/domain/training/rung-answers.ts`, once per chat turn) keeps it in the `rung_refusals`
+app_state row, closes the open question, and `readStep` then answers `declined` as after a no on
+the question (the block, or `NO_BLOCK_RUNG_DAYS`). A refused rung is also held on any agent draft
+and named to the planning prompt. A later clear ask lifts it. "Not today" is about today and is not
+kept, and someone with weight to add has nothing written.
+
+**Steady rungs.** `steadyRungsOnly` (`src/repo/steadiness.ts`) is true at 65 and over, for an unknown
+age, and for stated falls or low bone density. The `unsteady` rungs (head-down, or a real fall) are
+then never offered: the way up ends at the last steady rung, which goes on with reps, tempo and
+pauses. It is about the rung only; no dose reads it. `steadinessFlags` matches the person's own
+sentences through `statedFooting` (`age-work.ts`); a vertebral or fragility fracture counts as low
+bone density, and unknown flags change nothing. From 65 any fall in the last year counts. Under 65
+one counts only when the words make it about footing (`fallsRead`: repeated, unexplained, dizzy or
+faint, unsteady, raised by a clinician), so coming off a bike or slipping on ice costs nobody a rung.
+While falls are a reason the balance block holds no impact work: balance and strength come first
+(`falls-balance-before-impact`).
+
+**Whose words.** `ownStatements` (`src/repo/own-words.ts`) is the one assembler: about me, notes,
+movement considerations, injury and life events, and memory the person stated (`user`, `chat`,
+`onboard`). Never agent prose, family history or a document pass. The nightly rewrite of
+`about_me` is told apart by `about-me-voice.ts`: an agent write passes `about_me_by: "agent"` to
+`setProfile` and the person's last text stands in. An older install that has run the rewrite and
+kept no record cannot say whose the text is, so it is not read until they save it again.
+
+**Balance and bone work beside the day.** `age-work-today.ts` assembles `ageWork()` for a date, with
+active symptom and injury areas. It is `balance_work`, a key laid on an already composed payload
+(`src/domain/training/balance-work-card.ts`: the daily session and the primer), never an item, a set
+or a row, so nothing that counts work can read it and it displaces nothing. (`get_support_work` is
+something else: muscles that support a lagging lift.) A new week carries it by itself
+(`noteWeekLaidDown`, never a recovery week); a plan that already stood gets one question on the Brief,
+once, for `AGE_WORK_ASK_DAYS`. A no there, or "Leave it out" on the block, ends it. The lift with
+intent needs a lower-body lift on the card, and sit-to-stand steps aside when the card has it.
+Someone who does not lift gets the rest on the Brief. Its `app_state` row exists only for someone it
+is for: under 65 with nothing stated, every payload is byte-identical.
+
+The change is written by `unit-plateau-change.ts` as an `exercise_rotation` swap on every plan day
+the lift sits on, marked `unit_plateau.ladder`, with the same premise, ledger, weekly cap and
+one-structural-change-per-lift rules as the other levers. A lighter week drafted, coming or running
+holds it. Rungs share one movement unit but never a history: `capabilityUnitOf` keys them through
+`ladderUnitKey`, and a step up inside the window reads `climbing` (`movedUpALadder`) unless the new
+rung is itself slipping, so fewer reps on a harder rung is never a slide, a stall or a fuel signal.
+`groundIncomingMovement` puts no load on a rung.
 
 ## Units drive the decisions, the plateau ladder, lifts and runs as one week (2026-11-26)
 

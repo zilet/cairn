@@ -20,6 +20,7 @@
 // plan is a SUGGESTION applied only through the usual propose→apply path, never
 // auto-applied; this module computes, it never writes plan rows.
 // ============================================================================
+import { chosenRunCut } from "./chosen-run-volume.js";
 import { brainSignal } from "../brain/snapshot.js";
 import { db } from "../db.js";
 import { getRecoverySummary } from "./coach.js";
@@ -35,13 +36,14 @@ import { getActiveBlock, type ProgramBlock } from "./program-blocks.js";
 import {
   ENDURANCE_CHRONIC_FLOOR_KM,
   type EnduranceState,
-  getProgramState,
   type ProgramState,
+  type RunWeekState,
+  runWeekState,
   strengthBlockPeaking,
   weeklyKm as recordedWeeklyKm,
 } from "./program-state.js";
 import { legLoadGroupsPhrase, NO_LEG_LOAD, type StrengthLegLoad, strengthLegLoad } from "./hybrid-load.js";
-import {
+import { optionalRunDows,
   getEnduranceGoal,
   getEnduranceSchedule,
   getStandingEnduranceSchedule,
@@ -121,10 +123,14 @@ import { STAGE_WORD, stageKeyOfRacePhase } from "./stage-words.js";
 import { withoutShadowActivities } from "./activity-shadow.js";
 import {
   capacitySetAsideLine,
+  closedWeekOrdinaryRunHarm,
   closedWeekRunHarm,
+  demonstratedLongKm,
   demonstratedRunCapacity,
   preRaceRunCapacity,
+  stretchRunDays,
   type DemonstratedRunCapacity,
+  usualEasyRunKm,
 } from "./run-capacity.js";
 import { isoDaysAgo, mondayOf } from "../lib/dates.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
@@ -701,6 +707,8 @@ export interface RunPlanPrescription extends RunPrescription {
    * — when this week holds the work below it — the sentence that says why. Additive.
    */
   stated_quality?: StatedQualityRx;
+  /** A run day they called optional: never owed, never missed. */
+  optional?: true;
 }
 
 export interface WeeklyRunPlan {
@@ -708,6 +716,8 @@ export interface WeeklyRunPlan {
   week_start: string;
   runs: RunPlanPrescription[];
   rationale: string[]; // the per-decision plain-words "why this week looks like this"
+  /** Every per-decision line, when `rationale` says a chosen small week briefly. For prompts. */
+  rationale_facts?: string[];
   quality_focus: string | null; // e.g. "Threshold intervals" (null on an all-easy/taper week)
   mix_summary: string; // e.g. "3 easy + 1 long + 1 threshold"
   why: string; // one calm headline sentence
@@ -909,6 +919,70 @@ export const RUN_ACWR_CEILING_VARIANTS: readonly [string, ...string[]] = [
   "Keeping this week's step inside what the last month of running supports — a bigger jump off a lighter stretch is the kind that gets paid for later.",
   "The step this week is sized to the last few weeks as a whole, not just the last one, so the build keeps climbing without a jump the legs haven't earned.",
   "A little less than the full step this week: the month behind it had a lighter stretch in it, and the build holds up better when the weeks climb evenly.",
+];
+
+// Easy runs sized from the athlete's usual run.
+export const EASY_RUN_USUAL_VARIANTS: readonly [string, ...string[]] = [
+  "Each easy run is sized to the distance you usually run, however many of them the week holds.",
+  "A shorter list of runs doesn't make the runs shorter: each one stays near your usual distance.",
+  "The easy runs sit near the distance you ordinarily cover, so a week of one or two keeps them whole.",
+];
+export const EASY_RUN_USUAL_EASED_VARIANTS: readonly [string, ...string[]] = [
+  "The easy runs sit a little under your usual distance this week, and come back to it as the running settles.",
+  "A touch shorter than your usual easy run for now; the distance returns as the weeks behind it fill in.",
+  "Easy runs start under your usual distance this week and lengthen again from there.",
+];
+// The athlete said how long an easy run should be (endurance_schedule.easy_km).
+export const EASY_RUN_STATED_VARIANTS: readonly [string, ...string[]] = [
+  "The easy runs are set to the distance you asked for.",
+  "Easy runs follow the length you named.",
+  "Your easy runs are as long as you said you want them.",
+];
+export const EASY_RUN_STATED_HELD_VARIANTS: readonly [string, ...string[]] = [
+  "The easy runs are on their way to the distance you asked for, one step from what the last weeks carried.",
+  "Not quite the easy distance you named yet: this week holds as much of it as the recent running supports.",
+  "The easy distance you asked for is where these runs are heading; this week takes the part of it your running is ready for.",
+];
+// Lines about the weekly total that say nothing true once the easy runs are sized from
+// the usual run: the week no longer steps off a total, and a thin week is a choice.
+const WEEK_TOTAL_LINES = /^(?:No mileage logged yet|Building conservatively|Building gently|Base is still thin)/;
+/** Back from a gap too long to compare weeks: a usual run comes back at this share. */
+const EASY_RUN_REENTRY_SHARE = 0.7;
+
+const RUN_CHOSEN_CUT_VARIANTS: readonly string[] = [
+  "Fewer runs, by your choice: the week holds the days you picked, with nothing to climb back to.",
+  "You chose fewer runs, so this week keeps to those days and adds nothing.",
+  "The smaller run week is yours by choice; it holds as it is.",
+];
+
+const CHOSEN_WHY_RECOVERY_WEEK: readonly [string, ...string[]] = [
+  "It is a recovery week, so they stay short and easy.",
+  "A recovery week is on: keep them short and relaxed.",
+];
+const CHOSEN_WHY_RECOVERY_DOWN: readonly [string, ...string[]] = [
+  "Recovery reads down, so keep them gentle.",
+  "Your recovery is low just now; take them easy.",
+];
+const CHOSEN_WHY_SPIKE: readonly [string, ...string[]] = [
+  "Your running jumped lately, so nothing is added.",
+  "Mileage rose quickly, so this week adds none.",
+];
+const CHOSEN_WHY_HELD: readonly [string, ...string[]] = [
+  "They sit a little under your usual distance for now.",
+  "Each is a touch shorter than usual while the running settles.",
+];
+const CHOSEN_WHY_STATED: readonly [string, ...string[]] = [
+  "Each is the length you asked for.",
+  "They run to the distance you set.",
+];
+const CHOSEN_WHY_USUAL: readonly [string, ...string[]] = [
+  "Each one is your usual distance.",
+  "Fewer days does not mean shorter runs: each stays as you usually run it.",
+];
+const OPTIONAL_RUN_NOTES: readonly [string, ...string[]] = [
+  "Optional: take it if you feel like it.",
+  "Yours to take or leave.",
+  "Optional, so skipping it costs nothing.",
 ];
 
 // The week after a reset taken as a lighter week steps off the level it paused.
@@ -1765,7 +1839,7 @@ function weeklyRunPlanRead(
         return null;
       }
     })();
-  const programState = opts?.programState ?? getProgramState(d, recovery);
+  const programState: RunWeekState = opts?.programState ?? runWeekState(d);
   const es: EnduranceState | null = programState.endurance;
   const runState: EnduranceState | null = es?.sport === "run" ? es : null;
   const compliance =
@@ -2021,8 +2095,19 @@ function weeklyRunPlanRead(
   // (the factor below), never a step on top of it. Read for EVERY week the window
   // touched, so a marathon's capped recovery week (or the capped days of a half's) is
   // never treated as delivered.
+  // A cut to their run days that stands (chosen-run-volume.ts): nothing here rebuilds
+  // toward what they ran before it, rests a build that is not happening, or shortens a run.
+  // Once they clearly outrun it the week follows the log, still with no rebuild.
+  const lastSunday = shiftDaysISO(mondayOf(localDateISO()), -1);
+  const weekSunday = shiftDaysISO(week_start, 6);
+  const nowOrWeekEnd = localDateISO() < weekSunday ? localDateISO() : weekSunday;
+  const runCut = chosenRunCut(
+    volumeAnchor < lastSunday ? volumeAnchor : lastSunday,
+    d > nowOrWeekEnd ? d : nowOrWeekEnd
+  );
+  const chosenCut = runCut === "holds";
   const preRace =
-    postRaceResume && lastRace
+    postRaceResume && lastRace && !chosenCut
       ? (() => {
           try {
             return preRaceRunCapacity(lastRace.run_date);
@@ -2175,7 +2260,8 @@ function weeklyRunPlanRead(
   const statusWord = String(recovery?.recovery?.training_status ?? "").toLowerCase();
   const statusStrained = statusFresh && /strain|overreach|unproductive/.test(statusWord);
   const recoveryDown = hrvDown || rhrUp || sleepDown || readinessLow || statusStrained;
-  const recoveryWeek = programState.mesocycle?.phase === "deload" && programState.recovery_week?.state === "applied";
+  // (An active recovery week IS the mesocycle's "deload" phase, and nothing else is.)
+  const recoveryWeek = programState.recovery_week?.state === "applied";
   // A spike is read TWICE, and either one holds the week (2026-10-04). The live status is
   // a trailing-7-day ratio with no week boundary, so on the week's Monday its window IS
   // the closed week, and by Wednesday it has slid off it: a 35.8 km week after ~21 km
@@ -2192,7 +2278,7 @@ function weeklyRunPlanRead(
       !(opts?.programState && opts?.volumeAnchorDate) &&
       (() => {
         try {
-          return getProgramState(volumeAnchor).endurance?.status === "spiking";
+          return runWeekState(volumeAnchor).endurance?.status === "spiking";
         } catch {
           return false;
         }
@@ -2310,7 +2396,7 @@ function weeklyRunPlanRead(
   // counts down to the start line, and the race ladder labels its weeks from the same
   // count, so the plan never calls "build" the week the ladder calls "down". The
   // lifting block's week index is the fallback only when there is no race to count to.
-  const downWeek = ramp ? ramp.down_week : ord % 4 === 0;
+  const downWeek = !chosenCut && (ramp ? ramp.down_week : ord % 4 === 0);
   // The taper belongs to the WEEK too, and with a dated race the ramp owns it: the
   // final taper week and race week, counted in calendar weeks to the race's own
   // Monday. The goal's phase is ceil(days/7) off the plan DATE, so for a Sunday race
@@ -2372,7 +2458,10 @@ function weeklyRunPlanRead(
     // see detrainingSag above.)
     factor = 1.0;
     rationale.push("Mileage jumped recently — holding it here to let it absorb before adding more.");
-  } else if (detrainingSag) {
+  } else if (chosenCut) {
+    factor = 1.0;
+    rationale.push(pickDayVariant(RUN_CHOSEN_CUT_VARIANTS, week_start, "run-chosen-cut"));
+  } else if (detrainingSag && !runCut) {
     factor = 1.0;
     rationale.push("Rebuilding the base back gently — steady, not a jump.");
   } else {
@@ -2531,7 +2620,7 @@ function weeklyRunPlanRead(
   if (acwrCeiling != null && weeklyKm > Math.max(anchorKm, acwrCeiling) + 0.05) {
     weeklyKm = Math.max(6, round1(Math.max(anchorKm, acwrCeiling)));
     if (raceStepLine) rationale.splice(rationale.indexOf(raceStepLine), 1);
-    rationale.push(pickDayVariant(RUN_ACWR_CEILING_VARIANTS, week_start, "run-acwr-ceiling"));
+    if (!chosenCut) rationale.push(pickDayVariant(RUN_ACWR_CEILING_VARIANTS, week_start, "run-acwr-ceiling"));
   }
   // A peak-week ceiling learned from the last race (build-levers.ts) stops the climb
   // there — the same ceiling the ramp and the ladder hold (capWeekToPeakKm): never past
@@ -2579,7 +2668,13 @@ function weeklyRunPlanRead(
     trainingIntent.endurance_role === "supporting" && (recoveryWeek || !!firmHold || !!softHold || freshStrain);
   const namedRunCalendar = !!statedSchedule?.days.length;
   if (trainingIntent.endurance_role === "supporting") {
-    const normalSupportingDays = Math.min(runDays, 3);
+    // A stated calendar's ordinary week is the days it names: a two-run week is never
+    // charged for a third run it does not have.
+    const normalSupportingDays = Math.min(
+      runDays,
+      3,
+      namedRunCalendar ? (weekMove?.standing_days.length || statedSchedule?.days.length || 3) : 3
+    );
     runDays = Math.min(runDays, supportingConstrained && !namedRunCalendar ? 2 : 3);
     // Named days stay, but the missing quality session must not restore its
     // mileage. Ease volume as a two-run week whether or not Thursday remains.
@@ -2988,6 +3083,84 @@ function weeklyRunPlanRead(
         ? easyRunCapKm(weeklyKm, longKm, demonstratedMidweekKm)
         : recoveryEasyCapKm(longKm);
     if (easyEach > easyCap) easyEach = easyCap;
+  }
+
+  // --- the easy run itself: what they usually run, or what they asked for ---
+  // Everything above splits a weekly TOTAL. On a week whose runs are all easy that is the
+  // wrong way round: someone who cuts from four runs to one or two on purpose still runs
+  // the same distance on the day, and a share of a shrinking week (a protective cut, a
+  // cut for a third run they never had, a cap off a long run they do not run) prescribed
+  // 3 km to a person who runs 7. So there the run comes first (`usualEasyRunKm`) and the
+  // total follows. A stated length (endurance_schedule.easy_km) sizes the easy runs of any
+  // week. What still wins: the week's own protective factor eases the run; the total
+  // stays inside the ACWR ceiling; a closed week whose running did harm gets no more than
+  // the week above; a race build's volume is its own; the taper, race week and the days
+  // after a race are untouched.
+  const statedEasyKm = statedSchedule?.easy_km ?? null;
+  let easyHeld = false;
+  const shortEasyWeek =
+    namedRunCalendar && !qualityType && (chosenCut || noLongScheduled || (statedSchedule?.days.length ?? 0) <= 2);
+  if (!taper && !postRaceResume && !raceWeekAhead && (statedEasyKm != null || shortEasyWeek)) {
+    // A week still ahead has no closed week behind it yet: the last lived one speaks.
+    const lastLived = shiftDaysISO(mondayOf(nowDate), -1);
+    const asOf = volumeAnchor < lastLived ? volumeAnchor : lastLived;
+    const usual = usualEasyRunKm(asOf);
+    const shownLong = demonstratedLongKm(asOf, stretchRunDays(isoDaysAgo(asOf, 28), asOf));
+    const reach = round1(Math.max(usual?.km ?? 0, shownLong ?? 0) * SUSTAINABLE_LONG_STEP_FACTOR);
+    const builds = !chosenCut && (!!ramp || trainingIntent.endurance_role !== "supporting");
+    // The scheduled every-fourth-week reset rests a build. Runs held at their usual length
+    // are not one, so there is nothing to step down from.
+    const nothingToReset =
+      noLongScheduled && !builds && downWeek && !recoveryWeek && !recoveryDown && !spiking && !firmHold;
+    const ease = Math.min(1, nothingToReset ? factor / 0.8 : factor);
+    const wanted = statedEasyKm != null ? Math.min(statedEasyKm, reach || easyEach) : (usual?.km ?? null);
+    if (wanted != null) {
+      const target = wanted * ease;
+      const others = (noLongScheduled ? 0 : longKm) + qualityKm;
+      const priors = [3, 2, 1, 0].map((b) => recordedWeeklyKm(asOf, b, RUN_SPORT_PATTERNS));
+      const ownRoom = (closedWeekKm > 0 ? weeklyKm : priors[3] * ease) - others;
+      let room = ownRoom;
+      if (!ramp && !spiking && (noLongScheduled || statedEasyKm != null) && !closedWeekOrdinaryRunHarm(asOf)) {
+        const ceiling = acwrCeilingKm(priors, ENDURANCE_CHRONIC_FLOOR_KM);
+        if (ceiling != null) room = Math.max(room, ceiling - others);
+        else if (usual) {
+          // No month to compare against: a small steady habit keeps its own week, and a
+          // return from a gap starts under it.
+          const share = priors.filter((km) => km > 0).length >= 3 ? 1 : EASY_RUN_REENTRY_SHARE;
+          room = Math.max(room, Math.min(easyCount, usual.week_runs) * Math.min(target, usual.km) * share);
+        }
+      }
+      let each = Math.max(Math.min(3, target), Math.min(target, room / easyCount));
+      // A build (a race ahead, or running that leads) still climbs through its easy runs,
+      // one safe step past the longest already run well at most.
+      if (noLongScheduled && statedEasyKm == null && builds)
+        each = Math.max(each, Math.min(ownRoom / easyCount, reach || easyEach));
+      if (!noLongScheduled) each = Math.min(each, longKm);
+      each = round1(each);
+      if (noLongScheduled || statedEasyKm != null) {
+        easyEach = each;
+        if (noLongScheduled)
+          for (let i = rationale.length - 1; i >= 0; i--)
+            if (
+              WEEK_TOTAL_LINES.test(rationale[i]) ||
+              (nothingToReset && rationale[i].startsWith("Scheduled down week"))
+            )
+              rationale.splice(i, 1);
+        const held = each < (statedEasyKm ?? usual?.km ?? each) * 0.95;
+        easyHeld = held;
+        const [lines, key] =
+          statedEasyKm != null
+            ? held
+              ? ([EASY_RUN_STATED_HELD_VARIANTS, "run-easy-stated-held"] as const)
+              : ([EASY_RUN_STATED_VARIANTS, "run-easy-stated"] as const)
+            : held
+              ? ([EASY_RUN_USUAL_EASED_VARIANTS, "run-easy-usual-eased"] as const)
+              : ([EASY_RUN_USUAL_VARIANTS, "run-easy-usual"] as const);
+        rationale.push(pickDayVariant(lines, week_start, key));
+      } else {
+        easyEach = Math.max(easyEach, each);
+      }
+    }
   }
 
   // --- slot assignment (day_number 1–7): quality mid-week, long late, easy spread —
@@ -3575,11 +3748,60 @@ function weeklyRunPlanRead(
     }
   }
 
+  // The days they called optional say so on the run itself (profile.ts optionalRunDows).
+  const optionalDows = new Set(optionalRunDows(statedSchedule));
+  if (optionalDows.size) {
+    const mark = (run: RunPlanPrescription): RunPlanPrescription =>
+      run.kind_label === "easy" && optionalDows.has(run.day_number % 7)
+        ? { ...run, optional: true as const, note: pickDayVariant(OPTIONAL_RUN_NOTES, week_start, "run-optional") }
+        : run;
+    runs.forEach((run, i) => (runs[i] = mark(run)));
+    planned_runs = planned_runs?.map(mark) ?? null;
+  }
+
+  // A chosen week of a few easy runs says three things: what it is, why it is that size,
+  // and whose choice. Every line the engine weighed stays in `rationale_facts`.
+  let said = rationale;
+  if (
+    chosenCut &&
+    !taper &&
+    !postRaceResume &&
+    !raceWeekAhead &&
+    !weekMove &&
+    runs.length >= 1 &&
+    runs.length <= 3 &&
+    runs.every((run) => run.kind_label === "easy" && run.target_distance_km != null)
+  ) {
+    const kms = runs.map((run) => Number(run.target_distance_km));
+    const each = distanceWords(kms[0], athleteUnits().distance, { approx: true });
+    const size = kms.every((km) => km === kms[0]) ? `, ${each}${runs.length > 1 ? " each" : ""}` : "";
+    const optional = runs.some((run) => run.optional) && runs.length > 1 ? ", one of them optional" : "";
+    const what = `${["One easy run", "Two easy runs", "Three easy runs"][runs.length - 1]} this week${size}${optional}.`;
+    const health = firmHold || softHold ? rationale.find((line) => line.includes(holdMarkerPhrase(firmHold ?? softHold))) : null;
+    const [lines, key] = recoveryWeek
+      ? ([CHOSEN_WHY_RECOVERY_WEEK, "run-chosen-why-recovery-week"] as const)
+      : recoveryDown
+        ? ([CHOSEN_WHY_RECOVERY_DOWN, "run-chosen-why-recovery-down"] as const)
+        : spiking
+          ? ([CHOSEN_WHY_SPIKE, "run-chosen-why-spike"] as const)
+          : easyHeld
+            ? ([CHOSEN_WHY_HELD, "run-chosen-why-held"] as const)
+            : statedEasyKm != null
+              ? ([CHOSEN_WHY_STATED, "run-chosen-why-stated"] as const)
+              : ([CHOSEN_WHY_USUAL, "run-chosen-why-usual"] as const);
+    said = [
+      what,
+      health ?? pickDayVariant(lines, week_start, key),
+      pickDayVariant(RUN_CHOSEN_CUT_VARIANTS, week_start, "run-chosen-cut"),
+    ];
+  }
+
   return {
     available: true,
     week_start,
     runs,
-    rationale,
+    rationale: said,
+    ...(said !== rationale ? { rationale_facts: rationale } : {}),
     quality_focus,
     mix_summary,
     why,

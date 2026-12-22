@@ -64,7 +64,6 @@ type TodaySlotHoldApi = {
     "sugSlot",
     "tagsSlot",
     "wearStrip",
-    "wearBands",
     "briefProvenance",
     "weeklySlot",
     "fuelingSlot",

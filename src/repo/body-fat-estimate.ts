@@ -36,8 +36,11 @@ import { canonicalBodyweightSeries, resolvedCurrentBodyweight } from "./bodyweig
 import { dailySiteSeries } from "./measurement-series.js";
 import { matchOptimalZone } from "./propagation-data.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
-import { LB_PER_KG, localDateISO } from "./shared.js";
+import { LB_PER_KG, localDateISO, stampLocalDay } from "./shared.js";
 import { round1 } from "../lib/numbers.js";
+import { profileSex } from "./profile-sex.js";
+
+export { profileSex };
 
 export type BodyFatSourceKind =
   | "dexa"
@@ -248,12 +251,6 @@ export interface BodyFatAnchor {
   markers: Array<{ name: string; value: unknown; unit: string | null }>;
 }
 
-/** Sex as the formulas read it: "female" / "male" by its first letter ("F", "Female", "woman"), else null (unset). */
-export function profileSex(p: any): "female" | "male" | null {
-  const s = String(p?.sex ?? "").trim().toLowerCase();
-  return /^[fw]/.test(s) ? "female" : s.startsWith("m") ? "male" : null;
-}
-
 // A total body-fat PERCENTAGE: the canonical total zone ("Body fat %", "Percent Body
 // Fat", "Total body fat"), "Body fat (%)", or a bare "Body fat". Never a regional DEXA row
 // ("Body Fat - Arms"), never a mass row ("Total Body Fat Mass", lb/kg), and the unit must
@@ -316,7 +313,7 @@ function documentReadings(): DocReading[] {
       parsed = null;
     }
     const markers = Array.isArray(parsed?.markers) ? parsed.markers : [];
-    const date = String(row.doc_date ?? row.created_at ?? "").slice(0, 10);
+    const date = stampLocalDay(row.doc_date || row.created_at);
     if (!isDay(date)) continue;
     const totals = markers.filter((m: any) => isTotalBodyFat(String(m?.name ?? ""), m?.unit));
     // A row that says "%" outranks one with no unit.
