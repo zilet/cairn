@@ -335,7 +335,7 @@ export function registerPersonTools(server: McpToolRegistrar) {
     }
   );
 
-  server.tool("get_goal_check", "Compute TDEE and a lean-safe feasibility check for the current goal.", {}, async () =>
+  server.tool("get_goal_check", "Compute TDEE and a lean-safe feasibility check for the current goal. effective_target.target_kcal is the week's daily average; today's own number, and what is left of it, is get_day_intake target and remaining.", {}, async () =>
     asText(computeGoalCheck())
   );
 

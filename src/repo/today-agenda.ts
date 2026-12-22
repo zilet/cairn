@@ -39,7 +39,8 @@ import { createHash } from "node:crypto";
 // Import each producer read DIRECTLY from its sibling module (never from the
 // barrel ../repo.js) — repo modules do this to avoid a circular import, since the
 // barrel re-exports this very file.
-import { getDayIntake, getMealPlan } from "./nutrition.js";
+import { flexedDayIntake } from "./day-intake.js";
+import { getMealPlan } from "./nutrition.js";
 import { mealPlanDayKcalTargets } from "./meal-plan-day-energy.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { computeGoalCheck, optionalLongRunWords } from "./profile.js";
@@ -272,9 +273,9 @@ export function planForwardAllowed(date: string): boolean {
 // something" prompt. Surfaces ONLY when there's logged fuel to evaluate; an empty
 // day is not a candidate (priority <= 0), so Today never nudges capture. A day
 // that's logged AND drifting over its target ranks a touch higher (worth a look);
-// a steady logged day is low. Reads getDayIntake exactly like loadFuelToday. ----
+// a steady logged day is low. Reads the day's own target exactly like loadFuelToday. ----
 function fuelCandidate(date: string): TodayAgendaCandidate | null {
-  const d: any = getDayIntake(date);
+  const d: any = flexedDayIntake(date);
   const count = Number(d?.count) || 0;
   if (count <= 0) return null; // nothing logged → not a "log something" prompt; omit
   // Logged → a calm review glance. A real target that's been overshot is slightly

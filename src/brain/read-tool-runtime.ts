@@ -24,6 +24,9 @@ import {
 } from "../repo/run-structure.js";
 import { athleteUnits } from "../repo/settings.js";
 import { getCoachContext } from "../repo/coach.js";
+import { recordedClientTimeZone } from "../repo/client-tz.js";
+import { localizeStampsJson } from "../repo/shared.js";
+import { activeTimeZone } from "../tz.js";
 import { projectCoachContextKeys, type PromptContextKey } from "../prompt/context-projection.js";
 import {
   COACH_READ_TOOL_CATALOG,
@@ -138,6 +141,12 @@ function safeJson(value: unknown, depth = 0): JsonValue | undefined {
   return result;
 }
 
+// A read runs outside a request on some transports: the device's last known zone stands in.
+function localizeStamps<T>(data: T): T {
+  if (data === undefined) return data;
+  return JSON.parse(localizeStampsJson(JSON.stringify(data), activeTimeZone() ?? recordedClientTimeZone())) as T;
+}
+
 function resultBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
@@ -213,7 +222,7 @@ export function finalizeCoachRead(tool: CoachReadToolName, raw: RawRead): CoachR
     refresh();
   }
 
-  const data = safeJson(raw.data);
+  const data = localizeStamps(safeJson(raw.data));
   if (!data || Array.isArray(data) || typeof data !== "object") {
     throw new CoachReadToolExecutionError("execution_failed", "Coach read produced an invalid result");
   }
@@ -300,6 +309,8 @@ const GOAL_PROGRESS_KEYS: readonly PromptContextKey[] = [
 // The "now" reads beside a window: the energy targets and reads a fueling question
 // turns on, the body's current estimate, the recovery summary with its baselines.
 const NUTRITION_CURRENT_KEYS: readonly PromptContextKey[] = [
+  // Today's own target and what is left of it; `goal` and `target_history` are the week's average.
+  "day_intake",
   "goal",
   "intake_band",
   "underfueling",
