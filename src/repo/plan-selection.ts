@@ -1897,6 +1897,7 @@ function liveAdaptivePlanDay(date: string): AdaptivePlanDayPick | null {
 // started): the plan holds no row for it, and the caller asks calendarDayRead / the
 // selector's day_type what kind of day it is instead.
 export function selectedPlanDayForDate(date: string): SelectedPlanDay | null {
+  settleDayReadChecks(); // the day's row, and the pick it holds, may be about to go
   const candidates = planDayCandidates();
   if (!candidates.length) return null;
   // Once the athlete has started or manually chosen a session, that concrete

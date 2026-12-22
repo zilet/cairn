@@ -20,6 +20,9 @@
     button.addEventListener("pointerdown", (event) => {
       if (event.pointerType !== "mouse") event.preventDefault();
     });
+    // A mouse press would focus the button, open that card's coaching line above it and move
+    // the button out from under the press: the click then missed it, and the set was lost.
+    button.addEventListener("mousedown", (event) => event.preventDefault());
     button.addEventListener("pointerup", (event) => {
       if (event.pointerType === "mouse") return;
       const hit = typeof document.elementFromPoint === "function" ? document.elementFromPoint(event.clientX, event.clientY) : button;

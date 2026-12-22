@@ -123,3 +123,15 @@ test("Log acts on a touch pointerup without the click doubling it, and never on 
   button.fire("pointerup", { pointerType: "touch", clientX: 99, clientY: 99 });
   assert.equal(acted, 1, "a finger that slid off is not a tap");
 });
+
+test("a mouse press on Log moves no focus, so the card cannot grow and slide the button away", () => {
+  const { entry } = load();
+  const button = new FakeTarget();
+  let acted = 0;
+  entry.tapWithoutBlur(button, () => { acted++; });
+  let prevented = false;
+  button.fire("mousedown", { preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  button.fire("click", {});
+  assert.equal(acted, 1);
+});

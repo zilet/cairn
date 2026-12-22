@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { attachDayReadContext, readToday, recordDayReadSuggestion } from "../dist/domain/brain/day-read-use-case.js";
+import { dayReadProseConsistencyIssue } from "../dist/dayread.js";
 import { configureDayReadRefresh, resetDayReadRefresh } from "../dist/dayread-refresh.js";
 import { buildDayReadPrompt } from "../dist/prompt.js";
 import { runWithBrainSnapshot } from "../dist/brain/snapshot.js";
+import { AFTER_WORK_CAUSE } from "../dist/repo/day-read-after-work.js";
 import { DAY_READ_HEADLINE_VARIANTS } from "../dist/repo/day-read.js";
 import { db, localDaysAgo, repo, resetTables } from "./_seed.js";
 
@@ -88,6 +90,68 @@ test("a legacy cached row self-heals once against the complete decision fingerpr
   assert.match(healed.input_fingerprint, /^[a-f0-9]{24}$/);
   assert.equal(stable.cached, true, "the healed metadata prevents endless same-date churn");
   assert.equal(stable.input_fingerprint, healed.input_fingerprint);
+});
+
+// The safety net behind dayReadAfterWork.test.js: should a floor's own sentence ever trip the
+// check meant for an agent's, replacing it with the same floor would move "Read at" to every
+// open and write a row each time. (It once did, on "today's work stays light" after a hard run.)
+test("a floor the live read would say word for word keeps its row and its stamp", async (t) => {
+  t.after(() => mock.timers.reset());
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-19T18:00:00Z") });
+  const date = localDaysAgo(0);
+  const armed = { heals: 0, cleared: 0 };
+  configureDayReadRefresh({
+    today: () => date,
+    setTimer: () => ++armed.heals,
+    clearTimer: () => armed.cleared++, // only a signal (scheduleDayReadRefresh) resets the window
+  });
+  const { variants } = AFTER_WORK_CAUSE.run_down;
+  const honest = variants.splice(0, variants.length, "You're low, so today's work stays light.", "Low, so today's work is light.");
+  t.after(() => variants.splice(0, variants.length, ...honest));
+  repo.savePlanDay(1, "Lower", "Lower body", [{ exercise: "Squat", sets: 3, rep_low: 5, rep_high: 8 }]);
+  repo.setProfile({ strength_schedule: { days: [{ dow: 4 }] } }); // today: the run is in, the lift still open
+  repo.addCheckin(date, { energy: 2 });
+  repo.addActivity({ date, type: "run", duration_min: 40, distance_km: 7, rpe: 6 });
+  const row = () => db.prepare(`SELECT * FROM day_reads WHERE date = ?`).get(date);
+
+  const first = await readToday({ date });
+  assert.equal(first.source, "deterministic");
+  const issue = dayReadProseConsistencyIssue(first, repo.dayRead(date).signals);
+  assert.equal(issue?.code, "completed_load_understated", `precondition: the check trips on "${first.why}"`);
+  const written = row();
+  const { cleared } = armed;
+
+  for (const later of ["2026-11-19T18:30:00Z", "2026-11-19T20:10:00Z"]) {
+    mock.timers.setTime(new Date(later).getTime());
+    const again = await readToday({ date });
+    assert.equal(again.why, first.why);
+    assert.equal(again.computed_at, first.computed_at, `read when it was read, not when it was opened (${later})`);
+    assert.equal(again.decision.computed_at, first.decision.computed_at);
+    assert.equal(again.cached, true);
+  }
+  assert.deepEqual(row(), written, "nothing was written over it");
+  assert.equal(armed.cleared, cleared, "no signal arrived, so none was scheduled");
+});
+
+test("an agent's sentence that contradicts the work done is still replaced, once", async (t) => {
+  t.after(() => mock.timers.reset());
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-19T18:00:00Z") });
+  const date = localDaysAgo(0);
+  configureDayReadRefresh({ today: () => date, setTimer: () => 1, clearTimer: () => {} });
+  repo.savePlanDay(1, "Lower", "Lower body", [{ exercise: "Squat", sets: 3, rep_low: 5, rep_high: 8 }]);
+  repo.setProfile({ strength_schedule: { days: [{ dow: 4 }] } }); // today: the run is in, the lift still open
+  repo.addCheckin(date, { energy: 2 });
+  repo.addActivity({ date, type: "run", duration_min: 40, distance_km: 7, rpe: 6 });
+  await readToday({ date });
+  const floor = repo.getCachedDayRead(date);
+  repo.saveDayRead(date, { ...floor, source: "agent", why: "Today's run was light, so there is room left." });
+
+  mock.timers.setTime(new Date("2026-11-19T20:10:00Z").getTime());
+  const replaced = await readToday({ date });
+  assert.equal(replaced.source, "deterministic");
+  assert.equal(replaced.why, floor.why);
+  mock.timers.setTime(new Date("2026-11-19T21:10:00Z").getTime());
+  assert.equal((await readToday({ date })).computed_at, replaced.computed_at);
 });
 
 // ONE WORDING PER MORNING. A fingerprint move with the day's call unchanged is not a

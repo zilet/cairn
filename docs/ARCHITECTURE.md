@@ -2329,7 +2329,9 @@ truth — `identityChanged` replaced it, with a row written before the pin exist
 its stored `baseline_kind` rather than churning every cached read on deploy. A drift with the call
 unchanged re-stamps the row inline (same prose, live evidence) instead of writing floor prose and
 arming another agent run; completion / work / load / trained / fuel / prose-contradiction remain
-fact changes. A stale-marked row takes the same two branches, and a true miss (no row at all)
+fact changes. A floor row the live read would say again word for word is never a contradiction, so
+`computed_at` stays when the read was made, not when it was last opened; and a sentence replaced for a
+contradiction alone heals through `ensureDayReadRefresh`, inside the failure backoff. A stale-marked row takes the same two branches, and a true miss (no row at all)
 serves the deterministic floor at once and arms the self-heal re-warm — the Brief GET never
 awaits an agent; only `?reset=1` and a steered read still compute inline. The self-heal backs off
 after a failed agent attempt: `computeDayRead` notes a contract rejection, timeout or process
@@ -3315,7 +3317,10 @@ too (`training-drive-read.ts`). A leg day due keeps the old behaviour. Pinned by
 **A run in and a lift still open is one story (2026-10-06).** On a lifting weekday where a run/ride is
 already logged and no set is (`liftDayStillOpen`), `planned_training` leads its caveat run with
 `RUN_IN_LIFT_OPEN_CAVEAT` (`planned_training:run_in`), and an EASY read that still has a plan day due
-appends `LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY` (the run done, the lift left, held light).
+appends `LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY` (the run done, the lift left, held light). When that run
+loaded him (moderate or hard), a quiet read never asks the whole DAY to be light: it keeps the cause and
+speaks of what is left (`src/repo/day-read-after-work.ts`). A new quiet sentence names its cause in
+`AFTER_WORK_CAUSE_OF` (`day-read-prose.ts`); `test/dayReadAfterWork.test.js` fails on one that does not.
 `attachDayReadContext` drops the generic recovery menu (walk/mobility/core) on an easy read whose
 strength line is an open lift with `run_in` — the line itself ("Your run's in. Push is still there if you want it.", "held
 light") is the offer. A rest read keeps its menu.
@@ -5084,8 +5089,8 @@ them (`head + contract + tail`), so the bytes ahead of the volatile blocks repea
 loop's contract (and its results) still follow DATA. The capture lane and `chat_context: "full"` keep
 their single original layout (`tail` empty). Positional words follow the layout ("DATA below" in the
 native contract, "above" in the loop's). **An action the server would refuse this turn is not offered**:
-`chatActionGates` (`src/chatTurns.ts`) computes the seven message-only gates — training drive, calorie
-target, strength objective, symptom report and resolve, structure flag, plan restructure — once per turn
+`chatActionGates` (`src/chatTurns.ts`) computes the message-only gates — training drive, calorie
+target, strength objective (set, drop, restore), symptom report and resolve, structure flag, plan restructure — once per turn
 from `chatTurnGateInputs(turn)`, and both the prompt (`chatPromptActionTypes`, rebuilt with the same types
 on an escalation) and `applyChatActions` read that one result; `revert_decision` (its gate also reads the
 id the reply names) and every ungated type (the `add_context_event` injury path among them) always
@@ -7133,6 +7138,8 @@ seeded demo (`test/readStatementBudget.test.js`).
 
 **A bodyweight lift's goal counts reps.** A strength objective is an est-1RM target (`return_to_personal_best` | `explicit_est_1rm`) or, for a lift done at bodyweight, a reps goal (`bodyweight_reps`, `src/repo/strength-reps.ts`, its own migration): `target_reps` in one set, or `target_sets` x `target_reps` in one session. A set at bodyweight counts its reps, a loaded set counts as at least its reps, and an assisted set (negative weight) never counts. It is kept only as the assist it took, so a goal the athlete can only do assisted reads 0 reps with "25 lb of assist, down from 40", and less assist is progress. The measure is the best set (one-set goal) or the best N sets of one session, each up to the target (sets goal); "now" is the same envelope every lift goal uses. The goal is met when one session has N sets at or above the target, and it completes through the same ledger reconcile (`strength-objective-ledger.ts`), which `logSet` also reaches for unloaded sets. A reps goal stores `target_est_1rm = 0` (SQLite cannot drop the NOT NULL), so every reader branches on `target_kind`, or on `journey.reps`, before reading it. It has no projection, no build mark and no carry, and is never the Today anchor. On the Horizon its four-week move is +1 rep toward / -2 back (`REPS_TOWARD` / `REPS_BACK`), or, while nothing counts yet, 5 lb less / 10 lb more assist. `set_strength_objective` (REST, MCP, chat) refuses a reps goal on a loaded lift and an est-1RM goal on a lift only ever done at bodyweight, each with a plain reason.
 
+**A lift goal is theirs to drop, and to have back.** `dropStrengthObjective` / `restoreStrengthObjective` (`src/repo/strength-objective-drop.ts`; `POST /api/strength-objectives/drop` and `/restore`, the MCP tools and the chat actions `drop_strength_objective` / `restore_strength_objective`, "Drop this goal" with Undo on the Progress anchor card) archive the row and make the SAME row active again, so its target and baseline are the originals. Nothing is deleted, a completed goal is never re-labelled, the lift and the plan do not move, and a goal set on the lift since the drop stays (`held_by`). A target reached while the goal was dropped closes at the restore. An older milestone on that lift does not step back in as its journey, and the anchor suggestion leaves the lift alone for the same 60 days a dismissal does. In chat, WHICH goal is read from the person's words (`src/strengthGoalWords.ts`) against the goals on file (`src/chatStrengthGoal.ts`), never from the model's pick: a question, a "maybe" or a new number drops nothing, a name that fits two goals gets one short question, and a lift with no goal is said to have none. `groundReply` holds "I've dropped your row goal" to the goals on file.
+
 **Strength by movement and by muscle group.** `movementStanding()` (`src/repo/movement-standing.ts`) reads the six big patterns (squat, hinge, push, press, row, pull) from their compound lifts; isolation lifts are never members, whatever the swap-family table says. Each lift's "now" is the strength journey's capacity envelope (`capacityEnvelopeAsOf`), compared with the same envelope four weeks earlier. The pattern's direction is the working-set and tier weighted mean of the lifts comparable in both windows, so a lift rotated in has no earlier reading and adds nothing, and a lift dropped has no "now". An exposure lighter on purpose (a recovery-dose session, a met card that asked for less) is set aside through `exposureLighterOnPurpose`, the same law as the whole-person strength read. Bodyweight lifts read reps and assist through effective load at today's bodyweight. Thresholds are +1% / -1.5% (`MOVEMENT_BETTER_CHANGE` / `MOVEMENT_WORSE_CHANGE`), the lift row's +2 / -3 lb. `muscleGroupTrajectory()` credits every trained lift to every group `muscleCreditFor` names, weighted by share and role; a group is led by its heaviest-credited compound and stalls only when that compound does or the weighted majority does. Its vary menu stays inside the stalled lift's own region (`sameVaryRegion`), so a leg curl is never offered a deadlift.
 
 **Where you stand (whole person).** `standingRead(today, units, deps)` (`src/domain/training/standing-read.ts`, builders in `standing/*.ts`; `GET /api/week` `standing`) gives Horizon's Week landing one row per area a coach reads: strength, endurance, mobility, body, blood, blood pressure, recovery. It is a read over reads, never a second engine. Strength is `movementStanding()`; mobility is `mobilityStanding()`. Endurance is the race build's or the watch's predictor trend, rolling weekly run distance against four weeks back, the longest run taken well (`demonstratedRunCapacity`) and VO2max as a reading; a week a race's taper or recovery touches is not compared for volume, and the whole-person endurance verdict is never echoed. Body is the one `bodyFatEstimate` (central value, likely range, basis; lean mass and bone in words only off a DEXA). Blood is panel counts over `prioritizeMarkers()` and `healthFocus()`, with bands gated by `markerOptimalTrusted`. Blood pressure is `bloodPressureNow()` (`propagation.ts`), the same read the marker row uses. Recovery is `getRecoverySummary`'s 7-day median against its 30-day median, judged by `recoveryTrendBars` and gated by sensor freshness. Directions come from one table (`STANDING_DIRECTION_WORDS`: Building/Holding/Slipping for capacity, Improving/Steady/Drifting for health), and `better` always means better for the athlete. Every string passes `violatesReadingGrammar`; nothing shows a score, percentile, level word or lab value. Each row is guarded on its own and omitted when it has nothing honest to say; a row with nothing measured still appears when it carries an invite.
@@ -7523,7 +7530,9 @@ summary + memory.
   `src/repo/garmin-shell-energy.ts`, migration v113), and `garminActivityCalories` reads any
   calories on a Cairn-authored activity as absent.
   Full behavior — the three write cases, FILL vs REPLACE, the retarget repair — is in
-  `docs/GARMIN.md`. Sessions older than the 7-day sync window are never picked up
+  `docs/GARMIN.md`. A write that failed is paced by one pure function, `nextGarminExportRetry`
+  (`src/repo/garmin-export-retry.ts`), over `sessions.garmin_json.export_retry`, and the sync offers it
+  again until it lands or stops. Any other session older than the 7-day sync window is never picked up
   automatically, so `POST /api/garmin/export-backfill` (`src/garminExportBackfill.ts`) previews
   or enqueues that backlog batched and oldest-first, calling the exporter's own
   `planGarminExportTarget` for its prediction rather than restating the decision tree — one
@@ -8478,7 +8487,7 @@ guard is a no-op, exactly as before.
   `test/twoProcesses.test.js` compares the process that lived through every kind of save with one
   started cold on a copy of the database, which also sees a cache the recomputing audit does not know:
   a new kind of save belongs in it. Its second test is one scripted day of saves, corrections and
-  requests that fail.
+  requests that fail, in two fixed orders (`TWO_PROCESSES_SEEDS=1-60` sweeps others).
 - **A write retires answers, not tables** (`src/readTracking.ts`): each SELECT a listed read ran is
   kept with a digest of what it answered. When its table is written it is asked once more, whoever
   wants to know, and only a changed answer retires what was built on it: one more set of one lift

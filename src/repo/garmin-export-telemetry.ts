@@ -13,7 +13,11 @@
 // surfaces can speak. Routine no-ops — the toggle off, no credentials — write neither:
 // a feature that is switched off is not an outcome. An "unchanged" skip writes the
 // status line only.
+//
+// The status line answers for every session, not the last one to run: while any is still
+// owed a write (or has lately been given up on) that outranks a later success.
 import { recordDiagnosticEvent } from "./diagnostics.js";
+import { owedGarminExportStatus } from "./garmin-strength-export.js";
 import { setGarminExportStatus } from "./settings.js";
 
 export interface GarminExportOutcome {
@@ -22,6 +26,9 @@ export interface GarminExportOutcome {
   activity_id?: string;
   mode?: string;
   error?: string;
+  /** The step that failed, and its class when the exporter knew it better than the message. */
+  step?: string;
+  error_class?: string;
   exported_sets?: number;
   skipped_sets?: number;
   skipped_exercises?: string[];
@@ -29,6 +36,9 @@ export interface GarminExportOutcome {
 
 /** The two skips that mean "this feature is not turned on", not "this attempt did X". */
 const CONFIGURATION_SKIPS = new Set(["export_disabled", "garmin_not_configured"]);
+
+/** Skips that sent nothing because of what an earlier attempt already recorded. */
+const QUIET_SKIPS = new Set(["unchanged", "retry_waiting", "retry_stopped", "removed_on_garmin"]);
 
 /**
  * A bounded, low-cardinality name for WHY a write failed. The raw message is kept on
@@ -50,7 +60,7 @@ export function garminExportErrorClass(message: string | null | undefined): stri
 
 /** The calm one-liner the PWA reads back. Never an id, never a count of activities. */
 function statusLine(outcome: GarminExportOutcome): string {
-  if (!outcome.ok) return `failed: ${garminExportErrorClass(outcome.error)}`;
+  if (!outcome.ok) return `failed: ${outcome.error_class ?? garminExportErrorClass(outcome.error)}`;
   if (outcome.skipped) {
     if (outcome.skipped === "unchanged") return "ok: already up to date";
     if (outcome.skipped === "garmin_owns_sets") return "ok: Garmin owns that day";
@@ -74,11 +84,12 @@ function statusLine(outcome: GarminExportOutcome): string {
 export function recordGarminExportOutcome(sessionId: number, outcome: GarminExportOutcome): void {
   try {
     if (outcome.skipped && CONFIGURATION_SKIPS.has(outcome.skipped)) return;
-    const errorClass = outcome.ok ? null : garminExportErrorClass(outcome.error);
-    setGarminExportStatus(statusLine(outcome));
+    const errorClass = outcome.ok ? null : (outcome.error_class ?? garminExportErrorClass(outcome.error));
+    const owed = owedGarminExportStatus();
+    setGarminExportStatus(owed?.status ?? statusLine(outcome), owed?.at);
     // An unchanged session is a no-op heartbeat (every re-sync of a finished session
     // lands here): the status line above says it, a diagnostic row per attempt is noise.
-    if (outcome.ok && outcome.skipped === "unchanged") return;
+    if (outcome.ok && outcome.skipped && QUIET_SKIPS.has(outcome.skipped)) return;
     recordDiagnosticEvent({
       source: "worker",
       kind: "garmin_export",
@@ -95,6 +106,7 @@ export function recordGarminExportOutcome(sessionId: number, outcome: GarminExpo
         skipped_sets: Number.isFinite(Number(outcome.skipped_sets)) ? Number(outcome.skipped_sets) : null,
         unmapped: outcome.skipped_exercises?.length ? outcome.skipped_exercises.join(", ") : null,
         error_class: errorClass,
+        ...(outcome.step ? { step: outcome.step } : {}),
       },
     });
   } catch {

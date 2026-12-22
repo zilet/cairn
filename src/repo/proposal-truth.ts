@@ -77,6 +77,7 @@ const NON_AUTHORITATIVE_KEYS = new Set([
   // so folding them into the fingerprint made every sync flip `training_fingerprint`
   // and mark a pending proposal premise-stale with nothing about the training changed.
   "export",
+  "export_retry",
   "exported_at",
   "reconciled_at",
 ]);

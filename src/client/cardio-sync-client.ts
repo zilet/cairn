@@ -32,9 +32,16 @@ const CARDIO_HR_ZONE_COLORS = ["#cdd7c0", "#b9c79a", "#e6c87a", "#d98a4e", "#b45
 // sleep. Both are stated once, plainly, with what happens next — never a nag, never a
 // count of what the athlete "should" have done.
 const CARDIO_EXPORT_FAILED_VARIANTS: Array<(rel: string) => string> = [
-  (rel) => `Last Garmin write failed ${rel} · it tries again on the next sync`,
-  (rel) => `The last strength write to Garmin didn't land ${rel} — the next sync retries it`,
+  (rel) => `Last Garmin write failed ${rel} · it tries again on its own`,
+  (rel) => `The last strength write to Garmin didn't land ${rel} — it goes again by itself`,
   (rel) => `Garmin didn't take the last strength write ${rel}; it retries on its own`,
+];
+
+// Said once the tries have run out. Settings has the way to send it again.
+const CARDIO_EXPORT_STOPPED_VARIANTS: Array<(date: string) => string> = [
+  (date) => `The lifting session from ${date} didn't reach Garmin after several tries. Your Cairn log has all of it.`,
+  (date) => `Garmin didn't take the lifting session from ${date}, so the tries have stopped. All of it is in your Cairn log.`,
+  (date) => `The lifting session from ${date} isn't on Garmin; it was tried several times. Your Cairn log is complete.`,
 ];
 
 const CARDIO_SLEEP_GAP_VARIANTS: Array<(missing: number, window: number) => string> = [
@@ -108,6 +115,11 @@ const CARDIO_SLEEP_GAP_WINDOW = 7;
       const rel = relTime(String(exportAt));
       const date = String(exportAt).slice(0, 10);
       notes.push(escHtml(pickDayVariant(CARDIO_EXPORT_FAILED_VARIANTS, date, "garmin-export-failed")(rel)));
+    }
+    const stoppedOn = /^stopped: (\d{4}-\d{2}-\d{2})/.exec(exportStatus)?.[1];
+    if (stoppedOn) {
+      const line = pickDayVariant(CARDIO_EXPORT_STOPPED_VARIANTS, stoppedOn, "garmin-export-stopped");
+      notes.push(escHtml(line(shortDate(stoppedOn))));
     }
     const missing = Number(settings?.garmin_sleep_gap_nights);
     if (Number.isFinite(missing) && missing >= CARDIO_SLEEP_GAP_MIN) {

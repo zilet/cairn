@@ -3,6 +3,7 @@ import { emitBrainEvent } from "../brainEvents.js";
 import { emitEnrichTransition } from "../enrichBus.js";
 import { reconcileDailySessionsForDateSafe } from "./daily-reconciliation.js";
 import { isCairnAuthoredName } from "./garmin-authorship.js";
+import { withoutGarminExportRetry } from "./garmin-export-retry.js";
 import { invalidateDayRead, invalidateDayReadIfDecisionChanged } from "./intelligence.js";
 import { classifyRunEffort } from "./hr-model.js";
 import { getOrCreateSession, getSessionDetail, setsForSession } from "./sessions.js";
@@ -458,7 +459,7 @@ function _strengthFeedRow(s: any, candidates: PlanDayCandidate[]): FeedRow {
   const exCount = new Set(setRows.map((x) => x.exercise)).size;
   let g: any = null;
   try {
-    g = s.garmin_json ? JSON.parse(s.garmin_json) : null;
+    g = withoutGarminExportRetry(s.garmin_json ? JSON.parse(s.garmin_json) : null);
   } catch {
     g = null;
   }
@@ -2117,10 +2118,14 @@ export function revertGarminReconcile(payload: GarminReconcileRollbackPayload): 
     try {
       const currentBlob = current?.garmin_json ? JSON.parse(current.garmin_json) : null;
       const exportRecord = currentBlob?.export;
-      if (exportRecord) {
+      // The same holds for a write still owed: it remembers a create whose answer was lost.
+      const retryRecord = currentBlob?.export_retry;
+      if (exportRecord || retryRecord) {
         const priorBlob = restored ? JSON.parse(restored) : {};
         const merged = priorBlob && typeof priorBlob === "object" && !Array.isArray(priorBlob) ? priorBlob : {};
-        merged.export = exportRecord;
+        if (exportRecord) merged.export = exportRecord;
+        if (retryRecord) merged.export_retry = retryRecord;
+        else delete merged.export_retry;
         restored = JSON.stringify(merged);
       }
     } catch {

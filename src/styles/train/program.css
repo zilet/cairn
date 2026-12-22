@@ -27,6 +27,8 @@
 .sjourney-next,.sjourney-range,.sjourney-support{display:grid;gap:var(--space-2);margin-top:var(--space-6);padding-top:var(--space-6);border-top:1px solid var(--line);font-size:var(--text-sm);color:var(--ink-2)}
 .sjourney-next strong,.sjourney-range strong{color:var(--ink);font-size:var(--text-base)}
 .sjourney-support b{text-transform:capitalize;color:var(--ink);font-weight:var(--weight-semibold)}
+.sjourney-foot{margin-top:var(--space-4)}
+.sjourney-foot .linkbtn-quiet{min-height:44px}
 .ex-journey,.sess-launch-journey,.done-journey{margin-top:var(--space-4);color:var(--sage);font-size:var(--text-sm);line-height:var(--leading-normal)}
 @media(max-width:420px){.sjourney-head{align-items:flex-start;flex-direction:column;gap:var(--space-2)}}
 

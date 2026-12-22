@@ -124,7 +124,7 @@ export function todayAggregate(dateQuery?: unknown): TodayAggregate {
   const progressionDay =
     selectedDay && Number.isFinite(Number(selectedDay.day_number)) ? Number(selectedDay.day_number) : null;
   const last_sets: Record<string, unknown> = {};
-  for (const name of todayExerciseNames(date, plan, session)) last_sets[name] = getLastSet(name);
+  for (const name of todayExerciseNames(date, plan, session)) last_sets[name] = getLastSet(name, date);
   // The agenda is a real read of today's state, so computing it here marks Today
   // seen exactly as GET /today-agenda does (same debounced helper, one stamp).
   const agenda = todayAgenda(date);

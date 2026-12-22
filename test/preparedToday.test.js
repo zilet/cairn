@@ -16,7 +16,7 @@ import { decideDailySession } from "../dist/repo/daily-decision.js";
 import { dayPlanningSignalState, dayRead, recentDayReads } from "../dist/repo/day-read.js";
 import { getCachedDayRead } from "../dist/repo/day-read-cache.js";
 import { owedDayReadChecks, owingDayReadChecks, settleDayReadChecks } from "../dist/repo/day-read-owed.js";
-import { selectAdaptivePlanDay } from "../dist/repo/plan-selection.js";
+import { selectAdaptivePlanDay, selectedPlanDayForDate } from "../dist/repo/plan-selection.js";
 import { logSetByName } from "../dist/repo/sessions.js";
 import { localDateISO } from "../dist/repo/shared.js";
 import { resetTrainingDataCache } from "../dist/repo/training-cache.js";
@@ -166,6 +166,16 @@ test("a check left owing by a dropped connection is settled by whoever reads the
     db.exec("ROLLBACK TO one_reader");
     db.exec("RELEASE one_reader");
   }
+});
+
+test("the plan day of a set already logged is asked for with nothing left owing", async (t) => {
+  const { date } = await athlete(t);
+  runWithTimeZone(ZONE, () => {
+    owingDayReadChecks(() => logSetByName({ date, exercise: "Back Squat", weight: 185, reps: 6, rir: 2, day_number: 3 }));
+    assert.equal(owedDayReadChecks(), 1);
+    assert.equal(selectedPlanDayForDate(date)?.source, "existing-session"); // the branch that reads no day read
+  });
+  assert.equal(owedDayReadChecks(), 0);
 });
 
 test("the day's signal state is one state, whoever asks for it first", async (t) => {

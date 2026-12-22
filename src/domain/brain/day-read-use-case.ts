@@ -400,7 +400,16 @@ export async function readToday(options: ReadTodayOptions = {}): Promise<DayRead
         // Recheck only the deterministic temporal fact before serving the row so
         // a completed run can never show "Start session" from a stale morning read.
         const live = dayRead(readDate);
-        const proseContradiction = dayReadProseConsistencyIssue(cached, live?.signals, null, live?.focus);
+        // A floor the live read would say again word for word has nothing truer to give way to:
+        // replacing it only moved its stamp, and armed an agent run past the failure backoff,
+        // on every open of the day.
+        const sameFloor =
+          cached.source === "deterministic" &&
+          cached.why === live.why &&
+          cached.headline === dayReadHeadline(live, readDate);
+        const proseContradiction = sameFloor
+          ? null
+          : dayReadProseConsistencyIssue(cached, live?.signals, null, live?.focus);
         const fingerprintChanged =
           typeof cached.input_fingerprint !== "string" || cached.input_fingerprint !== live.input_fingerprint;
         // A fingerprint move is NOT by itself a change of what the day is. Every input
@@ -418,8 +427,8 @@ export async function readToday(options: ReadTodayOptions = {}): Promise<DayRead
         // Completion, work landing, the load grade, the trained flag, and a fuel bucket
         // flip (a lunch that moved protein from behind → on_pace after the morning read
         // cached "protein's light so far") — the list the prose pin checks too.
-        const materialTruthChanged =
-          dayReadFactsMoved(cached, live) || proseContradiction != null || identityChanged;
+        const factsChanged = dayReadFactsMoved(cached, live) || identityChanged;
+        const materialTruthChanged = factsChanged || proseContradiction != null;
         if (materialTruthChanged) {
           const factual = {
             ...live,
@@ -449,8 +458,10 @@ export async function readToday(options: ReadTodayOptions = {}): Promise<DayRead
           // The factual row keeps every subsequent open truthful, but its prose is
           // the deterministic floor. Re-warm in the background (debounced, agent-gated)
           // so the day still gets the warm agentic DONE debrief instead of pinning
-          // floor prose for the rest of the day.
-          scheduleDayReadRefresh(readDate);
+          // floor prose for the rest of the day. A sentence at fault on unchanged facts is no
+          // new question: it heals like any floor, held back after a failed attempt.
+          if (factsChanged) scheduleDayReadRefresh(readDate);
+          else ensureDayReadRefresh(readDate, factual.prose_identity);
           if (recordOutcome) recordDayReadSuggestion(readDate, factual, null);
           return attachDayReadContext(readDate, { ...factual, agent_status: agentStatusFor(factual) });
         }
