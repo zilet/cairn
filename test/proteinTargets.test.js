@@ -9,7 +9,8 @@ import {
   revertDecision,
   userSetNutritionTarget,
 } from "../dist/domain/brain/autonomy-service.js";
-import { readProteinStep, routeProteinStep } from "../dist/domain/brain/protein-step.js";
+import { holdProteinHeading, readProteinStep, routeProteinStep } from "../dist/domain/brain/protein-step.js";
+import { foodCareFacts } from "../dist/repo/food-care.js";
 import { proteinPathRule } from "../dist/repo/food-care-voice.js";
 import { learnFoodCare } from "../dist/repo/food-care-learn.js";
 import { mealPlanFloorRefs } from "../dist/repo/verify-floors.js";
@@ -204,7 +205,11 @@ test("'do what you recommend', said to a reply about protein, hands the number b
   assert.equal(goal().care, undefined);
   assert.match(proteinPathRule(goal()), /handed the number back to Cairn/);
   for (const context of ["lean", "full"])
-    assert.match(buildChatPrompt([], yes, undefined, { lane: "coach", context }), /handed the number back to Cairn/, context);
+    assert.match(
+      buildChatPrompt([], yes, undefined, { lane: "coach", context }),
+      /handed the number back to Cairn/,
+      context
+    );
   assert.ok(readProteinStep().to_g <= 170);
 });
 
@@ -233,6 +238,45 @@ test("a number they stated stands, higher or lower, through every check-in", asy
   }
 });
 
+test("the destination does not move with the maintenance estimate or the calorie target", () => {
+  advised(176);
+  const { heading_g } = goal().protein;
+  for (const activity_factor of [1.35, 1.45, 1.55, 1.65]) {
+    repo.setProfile({ activity_factor });
+    assert.equal(goal().protein.heading_g, heading_g, `activity ${activity_factor}`);
+  }
+  for (const kcal of [2050, 2250, 2450, 2650]) {
+    db.prepare(`UPDATE nutrition_targets SET target_kcal = ?`).run(kcal);
+    assert.equal(goal().protein.heading_g, heading_g, `${kcal} kcal`);
+  }
+});
+
+test("the first destination shown is kept until the first check-in reads it again", async () => {
+  advised(176);
+  holdProteinHeading();
+  const { heading_g } = goal().protein;
+  assert.equal(proteinState().recommended_g, heading_g);
+  repo.setProfile({ weight_lb: 155, goal_weight_lb: 150 });
+  assert.equal(goal().protein.heading_g, heading_g);
+  await checkIn();
+  assert.ok(goal().protein.heading_g < heading_g, "a real change counts at the check-in");
+});
+
+test("noisy weigh-ins around the same trend keep one destination, check-in after check-in", async () => {
+  advised(176);
+  const wobble = [0.9, -0.7, 0.3, -1.1, 0.6, 1.2, -0.4];
+  for (let ago = 60; ago >= 1; ago--)
+    repo.logWeight(Math.round((176 + ago * 0.1 + wobble[ago % 7] * (ago % 3 ? 1 : -1)) * 10) / 10, localDaysAgo(ago));
+  const seen = new Set();
+  for (let week = 0; week < 4; week++) {
+    seen.add(goal().protein.heading_g);
+    await checkIn();
+    seen.add(goal().protein.heading_g);
+    aWeekPasses();
+  }
+  assert.equal(seen.size, 1, [...seen].join(", "));
+});
+
 test("a target saved with a number they gave before origins were kept still stands", () => {
   repo.setProfile(LIFTER);
   db.prepare(
@@ -240,6 +284,45 @@ test("a target saved with a number they gave before origins were kept still stan
   ).run(localDaysAgo(5));
   assert.equal(goal().effective_target.protein_g, 200);
   assert.equal(goal().care?.protein.source, "own");
+});
+
+test("a number Cairn gave, carried for months by calorie edits, follows the recommendation", async () => {
+  repo.setProfile({ ...LIFTER, about_me: "I lift four days a week. My daily protein target is 172 g." });
+  repo.addMemory("Daily protein target is 172 g; keeps 172 g protein.", "preference", "chat");
+  const write = db.prepare(
+    `INSERT INTO nutrition_targets (effective_date, target_kcal, protein_g, carbs_g, fat_g, source, note)
+     VALUES (?, ?, 172, 230, 75, ?, ?)`
+  );
+  for (const [ago, source, note] of [
+    [190, "coach-confirmed", "Agreed with the coach."],
+    [150, "checkin", "Calories down a little."],
+    [120, "checkin", "Holding steady."],
+    [80, "user", 'Set in chat: "a bit more on run days"'],
+    [60, "user", "Calories up for the training weeks, keeping 172 g protein"],
+    [30, "user", 'Set in chat: "ok lets do the best and recommended way"'],
+    [9, "user", 'Set in chat: "keep my target at 2,350 kcal"'],
+  ])
+    write.run(localDaysAgo(ago), KCAL, source, note);
+  assert.ok(goal().protein, "it is Cairn's to move");
+  everywhere(172);
+  assert.ok(goal().protein.heading_g < 160);
+  await checkIn();
+  assert.equal(row().protein_g, 165);
+  assert.equal(row().protein_origin, "advised");
+  everywhere(165);
+});
+
+test("about-me words that only describe the target choose nothing; the same words in chat, with another number, do", () => {
+  advised(176);
+  const own = () => foodCareFacts().own_protein?.g_per_day ?? null;
+  repo.setProfile({ about_me: "My daily protein target is 160 g." });
+  assert.equal(own(), null);
+  repo.setProfile({ about_me: "Keep my protein at 165 g a day." }, { about_me_by: "agent" });
+  assert.equal(own(), null, "an agent wrote it");
+  learnFoodCare("My protein target is 176 g a day");
+  assert.equal(own(), null, "Cairn's own number, repeated");
+  learnFoodCare("My protein target is 160 g a day");
+  assert.equal(own(), 160);
 });
 
 test("someone already here on the formula number starts from it and steps", () => {

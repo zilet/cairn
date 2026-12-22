@@ -53,6 +53,7 @@ import { runUnderfuelingControlLoop } from "./domain/brain/underfueling-service.
 import { runEnergyDeficiencyWatch } from "./domain/brain/energy-deficiency-service.js";
 import { closePlanCoverageGap } from "./domain/brain/coverage-change.js";
 import { settleEarnedRecoveryWeek } from "./domain/brain/recovery-week-change.js";
+import { holdProteinHeading } from "./domain/brain/protein-step.js";
 import { settleVolumeStep } from "./domain/brain/volume-step.js";
 import { settleInsightThreads } from "./repo/brain/insight-threads.js";
 import { settleUnitPlateau } from "./domain/brain/unit-plateau-change.js";
@@ -1862,6 +1863,7 @@ export function startScheduler() {
     const now = new Date();
     if (!dailySlotDue(now, "directive_derive_date")) return;
     propagationBusy = true;
+    holdProteinHeading(localToday(now));
     try {
       await runScheduled("directive_derive_date", localToday(now), "directive_derive_date", () => {
         // No markers on file → nothing to propagate. Calm no-op (mirrors the

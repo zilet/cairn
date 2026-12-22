@@ -11,10 +11,15 @@ import { db } from "../../db.js";
 import { log } from "../../log.js";
 import { USER_VETO_SQL } from "../../repo/brain-decisions.js";
 import { resolvedCurrentBodyweight } from "../../repo/bodyweight.js";
+import { recentWeighIns, weightTrend } from "../../repo/cut-deficit.js";
 import { foodCareFacts } from "../../repo/food-care.js";
-import { computeGoalCheck, currentBodyFatEstimate, getProfile, projectGoalPace } from "../../repo/profile.js";
+import { computeGoalCheck, currentBodyFatEstimate, getProfile } from "../../repo/profile.js";
 import { createProposal, getProposal, setProposalStatus } from "../../repo/proposals.js";
-import { type ProteinRecommendationInput, recommendProtein } from "../../repo/protein-recommendation.js";
+import {
+  PROTEIN_CHANGE_G,
+  type ProteinRecommendationInput,
+  recommendProtein,
+} from "../../repo/protein-recommendation.js";
 import {
   keepProteinState,
   nextProtein,
@@ -51,15 +56,18 @@ const soft = <T>(read: () => T): T | null => {
 
 function cutSignals(profile: any, date: string): ProteinRecommendationInput["signals"] {
   const units = soft(() => capabilityRead(date).units.filter((u) => u.verdict !== "not_enough")) ?? [];
-  const pace = soft(() => projectGoalPace(profile, 0).trend_lb_wk);
+  const trend = soft(() => weightTrend(recentWeighIns(date)));
   const weight = Number(profile.weight_lb);
   const scans = soft(() => compareDexaScans(null));
   const lean = scans?.available ? scans.deltas.find((m) => m.key === "lean_mass") : null;
   const scanDate = scans?.latest?.date ?? null;
   return {
     strength: { units_judged: units.length, units_slipping: units.filter((u) => u.verdict === "slipping").length },
-    // The trend is fitted over four weeks of weigh-ins; without them there is none.
-    loss: pace != null && pace < 0 && weight > 0 ? { share_per_week: -pace / weight, weeks: 4 } : null,
+    // A handful of weigh-ins is no pace.
+    loss:
+      trend && trend.trust >= 0.5 && trend.lb_week < 0 && weight > 0
+        ? { share_per_week: -trend.lb_week / weight, weeks: trend.days / 7 }
+        : null,
     lean_change:
       lean?.delta != null && scans?.days_between != null && scanDate
         ? {
@@ -107,12 +115,6 @@ export function readProteinStep(date: string = localDateISO()): ProteinStep | nu
       mode: goal.goal_mode,
       facts: foodCareFacts(date),
       body_fat: currentBodyFatEstimate(profile),
-      deficit_kcal:
-        goal.goal_mode !== "lose"
-          ? 0
-          : goal.tdee_confidence !== "none"
-            ? goal.tdee - goal.effective_target.target_kcal
-            : goal.recommended.daily_deficit_kcal,
       date,
     }),
     signals: cutSignals(profile, date),
@@ -130,6 +132,17 @@ export function readProteinStep(date: string = localDateISO()): ProteinStep | nu
   const since = before.stepped_on ? daysBetweenISO(date, before.stepped_on) : null;
   if ((since != null && since >= 0 && since < MIN_DAYS_BETWEEN_STEPS) || pausedByThem()) return null;
   return { from_g: path.in_force_g, to_g: to, heading_g: rec.grams, why };
+}
+
+/**
+ * Before the first check-in, keep the destination a person on their way has been shown, so it does
+ * not follow a day's rounding. From then on each check-in keeps its own.
+ */
+export function holdProteinHeading(date: string = localDateISO()): void {
+  if (proteinState().recommended_g != null) return;
+  const path = soft(() => (computeGoalCheck() as any)?.protein);
+  if (!path || Math.abs(path.heading_g - path.in_force_g) < PROTEIN_CHANGE_G) return;
+  keepProteinState({ recommended_g: path.heading_g, recommended_on: date, why: path.why });
 }
 
 export const markProteinStep = (date: string = localDateISO()): void => keepProteinState({ stepped_on: date });

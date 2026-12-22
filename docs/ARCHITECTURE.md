@@ -7926,6 +7926,14 @@ The last row of the table above: one best-supported number per person, and one r
   step once the number in force has changed. A raised urine albumin holds upward steps.
 - **Whose rules stay on the old formula**: a clinician, kidneys, dialysis or an off deficit get `proteinForDay`
   (`protein-reference.ts`), which their rows were built on. `test/fixtures/protein-protected.json` pins them.
+- **The deficit it counts** (`cut-deficit.ts`) is the planned pace (lean-safe, or faster when the goal date needs
+  it, up to the safe ceiling), moved at most halfway to what four weeks of weigh-ins show. Maintenance minus the
+  calorie target is not used: a small difference between two estimates would swing the number.
+- **The destination holds** between check-ins (`recommended_g`, 28 days, a 5 g dead band at the next one); the daily
+  propagation tick keeps the first one shown (`holdProteinHeading`).
+- **Rows from before origins were kept** (`protein-origin.ts`): the row that brought the number in says whose it is,
+  then only insisting on it makes it theirs and only agreeing makes it Cairn's. "Keeping 140 g protein" in a calorie
+  edit carries it. A target described in about me, or repeated back while it is Cairn's, chooses nothing.
 - **People already here** (migration 138 writes `start: "formula"`) begin at the number they were shown and step.
 - **One sentence says where it is heading** (`proteinHeadingLine`): the Fuel page's protein why, and
   `goal.protein` in a prompt (`goalForPrompt`), which also carries the last step and its reason.

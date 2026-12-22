@@ -1751,17 +1751,6 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   const safeMaxRate = lossRates.safe_max_rate_lb; // upper bound (lb/wk)
   const leanIdealRate = lossRates.lean_ideal_rate_lb; // recommended (lb/wk)
 
-  // The target they accepted, read here because the deficit they eat at counts for protein.
-  let accepted: any = null;
-  try {
-    accepted = getLatestNutritionTarget();
-  } catch {
-    accepted = null;
-  }
-  const eats = accepted?.target_kcal != null && !accepted.review_due ? Number(accepted.target_kcal) : null;
-  const deficitKcal =
-    mode === "lose" ? (eats != null && tdee_confidence !== "none" ? tdee - eats : (leanIdealRate * KCAL_PER_LB) / 7) : 0;
-
   // The protein in force today: a clinician's number, their own, a kidney finding, or Cairn's
   // (food-care.ts decides whose; protein-target.ts holds Cairn's and where it is heading).
   const { care, path: proteinPath } = proteinToday({
@@ -1769,7 +1758,6 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     mode,
     facts,
     body_fat: bodyFat,
-    deficit_kcal: deficitKcal,
   });
 
   const proteinG = care.protein.target_g;
@@ -1860,6 +1848,12 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   // the number in force above; where a clinician, kidneys or a deficit that is off decide, the
   // accepted one is held inside theirs (food-care.ts heldProtein). While a deficit is off, an accepted number
   // under maintenance rests at maintenance. `accepted` is null-safe.
+  let accepted: any = null;
+  try {
+    accepted = getLatestNutritionTarget();
+  } catch {
+    accepted = null;
+  }
   const restKcal = guarded ? Math.max(KCAL_ABSOLUTE_FLOOR, Math.round(tdee)) : KCAL_ABSOLUTE_FLOOR;
   const lifted = guarded && accepted?.target_kcal != null && Math.round(accepted.target_kcal) < restKcal;
   const effective_target =

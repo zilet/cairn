@@ -15,6 +15,7 @@ import { db } from "../db.js";
 import { finite, round5 } from "../lib/numbers.js";
 import { getAppState, setAppStateStrict } from "./app-state.js";
 import { type BodyFatAnchor, bodyFatEstimate } from "./body-fat-estimate.js";
+import { cutDeficitFor } from "./cut-deficit.js";
 import { deficitCare, type FoodCare, type FoodCareFacts, resolveFoodCare } from "./food-care.js";
 import { activeMedications } from "./health.js";
 import { currentMarkerDataVersion } from "./marker-cache.js";
@@ -86,8 +87,6 @@ export interface ProteinTodayInput {
   mode: GoalMode;
   facts: FoodCareFacts;
   body_fat: { measured: boolean; low: number; high: number; body_fat_pct: number } | null;
-  /** kcal a day under maintenance; null when maintenance is only a guess. */
-  deficit_kcal?: number | null;
   date?: string;
 }
 
@@ -169,7 +168,7 @@ export function proteinInput(i: ProteinTodayInput): ProteinRecommendationInput {
     muscle_goal: intent.source === "explicit" && intent.priorities.includes("muscle"),
     lifts: !doesNotLift(p),
     endurance: intent.endurance_role === "primary" || intent.endurance_role === "co_primary",
-    deficit_kcal: i.deficit_kcal ?? null,
+    deficit_kcal: i.mode === "lose" ? cutDeficitFor(p, i.body_fat?.low ?? null, date) : 0,
     body_fat: i.body_fat
       ? { measured: i.body_fat.measured, low: i.body_fat.low, value: i.body_fat.body_fat_pct, high: i.body_fat.high }
       : null,
