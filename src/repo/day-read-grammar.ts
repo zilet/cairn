@@ -66,3 +66,9 @@ export function violatesReadingGrammar(text: unknown): string | null {
   for (const { rule, pattern } of DAY_READ_GRAMMAR_RULES) if (pattern.test(sentence)) return rule;
   return null;
 }
+
+// The day read is kept on the phone, on disk, and shown on an open screen, so it never names a
+// pregnancy, an eating disorder or a kidney condition. Easing the day says enough.
+const CONDITION =
+  /\b(?:pregnan\w*|trimester|miscarr\w*|stillb\w*|postpartum|breast-?\s?feed\w*|eating disorder|anorexi\w*|bulimi\w*|kidneys?|renal|ckd|dialysis|egfr)\b/i;
+export const namesACondition = (text: unknown): boolean => CONDITION.test(String(text ?? ""));

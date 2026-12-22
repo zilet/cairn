@@ -4,6 +4,7 @@
 // instant. The scheduler precomputes it nightly; api.ts / mcp.ts serve the cache
 // on a hit and call computeDayRead() on a miss. Kept in its own module so the
 // agent-running orchestration lives in one place (api and mcp were near-duplicates).
+import { namesACondition } from "./repo/day-read-grammar.js";
 import { recordedClientTimeZone } from "./repo/client-tz.js";
 import { latestSleep } from "./repo/coach.js";
 import { dayRead } from "./repo/day-read.js";
@@ -696,6 +697,8 @@ export function dayReadAgentRejection(
   if (headlineRule) return `grammar:${headlineRule}:headline`;
   const whyRule = violatesReadingGrammar(value.why);
   if (whyRule) return `grammar:${whyRule}:why`;
+  for (const field of ["headline", "why", "focus"] as const)
+    if (namesACondition(value[field])) return `names_condition:${field}`;
   const proseIssue = dayReadProseConsistencyIssue(value, baseline?.signals, trainingSignals, baseline?.focus);
   if (proseIssue) return `prose_inconsistent:${proseIssue.code}`;
   // Whether meaningful training is already DONE is a server-owned fact, not a
@@ -790,6 +793,8 @@ export function dayReadRepairHint(
   if (head === "html_entity")
     return `Your ${rule === "focus" ? '"focus"' : rule === "headline" ? '"headline"' : '"why"'} carried an HTML entity (like &amp;). Write plain characters.`;
   switch (head) {
+    case "names_condition":
+      return `Your "${rule}" named a health condition or a pregnancy. This read is shown on an open screen: say what kind of day it is without naming why.`;
     case "caution_without_brake": {
       const brakes = baseline ? dayReadCitableBrakes(baseline as any) : [];
       return brakes.length
@@ -826,7 +831,7 @@ export function dayReadReplyChecks(
 ): string {
   const signals = baseline?.signals ?? {};
   const lines: string[] = [
-    `- "headline" and "why": plain friend's words. No underscores or snake_case names; none of the words ${DAY_READ_GRAMMAR_WORDS.join(", ")}, "readiness signal" or "acute warning"; no number followed by %, /100, points or score; never "you must", "do not train" or "forbidden"; no HTML entities.`,
+    `- "headline" and "why": plain friend's words. No underscores or snake_case names; none of the words ${DAY_READ_GRAMMAR_WORDS.join(", ")}, "readiness signal" or "acute warning"; no number followed by %, /100, points or score; never "you must", "do not train" or "forbidden"; no HTML entities; never name a pregnancy, a diagnosis or an eating disorder.`,
     baseline?.kind === "done"
       ? '- "kind" is "done": real training is already logged today.'
       : '- "kind" is never "done" today: nothing logged yet counts as the day\'s training.',

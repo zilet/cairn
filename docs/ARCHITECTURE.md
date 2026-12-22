@@ -7937,6 +7937,8 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
 - **Endings carry a date**: only one within 42 days starts the six-week hold. A correction is not an ending.
 - **Where the condition is named**: in chat about food and in the meal prompts only (`context-projection.ts`);
   other prompts get a line without it, training prompts nothing. `me:goal` and `me:memory` stay off the phone's disk.
+  The day read is on that disk, so it names none of it: `namesACondition` turns back a model's sentence that does
+  (`test/dayReadPrivacy.test.js`).
 - **Allergens** (`allergen-foods.ts`): the EU 14 and US 9 groups with the dishes that hide them and the names that
   only sound like them (coconut milk, corn tortilla). A dish that only `may` hold it (a bagel and sesame) is no
   idea of Cairn's, and a plan keeps the meal and names a safe version (`withSafeVersions`).
