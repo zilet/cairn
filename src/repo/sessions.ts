@@ -121,6 +121,31 @@ export function getSessionByDate(date: string, opts: { reactions?: boolean } = {
   };
 }
 
+/**
+ * The day's session as the app draws it: a set lately sent under an idempotency key carries
+ * it (`client_key`), so a phone still holding that set in its queue shows it once.
+ */
+export function getSessionForScreen(date: string) {
+  const session = getSessionByDate(date);
+  if (!session?.sets.length) return session;
+  const keys = new Map(
+    (
+      db
+        .prepare(
+          `SELECT key, json_extract(response_json, '$.id') AS id FROM idempotency_keys
+           WHERE created_at >= ? AND path = '/sets' AND json_extract(response_json, '$.session_id') = ?`
+        )
+        .all(new Date(Date.now() - 48 * 3600_000).toISOString(), session.id) as { key: string; id: number }[]
+    ).map((row) => [Number(row.id), row.key])
+  );
+  if (!keys.size) return session;
+  const sets = (session.sets as Array<Record<string, unknown>>).map((set) => {
+    const key = keys.get(Number(set.id));
+    return key ? { ...set, client_key: key } : set;
+  });
+  return { ...session, sets };
+}
+
 export function getSessionDetail(id: number) {
   const s = db
     .prepare(

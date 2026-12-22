@@ -19,6 +19,7 @@ type OutboxEnqueueRuntimeOptions = {
 type OutboxRuntimeApi = {
   queue(): OutboxController;
   withLock<T>(work: () => Promise<T> | T): Promise<T>;
+  releaseGoneClaims(): Promise<void> | null;
   enqueueUnlocked(kind: string, path: string, body: unknown, options?: OutboxEnqueueRuntimeOptions): OutboxItem | null;
 };
 declare const CairnOutboxRuntime: OutboxRuntimeApi;
@@ -42,10 +43,48 @@ declare const CairnOutboxRuntime: OutboxRuntimeApi;
     };
   }
 
+  // Every claim ("sending") names the page that made it, so a row whose page is gone is sent
+  // again at once instead of waiting out its 30 s claim. A page shows it is alive by holding a
+  // Web Lock; where there are none (plain http), a tab remembers its own earlier page loads.
+  // Guessing wrong is harmless: the server answers a repeated idempotency key once.
+  const outboxRuntimeOwner = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const PAGE_LOCK = "cairn-outbox-page:";
+  const PAGES_KEY = `${OUTBOX_KEY}.pages`;
+  type PageLocks = { request(name: string, callback: () => unknown): Promise<unknown>; query(): Promise<{ held?: Array<{ name?: string }> }> };
+  const earlierPages: string[] = [];
+  const pageLocks = (): PageLocks | undefined => {
+    const locks = typeof navigator !== "undefined" ? (navigator as unknown as { locks?: PageLocks }).locks : undefined;
+    return typeof locks?.query === "function" ? locks : undefined;
+  };
+  function announcePage(): void {
+    try {
+      earlierPages.push(...(JSON.parse(sessionStorage.getItem(PAGES_KEY) || "[]") as string[]));
+      sessionStorage.setItem(PAGES_KEY, JSON.stringify([...earlierPages, outboxRuntimeOwner].slice(-10)));
+    } catch {}
+    pageLocks()?.request(PAGE_LOCK + outboxRuntimeOwner, () => new Promise(() => {})).catch(() => {});
+  }
+
   let outboxController: OutboxController | null = null;
   function outbox(): OutboxController {
-    if (!outboxController) outboxController = createOutbox({ storage: storageForOutbox() });
+    if (!outboxController) {
+      announcePage();
+      outboxController = createOutbox({ storage: storageForOutbox(), owner: `page:${outboxRuntimeOwner}` });
+    }
     return outboxController;
+  }
+
+  /** Put rows claimed by a page that is gone back in line. Null when nothing is claimed. */
+  function releaseGoneClaims(): Promise<void> | null {
+    const pageOf = (item: OutboxItem) => (item.state === "sending" && /^page:([^:]+)/.exec(item.claim_token || "")?.[1]) || outboxRuntimeOwner;
+    const others = () => outbox().list().filter((item) => pageOf(item) !== outboxRuntimeOwner);
+    if (!others().length) return null;
+    return (async () => {
+      const held = (await pageLocks()?.query())?.held;
+      const gone = (page: string) => (held ? !held.some((lock) => lock.name === PAGE_LOCK + page) : earlierPages.includes(page));
+      await withOutboxRuntimeLock(() => {
+        for (const item of others()) if (gone(pageOf(item))) outbox().settle(item.id, String(item.claim_token), "pending");
+      });
+    })().catch(() => {});
   }
 
   // Runtime mutations are serialized across tabs with Web Locks. Older browsers
@@ -59,7 +98,6 @@ declare const CairnOutboxRuntime: OutboxRuntimeApi;
   const OUTBOX_RUNTIME_LOCK = "cairn-outbox-v1";
   const OUTBOX_RUNTIME_LEASE_KEY = `${OUTBOX_KEY}.lock`;
   const OUTBOX_RUNTIME_LEASE_MS = 30_000;
-  const outboxRuntimeOwner = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   let outboxRuntimeLockSeq = 0;
   let outboxRuntimeTail: Promise<unknown> = Promise.resolve();
 
@@ -182,6 +220,7 @@ declare const CairnOutboxRuntime: OutboxRuntimeApi;
   const CAIRN_OUTBOX_RUNTIME: OutboxRuntimeApi = {
     queue: outbox,
     withLock: withOutboxRuntimeLock,
+    releaseGoneClaims,
     enqueueUnlocked: enqueueOutboxUnlocked,
   };
 

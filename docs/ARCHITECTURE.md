@@ -7059,7 +7059,9 @@ an added lift through `prepareNow`; one prepare at a time). A device that cannot
 the session directly; with no signal either, the write is refused in words and never sent without its
 card. A finish tapped before the session has a server id waits by day and finds the id on replay
 (`replayPath`). A warm Session open repaints once if the reads behind it bring another device's sets
-(`followReads`). `scripts/smoke-session.mjs` plays all of this in Chrome (`SMOKE_SESSION_WEEKS=both`
+(`followReads`). The day's session read carries each lately sent set's idempotency key (`client_key`,
+`getSessionForScreen`): a queued set the read already has leaves the queue and is drawn once. A row left
+"sending" by a page that is gone is sent again at once (`releaseGoneClaims`). `scripts/smoke-session.mjs` plays all of this in Chrome (`SMOKE_SESSION_WEEKS=both`
 for every scenario in a recovery and an ordinary week). Logged or finished work and past dates are never overlaid; a
 picked day is only in a recovery week, from the preview's `eased_days`, so a pick made offline opens
 at that week's dose.

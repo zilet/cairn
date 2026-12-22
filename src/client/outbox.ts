@@ -136,6 +136,8 @@
     const mutatedPreparedDates = new Set<string>();
     const supersededDates = new Set<string>();
     try {
+      const released = CairnOutboxRuntime.releaseGoneClaims();
+      if (released) await released;
       do {
         outboxFlushAgain = false;
         for (;;) {
@@ -205,7 +207,8 @@
           // Once only: the saved card is their own session, no longer an adaptive start.
           if (settled && outcome === "attention" && keepsLiftedCard) await requeueOutboxItem(item.id);
           renderOutboxBar();
-          if (!settled || outcome === "pending") break;
+          // Not settled but gone: a read already showed it saved (acknowledgeSets), so the next one goes.
+          if (outcome === "pending" || (!settled && box.list().some((row) => row.id === item.id))) break;
           if (outcome === "delivered" && !superseded) sent++;
         }
       } while (outboxFlushAgain && box.count() > 0 && (typeof navigator === "undefined" || navigator.onLine !== false));
@@ -243,6 +246,15 @@
     return item;
   }
 
+  // Sets a session read already carries: the server has them, whatever became of its answer.
+  async function acknowledgeSets(ids: string[]): Promise<void> {
+    await withOutboxRuntimeLock(() => {
+      for (const item of outbox().list()) if (item.kind === "set" && ids.includes(item.id)) outbox().remove(item.id);
+    });
+    renderOutboxBar();
+    if (outboxCount() > 0) await flushOutbox();
+  }
+
   function outboxCount(): number {
     return outbox().count();
   }
@@ -260,6 +272,7 @@
     retry: retryOutboxItem,
     discard: discardOutboxItem,
     withdraw: withdrawOutboxItem,
+    acknowledgeSets,
     itemSummary: (item: OutboxItem) => CairnOutboxUi.itemSummary(item),
     sessionGroupId: outboxSessionGroupId,
     runSessionMutation,

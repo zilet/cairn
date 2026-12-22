@@ -17,7 +17,7 @@ import {
   getStrengthJourney,
   strengthJourneyRead,
   getRecentSessions,
-  getSessionByDate,
+  getSessionForScreen,
   getSessionDetail,
   getTrainingCalendar,
   getVolumeByMuscle,
@@ -199,7 +199,7 @@ trainingLogRouter.get("/sessions", (req, res) => {
   // state, so we return 200 + null (not 404). The PWA's api() helper resolves to
   // the parsed body regardless of status, so a 404 error-object would read as a
   // truthy hit and break the caller — null is the correct absence signal here.
-  if (req.query.date) return res.json(getSessionByDate(String(req.query.date)));
+  if (req.query.date) return res.json(getSessionForScreen(String(req.query.date)));
   const limit = req.query.limit ? Number(req.query.limit) : 10;
   res.json(getRecentSessions(limit));
 });

@@ -48,6 +48,7 @@ function trackedOutboxRoute(method: string, path: string): boolean {
       "/sets",
       "/activities",
       "/bodyweight",
+      "/checkins",
       "/food-notes",
       "/daily-session/prepare",
       "/daily-session/discard",
