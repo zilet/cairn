@@ -319,7 +319,9 @@ export const CHAT_CORE_MOVED_KEYS: Readonly<Partial<Record<PromptContextKey, Coa
  * map above: nothing the full block carried is out of reach.
  */
 export const CHAT_CORE_PARTIAL_KEYS: Readonly<Partial<Record<PromptContextKey, CoachReadToolName>>> = Object.freeze({
-  recent_sessions: "read_training_window", // and read_exercise_history for one lift
+  // The rest of the log; read_exercise_history has one lift, read_today_session the card
+  // (what was prescribed) behind a session on its date.
+  recent_sessions: "read_training_window",
   recent_decisions: "read_decision_history",
   day_read: "read_decision_history", // the stored read's signals; signal_state is inline
   goal: "read_nutrition_window",
@@ -1601,15 +1603,23 @@ const CHAT_CONTEXT_EVENT_FIELDS = [
 // Check-ins as the day they describe: the row id and write stamp go.
 const CHAT_CHECKIN_FIELDS = ["date", "mood", "energy", "sleep_feel", "soreness", "note"] as const;
 
-// A logged session minus its row ids and write stamp (its `date` says when); empty
-// garmin / composition blobs go. Sets are already projected by compactSessions.
+// The composed card a session was built from, as its name and the sentences it was shown
+// with. The card's items (what was prescribed and why a lift changed) and the day's decision,
+// stored on it three times over, are read_today_session's for that date.
+const CHAT_CARD_FIELDS = ["title", "focus", "why", "eased_line"] as const;
+
+// A logged session minus its row ids and write stamp (its `date` says when); an empty
+// garmin blob goes. What was DONE stays whole: the sets (already projected by
+// compactSessions), the ratings, the notes and the skips.
 function compactChatSessions(sessions: unknown): unknown {
   if (!Array.isArray(sessions)) return sessions;
   return sessions.map((session) => {
     if (!session || typeof session !== "object" || Array.isArray(session)) return session;
     const { id: _id, plan_day_id: _planDay, created_at: _created, ...rest } = session as Record<string, unknown>;
     if (rest.garmin == null) delete rest.garmin;
-    if (rest.daily_session == null) delete rest.daily_session;
+    const card = pickPresent(rest.daily_session, CHAT_CARD_FIELDS) as Record<string, unknown> | null;
+    if (card && Object.keys(card).length) rest.daily_session = card;
+    else delete rest.daily_session;
     // A reps set's empty duration and note, and its default mode, say nothing; `weight:
     // null` (bodyweight) and a timed set's fields always stay.
     if (Array.isArray(rest.sets))

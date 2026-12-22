@@ -530,6 +530,7 @@ export function todaySessionRead(date: string = localDateISO()) {
       title: composition.title ?? null,
       focus: composition.focus ?? null,
       why: composition.why ?? null,
+      ...(composition.eased_line ? { eased_line: composition.eased_line } : {}),
       est_minutes: composition.est_minutes ?? null,
       items: (Array.isArray(composition.items) ? composition.items : []).map((item: any) => ({
         exercise: item?.exercise ?? null,
@@ -542,6 +543,15 @@ export function todaySessionRead(date: string = localDateISO()) {
         mode: item?.mode ?? null,
         superset_group: item?.superset_group ?? null,
         note: item?.note ?? null,
+        ...(item?.warmup_sets != null ? { warmup_sets: item.warmup_sets } : {}),
+        ...(item?.target_distance_km != null ? { target_distance_km: item.target_distance_km } : {}),
+        ...(item?.target_duration_min != null ? { target_duration_min: item.target_duration_min } : {}),
+        ...(item?.target_zone != null ? { target_zone: item.target_zone } : {}),
+        ...(item?.interval != null ? { interval: item.interval } : {}),
+        // Why this lift is not what it was last time, and the decision behind it (read_decision_history).
+        ...(item?.brain_change_reason
+          ? { change_reason: item.brain_change_reason, decision_id: item.brain_decision_id ?? null }
+          : {}),
       })),
     },
   };

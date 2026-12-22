@@ -211,7 +211,7 @@ export const COACH_READ_TOOL_CATALOG: Readonly<Record<CoachReadToolName, CoachRe
   read_today_session: {
     name: "read_today_session",
     description:
-      "The session Today will actually serve on one date (today when no date is given): the composed session's title, why, source (the plan's day, the athlete's own, a suggestion) and every item with its sets, reps or seconds, load and superset pairing, plus whether it is started (a set is logged). found:false when nothing is composed yet — Today then builds from the plan. Use it before building, opening or describing today's session. It is not the weekly template (read_current_plan_detail) and carries no logged sets (read_training_window).",
+      "The session Today will actually serve on one date (today when no date is given; a past date returns the card that day was built from): the composed session's title, why, source (the plan's day, the athlete's own, a suggestion) and every item with its sets, reps or seconds, load, superset pairing and why it changed, plus whether it is started (a set is logged). found:false when nothing is composed yet — Today then builds from the plan. Use it before building, opening or describing today's session, and to compare what was prescribed with what was done. It is not the weekly template (read_current_plan_detail) and carries no logged sets (read_training_window).",
     effect: "read",
     launches_agent: false,
     exposes_sensitive_raw_data: false,
