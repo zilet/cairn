@@ -4,7 +4,7 @@
  */
 import type { PlannedActivity, PlannedEffects } from "../../contracts/planned-activity.js";
 import { addDaysISO, mondayOf } from "../../lib/dates.js";
-import { dateWords } from "../../repo/display-words.js";
+import { nearDateWords } from "../../repo/display-words.js";
 import { lastHeavyLegsDay, plannedHardDays } from "../../repo/hard-days.js";
 import { isHeavyLowerPlanDay, planDayCandidates, planDayLabel, planDayRole, thisWeekPlanDayMap } from "../../repo/plan-selection.js";
 import { isoDow } from "../../repo/profile.js";
@@ -40,7 +40,7 @@ export function plannedWeekWords(plan: PlannedActivity, today: string): string[]
       const dow = isoDow(date);
       if (date >= window.first && date <= window.last && week.set_aside?.some((day) => day.dow === dow)) given++;
       const day = date >= today ? week.map.get(dow) : undefined;
-      if (day) kept.push(`${planDayLabel(day)} on ${dateWords(date, today, "weekday")}`);
+      if (day) kept.push(`${planDayLabel(day)} on ${nearDateWords(date, today)}`);
     }
   }
   if (given) {
@@ -49,7 +49,7 @@ export function plannedWeekWords(plan: PlannedActivity, today: string): string[]
   }
   const legsBy = lastHeavyLegsDay(window.first, window.last);
   if (window.legs && legsBy >= today && planDayCandidates().some((day) => isHeavyLowerPlanDay(day)))
-    lines.push(`Heavy legs sit best by ${dateWords(legsBy, today, "weekday")}.`);
+    lines.push(`Heavy legs sit best by ${nearDateWords(legsBy, today)}.`);
   return lines;
 }
 

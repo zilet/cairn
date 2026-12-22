@@ -131,3 +131,42 @@ test("a plan nobody stored is not claimed", () => {
   assert.match(ground("Your ski day is on your calendar.", "what's coming up?"), /on your calendar/);
   assert.doesNotMatch(ground("Your climbing day is on your calendar.", "what's coming up?"), /climbing/);
 });
+
+test("one that landed is a change to their plan, in whatever words the reply says so", () => {
+  // The turn of 2026-12-22: the ski day landed, and "Your plan is unchanged for now" stood above
+  // its receipt. The model's own sentence was replaced and not kept, so the likely ones are here.
+  const around = (claim) =>
+    `A ski day with the kids sounds great, and the timing is good: you're back by then. ${claim}\n\nIf the right knee grumbles on the day, take that as your cue for an early hot chocolate.`;
+  const row = landed("Ski day with the kids.", { type: "plan_activity", sport: "skiing", start_date: at(18) });
+  const turns = [
+    ["plan_activity", row, ["I'm putting it on your plan.", "I've added it to your plan for that Saturday.", "It's now in your plan.", "I've put it in your week and moved things around it in your plan."]],
+    ["change_planned_activity", landed("Move it to Sunday.", { type: "change_planned_activity", id: row.planned.id, start_date: at(19) }), ["I've moved it to Sunday in your plan.", "I've updated your plan."]],
+    ["change_planned_activity", landed("It's on!", { type: "change_planned_activity", id: row.planned.id, title: "Ski day" }), ["I've marked it as definite on your plan.", "I've confirmed it and updated your plan."]],
+    ["cancel_planned_activity", landed("It's off.", { type: "cancel_planned_activity", id: row.planned.id }), ["I've taken it off your plan.", "I've removed it from your plan."]],
+  ];
+  for (const [type, result, claims] of turns)
+    for (const claim of claims) {
+      const reply = around(claim);
+      assert.equal(groundReply({ reply, applied: [{ type, result }], ctx: { message: "Ski day with the kids." } }).reply, reply, claim);
+    }
+  // It vouches for itself only: a lift or a run said to have moved beside it has not.
+  for (const claim of ["I've moved your squats to Thursday in your plan.", "I've moved your tempo run to Friday in your plan."])
+    assert.notEqual(groundReply({ reply: claim, applied: [{ type: "plan_activity", result: row }], ctx: { message: "Ski day." } }).reply, claim);
+  // …and one that was refused is no change at all.
+  const refused = around("I'm putting it on your plan.");
+  assert.notEqual(groundReply({ reply: refused, applied: [{ type: "plan_activity", error: "no day" }], ctx: { message: "Ski day." } }).reply, refused);
+});
+
+test("the sentence that made the plan is the one kept; later ones are in the ledger", () => {
+  const first = "We're off skiing in the mountains, but it may be cancelled.";
+  const { planned } = landed(first, { type: "plan_activity", sport: "skiing", start_date: at(6), end_date: at(8), maybe: true });
+  for (const [message, action] of [
+    ["Skiing is on!", { type: "change_planned_activity", id: planned.id, maybe: false }],
+    ["Move it a day later.", { type: "change_planned_activity", id: planned.id, start_date: at(7) }],
+    ["It's been called off.", { type: "cancel_planned_activity", id: planned.id }],
+  ]) {
+    const { decision_id } = landed(message, action);
+    assert.equal(getPlannedActivity(planned.id).words, first);
+    assert.match(db.prepare("SELECT context_json AS c FROM brain_decisions WHERE id = ?").get(decision_id).c, new RegExp(message.replace(/[.!]/g, "")));
+  }
+});

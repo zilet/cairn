@@ -325,6 +325,21 @@ export function dateWords(iso: string | null | undefined, today?: string | null,
   return short;
 }
 
+/** Said with no year while there is only one it could mean: about ten months either way. */
+const NEAR_DAYS = 300;
+const nearAnchor = (iso: string, today: string): string => (Math.abs(dayDiff(iso, today) ?? NEAR_DAYS + 1) <= NEAR_DAYS ? iso : today);
+
+/** "Sun, Jan 10" for something they plan, across the turn of the year too. */
+export function nearDateWords(iso: string, today: string): string {
+  return dateWords(iso, nearAnchor(iso, today), "weekday");
+}
+
+/** "Dec 30 – Jan 6": the same for a window. */
+export function nearRangeWords(startIso: string, endIso: string, today: string): string {
+  const near = nearAnchor(startIso, today) === startIso && nearAnchor(endIso, today) === endIso;
+  return near ? `${dateWords(startIso)} – ${dateWords(endIso)}` : dateRangeWords(startIso, endIso, today);
+}
+
 /** "Oct 6 – Oct 12", "Nov 17 – Jan 12, 2027" — a window, each end once. */
 export function dateRangeWords(startIso: string, endIso: string, today?: string | null): string {
   const a = parts(startIso);

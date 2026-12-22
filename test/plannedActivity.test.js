@@ -50,7 +50,7 @@ test("a day named without its year is the next one to come; a day just gone is n
   assert.equal(gone.ok, false);
   assert.match(gone.error, /already passed/);
   const across = plan({ sport: "climbing", start_date: "2031-12-30", end_date: "2032-01-02" }, null, dec);
-  assert.match(across.sentence, /Dec 30, 2031 – Jan 2, 2032/);
+  assert.match(across.sentence, /Dec 30 – Jan 2/);
   assert.equal(plannedActivities("2032-01-01", "2032-01-07", dec).length, 1);
   assert.equal(plannedActivities("2031-12-24", "2031-12-30", dec).length, 1);
 });

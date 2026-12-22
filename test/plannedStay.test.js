@@ -280,6 +280,36 @@ test("the stay, the day before: nothing trimmed, no trip version, no heavier loo
   assert.deepEqual(trips(), []);
 });
 
+test("the stay, beside another trip: touching one it still gets its own; inside one it says so", (t) => {
+  clock(t, MON);
+  person();
+  const beside = repo.addContextEvent({ kind: "trip", title: "Lisbon", start_date: FRI, end_date: day(15) });
+  const on = (id) => changePlannedActivity({ id }, { maybe: false }, { today: MON });
+  const first = plan(STAY, MON).planned.id;
+  const firm = on(first);
+  assert.deepEqual(trips().sort(), [[NEXT_MON, FRI], [FRI, day(15)]]);
+  assert.ok(firm.planned.trip_event_id);
+  assert.match(firm.sentence, /^It's on: .*aren't owed/, "what it does to the week is said when it becomes certain");
+  assert.doesNotMatch(firm.sentence, /no second one/);
+  undo(firm.decision_id);
+  cancelPlannedActivity({ id: first }, null, { today: MON });
+  repo.updateContextEvent(beside.id, { start_date: NEXT_MON });
+  const held = on(plan(STAY, MON).planned.id);
+  assert.equal(held.planned.trip_event_id, null);
+  assert.match(held.sentence, /already inside your trip "Lisbon"/);
+  assert.equal(trips().length, 1);
+});
+
+test("a date near enough to be the only one is said with no year", (t) => {
+  clock(t, "2030-12-23");
+  person();
+  const said = plan({ sport: "skiing", start_date: "2031-01-12" }, "2030-12-23").sentence;
+  assert.match(said, /Sun, Jan 12\./);
+  assert.doesNotMatch(said, /20\d\d/);
+  assert.match(plan({ sport: "hiking", start_date: "2030-12-30", end_date: "2031-01-04" }, "2030-12-23").sentence, /Dec 30 – Jan 4/);
+  assert.match(plan({ sport: "climbing", start_date: "2031-12-20" }, "2030-12-23").sentence, /2031/);
+});
+
 test("the stay, a ski day with nothing logged: the lift is there, and never missed", (t) => {
   booked(t);
   clock(t, WED);

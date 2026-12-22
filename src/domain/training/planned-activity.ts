@@ -30,7 +30,7 @@ import { discardDailySession, getActiveDailySession } from "../../repo/adaptive-
 import { calendarDayRead, strengthPlanDayOn } from "../../repo/plan-selection.js";
 import { recordDecision, saveBrainRollback } from "../../repo/brain-decisions.js";
 import { invalidateDayRead } from "../../repo/day-read-cache.js";
-import { dateRangeWords, dateWords } from "../../repo/display-words.js";
+import { dateWords, nearDateWords, nearRangeWords } from "../../repo/display-words.js";
 import { activityLoadFamily } from "../../repo/endurance-sports.js";
 import { addContextEvent, getContextEvent, updateContextEvent } from "../../repo/health.js";
 import {
@@ -47,7 +47,7 @@ import { getEnduranceGoal } from "../../repo/profile.js";
 import { joinList, localDateISO } from "../../repo/shared.js";
 import { withSqliteSavepoint } from "../../repo/sqlite-savepoint.js";
 import { bumpTrainingDataVersion } from "../../repo/training-cache.js";
-import { tripRows } from "../../repo/trip-window.js";
+import { tripRows, tripWindowEnd } from "../../repo/trip-window.js";
 import { UndoRefusal } from "../brain/undo-refusal.js";
 import { plannedActivityEffects, plannedWeekWords } from "./planned-effects.js";
 
@@ -141,9 +141,9 @@ function resolveDates(input: PlannedActivityInput, words: string | null, today: 
 // ---------- saying it ----------
 
 function daysWords(start: string, end: string, today: string): string {
-  if (start === end) return dateWords(start, today, "weekday");
-  if (spanDays(start, end) === 2) return joinList([start, end].map((d) => dateWords(d, today, "weekday")));
-  return dateRangeWords(start, end, today);
+  if (start === end) return nearDateWords(start, today);
+  if (spanDays(start, end) === 2) return joinList([start, end].map((d) => nearDateWords(d, today)));
+  return nearRangeWords(start, end, today);
 }
 
 /** A race it lands on or runs up to, said once. */
@@ -167,11 +167,11 @@ function describe(row: PlannedActivityRow, today: string, took: boolean): string
   const name = plannedName(row);
   const when = daysWords(row.start_date, row.end_date, today);
   const parts: string[] = [];
-  if (row.shape === "loose") parts.push(`${name}, some time ${dateRangeWords(row.start_date, row.end_date, today)}. It has no fixed day; it lands where you log it.`);
+  if (row.shape === "loose") parts.push(`${name}, some time ${nearRangeWords(row.start_date, row.end_date, today)}. It has no fixed day; it lands where you log it.`);
   else if (row.maybe) parts.push(`${name}, ${when}, ${maybeWords(row.maybe_reason)}.`);
   else parts.push(`${name}: ${when}.`);
   if (row.stay_start && row.stay_end) {
-    const outside = [row.stay_start < row.start_date ? `arrive ${dateWords(row.stay_start, today, "weekday")}` : null, row.stay_end > row.end_date ? `leave ${dateWords(row.stay_end, today, "weekday")}` : null].filter(Boolean) as string[];
+    const outside = [row.stay_start < row.start_date ? `arrive ${nearDateWords(row.stay_start, today)}` : null, row.stay_end > row.end_date ? `leave ${nearDateWords(row.stay_end, today)}` : null].filter(Boolean) as string[];
     if (outside.length) parts.push(`You ${joinList(outside)}${took ? `, so I took ${row.start_date === row.end_date ? "the day" : "the days"} between` : ""}.`);
   }
   if (row.shape === "span" && row.count_max) {
@@ -191,8 +191,8 @@ export function readPlannedActivity(id: number, today: string = localDateISO()):
   const row = planned && getPlannedActivityRow(id);
   if (!planned || !row) return null;
   const outside = [
-    row.stay_start && row.stay_start < row.start_date ? `arrive ${dateWords(row.stay_start, today, "weekday")}` : null,
-    row.stay_end && row.stay_end > row.end_date ? `leave ${dateWords(row.stay_end, today, "weekday")}` : null,
+    row.stay_start && row.stay_start < row.start_date ? `arrive ${nearDateWords(row.stay_start, today)}` : null,
+    row.stay_end && row.stay_end > row.end_date ? `leave ${nearDateWords(row.stay_end, today)}` : null,
   ].filter(Boolean) as string[];
   return {
     ok: true,
@@ -213,11 +213,28 @@ function stayWindow(row: PlannedActivityRow): { start: string; end: string } | n
   return end < row.stay_start ? null : { start: row.stay_start, end };
 }
 
+/** Their own dated trip that already holds every day of the stay, by title. */
+function tripHolding(window: { start: string; end: string }): string | null {
+  const row = tripRows(window.start, window.end).find((trip) => {
+    const end = tripWindowEnd(trip);
+    return trip.start_date && String(trip.start_date).slice(0, 10) <= window.start && end != null && end >= window.end;
+  });
+  return row ? String(row.title) : null;
+}
+
+/** Why a certain stay has no trip of its own, when it has none. */
+function noTripWords(row: PlannedActivityRow): string | null {
+  const window = row.maybe || row.trip_event_id || row.cancelled_on ? null : stayWindow(row);
+  const held = window && tripHolding(window);
+  return held ? `Those days are already inside your trip "${held}", so I added no second one.` : null;
+}
+
 /**
  * Bring the trip into line with the row: written when the stay is certain, moved with it,
  * ended at the last day lived when it is called off part way, set aside when it is called
- * off before it began or is a maybe again. A trip of their own over those days stands, and
- * an owned one they edited keeps their edit until this row's stay itself changes.
+ * off before it began or is a maybe again. A trip of their own that already holds the whole
+ * stay is that trip (`tripHolding`); one that only touches it is another. An owned one they
+ * edited keeps their edit until this row's stay itself changes.
  */
 function syncTrip(row: PlannedActivityRow, before: PlannedActivityRow | null, today: string): void {
   const firm = !row.maybe || getPlannedActivity(row.id, today)?.firm === true;
@@ -245,7 +262,7 @@ function syncTrip(row: PlannedActivityRow, before: PlannedActivityRow | null, to
       });
     return;
   }
-  if (!window || row.cancelled_on || tripRows(window.start, window.end).length) return;
+  if (!window || row.cancelled_on || tripHolding(window)) return;
   const made = addContextEvent({
     kind: "trip",
     ...facts,
@@ -423,7 +440,7 @@ export function planActivity(input: PlannedActivityInput, ctx: PlannedActivityCo
         outcome: "inside",
         decision_id: null,
         planned: standing,
-        sentence: `${dateWords(dates.start, today, "weekday")} is already inside ${standing.title ? `"${standing.title}"` : `your ${plannedName({ ...standing } as any).toLowerCase()}`} (${daysWords(standing.start_date, standing.end_date, today)}).`,
+        sentence: `${nearDateWords(dates.start, today)} is already inside ${standing.title ? `"${standing.title}"` : `your ${plannedName({ ...standing } as any).toLowerCase()}`} (${daysWords(standing.start_date, standing.end_date, today)}).`,
       };
     return write(standing.id, input, withStay(dates, getPlannedActivityRow(standing.id)!), shape, ctx, today, words);
   }
@@ -453,8 +470,10 @@ export function planActivity(input: PlannedActivityInput, ctx: PlannedActivityCo
 function done(row: PlannedActivityRow, previous: PlannedActivityRow | null, outcome: "planned" | "changed", took: boolean, ctx: PlannedActivityContext, today: string): PlannedActivityResult {
   const settledNow = !!previous?.maybe && !row.maybe;
   const lines = settledNow
-    ? [`It's on: ${plannedName(row)}, ${daysWords(row.start_date, row.end_date, today)}.`]
+    ? [`It's on: ${plannedName(row)}, ${daysWords(row.start_date, row.end_date, today)}.`, ...plannedWeekWords(getPlannedActivity(row.id, today)!, today)]
     : [describe(row, today, took)];
+  const noTrip = noTripWords(row);
+  if (noTrip) lines.push(noTrip);
   const race = raceBeside(row, today);
   if (race) lines.push(race);
   const title = `${plannedName(row)} ${settledNow ? "is on" : outcome === "planned" ? "planned" : "changed"}: ${daysWords(row.start_date, row.end_date, today)}${row.maybe ? `, ${maybeWords(row.maybe_reason)}` : ""}`;
@@ -486,7 +505,8 @@ function write(id: number, input: PlannedActivityInput, dates: Dates, shape: Pla
     end_date: dates.end,
     stay_start: dates.stay?.start ?? null,
     stay_end: dates.stay?.end ?? null,
-    words: words ?? previous.words,
+    // The sentence that made the plan stays; what they said later is in the ledger.
+    words: previous.words ?? words,
     source: ctx.source ?? previous.source,
   };
   if (same(previous, next))
@@ -511,7 +531,7 @@ function find(match: PlannedActivityMatch, today: string, prefer: (p: PlannedAct
     !sport || sameSportWord(p.sport, sport) || `${p.title ?? ""} ${p.sport} ${p.stay?.place ?? ""}`.toLowerCase().includes(sport.toLowerCase());
   const open = plannedActivities(today, shift(today, 400), today).filter((p) => !p.cancelled_on);
   let found = open.filter((p) => said(p) && (!date || holds(p, date)));
-  if (!found.length) return { error: sport || date ? `I don't have ${sport ? `any ${sport}` : "anything"} planned${date ? ` on ${dateWords(date, today, "weekday")}` : ""}.` : "Nothing like that is planned.", not_found: true };
+  if (!found.length) return { error: sport || date ? `I don't have ${sport ? `any ${sport}` : "anything"} planned${date ? ` on ${nearDateWords(date, today)}` : ""}.` : "Nothing like that is planned.", not_found: true };
   // "The ski week" is the week, not the single ski day before it.
   const named = sport ? found.filter((p) => `${p.title ?? ""} ${plannedName(p)} ${p.sport}`.toLowerCase().includes(sport.toLowerCase())) : [];
   for (const some of [named, found.filter(prefer)]) {
@@ -584,15 +604,15 @@ export function cancelPlannedActivity(match: PlannedActivityMatch, one: string |
     const partWay = from > previous.start_date;
     const sentence = partWay
       ? `${name} is off from ${dateWords(from, today, "relative")}. The days ahead are your ordinary ones again.`
-      : `${name} is off. ${previous.start_date === previous.end_date ? `${dateWords(previous.start_date, today, "weekday")} is an ordinary day again.` : "Those days are your ordinary ones again."}`;
+      : `${name} is off. ${previous.start_date === previous.end_date ? `${nearDateWords(previous.start_date, today)} is an ordinary day again.` : "Those days are your ordinary ones again."}`;
     const decision_id = record(`${name} called off: ${daysWords(previous.start_date, previous.end_date, today)}`, sentence, ctx, today, { version: 1, applied: row, previous });
     return { ok: true, outcome: "called_off", decision_id, sentence, planned: getPlannedActivity(row.id, today)! };
   });
 }
 
 function cancelOneDay(previous: PlannedActivityRow, day: string, ctx: PlannedActivityContext, today: string): PlannedActivityResult {
-  if (day < previous.start_date || day > previous.end_date) return refuse(`${dateWords(day, today, "weekday")} isn't one of those days, so nothing changed.`);
-  if (day < today) return refuse(`${dateWords(day, today, "weekday")} is already behind you, so nothing changed.`);
+  if (day < previous.start_date || day > previous.end_date) return refuse(`${nearDateWords(day, today)} isn't one of those days, so nothing changed.`);
+  if (day < today) return refuse(`${nearDateWords(day, today)} is already behind you, so nothing changed.`);
   const days = spanDays(previous.start_date, previous.end_date);
   const next = { ...previous };
   if (day === previous.start_date) next.start_date = shift(day, 1);
@@ -607,8 +627,8 @@ function cancelOneDay(previous: PlannedActivityRow, day: string, ctx: PlannedAct
   else if (next.count_max != null && next.count_max > left) next.count_max = left;
   return withSqliteSavepoint("cancel_planned_day", () => {
     const row = store(previous.id, next, today);
-    const sentence = `Not ${dateWords(day, today, "weekday")}, then. ${describe(row, today, false)}`;
-    const decision_id = record(`${plannedName(row)}: not ${dateWords(day, today, "weekday")}`, sentence, ctx, today, { version: 1, applied: row, previous });
+    const sentence = `Not ${nearDateWords(day, today)}, then. ${describe(row, today, false)}`;
+    const decision_id = record(`${plannedName(row)}: not ${nearDateWords(day, today)}`, sentence, ctx, today, { version: 1, applied: row, previous });
     return { ok: true, outcome: "changed", decision_id, sentence, planned: getPlannedActivity(row.id, today)! };
   });
 }
