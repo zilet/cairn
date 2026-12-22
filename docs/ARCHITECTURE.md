@@ -8839,11 +8839,42 @@ withdraws it. Only the person's own apply lands it. The consideration holds no l
 nothing. Such a rung is never a stand-in unless they are on it already, and an agent's plan draft
 or card that brings one to a rung climber is held or refused (`riskyRungsBrought`).
 
+**A yes and a no in their own words.** `rung-words.ts` reads both, and is the only reader.
+`rungsAskedFor` needs a clear request the rung is the object of ("add pistols", "yes to the
+pistols"); a mention, a story, a question, a worry, a wish for later, a negation or somebody else's
+training is not one, and a missed ask only costs the question. The most exact name counts alone:
+"box pistols" is no yes to a pistol squat. A tap on a change as shown is a yes to all of it
+(`tapped_yes`). `rungsRefused` reads a plain no; `hearRungAnswers`
+(`src/domain/training/rung-answers.ts`, once per chat turn) keeps it in the `rung_refusals`
+app_state row, closes the open question, and `readStep` then answers `declined` as after a no on
+the question (the block, or `NO_BLOCK_RUNG_DAYS`). A refused rung is also held on any agent draft
+and named to the planning prompt. A later clear ask lifts it. "Not today" is about today and is not
+kept, and someone with weight to add has nothing written.
+
 **Steady rungs.** `steadyRungsOnly` (`src/repo/steadiness.ts`) is true at 65 and over, for an unknown
 age, and for stated falls or low bone density. The `unsteady` rungs (head-down, or a real fall) are
 then never offered: the way up ends at the last steady rung, which goes on with reps, tempo and
-pauses. It is about the rung only; no dose reads it. `steadinessFlags` is the one place a reader of
-the person's words answers, and unknown flags change nothing.
+pauses. It is about the rung only; no dose reads it. `steadinessFlags` matches the person's own
+sentences through `statedFooting` (`age-work.ts`); a vertebral or fragility fracture counts as low
+bone density, and unknown flags change nothing.
+
+**Whose words.** `ownStatements` (`src/repo/own-words.ts`) is the one assembler: about me, notes,
+movement considerations, injury and life events, and memory the person stated (`user`, `chat`,
+`onboard`). Never agent prose, family history or a document pass. The nightly rewrite of
+`about_me` is told apart by `about-me-voice.ts`: an agent write passes `about_me_by: "agent"` to
+`setProfile` and the person's last text stands in. An older install that has run the rewrite and
+kept no record cannot say whose the text is, so it is not read until they save it again.
+
+**Balance and bone work beside the day.** `age-work-today.ts` assembles `ageWork()` for a date, with
+active symptom and injury areas. It is `balance_work`, a key laid on an already composed payload
+(`src/domain/training/balance-work-card.ts`: the daily session and the primer), never an item, a set
+or a row, so nothing that counts work can read it and it displaces nothing. (`get_support_work` is
+something else: muscles that support a lagging lift.) A new week carries it by itself
+(`noteWeekLaidDown`, never a recovery week); a plan that already stood gets one question on the Brief,
+once, for `AGE_WORK_ASK_DAYS`. A no there, or "Leave it out" on the block, ends it. The lift with
+intent needs a lower-body lift on the card, and sit-to-stand steps aside when the card has it.
+Someone who does not lift gets the rest on the Brief. Its `app_state` row exists only for someone it
+is for: under 65 with nothing stated, every payload is byte-identical.
 
 The change is written by `unit-plateau-change.ts` as an `exercise_rotation` swap on every plan day
 the lift sits on, marked `unit_plateau.ladder`, with the same premise, ledger, weekly cap and

@@ -8,6 +8,8 @@ Versioning](https://semver.org/) for tagged releases.
 ### Added
 
 - **Training that fits what you have.** A stated equipment list now decides the card: a lift you cannot do gets the nearest movement of the same pattern, or is named as sitting out. "No equipment" and "resistance bands" are understood, and a gym or an empty list behaves exactly as before.
+- **Balance and bone work beside your training.** From 65, or after a fall or thin bones you told Cairn about, a short optional block sits beside the card. A new week brings it; an existing plan is asked once. It is never counted and never replaces a lift.
+- **Your no is remembered.** "No nordics" in chat stops Cairn offering them, and only a clear request counts as a yes to a riskier movement.
 - **A bodyweight ladder.** With no weight to add, two sessions at the top of the range earn a harder version of the movement, and two short ones step it back, with Undo. Riskier versions (upside down, anchored feet, pistol squats) always wait for your yes, and are not offered at 65 and over or when your age is not known.
 
 ## [2.6.2] — 2026-12-20
