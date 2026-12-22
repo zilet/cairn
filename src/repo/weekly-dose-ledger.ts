@@ -15,6 +15,7 @@ import type {
 } from "./daily-decision.js";
 import { getPlan } from "./plan.js";
 import { type PlanQualityDay, plannedWeeklyGroupSets } from "./plan-quality.js";
+import { plannedEveOn } from "./hard-days.js";
 import { calendarDayRead, strengthPlanDayOn, thisWeekPlanDayMap } from "./plan-selection.js";
 import type { ProgramState } from "./program-state.js";
 import type { Prescription } from "./progression.js";
@@ -372,6 +373,12 @@ export function weeklyDoseSnapshot(date: string, ctx: WeeklyDoseGatherContext): 
       keyRunToday = false;
     }
     if (keyRunToday) pre = eligible.filter((p) => !LOWER_GROUPS.has(p.group));
+    if (!pre.length) return undefined;
+  }
+
+  // Nor on the day before a planned hard day of the legs, certain or not: no extra set there.
+  if (plannedEveOn(d).some((day) => day.regions.includes("legs"))) {
+    pre = pre.filter((p) => !LOWER_GROUPS.has(p.group));
     if (!pre.length) return undefined;
   }
 

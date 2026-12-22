@@ -250,6 +250,7 @@ test("week-training-load re-derives nothing: no SQL, no type regexes, no watch t
     "exercise-canon",
     "exercises",
     "flexible-training-agenda",
+    "hard-days",
     "hybrid-load",
     "plan-selection",
     "profile",

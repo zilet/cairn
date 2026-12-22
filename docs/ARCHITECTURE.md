@@ -1671,6 +1671,26 @@ observe-tier decision in their words, and has an Undo that yields to a newer wor
   planned, moved or called off an outing is held to those actions or to what is on file
   (`outing`, `src/chatGrounding.ts`).
 
+### Hard days: the recurring ones and the planned ones (`src/repo/hard-days.ts`, 2026-12-22)
+
+`hardDaysOfWeek(monday)` is the one read the lifting week is laid around: the weekday pattern
+(`hardCrossTrainingDays`) and the dated days of `plannedHardDays`, a planned day winning its date. Each
+entry says which weekdays of THAT week it is on, before and after. A pattern wraps from Sunday to Monday;
+a date never does, so a planned Monday reaches back to the Sunday of the week before.
+
+| | Certain (`firm`) | May be called off |
+|---|---|---|
+| Placement (`crossTrainingAwarePlacement`) | heavy legs off the eve, two days clear before three days or more, off the day after | the same, except the day after |
+| The day | the activity's: `calendarDayRead` is not `lift`, the laid session goes to `set_aside`, no lift is asked or missed | its own session stays; the cell's `planned.line` says both |
+| The eve | `hardDayTomorrow` lets the stress budget trim lower accessories | nothing trimmed |
+| The eve, both | no reach and no weekly-dose set on a lower lift (`plannedEveOn`) | |
+
+A planned weekday takes part in no trade, so a session at home is never moved onto one and lost, and what
+was laid on it is not dealt again. Weekdays before the plan was said keep what they were laid with. The
+effects end after `PLANNED_EFFECT_DAYS`. Nothing is costed in food ahead of the log, and the run engine is
+not told: both stand on a day that has both. A planned outing that is logged is the person's own dose
+(`planned_activity`, `read-adherence.ts`). What the week keeps is said once (`plannedWeekWords`).
+
 ### Every logged activity is a dose (`endurance-sports.ts`, `heavy-load.ts`, 2026-10-04)
 
 No Garmin type reads as dose 0 except an empty row or a strength row (a lift is a Cairn session).

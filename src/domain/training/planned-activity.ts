@@ -25,6 +25,8 @@ import type {
 } from "../../contracts/planned-activity.js";
 import { db } from "../../db.js";
 import { addDaysISO, daysBetweenISO, isoDate } from "../../lib/dates.js";
+import { discardDailySession, getActiveDailySession } from "../../repo/adaptive-session.js";
+import { calendarDayRead, strengthPlanDayOn } from "../../repo/plan-selection.js";
 import { recordDecision, saveBrainRollback } from "../../repo/brain-decisions.js";
 import { invalidateDayRead } from "../../repo/day-read-cache.js";
 import { dateRangeWords, dateWords } from "../../repo/display-words.js";
@@ -46,6 +48,7 @@ import { withSqliteSavepoint } from "../../repo/sqlite-savepoint.js";
 import { bumpTrainingDataVersion } from "../../repo/training-cache.js";
 import { tripRows } from "../../repo/trip-window.js";
 import { UndoRefusal } from "../brain/undo-refusal.js";
+import { plannedActivityEffects, plannedWeekWords } from "./planned-effects.js";
 
 export interface PlannedActivityContext {
   words?: unknown;
@@ -174,7 +177,10 @@ function describe(row: PlannedActivityRow, today: string, took: boolean): string
     const [min, max] = [row.count_min ?? row.count_max, row.count_max];
     parts.push(`${min === max ? max : `${min} to ${max}`} of those days; the others are free.`);
   }
-  if (row.maybe) parts.push("Your lifts stay where they are for those days, and if it's off, nothing has changed.");
+  const plan = getPlannedActivity(row.id, today);
+  if (plan && !plan.firm && plannedActivityEffects(plan, today).during)
+    parts.push(`Your lift${row.start_date === row.end_date ? " stays on that day" : "s stay on those days"} until it's certain.`);
+  if (plan?.firm) parts.push(...plannedWeekWords(plan, today));
   return parts.join(" ");
 }
 
@@ -270,9 +276,29 @@ function touchesNow(rows: Array<PlannedActivityRow | null>, today: string): bool
   });
 }
 
+/** The session the week lays on today, or null: a plan for later in the week can move it. */
+function laidToday(today: string): number | null {
+  try {
+    return calendarDayRead(today)?.kind === "lift" ? (strengthPlanDayOn(today)?.day_number ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A card made for another day of the week goes, while nothing has been lived on it. */
+function letGoOfCard(today: string): void {
+  try {
+    const card = getActiveDailySession(today) as { id: number; source?: string } | null;
+    if (card?.source === "adaptive_plan") discardDailySession({ date: today, expected_active_id: Number(card.id) });
+  } catch {
+    /* a card already begun is theirs */
+  }
+}
+
 /** Store it, bring its trip along, and let go of what was read from the old row. */
 function store(id: number | null, next: Omit<PlannedActivityRow, "id" | "created_at" | "updated_at" | "trip_event_id">, today: string): PlannedActivityRow {
   const before = id ? getPlannedActivityRow(id) : null;
+  const laid = laidToday(today);
   const values = COLUMNS.map((c) => (next as any)[c] ?? null);
   let rowId = id ?? 0;
   if (id) db.prepare(`UPDATE planned_activities SET ${COLUMNS.map((c) => `${c} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`).run(...values, id);
@@ -283,8 +309,10 @@ function store(id: number | null, next: Omit<PlannedActivityRow, "id" | "created
   const written = getPlannedActivityRow(rowId)!;
   syncTrip(written, before, today);
   const row = getPlannedActivityRow(rowId)!;
-  if (touchesNow([before, row], today)) invalidateDayRead(today);
   bumpTrainingDataVersion();
+  const moved = laidToday(today) !== laid;
+  if (moved) letGoOfCard(today);
+  if (moved || touchesNow([before, row], today)) invalidateDayRead(today);
   return row;
 }
 

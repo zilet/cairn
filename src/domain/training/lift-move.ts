@@ -14,7 +14,8 @@ import { db } from "../../db.js";
 import { mondayOf } from "../../lib/dates.js";
 import { discardDailySession, getActiveDailySession, refreshPreparedDayForPlanChange } from "../../repo/adaptive-session.js";
 import { recordDecision, saveBrainRollback } from "../../repo/brain-decisions.js";
-import { type CrossTrainingRegion, hardCrossTrainingDays } from "../../repo/cross-training-day.js";
+import type { CrossTrainingRegion } from "../../repo/cross-training-day.js";
+import { hardDaysOfWeek } from "../../repo/hard-days.js";
 import { sameLiftName } from "../../repo/exercise-canon.js";
 import { keyRunRelation } from "../../repo/key-run-proximity.js";
 import type { LiftPlacement, PlacedSession, WeekPlacement } from "../../repo/lift-placement.js";
@@ -126,11 +127,11 @@ function findSource(map: Map<number, PlanDayCandidate>, input: LiftMoveInput): S
 
 /** What the new place really costs, in one sentence; null when it costs nothing. */
 function sideEffect(map: Map<number, PlanDayCandidate>, moved: readonly number[], asOf: string): string | null {
-  const hard = hardCrossTrainingDays(asOf);
+  const hard = hardDaysOfWeek(mondayOf(asOf), asOf);
   const near = (dow: number, region: CrossTrainingRegion) => {
-    const before = hard.find((h) => h.region === region && (h.dow + 1) % 7 === dow);
+    const before = hard.find((h) => h.region === region && h.after.includes(dow));
     if (before) return `the day after your ${before.noun}`;
-    const after = hard.find((h) => h.region === region && h.dow === (dow + 1) % 7);
+    const after = hard.find((h) => h.region === region && h.eve.includes(dow));
     return after ? `the day before your ${after.noun}` : null;
   };
   for (const dow of moved) {

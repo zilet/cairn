@@ -108,9 +108,26 @@ export function plannedName(row: Pick<PlannedActivityRow, "title" | "sport" | "s
   return days >= 5 && days <= 8 ? `${name} week` : `${name} days`;
 }
 
+/** A day that may be called off, with what it holds otherwise: "Ski day if there's snow. If not, Upper." */
+export function maybeDayLine(plan: { sport: string; maybe_reason: string | null }, otherwise: string | null): string {
+  const lead = `${plannedSportName(plan.sport)} day ${maybeWords(plan.maybe_reason)}.`;
+  return otherwise ? `${lead} If not, ${otherwise}.` : lead;
+}
+
+/** Today's own line for a day that may be called off, beside what it holds. Null when nothing hangs open on it. */
+export function maybeDayNote(date: string, otherwise: string | null): string | null {
+  try {
+    const open = plannedActivities(date, date, date).find((p) => p.shape !== "loose" && !p.firm);
+    return open ? maybeDayLine(open, otherwise) : null;
+  } catch {
+    return null;
+  }
+}
+
 // ---------- what the log says about it ----------
 
 interface LoggedOuting {
+  id: number;
   date: string;
   family: LoadFamily;
   known: boolean;
@@ -121,21 +138,21 @@ interface LoggedOuting {
 /** The outings logged on [from, to]. A lift is a session, never one of these. */
 function outingsIn(from: string, to: string): LoggedOuting[] {
   const rows = db
-    .prepare(`SELECT date, type, raw_text FROM activities WHERE date >= ? AND date <= ? ORDER BY date, id`)
-    .all(from, to) as Array<{ date: string; type: string | null; raw_text: string | null }>;
+    .prepare(`SELECT id, date, type, raw_text FROM activities WHERE date >= ? AND date <= ? ORDER BY date, id`)
+    .all(from, to) as Array<{ id: number; date: string; type: string | null; raw_text: string | null }>;
   return rows
     .filter((r) => !isStrengthActivityType(r.type, r.raw_text))
     .map((r) => {
       const read = activityLoadFamily(r.type, r.raw_text);
       const stroll = read.family === "walk" && walkOrHikeWord(r.type, r.raw_text) !== "hike";
-      return { date: r.date, family: read.family, known: read.known, text: `${r.type ?? ""} ${r.raw_text ?? ""}`.toLowerCase(), stroll };
+      return { id: Number(r.id), date: r.date, family: read.family, known: read.known, text: `${r.type ?? ""} ${r.raw_text ?? ""}`.toLowerCase(), stroll };
     });
 }
 
 const ON_SNOW: ReadonlySet<string> = new Set(["ski", "snow"]);
 
 /** Is this outing the planned sport itself? Skis and boards are one day on snow. */
-function sameSport(row: PlannedActivityRow, outing: LoggedOuting): boolean {
+function sameSport(row: Pick<PlannedActivityRow, "sport">, outing: LoggedOuting): boolean {
   const own = activityLoadFamily(row.sport);
   if (own.known) {
     if (outing.family === own.family) return own.family !== "walk" || walkOrHikeWord(row.sport) !== "hike" || !outing.stroll;
@@ -211,14 +228,14 @@ export function getPlannedActivityRow(id: number): PlannedActivityRow | null {
  * THE FILTER. A row called off keeps only the days lived before then; one called off before
  * its first day is not there at all.
  */
-function standing(row: PlannedActivityRow): PlannedActivityRow | null {
+function standing(row: PlannedActivityRow): (PlannedActivityRow & { meant_end?: string }) | null {
   if (!row.cancelled_on) return row;
   if (row.cancelled_on <= row.start_date) return null;
   const last = addDaysISO(row.cancelled_on, -1)!;
-  return { ...row, end_date: last < row.end_date ? last : row.end_date };
+  return last < row.end_date ? { ...row, end_date: last, meant_end: row.end_date } : row;
 }
 
-function hydrate(row: PlannedActivityRow, today: string, siblings: readonly PlannedActivityRow[]): PlannedActivity {
+function hydrate(row: PlannedActivityRow & { meant_end?: string }, today: string, siblings: readonly PlannedActivityRow[]): PlannedActivity {
   const { status, logged } = settle(row, today, siblings);
   const firm = !row.maybe || logged.length > 0;
   const name = plannedName(row);
@@ -230,6 +247,7 @@ function hydrate(row: PlannedActivityRow, today: string, siblings: readonly Plan
     title: row.title,
     start_date: row.start_date,
     end_date: row.end_date,
+    ...(row.meant_end ? { meant_end: row.meant_end } : {}),
     count_min: row.count_min,
     count_max: row.count_max,
     prefer: row.prefer,
@@ -297,4 +315,17 @@ export function plannedActivitiesForCoach(today: string = localDateISO()): Array
     ...(row.stay ? { away: row.stay } : {}),
     ...(row.logged_dates.length ? { logged_on: row.logged_dates } : {}),
   }));
+}
+
+/** The outings logged on `date` that are the sport they had planned for it. A run is judged as a run. */
+export function plannedOutingIds(date: string): number[] {
+  try {
+    const rows = plannedActivities(date, date);
+    if (!rows.length) return [];
+    return outingsIn(date, date)
+      .filter((o) => o.family !== "run" && rows.some((row) => sameSport(row, o)))
+      .map((o) => o.id);
+  } catch {
+    return [];
+  }
 }

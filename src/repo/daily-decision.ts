@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { plannedEveOn } from "./hard-days.js";
 import { truncateAtWord } from "../brain/contract-utils.js";
 import { db } from "../db.js";
 import { getCheckinByDate, getRecoverySummary, latestSleep } from "./coach.js";
@@ -501,6 +502,9 @@ export interface DailyDecisionSnapshot {
   weekly_dose?: WeeklyDoseSnapshot;
   // The race build / key-run read (stress-budget.ts `stressBudgetSnapshot`). Omit-when-idle.
   stress_budget?: StressBudgetSnapshot;
+  // Tomorrow begins a planned hard day of the legs, certain or not (hard-days.ts
+  // `plannedEveOn`): no heavier look at a lower lift today. Omit-when-idle.
+  planned_legs_tomorrow?: true;
   // The athlete's log carried every planned set at a held-or-rising load over their recent
   // sessions (volume-tolerance.ts `volumeToleranceRead`). Stamped only when it does, so a
   // morning with no such record fingerprints exactly as before. It answers a PRECAUTIONARY
@@ -643,6 +647,7 @@ export interface DailyDecisionEnvelope {
   };
   // Carried from the snapshot (omit-when-idle).
   on_hand?: DayOnHand;
+  planned_legs_tomorrow?: true;
   template: {
     day_number: number | null;
     plan_day_id: number | null;
@@ -1216,6 +1221,8 @@ export function gatherDailyDecisionSnapshot(
       }),
     undefined
   );
+  const plannedLegsTomorrow =
+    planDayType === "training" && safe(() => plannedEveOn(d).some((day) => day.regions.includes("legs")), false);
   // The session the athlete asked for today, on the day this snapshot actually carries
   // (after any train-anyway fall-through). Carried whenever one exists, train-anyway or not
   // (second review, item 5): every composition honours it, so it belongs in the
@@ -1456,6 +1463,7 @@ export function gatherDailyDecisionSnapshot(
     ...(weeklyLower ? { weekly_lower: weeklyLower } : {}),
     ...(weeklyDose ? { weekly_dose: weeklyDose } : {}),
     ...(stressBudget ? { stress_budget: stressBudget } : {}),
+    ...(plannedLegsTomorrow ? { planned_legs_tomorrow: true as const } : {}),
     ...(volumeTolerance ? { volume_tolerance: { sessions: volumeTolerance.sessions } } : {}),
   };
 }
@@ -3620,6 +3628,7 @@ export function buildDailySessionDecision(
     ...(enduranceHold ? { endurance_hold: enduranceHold } : {}),
     ...(dose ? { dose } : {}),
     ...(stressEnvelope ? { stress: stressEnvelope } : {}),
+    ...(snapshot.planned_legs_tomorrow ? { planned_legs_tomorrow: true as const } : {}),
   };
 }
 

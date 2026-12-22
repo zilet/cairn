@@ -255,7 +255,7 @@ test("a one-off planned day said in chat lands on the timeline and lies over its
       };
     },
   });
-  assert.match(prompt, /one-off planned activity on a named date/);
+  assert.match(prompt, /plan_activity/);
   const events = repo.listContextEvents();
   assert.equal(events.length, 1);
   assert.deepEqual(weekSpans("2026-09-28", "2026-10-04", "2026-09-22").map(cut), [

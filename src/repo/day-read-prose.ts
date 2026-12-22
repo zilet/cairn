@@ -1742,6 +1742,12 @@ export const TEMPLATE_CROSS_DAY_WHY: ReadonlyArray<(day: string) => string> = [
   (day) => `Your week keeps today for your ${day}: nothing else to fit in around it.`,
   (day) => `This is the ${day} in your week. Take it at whatever effort suits you, or leave it.`,
 ];
+// A day they said they are out on themselves: their plan, on whatever weekday it falls.
+export const PLANNED_DAY_WHY: ReadonlyArray<(day: string) => string> = [
+  (day) => `Today is your ${day}. Nothing else is planned around it.`,
+  (day) => `You planned a ${day} for today, so nothing else is on.`,
+  (day) => `This is your ${day}. Go by feel out there; nothing else is planned.`,
+];
 export const CROSS_DAY_HEADLINE: ReadonlyArray<(day: string) => string> = [
   (day) => `Your ${day} today.`,
   (day) => `Today is your ${day}.`,
@@ -1825,6 +1831,7 @@ export function afterWorkCauseOf(why: string, subject?: string | null): AfterWor
 
 export const DAY_READ_WHY_VARIANTS: Readonly<Record<string, readonly string[]>> = {
   template_rest_day: TEMPLATE_REST_DAY_WHY,
+  "template_rest_day:planned": PLANNED_DAY_WHY.map((render) => render("ski day")),
   "template_rest_day:cross": TEMPLATE_CROSS_DAY_WHY.map((render) => render("ski day")),
   stated_run_day: STATED_RUN_DAY_WHY,
   stated_key_run_dosed: [
@@ -1932,6 +1939,7 @@ export const DAY_READ_REQUIRED_CONCEPT: Readonly<Record<string, RegExp>> = {
   // read as an unexplained quiet day, which is exactly the sentence a first-class
   // rest day was built to stop producing.
   template_rest_day: /\b(?:plan|week|template)\b/i,
+  "template_rest_day:planned": /\bski day\b/i,
   "template_rest_day:cross": /\bweek\b/i,
   // The run is this read's whole basis: a phrasing that stops naming it is an
   // unexplained quiet day on the morning the week asked for a run.

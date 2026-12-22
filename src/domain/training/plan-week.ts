@@ -9,6 +9,8 @@
 //
 // Changes nothing. Suggestion voice only — no scores, no gates.
 
+import type { PlannedActivity } from "../../contracts/planned-activity.js";
+import { maybeDayLine, plannedActivities, plannedSportName } from "../../repo/planned-activity.js";
 import { db } from "../../db.js";
 import { travelDaysIn } from "../../repo/travel-days.js";
 import { addDaysISO, mondayOf } from "../../lib/dates.js";
@@ -162,6 +164,12 @@ export interface PlanWeekDay {
    * a trip day included.
    */
   cross?: CrossTrainingLabel;
+  /**
+   * Still ahead (or today, nothing of it logged): what they said they plan here
+   * (planned-activity.ts). `firm` false: it may be called off, so the day keeps its own
+   * session and `line` says both.
+   */
+  planned?: { id: number; label: string; name: string; firm: boolean; line: string | null };
   /**
    * TODAY's cell only: the day read's suggestion, carried from the one strength line
    * so the strip and the Brief say the same thing about one day ("Pull · lighter
@@ -470,7 +478,17 @@ export function planWeek(date?: string): PlanWeek {
   }
   const intents: AgendaIntent[] = agenda?.available && Array.isArray(agenda.intents) ? agenda.intents : [];
 
-  const { map } = thisWeekPlanDayMap(asOf);
+  const { map, set_aside: setAside = [] } = thisWeekPlanDayMap(asOf);
+  const plannedOn = (date: string): PlannedActivity | null => {
+    const rows = plannedRows.filter((p) => p.start_date <= date && p.end_date >= date);
+    return rows.find((p) => p.firm) ?? rows[0] ?? null;
+  };
+  let plannedRows: PlannedActivity[] = [];
+  try {
+    plannedRows = plannedActivities(weekStart, weekEnd, asOf).filter((p) => p.shape !== "loose");
+  } catch {
+    plannedRows = [];
+  }
   const weekdayMap = new Map([...map].map(([dow, candidate]) => [dow, candidate.day_number]));
 
   let layoutRead: ReturnType<typeof weekLayoutRead> | null = null;
@@ -580,7 +598,7 @@ export function planWeek(date?: string): PlanWeek {
   } catch {
     crossDays = [];
   }
-  if (map.size > 0 || runningOnly) {
+  if (map.size > 0 || setAside.length || runningOnly) {
     // Calendar mode — one cell per weekday Mon→Sun.
     for (let offset = 0; offset < 7; offset++) {
       const cellDate = addDaysISO(weekStart, offset) ?? weekStart;
@@ -663,13 +681,33 @@ export function planWeek(date?: string): PlanWeek {
         extraRun: extraRunDates.has(cellDate) || run?.kind === "logged",
         activity: dayActivity(impacts, cellDate),
       });
+      const mine = plannedOn(cellDate);
+      // What they may have been out doing instead was never owed.
+      if (mine) outcome.missed = false;
+      const shown = mine && !outcome.activity && cellDate >= asOf ? mine : null;
+      const shownName = shown ? plannedSportName(shown.sport) : "";
       const crossDay = restDay && !outcome.activity && cellDate >= asOf ? crossDays.find((d) => d.dow === dow) : null;
       days.push({
         date: cellDate,
         weekday: shortWeekday(dow),
         dow,
         ...outcome,
-        ...(crossDay ? { cross: crossTrainingLabel(crossDay) } : {}),
+        ...(shown?.firm && restDay
+          ? { cross: { label: shownName, short: shownName } }
+          : crossDay && !shown
+            ? { cross: crossTrainingLabel(crossDay) }
+            : {}),
+        ...(shown
+          ? {
+              planned: {
+                id: shown.id,
+                label: shown.firm ? shownName : shown.label,
+                name: shownName,
+                firm: shown.firm,
+                line: shown.firm ? null : maybeDayLine(shown, plan_day?.role === "strength" ? plan_day.name : (planned?.label ?? null)),
+              },
+            }
+          : {}),
         status: covered
           ? "open"
           : statusForCell({ date: cellDate, asOf, planDay: plan_day, session, run, todayDayNumber, restDay }),
@@ -758,7 +796,8 @@ export function planWeek(date?: string): PlanWeek {
     // logged session on a day already over. Today's open session is in progress —
     // counting it here said "Two of five in" over a cell that says "In progress".
     lift_days_done: new Set(sessions.filter((s) => s.finished || s.date !== asOf).map((s) => s.date)).size,
-    lift_days_planned: liftDows.length ? liftDows.length : null,
+    // A lifting day a planned activity took is not one this week.
+    lift_days_planned: liftDows.length ? liftDows.length - setAside.length : null,
     runs_done: runLog.length,
     run_km: Math.round(runKm * 10) / 10,
     longest_run_km: longest == null ? null : Math.round(longest * 10) / 10,
@@ -816,8 +855,8 @@ export function planWeek(date?: string): PlanWeek {
     const away = travelDaysIn(weekStart, weekEnd);
     for (const cell of days) {
       cell.travel = cell.date ? (away.get(cell.date) ?? null) : null;
-      // The usual optional day stands aside while they are away.
-      if (cell.travel) delete cell.cross;
+      // The usual optional day stands aside while they are away; what they planned does not.
+      if (cell.travel && !cell.planned?.firm) delete cell.cross;
     }
   } catch {
     for (const cell of days) cell.travel = null;

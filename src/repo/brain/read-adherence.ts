@@ -46,6 +46,7 @@ import { getEnduranceGoal, getEnduranceSchedule, isoDow } from "../profile.js";
 import { closedRunIntentOn, type FlexibleRunKind, weekRunClosures } from "../flexible-training-agenda.js";
 import { withoutShadowActivities } from "../activity-shadow.js";
 import { activeRecoveryWeek } from "../recovery-week.js";
+import { plannedOutingIds } from "../planned-activity.js";
 import { impactFamily, isKnownCrossTrainingDate } from "../cross-training-day.js";
 import { recentEnduranceImpacts } from "../hybrid-load.js";
 import { isEnduranceHoldDirective, listActiveDirectives } from "../directives-read.js";
@@ -247,9 +248,12 @@ export interface DayTrainingTruth {
   // on everything ELSE that was logged (a heavy lift on top, a second hard run). Equal
   // to `above_easy` when there is no own dose.
   above_easy_beyond_own_dose?: boolean;
+  // Everything trained was the outing they had said they planned for the day, on a morning no
+  // floor made quiet: a day the calendar left to it is a day that went as planned.
+  as_planned?: true;
 }
 
-export type OwnDoseKind = "stated_long_run" | "stated_quality_run" | "stated_easy_run" | "habitual_cross_training";
+export type OwnDoseKind = "stated_long_run" | "stated_quality_run" | "stated_easy_run" | "habitual_cross_training" | "planned_activity";
 
 export interface OwnDose {
   kinds: OwnDoseKind[];
@@ -331,6 +335,7 @@ export function dayTrainingTruth(date: string, opts: DayTrainingTruthOptions = {
     }
     aboveEasyBeyondOwnDose = rest === "hard" || rest === "moderate";
   }
+  const asPlanned = trained && sets === 0 && wentAsPlanned(date, activityRows, opts.morningSignals);
   return {
     date,
     sets,
@@ -342,6 +347,7 @@ export function dayTrainingTruth(date: string, opts: DayTrainingTruthOptions = {
     ungraded_work: trained && load === "none",
     own_dose: ownDose,
     above_easy_beyond_own_dose: aboveEasyBeyondOwnDose,
+    ...(asPlanned ? { as_planned: true as const } : {}),
   };
 }
 
@@ -378,6 +384,17 @@ function safeOwnDoseOn(date: string, morningSignals: Record<string, unknown> | n
   } catch {
     return null;
   }
+}
+
+/** Was every outing on `date` one they had planned, on a morning nothing protective held quiet? */
+function wentAsPlanned(
+  date: string,
+  rows: ReadonlyArray<{ id: number }>,
+  signals: Record<string, unknown> | null | undefined
+): boolean {
+  const planned = plannedOutingIds(date);
+  if (!planned.length || !rows.every((row) => planned.includes(Number(row.id)))) return false;
+  return !morningQuietWasFloor(signals !== undefined ? signals : morningSignalsFor(date));
 }
 
 type OwnDoseRunRow = {
@@ -538,6 +555,13 @@ function ownDoseOn(date: string, morningSignals: Record<string, unknown> | null)
       /* an unreadable cross-training read exempts nothing */
     }
   }
+  // What they said they would do is their own dose however hard it was; the next morning
+  // still has its say. (planned-activity.ts)
+  const planned = plannedOutingIds(date);
+  if (planned.length) {
+    ids.push(...planned);
+    kinds.push("planned_activity");
+  }
   return ids.length ? { kinds, activity_ids: [...new Set(ids)] } : null;
 }
 
@@ -581,7 +605,7 @@ export const READ_ADHERENCE_MEASURES: Readonly<Record<PredictiveDayReadKind, str
 export function readAdherenceOutcome(kind: string, truth: DayTrainingTruth): ReadAdherenceOutcome {
   switch (kind) {
     case "rest":
-      return truth.trained ? "diverged" : "followed";
+      return truth.trained && !truth.as_planned ? "diverged" : "followed";
     case "train":
       return truth.trained ? "followed" : "diverged";
     case "easy":
@@ -647,6 +671,7 @@ export function dayReadCallFromVerdict(verdict: unknown, actual: unknown): Concl
 // on the days nothing happened.
 export function dayReadOutcomeLocked(kind: unknown, truth: DayTrainingTruth): boolean {
   if (!isPredictiveDayReadKind(kind)) return false;
+  if (kind === "rest" && truth.as_planned) return false;
   return kind === "easy" ? easyReadPassed(truth) : truth.trained;
 }
 

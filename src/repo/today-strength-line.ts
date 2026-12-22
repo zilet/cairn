@@ -17,7 +17,7 @@
 //
 // Deterministic and cheap: it reads the persisted day read, and computes the
 // deterministic floor only when no row exists at all (the floor the Brief would serve).
-import { crossTrainingDayName } from "./cross-training-day.js";
+import { dayOffName } from "./hard-days.js";
 import { db } from "../db.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { getCachedDayRead } from "./day-read-cache.js";
@@ -39,6 +39,7 @@ import { planDayDisplayName } from "./plan-day-name.js";
 import { RUN_KIND_LABELS } from "./run-edit.js";
 import { loggedSessionDay, planDayTitle, sessionDayCandidates, type LoggedSessionDay } from "./session-day.js";
 import { openSessionOn, type OpenSession } from "./open-session.js";
+import { maybeDayNote } from "./planned-activity.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { localDateISO } from "./shared.js";
 
@@ -77,6 +78,8 @@ export interface TodayStrengthLine {
   original: string[];
   /** The one line every surface prints verbatim. */
   text: string;
+  /** Something they may do today instead, said under the line; the line itself stays the plan's. */
+  maybe?: string;
 }
 
 function todaySession(date: string): { id: number; plan_day_id: number | null; finished: boolean } | null {
@@ -347,7 +350,7 @@ function lineText(
       return `${title} · logged`;
     case "rest_day":
     {
-      const day = crossTrainingDayName(date) ?? "Rest day";
+      const day = dayOffName(date) ?? "Rest day";
       return run ? `${day} · run in` : day;
     }
     case "no_lift":
@@ -452,7 +455,12 @@ export function todayStrengthLineDay(date?: string): number | null {
 
 export function todayStrengthLine(date?: string): TodayStrengthLine {
   const d = String(date || localDateISO()).slice(0, 10);
-  return requestMemo(`today_strength_line:${d}`, () => todayStrengthLineRead(d), copyDeep);
+  return requestMemo(`today_strength_line:${d}`, () => withMaybe(todayStrengthLineRead(d)), copyDeep);
+}
+
+function withMaybe(line: TodayStrengthLine): TodayStrengthLine {
+  const maybe = line.state === "logged" ? null : maybeDayNote(line.date, line.title);
+  return maybe ? { ...line, maybe } : line;
 }
 
 function todayStrengthLineRead(d: string): TodayStrengthLine {
@@ -565,7 +573,7 @@ function todayStrengthLineRead(d: string): TodayStrengthLine {
     trim,
     role,
     state,
-    ...(state === "rest_day" && crossTrainingDayName(d) ? { cross: true } : {}),
+    ...(state === "rest_day" && dayOffName(d) ? { cross: true } : {}),
     suggestion,
     suggestion_label: suggestion && name ? SUGGESTION_LABEL[suggestion] : null,
     caveat:

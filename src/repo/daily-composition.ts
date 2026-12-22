@@ -2,8 +2,8 @@ import { normalizeSessionSuggestionResult, safeAgentWeight } from "./adaptive-se
 // Imported explicitly, NOT leaned on as a global: client-globals.d.ts declares a
 // `pickDayVariant` for the client bundle's shared scope, so a server module that
 // forgets this import still typechecks and then throws at runtime.
-import { crossTrainingDayName } from "./cross-training-day.js";
-import { crossDayNoun, TEMPLATE_CROSS_DAY_WHY } from "./day-read-prose.js";
+import { dayOffName, plannedDayName } from "./hard-days.js";
+import { crossDayNoun, PLANNED_DAY_WHY, TEMPLATE_CROSS_DAY_WHY } from "./day-read-prose.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { cardioPlanIdentity } from "./cardio-plan-identity.js";
 import { canonicalGroup, classifyMuscleGroup, isMobility, isPrepMovement, normalizedExerciseKey } from "./exercise-canon.js";
@@ -727,6 +727,9 @@ function topSetEarnedLoad(candidate: DailyDecisionEnvelope["candidates"][number]
   const weight = Number(candidate?.progression_evidence?.top_set_earned?.weight);
   return Number.isFinite(weight) && weight > 0 ? weight : null;
 }
+
+// The groups a planned hard day of the legs tomorrow keeps off today's heavier look.
+const LOWER_LIFT_GROUPS: ReadonlySet<string> = new Set(["quads", "hamstrings", "glutes", "calves"]);
 
 function reachEvidence(exercise: string, dateISO: string): { best_e1rm: number | null } | null {
   const evidence = recentLiftEvidence(exercise, dateISO, REACH_EXPOSURE_WINDOW_DAYS);
@@ -1964,6 +1967,7 @@ export function normalizeComposedSession(
     delete item.top_set;
     const isHost =
       reachHostsUsed < reachHosts &&
+      !(envelope.planned_legs_tomorrow && LOWER_LIFT_GROUPS.has(String(itemMuscleGroup(item) ?? "").toLowerCase())) &&
       isReachHostItem(
         item,
         reducedExercises,
@@ -2363,7 +2367,7 @@ export function deterministicComposedSession(
     };
   }
   if (envelope.kind === "rest" && envelope.request.train_anyway !== true) {
-    const crossName = envelope.template.day_type === "rest" ? crossTrainingDayName(envelope.date) : null;
+    const crossName = envelope.template.day_type === "rest" ? dayOffName(envelope.date) : null;
     return {
       name: crossName ?? "Rest day",
       focus: "Recovery",
@@ -2373,7 +2377,7 @@ export function deterministicComposedSession(
       // every other rest morning.
       why:
         crossName
-          ? pickDayVariant(TEMPLATE_CROSS_DAY_WHY, envelope.date, "daily_composition:template_cross")(crossDayNoun(crossName))
+          ? pickDayVariant(plannedDayName(envelope.date) ? PLANNED_DAY_WHY : TEMPLATE_CROSS_DAY_WHY, envelope.date, "daily_composition:template_cross")(crossDayNoun(crossName))
           : envelope.template.day_type === "rest"
           ? pickDayVariant(TEMPLATE_REST_DAY_NOTE, envelope.date, "daily_composition:template_rest")
           : (envelope.rationale[0]?.text ?? "Today is for recovery."),

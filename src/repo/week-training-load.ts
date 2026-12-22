@@ -48,6 +48,7 @@ import {
   type AcuteBand,
   type EnduranceImpact,
 } from "./hybrid-load.js";
+import { plannedDayTaken } from "./hard-days.js";
 import { calendarDayRead, thisWeekPlanDayMap } from "./plan-selection.js";
 import { getEnduranceSchedule, isoDow, WEEKDAY_NAMES } from "./profile.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
@@ -298,8 +299,10 @@ function plannedOn(
     weekday: weekdayOf(date),
     run_kind,
     strength_title: day?.name ?? null,
-    // An optional day inside a trip is not projected: the week does not lean on it.
+    // An optional day inside a trip is not projected: the week does not lean on it. A day
+    // they planned is, wherever they are.
     cross_training:
+      safe(() => plannedDayTaken(date), null) != null ||
       crossDay != null && crossDay.dow === isoDow(date) && !(crossDay.optional && safe(() => travelOn(date), null)),
   };
 }

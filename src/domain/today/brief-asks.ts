@@ -23,6 +23,7 @@
 //     "keep it" discards it; unanswered, it settles to keeping the adaptation.
 //
 // Never a gate: the day goes on as planned with no answer at all.
+import { plannedActivities } from "../../repo/planned-activity.js";
 import type {
   BriefAsk,
   BriefAskAnswer,
@@ -243,6 +244,9 @@ export function routeTripVersions(opts: { date?: string } = {}): TripVersionOutc
   if (!tomorrow) return out("none");
   const trip = safe(() => tripEventOn(tomorrow), null);
   if (!trip) return out("none");
+  // The trip of a stay that is not certain is nobody's reason to lighten a lift.
+  const planned = safe(() => plannedActivities(tomorrow, tomorrow, today).find((p) => p.trip_event_id === trip.id), undefined);
+  if (planned && !planned.firm) return out("none");
   // Only a trip that names both its days and is short (repo/trip-version.ts): an undated
   // or open-ended one reads as covering every day, and would lighten every lift day.
   if (!tripIsBounded(trip.start_date, trip.end_date, tomorrow)) return out("none");

@@ -5,7 +5,7 @@
 //
 // Split out of the former intelligence.ts monolith (K4). Plan-day selection lives
 // in plan-selection.ts; adaptive nutrition in expenditure.ts.
-import { crossTrainingDayName } from "./cross-training-day.js";
+import { dayOffName, plannedDayName } from "./hard-days.js";
 import { liftingOnScreens } from "./lifting-screens.js";
 import { activityLoadFamily } from "./endurance-sports.js";
 import { createHash } from "node:crypto";
@@ -238,6 +238,7 @@ import {
   STATED_KEY_QUALITY_DOSE_WHY,
   STATED_LIFT_DOSE_LEAD,
   TEMPLATE_REST_DAY_WHY,
+  PLANNED_DAY_WHY,
   TEMPLATE_CROSS_DAY_WHY,
   crossDayNoun,
   TRAIN_CAVEAT_LEAD,
@@ -3597,8 +3598,9 @@ function computeDayRead(
       resolve: () => {
         if (!templateRestDay()) return null;
         const pick = adaptivePlanDay();
-        const crossName = crossTrainingDayName(d);
+        const crossName = dayOffName(d);
         const noun = crossName ? crossDayNoun(crossName) : "";
+        const lines = signalInput(() => plannedDayName(d), null) ? PLANNED_DAY_WHY : TEMPLATE_CROSS_DAY_WHY;
         (signals as any).template_rest_day = {
           day_number: pick?.day_number ?? null,
           focus: pick?.focus ?? null,
@@ -3609,7 +3611,7 @@ function computeDayRead(
           outcome: crossName
             ? {
                 ...DAY_READ_OUTCOMES.template_rest_day,
-                reasons: TEMPLATE_CROSS_DAY_WHY.map((render) => render(noun)) as [string, ...string[]],
+                reasons: lines.map((render) => render(noun)) as [string, ...string[]],
               }
             : DAY_READ_OUTCOMES.template_rest_day,
           read: {
@@ -3618,7 +3620,7 @@ function computeDayRead(
             // label ("Rest") in the focus slot would render as a thing to go and do.
             focus: null,
             why: crossName
-              ? pickDayVariant(TEMPLATE_CROSS_DAY_WHY, d, "template_rest_day")(noun)
+              ? pickDayVariant(lines, d, "template_rest_day")(noun)
               : pickDayVariant(TEMPLATE_REST_DAY_WHY, d, "template_rest_day"),
             est_minutes: null,
             signals,

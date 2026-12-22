@@ -1057,6 +1057,8 @@ export interface ClientPlanWeekDay {
  * `caveat` verbatim, so one morning reads as one answer everywhere.
  */
 export interface ClientTodayStrengthLine {
+  /** Something they may do today instead ("Ski day if there's snow. If not, Upper."), under the line. */
+  maybe?: string;
   date: ISODateString | string;
   day_number: number | null;
   /** The plan day's NAME ("Pull"), or "Pull, reshaped" when most slots moved. */

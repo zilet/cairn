@@ -160,6 +160,7 @@ function strengthLineHtml(line: unknown, options: StrengthLineOptions = {}): str
   if (!l || !text || l.state === "none") return "";
   const state = typeof l.state === "string" && STRENGTH_LINE_STATES.has(l.state) ? l.state : "none";
   const caveat = typeof l.caveat === "string" ? l.caveat.trim() : "";
+  const maybe = typeof l.maybe === "string" ? l.maybe.trim() : "";
   const kicker = options.kicker == null ? "" : String(options.kicker).trim();
   const original = Array.isArray(l.original) ? l.original.map((n) => String(n ?? "").trim()).filter(Boolean) : [];
   const originalHtml =
@@ -170,7 +171,7 @@ function strengthLineHtml(line: unknown, options: StrengthLineOptions = {}): str
     kicker ? `<span class="strength-line-k lbl">${escHtml(kicker)}</span>` : ""
   }<span class="strength-line-t">${escHtml(text)}</span>${
     caveat && !options.compact ? `<span class="strength-line-caveat">${escHtml(caveat)}</span>` : ""
-  }${originalHtml}</div>`;
+  }${maybe ? `<span class="strength-line-caveat">${escHtml(maybe)}</span>` : ""}${originalHtml}</div>`;
 }
 
 const CAIRN_UI_READS = {

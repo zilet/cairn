@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { plannedActivities } from "./planned-activity.js";
 import { db } from "../db.js";
 import { canonicalEnduranceSport } from "./endurance-sports.js";
 import { withoutShadowActivities } from "./activities.js";
@@ -212,7 +213,8 @@ export function untrainedSpanEndingYesterday(today: string, limit = 14): number 
     } catch {
       return span;
     }
-    if (trained) break;
+    // A day they were counting on being out, with nothing that says they were not, is not rest.
+    if (trained || plannedActivities(iso, iso, today).some((p) => p.firm && p.shape !== "loose" && p.status !== "quiet")) break;
     span++;
   }
   return span;

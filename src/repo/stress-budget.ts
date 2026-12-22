@@ -4,7 +4,7 @@ import { keptRead, type KeptRead } from "./kept-read.js";
 import { runPlacement } from "../domain/training/week-layout.js";
 import { addDaysISO, mondayOf } from "../lib/dates.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
-import { hardCrossTrainingDays } from "./cross-training-day.js";
+import { hardDayTomorrow } from "./hard-days.js";
 import type { DailyDecisionKind, DailyDecisionReason, DailyDecisionSnapshot } from "./daily-decision.js";
 import { canonicalGroup, classifyMuscleGroup } from "./exercise-canon.js";
 import {
@@ -158,8 +158,8 @@ export interface StressBudgetSnapshot {
   // The next PLACED key run when today is the last lift day before it (≤ two days out
   // inside a race build; tomorrow only outside one — no `race_week_kind` on the slice).
   key_run?: { kind: "quality" | "long"; in_days: 1 | 2 };
-  // Tomorrow is a hard cross-training day that loads the legs (cross-training-day.ts
-  // `hardCrossTrainingDays`), today's card still holds a squat or hinge, and no key run
+  // Tomorrow is a hard cross-training day that loads the legs (hard-days.ts
+  // `hardDayTomorrow`), today's card still holds a squat or hinge, and no key run
   // speaks for tomorrow. Outside a race build only.
   cross_training?: { noun: string };
   // Beside `key_run` only: today is the week's last chance at a heavy lower anchor
@@ -298,13 +298,10 @@ function stressRaceRead(date: string, lowerOnCard: boolean, lowerMainOnCard: boo
 }
 
 // The leg day the week could not move (plan-selection.ts `crossTrainingAwarePlacement`)
-// sits on the eve of a hard cross-training day. Read as of the week tomorrow belongs to.
+// sits on the eve of a hard cross-training day, or of a planned one they are counting on
+// (a maybe eases nothing). Read as of the week tomorrow belongs to.
 function crossTrainingEveRead(date: string): StressBudgetSnapshot | undefined {
-  const tomorrow = addDaysISO(date, 1);
-  if (!tomorrow) return undefined;
-  const day = safeRead(() => hardCrossTrainingDays(date))?.find(
-    (d) => d.region === "legs" && d.dow === isoDow(tomorrow)
-  );
+  const day = safeRead(() => hardDayTomorrow(date, "legs"));
   return day ? { cross_training: { noun: day.noun } } : undefined;
 }
 

@@ -6,7 +6,8 @@
 // name another day, and the surfaces that had already printed the morning's answer then stood
 // beside the ones that had not. So the pick the Brief was written with is kept with a digest
 // of the EVIDENCE it was made on: the lifts and activities logged, the plan's days, the stated
-// schedules, the reported symptoms, a week they asked for and a recovery week. While that evidence stands, so does the pick,
+// schedules, the reported symptoms, a week they asked for, a recovery week and
+// what they plan besides it. While that evidence stands, so does the pick,
 // for every reader (selectAdaptivePlanDay asks here first). New evidence, or the athlete
 // asking for a new read (releaseDayPick), lets the selector answer afresh.
 //
@@ -20,8 +21,9 @@
 // already counted; and the clock's own decay.
 import { createHash } from "node:crypto";
 import { db } from "../db.js";
-import { addDaysISO } from "../lib/dates.js";
+import { addDaysISO, mondayOf } from "../lib/dates.js";
 import { lastAskedWeek } from "./asked-week.js";
+import { plannedHardDays } from "./hard-days.js";
 import { activeRecoveryWeek } from "./recovery-week.js";
 import { requestMemo } from "./request-memo.js";
 
@@ -77,8 +79,17 @@ function digest(date: string): string {
       .all(),
     lastAskedWeek(),
     recoveryWeek(date),
+    // Named only while something is planned near the date, so a week with nothing planned (or
+    // with it called off) rests on what it always did.
+    ...plannedNear(date),
   ];
   return createHash("sha256").update(JSON.stringify(rows)).digest("hex").slice(0, 24);
+}
+
+function plannedNear(date: string): unknown[] {
+  const monday = mondayOf(date);
+  const days = plannedHardDays(addDaysISO(monday, -1)!, addDaysISO(monday, 8)!);
+  return days.length ? [days.map((day) => [day.date, day.regions, day.firm, day.since])] : [];
 }
 
 function recoveryWeek(date: string): unknown {

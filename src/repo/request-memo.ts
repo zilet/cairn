@@ -107,7 +107,7 @@ const OUTLIVES_WRITES: ReadonlySet<string> = new Set([
   "brain_decision", "list_brain_decisions", "seat_opinions", "marker_alias", "marker_history", "prioritize_markers",
   "comparable_lift_dates", "logged_session_day", "week_run_closures", "day_pick_evidence", "adaptive_plan_day", "today_strength_line",
   "body_fat_estimate", "recovery_refusal_standing", "flexible_training_agenda", "hard_cross_training_days", "usual_easy_run",
-  "recent_sessions", "read_adherence_model", "coaching_focus",
+  "planned_activities", "recent_sessions", "read_adherence_model", "coaching_focus",
   "nutrition_relevant_directives", "health_focus", "food_care_facts", "steady_rungs_only", "cardiovascular_risk", "profile", "settings",
 ]);
 

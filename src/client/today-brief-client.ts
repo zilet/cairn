@@ -653,7 +653,7 @@ type TodayBriefHtmlOptions = {
     };
     if (mins(a.est_minutes) !== mins(b.est_minutes)) return true;
     if (todayBriefPeriodizationHtml(a) !== todayBriefPeriodizationHtml(b)) return true;
-    if (todayBriefRecoveryHtml(a, todayBriefKind(a)) !== todayBriefRecoveryHtml(b, todayBriefKind(b)) || JSON.stringify(a.run_leg_choice ?? null) !== JSON.stringify(b.run_leg_choice ?? null) || !(a as { no_lifting?: unknown }).no_lifting !== !(b as { no_lifting?: unknown }).no_lifting || str(a.strength_line?.text) !== str(b.strength_line?.text)) return true;
+    if (todayBriefRecoveryHtml(a, todayBriefKind(a)) !== todayBriefRecoveryHtml(b, todayBriefKind(b)) || JSON.stringify(a.run_leg_choice ?? null) !== JSON.stringify(b.run_leg_choice ?? null) || !(a as { no_lifting?: unknown }).no_lifting !== !(b as { no_lifting?: unknown }).no_lifting || str(a.strength_line?.text) !== str(b.strength_line?.text) || str(a.strength_line?.maybe) !== str(b.strength_line?.maybe)) return true;
     if (todayBriefWeekHtml(a, todayBriefKind(a)) !== todayBriefWeekHtml(b, todayBriefKind(b))) return true;
     // The freshness line's REASON is content and repaints; its clock is not. A
     // bare timestamp tick was rewriting the whole Brief (replaceWith + settle

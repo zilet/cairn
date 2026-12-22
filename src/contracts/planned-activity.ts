@@ -29,6 +29,8 @@ export interface PlannedActivity {
   title: string | null;
   start_date: string;
   end_date: string;
+  /** The last day they had meant, when it was called off part way through. */
+  meant_end?: string;
   count_min: number | null;
   count_max: number | null;
   prefer: "weekend" | "weekdays" | null;
@@ -87,3 +89,11 @@ export type PlannedActivityResult =
       planned: PlannedActivity;
     }
   | { ok: false; error: string; not_found?: true };
+
+/** What it does to the week, one plain sentence each; null where nothing is done. */
+export interface PlannedEffects {
+  before: string | null;
+  during: string | null;
+  after: string | null;
+  if_not: string | null;
+}

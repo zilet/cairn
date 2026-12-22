@@ -14,8 +14,9 @@ import { intervalSessionEvidence } from "./run-structure.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
 import { mondayOf } from "../lib/dates.js";
-import { dowToDayNumber, optionalLongRunWords, getEnduranceSchedule, isoDow, nextScheduledRunWeekday } from "./profile.js";
+import { dowToDayNumber, optionalLongRunWords, getEnduranceSchedule, isoDow, WEEKDAY_NAMES, nextScheduledRunWeekday } from "./profile.js";
 import { travelOn } from "./travel-days.js";
+import { plannedDayTaken } from "./hard-days.js";
 import { crossTrainingLoadsLegs, crossTrainingNoun, impactFamily, isKnownCrossTrainingDate } from "./cross-training-day.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 
@@ -901,6 +902,13 @@ function crossTrainingLongCaveat(suggested: string, asOf: string, cardio: { nonR
   const before = addDaysISO(suggested, -1);
   if (!before) return null;
   if (before <= asOf && !cardio.nonRun.has(before)) return null;
+  const planned = plannedDayTaken(before);
+  if (planned) {
+    const legs = planned.regions.includes("legs");
+    return pickDayVariant(legs ? CROSS_TRAINING_LONG_CAVEATS : CROSS_TRAINING_LONG_NEUTRAL, suggested, "agenda:planned-day-long")
+      .replaceAll("{weekday}", WEEKDAY_NAMES[isoDow(before)])
+      .replaceAll("{noun}", planned.noun);
+  }
   const known = safeKnownCrossTraining(before, asOf);
   if (!known) return null;
   // An optional day that falls inside a trip is not taken: nothing sits in the legs.
