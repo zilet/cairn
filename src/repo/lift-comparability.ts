@@ -100,12 +100,20 @@ interface LoggedSet {
   duration_sec: number | null;
 }
 
+/** What the lighter card itself asked for, as they saw it. */
+interface CardAsk {
+  weight: number | null;
+  seconds: number | null;
+  rep_low: number;
+  sets: number;
+}
+
 /** A session some of whose work we may have asked to be lighter. */
 interface EasedSession {
   date: string;
   recovery: boolean;
   /** What its card asked for less of; null when it was logged without one. */
-  card: Array<{ id: number | null; lift: EasedLift }> | null;
+  card: Array<{ id: number | null; lift: EasedLift; ask: CardAsk | null }> | null;
   sets: LoggedSet[];
 }
 
@@ -180,6 +188,25 @@ function easedLiftsOf(card: { stamped: string | null; items: string | null }): E
   }
 }
 
+function asksOf(items: string | null): Array<{ exercise: string; ask: CardAsk }> {
+  try {
+    const list = JSON.parse(items ?? "null");
+    return (Array.isArray(list) ? list : [])
+      .filter((item) => item != null && item.kind !== "cardio")
+      .map((item) => ({
+        exercise: String(item.exercise ?? ""),
+        ask: {
+          weight: finite(item.target_weight),
+          seconds: finite(item.target_seconds),
+          rep_low: finite(item.rep_low) ?? 1,
+          sets: finite(item.sets) ?? 1,
+        },
+      }));
+  } catch {
+    return [];
+  }
+}
+
 function readEasedWork(): EasedWork {
   const sessions = new Map<number, EasedSession>();
   // The card in force per session; their own session is their own prescription.
@@ -201,17 +228,26 @@ function readEasedWork(): EasedWork {
        )
        SELECT r.session_id AS id, s.date AS date, r.stamped AS stamped,
               json_extract(r.decision, '$.recovery_cycle') IS NOT NULL AS recovery,
-              CASE WHEN r.stamped IS NULL THEN r.items_json END AS items
+              r.items_json AS items
          FROM read r JOIN sessions s ON s.id = r.session_id
         WHERE CASE WHEN r.stamped IS NOT NULL THEN r.stamped <> '[]'
                    ELSE json_extract(r.decision, '$.caps.intensity') IN ('easy', 'deload') END`
     )
     .all() as Array<{ id: number; date: string; stamped: string | null; recovery: number; items: string | null }>;
   const idOf = new Map<string, number | null>();
+  const liftId = (exercise: string): number | null => {
+    if (!idOf.has(exercise)) idOf.set(exercise, exerciseIdOf(exercise));
+    return idOf.get(exercise) ?? null;
+  };
   for (const row of cards) {
-    const card = easedLiftsOf(row).map((lift) => {
-      if (!idOf.has(lift.exercise)) idOf.set(lift.exercise, exerciseIdOf(lift.exercise));
-      return { id: idOf.get(lift.exercise) ?? null, lift };
+    const lifts = easedLiftsOf(row);
+    const asks = lifts.length ? asksOf(row.items) : [];
+    const card = lifts.map((lift) => {
+      const id = liftId(lift.exercise);
+      const item =
+        asks.find((one) => one.exercise === lift.exercise) ??
+        asks.find((one) => id != null && liftId(one.exercise) === id); // renamed since the stamp
+      return { id, lift, ask: item?.ask ?? null };
     });
     if (card.length) sessions.set(Number(row.id), { date: row.date, recovery: row.recovery === 1, card, sets: [] });
   }
@@ -272,24 +308,118 @@ export function cardEasedLift(sessionId: number, name: string): (EasedLift & { r
   return lift && lift.step_back == null ? lift : null;
 }
 
-function lighterOnCard(sessionId: number, name: string): (EasedLift & { recovery: boolean }) | null {
+function lighterOnCard(
+  sessionId: number,
+  name: string
+): (EasedLift & { recovery: boolean; ask: CardAsk | null }) | null {
   const session = theEasedWork().sessions.get(Number(sessionId));
   if (!session?.card) return null;
   const { id } = lineageOf(name);
   const hit = session.card.find((one) => (id != null ? one.id === id : one.lift.exercise === name));
-  return hit ? { ...hit.lift, recovery: session.recovery } : null;
+  return hit ? { ...hit.lift, recovery: session.recovery, ask: hit.ask } : null;
+}
+
+// The nearest plates to the ask are the ask.
+const ASK_MARGIN = 0.05;
+// Sets this close to the session's heaviest are its work; the rest led up to it or came off it.
+const WORKING_BAND = 0.1;
+
+/**
+ * Did the work come in under even the lighter card? Judged over the working sets: one short
+ * set never says it, nor do more sets that met the ask than missed it.
+ */
+function fellShortOfAsk(sets: LoggedSet[], ask: CardAsk): boolean {
+  const under = (value: number, share: number) => value - Math.abs(value) * share;
+  let met: LoggedSet[];
+  let missed: LoggedSet[];
+  if (ask.seconds != null) {
+    const least = under(ask.seconds, ASK_MARGIN);
+    const held = sets.filter((set) => Number(set.duration_sec) > 0);
+    met = held.filter((set) => Number(set.duration_sec) >= least);
+    missed = held.filter((set) => !met.includes(set));
+  } else {
+    if (ask.weight == null) return false;
+    const least = under(ask.weight, ASK_MARGIN);
+    const lifted = sets.filter((set) => Number(set.reps) > 0);
+    const heaviest = Math.max(...lifted.map((set) => set.weight ?? 0));
+    const working = lifted.filter((set) => (set.weight ?? 0) >= under(heaviest, WORKING_BAND));
+    const shortOfReps = (set: LoggedSet) => Number(set.reps) < ask.rep_low;
+    met = working.filter((set) => !shortOfReps(set) && loadAtOrAbove(set.weight ?? 0, least));
+    missed = working.filter((set) => (met.length ? shortOfReps(set) : true));
+  }
+  return missed.length > met.length && missed.length >= Math.min(2, ask.sets);
 }
 
 // With no card to say what the full load was: clearly under what they handled lately.
 const UNCARDED_WINDOW_DAYS = 42;
 const UNCARDED_LIGHTER = 0.95;
 
+const workOf = (session: EasedSession, ids: number[]) =>
+  session.sets.filter((set) => ids.includes(Number(set.exercise_id)));
+const topOf = (sets: LoggedSet[]) =>
+  Math.max(0, ...sets.filter((set) => Number(set.reps) > 0).map((set) => Number(set.weight)));
+
+/** The heaviest they handled in the weeks before this uncarded session, when it was clearly lighter. */
+function lighterThan(session: EasedSession, ids: number[], work: EasedWork): number | null {
+  const top = topOf(workOf(session, ids));
+  if (!(top > 0)) return null;
+  const since = addDaysISO(session.date, -UNCARDED_WINDOW_DAYS) ?? session.date;
+  let prior = 0;
+  for (const row of work.tops)
+    if (
+      row.date < session.date &&
+      row.date >= since &&
+      Number(row.top) > prior &&
+      ids.includes(Number(row.exercise_id))
+    )
+      prior = Number(row.top);
+  return prior > 0 && top < prior * UNCARDED_LIGHTER ? prior : null;
+}
+
+// Two drops in a row, and more than a rep's worth between the first and the last.
+const SLIDE_DROPS = 2;
+const SLIDE_TOTAL = 0.05;
+
+/**
+ * Easy days are lighter; they do not keep getting lighter. True when this uncarded session is
+ * at least the second straight drop, with no full day between: that is the lift, not the day.
+ */
+function keepsFalling(session: EasedSession, ids: number[], work: EasedWork): boolean {
+  const prior = lighterThan(session, ids, work);
+  if (prior == null) return false;
+  const since = addDaysISO(session.date, -UNCARDED_WINDOW_DAYS) ?? session.date;
+  const before = [...work.sessions.values()]
+    .filter((one) => !one.card && !one.recovery && one.date < session.date && one.date >= since)
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  const strength = (sets: LoggedSet[]) =>
+    Math.max(0, ...sets.map((set) => (Number(set.reps) > 0 ? Number(set.weight) * (1 + Number(set.reps) / 30) : 0)));
+  const last = workOf(session, ids);
+  let [later, drops] = [last, 0];
+  for (const one of before) {
+    const sets = workOf(one, ids);
+    if (!(topOf(sets) > 0)) continue; // another lift's day
+    if (lighterThan(one, ids, work) == null) break;
+    const fullBetween = work.tops.some(
+      (row) =>
+        row.date > one.date &&
+        row.date < session.date &&
+        Number(row.top) >= prior * UNCARDED_LIGHTER &&
+        ids.includes(Number(row.exercise_id))
+    );
+    if (fullBetween || topOf(later) > topOf(sets) || strength(later) >= strength(sets)) break;
+    later = sets;
+    if (++drops >= SLIDE_DROPS && strength(last) < strength(sets) * (1 - SLIDE_TOTAL)) return true;
+  }
+  return false;
+}
+
 /**
  * Did WE ask for less of this lift in this session, and did they do less? `recovery` for a
  * recovery week's work, `eased` for a day the read or the card made lighter, null for an
  * ordinary exposure. Work that reached the full load for the card's reps is ordinary
- * whatever was asked. THE one answer: every reader that would lower a load, count a
- * shortfall, or call a stall or a slide asks it first.
+ * whatever was asked, and so is work that fell short of the lighter ask itself. THE one
+ * answer: every reader that would lower a load, count a shortfall, or call a stall or a
+ * slide asks it first.
  */
 export function exposureEasing(sessionId: number, name: string): "recovery" | "eased" | null {
   const sid = Number(sessionId);
@@ -299,7 +429,7 @@ export function exposureEasing(sessionId: number, name: string): "recovery" | "e
   if (!session) return null;
   const { ids } = lineageOf(name);
   if (!ids.length) return null;
-  const sets = session.sets.filter((set) => ids.includes(Number(set.exercise_id)));
+  const sets = workOf(session, ids);
   if (session.card) {
     const asked = lighterOnCard(sid, name);
     if (!asked) return null;
@@ -317,18 +447,12 @@ export function exposureEasing(sessionId: number, name: string): "recovery" | "e
         ? "eased"
         : null;
     }
-    return asked.recovery ? "recovery" : "eased";
+    if (asked.recovery) return "recovery";
+    return asked.ask && fellShortOfAsk(sets, asked.ask) ? null : "eased";
   }
-  const top = Math.max(0, ...sets.filter((set) => Number(set.reps) > 0).map((set) => Number(set.weight)));
-  const since = addDaysISO(session.date, -UNCARDED_WINDOW_DAYS) ?? session.date;
-  const prior = Math.max(
-    0,
-    ...work.tops
-      .filter((row) => row.date < session.date && row.date >= since && ids.includes(Number(row.exercise_id)))
-      .map((row) => Number(row.top))
-  );
-  if (!(top > 0) || !(prior > 0) || top >= prior * UNCARDED_LIGHTER) return null;
-  return session.recovery ? "recovery" : "eased";
+  if (lighterThan(session, ids, work) == null) return null;
+  if (session.recovery) return "recovery";
+  return keepsFalling(session, ids, work) ? null : "eased";
 }
 
 /** A step back they could not finish: a real test, and the answer to the heavier work before it. */
