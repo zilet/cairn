@@ -51,6 +51,35 @@ export function recentMovementResponse(
   return requestMemo(`recent_movement_response:${key}`, () => recentMovementResponseRead(movement, opts), copyDeep);
 }
 
+// Which completed outcomes hold a dose of each movement, newest first. One pass over the
+// ledger for every lift a request asks about: each outcome's facts are a large JSON
+// document, and asking SQLite per lift opened all of them once per lift. Read-only.
+function dosedOutcomes(): Map<string, Array<{ id: number; intent: unknown }>> {
+  return requestMemo(
+    "dosed_outcomes",
+    () => {
+      const byMovement = new Map<string, Array<{ id: number; intent: unknown }>>();
+      const rows = db
+        .prepare(
+          `SELECT o.id AS id, json_extract(dose.value, '$.movement_key') AS movement,
+                  json_extract(dose.value, '$.intent_key') AS intent
+             FROM daily_session_outcomes o, json_each(o.facts_json, '$.dose_evidence') AS dose
+            WHERE o.status = 'completed'
+            ORDER BY o.date DESC, o.id DESC`
+        )
+        .all() as Array<{ id: number; movement: unknown; intent: unknown }>;
+      for (const row of rows) {
+        if (typeof row.movement !== "string") continue;
+        const kept = byMovement.get(row.movement);
+        if (kept) kept.push({ id: Number(row.id), intent: row.intent });
+        else byMovement.set(row.movement, [{ id: Number(row.id), intent: row.intent }]);
+      }
+      return byMovement;
+    },
+    (index) => index
+  );
+}
+
 function recentMovementResponseRead(
   movement: string,
   opts: { intent_key?: string; limit?: number }
@@ -60,19 +89,14 @@ function recentMovementResponseRead(
     requested.startsWith("exercise:") || requested.startsWith("movement:") ? requested : movementIdentity(requested);
   const intent = opts.intent_key == null ? null : String(opts.intent_key);
   const limit = Math.min(24, Math.max(2, Math.floor(Number(opts.limit) || 8)));
-  const rows = db
-    .prepare(
-      `SELECT facts_json FROM daily_session_outcomes
-       WHERE status = 'completed'
-         AND EXISTS (
-           SELECT 1
-           FROM json_each(daily_session_outcomes.facts_json, '$.dose_evidence') AS dose
-           WHERE json_extract(dose.value, '$.movement_key') = ?
-             AND (? IS NULL OR json_extract(dose.value, '$.intent_key') = ?)
-         )
-       ORDER BY date DESC, id DESC LIMIT ?`
-    )
-    .all(requestedKey, intent, intent, limit) as any[];
+  const ids = new Set<number>();
+  for (const dose of dosedOutcomes().get(requestedKey) ?? []) {
+    if (intent != null && dose.intent !== intent) continue;
+    ids.add(dose.id);
+    if (ids.size === limit) break;
+  }
+  const facts = db.prepare(`SELECT facts_json FROM daily_session_outcomes WHERE id = ?`);
+  const rows = [...ids].map((id) => facts.get(id)) as any[];
   const verdicts: ChallengeVerdict[] = [];
   let considered = 0;
   let matchedIntent: string | null = intent;

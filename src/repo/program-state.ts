@@ -12,6 +12,8 @@
 // never a 0-100 score, never a gate. "Plateaued ~4 weeks" is information; the
 // athlete (and the coach proposal) drive.
 // ============================================================================
+import { keptRead, type KeptRead } from "./kept-read.js";
+import { noteUnwatchedRead, offTheRecord, recordReads } from "../readTracking.js";
 import { db } from "../db.js";
 import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
 import { latestWorkingSets, newestSlotByExercise, testedSlotAuthorship } from "./prescription-authorship.js";
@@ -93,7 +95,7 @@ import { getTrainingIntent } from "./training-intent.js";
 import { recoverySignalIsDecisionGrade } from "./sensor-cadence.js";
 import { countComparableDoseShortfallSessions } from "./session-dose-log.js";
 import { isoDaysAgo } from "../lib/dates.js";
-import { copyDeep, copyFlat, memoKey, requestMemo } from "./request-memo.js";
+import { copyDeep, copyFlat, memoKey, registerMemoGuard, requestMemo } from "./request-memo.js";
 // Progress per movement unit and muscle. Called only at read time (never at module
 // load), so the strength-capability -> program-state import cycle is load-order safe.
 import { capabilityRead } from "./strength-capability.js";
@@ -1012,6 +1014,23 @@ function weeklyNonTonnageLoadRead(
     /* older DB → no non-tonnage load */
   }
 
+  const { minutes: enduranceMinutes, km: enduranceKm } = weeklyEnduranceDose(start, end);
+
+  const units = Math.round((timedSeconds / 60 + bodyweightSets + enduranceMinutes / 25 + enduranceKm / 5) * 10) / 10;
+  return {
+    units,
+    timed_seconds: Math.round(timedSeconds),
+    bodyweight_sets: Math.round(bodyweightSets),
+    endurance_minutes: Math.round(enduranceMinutes),
+  };
+}
+
+// The week's outings, apart from its sets: a logged set does not move them.
+function weeklyEnduranceDose(start: string, end: string): { minutes: number; km: number } {
+  return requestMemo(`weekly_endurance_dose:${start}:${end}`, () => weeklyEnduranceDoseRead(start, end), copyFlat);
+}
+
+function weeklyEnduranceDoseRead(start: string, end: string): { minutes: number; km: number } {
   let enduranceMinutes = 0;
   let enduranceKm = 0;
   try {
@@ -1037,14 +1056,7 @@ function weeklyNonTonnageLoadRead(
   } catch {
     /* no endurance rows */
   }
-
-  const units = Math.round((timedSeconds / 60 + bodyweightSets + enduranceMinutes / 25 + enduranceKm / 5) * 10) / 10;
-  return {
-    units,
-    timed_seconds: Math.round(timedSeconds),
-    bodyweight_sets: Math.round(bodyweightSets),
-    endurance_minutes: Math.round(enduranceMinutes),
-  };
+  return { minutes: enduranceMinutes, km: enduranceKm };
 }
 
 function recentFeedbackFatigue(date: string, days = 14): { high: boolean; reasons: string[] } {
@@ -2117,7 +2129,11 @@ function hybridState(
 // future date's state is never carried across midnight.
 // Registered for the test-isolate reset.
 const PROGRAM_STATE_SLOTS = 12;
-const programStateCache = new Map<string, ProgramState>();
+interface ProgramStateSlot extends KeptRead<ProgramState> {
+  /** What the finished state's pass computed (see `finishedPass`); null on a partial one. */
+  pass: { read: StrengthCapabilityRead; ladder: UnitPlateauLadder | null } | null;
+}
+const programStateCache = new Map<string, ProgramStateSlot>();
 registerTrainingCacheClear(() => {
   programStateCache.clear();
 });
@@ -2135,7 +2151,14 @@ registerTrainingCacheClear(() => {
 // the capability decides: no `capability`, the lift-by-lift headline and adaptations, and
 // a deload fatigue arm with no movement witnesses.
 let capabilityPassDepth = 0;
-const stateFlavor = (): "full" | "partial" => (capabilityPassDepth > 0 ? "partial" : "full");
+let capabilityPassReads = 0;
+const stateFlavor = (): "full" | "partial" => {
+  capabilityPassReads++;
+  return capabilityPassDepth > 0 ? "partial" : "full";
+};
+// A read that asked for program state from inside a pass answered from the partial one, so
+// the request memo keeps its answer apart from a finished reader's.
+registerMemoGuard(() => ({ active: capabilityPassDepth > 0, reads: capabilityPassReads }));
 
 /**
  * The brain-snapshot signal key a request shares one date's program state under
@@ -2166,23 +2189,18 @@ export function withinCapabilityPassForTest<T>(fn: () => T): T {
   }
 }
 
-// What each FINISHED state's pass computed — its capability read and, when a holding
+// What each FINISHED state's pass computed (`pass` on its slot) — its capability read and, when a holding
 // movement asked for it, its plateau ladder — kept beside the state under the same key
 // (and dropped with it). A bare `capabilityRead(d)` asked after program state is served
 // the very read program state was finished with instead of computing it a second time
 // (strength-capability.ts), and today's card reads the ladder's effort lever from here
 // (today-set-quality.ts) rather than paying for a ladder of its own. Only an available
 // read is kept: a failed one is asked again, as the read's own memo never remembers one.
-const passCache = new Map<string, { read: StrengthCapabilityRead; ladder: UnitPlateauLadder | null }>();
-registerTrainingCacheClear(() => {
-  passCache.clear();
-});
-
 function finishedPass(date: string): { read: StrengthCapabilityRead; ladder: UnitPlateauLadder | null } | null {
   if (capabilityPassDepth > 0) return null;
   try {
-    getProgramState(date);
-    return passCache.get(programStateCacheKey(date, "full")) ?? null;
+    // The slot itself, not the request memo's copy of its state: the pass lives beside it.
+    return programStateSlot(date).pass;
   } catch {
     return null;
   }
@@ -2217,7 +2235,7 @@ export function getProgramState(date?: string, recovery?: any): ProgramState {
     const d = date || localDateISO();
     if (typeof d === "string")
       return requestMemo(
-        `program_state:${stateFlavor()}:${d}:${localDateISO()}:${currentTrainingDataVersion()}`,
+        `program_state:${stateFlavor()}:${d}`,
         () => getProgramStateCached(d, undefined),
         copyDeep
       );
@@ -2225,46 +2243,59 @@ export function getProgramState(date?: string, recovery?: any): ProgramState {
   return getProgramStateCached(date, recovery);
 }
 
-function programStateCacheKey(d: string, flavor: "full" | "partial"): string {
+function programStateArgs(d: string, flavor: "full" | "partial"): string {
   const wallDay = localDateISO();
-  return `${flavor}|${d}|${wallDay === d ? "" : wallDay}|${currentTrainingDataVersion()}|${trainingBackstopSignature()}`;
+  return `${flavor}|${d}|${wallDay === d ? "" : wallDay}`;
 }
 
-function rememberProgramState(key: string, value: ProgramState): void {
-  programStateCache.delete(key);
-  programStateCache.set(key, value);
+const programStateVersion = (): string => `${currentTrainingDataVersion()}|${trainingBackstopSignature()}`;
+
+function rememberProgramState(slot: ProgramStateSlot): void {
+  programStateCache.delete(slot.args);
+  programStateCache.set(slot.args, slot);
   while (programStateCache.size > PROGRAM_STATE_SLOTS) {
     const oldest = programStateCache.keys().next().value;
     if (oldest === undefined) break;
     programStateCache.delete(oldest);
-    passCache.delete(oldest);
   }
 }
 
 function getProgramStateCached(date?: string, recovery?: any): ProgramState {
-  const d = date || localDateISO();
+  return structuredClone(programStateSlot(date || localDateISO(), recovery).value);
+}
+
+function programStateSlot(d: string, recovery?: any): ProgramStateSlot {
   const flavor = stateFlavor();
-  const key = programStateCacheKey(d, flavor);
-  const hit = programStateCache.get(key);
-  if (hit) {
-    programStateCache.delete(key);
-    programStateCache.set(key, hit);
-    return structuredClone(hit);
-  }
-  const parts = computeProgramParts(d, recovery);
-  const base = assembleProgramState(parts, null);
-  if (flavor === "partial") {
-    rememberProgramState(key, base);
-    return structuredClone(base);
-  }
-  // The pass's own reads of this date are served the base.
-  rememberProgramState(programStateCacheKey(d, "partial"), base);
-  const pass = capabilityPass(d, base);
-  const value = assembleProgramState(parts, pass.capability, pass.ladder);
-  rememberProgramState(key, value);
-  if (pass.read?.available) passCache.set(key, { read: pass.read, ladder: pass.ladder?.available ? pass.ladder : null });
-  else passCache.delete(key);
-  return structuredClone(value);
+  const args = programStateArgs(d, flavor);
+  const held = programStateCache.get(args);
+  let pass: ProgramStateSlot["pass"] = null;
+  const kept = keptRead(held, args, programStateVersion, () => {
+    const { value: parts, reads } = recordReads(() => {
+      if (recovery != null) noteInjectedRecovery(recovery);
+      return computeProgramParts(d, recovery);
+    });
+    const base = assembleProgramState(parts, null);
+    if (flavor === "partial") return base;
+    // The pass's own reads of this date are served the base.
+    const version = offTheRecord(programStateVersion);
+    rememberProgramState({ args: programStateArgs(d, "partial"), version, value: base, reads, pass: null });
+    const computed = capabilityPass(d, base);
+    if (computed.read?.available)
+      pass = { read: computed.read, ladder: computed.ladder?.available ? computed.ladder : null };
+    return assembleProgramState(parts, computed.capability, computed.ladder);
+  });
+  const slot = held !== undefined && kept === held ? held : { ...kept, pass };
+  rememberProgramState(slot);
+  return slot;
+}
+
+// A recovery view handed in was read before this state began, so the state must still
+// depend on what it was read from: the same summary, asked for here. The state takes one
+// answer from it (is recovery drifting?); a view that answers differently is somebody's
+// own, and its state is kept on the signature alone.
+function noteInjectedRecovery(recovery: any): void {
+  if (decisionGradeRecoveryDrifting(recovery) !== decisionGradeRecoveryDrifting(getRecoverySummary(14)))
+    noteUnwatchedRead();
 }
 
 // Does the plan carry any lift at all? With none, every unit he trains is his program
@@ -2344,9 +2375,33 @@ interface ProgramParts {
   weekLayoutSuggestion: string | null;
 }
 
+/** What the run engine takes from the program state, and nothing about any lift. */
+export interface RunWeekState {
+  endurance: EnduranceState | null;
+  recovery_week: ActiveRecoveryWeek | null;
+}
+
+/**
+ * `getProgramState(date)`'s endurance read and recovery week on their own. The run engine
+ * reads them as of the plan date and the closed week's anchor, for this week and the last
+ * two; through the whole program state each of those dates graded every lift ever logged.
+ */
+export function runWeekState(date: string): RunWeekState {
+  return requestMemo(
+    `run_week_state:${date}`,
+    () => ({
+      endurance: enduranceConfiguredNow() ? enduranceState(date) : null,
+      recovery_week: activeRecoveryWeek(date),
+    }),
+    copyDeep
+  );
+}
+
+const enduranceConfiguredNow = (): boolean => getTrainingIntent().endurance_role !== "none";
+
 function computeProgramParts(d: string, recovery?: any): ProgramParts {
   const discipline = getPrimaryDiscipline();
-  const enduranceConfigured = getTrainingIntent().endurance_role !== "none";
+  const enduranceConfigured = enduranceConfiguredNow();
   const lifts = liftStates(d);
   const volume = muscleVolume(d);
   const recoveryWeek = activeRecoveryWeek(d);

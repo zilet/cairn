@@ -16,6 +16,7 @@ import { weekRead, weekReadStart } from "../dist/domain/training/week-read.js";
 import { trainHomeResponses } from "../dist/routes/screen-responses.js";
 import { fuelIdeasForDay } from "../dist/repo/fuel-ideas-day.js";
 import { localDateISO } from "../dist/repo/shared.js";
+import { resetTrainingDataCache } from "../dist/repo/training-cache.js";
 
 // A fixed Wednesday: the demo's log is dated relative to today, so its shape (and the
 // statements a read prepares over it) depends on the weekday.
@@ -43,10 +44,12 @@ const request = (fn) => countStatements(() => runWithBrainSnapshot(fn));
 test("Horizon's week read prepares a bounded number of statements", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   seedDemo();
+  resetTrainingDataCache(); // cold: nothing the seeding happened to compute is served
   const { value, count } = request(() => weekRead(weekReadStart(undefined)));
   assert.equal(value.this_week, true, "the read is this week's");
-  // 356 measured (631 before the repeated reads were folded); about a fifth of headroom.
-  assert.ok(count <= 430, `GET /api/week prepared ${count} statements (budget 430)`);
+  // 497 measured from cold (504 before the run engine stopped reading the whole program
+  // state); about a fifth of headroom.
+  assert.ok(count <= 595, `GET /api/week prepared ${count} statements (budget 595)`);
 });
 
 test("Train › Intake's fan-in prepares a bounded number of statements and answers the ideas the route does", (t) => {

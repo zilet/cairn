@@ -14,6 +14,7 @@
 // ("+5 lb", "hold 50", "−10%"), never a 0-100 score. Encoding honored: weight null = bodyweight, negative = assist
 // (e.g. −30 = 30 lb assist); timed lifts progress in seconds, never load.
 // ============================================================================
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
 import { plausibleRir, round5 } from "../lib/numbers.js";
 import {
@@ -32,6 +33,7 @@ import {
   plainGroupWords,
   progressionLineageIds,
   resolveExerciseName,
+  sameLiftAsAny,
   sameLiftName,
   trainingRowsSignature,
 } from "./exercise-canon.js";
@@ -105,6 +107,7 @@ import {
   appliedProgressionDeloads,
   appliedProgressionEscalations,
   getPlan,
+  planForReading,
   pressSlotKey,
   timedTargetWithinLog,
 } from "./plan.js";
@@ -129,6 +132,7 @@ import { cutQualityRead } from "./cut-quality.js";
 import { atOrNearGoal } from "./goal-proximity.js";
 import type { CoachPersonalModifier, CoachWhatWorksForYou } from "../brain/coach-context-contract.js";
 import { applyPersonalResponseModifier, liftLedgerRead, whatWorksForYou } from "./reaction-model.js";
+import { recordReads, replayReads } from "../readTracking.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
 // createProposal + the auto-progression dedup live in profile.js; imported here (as
 // run-progression.ts does for buildRunPlanProposal) so REST + MCP share ONE proposal
@@ -841,7 +845,7 @@ function planItemFor(name: string, stamps?: Map<number, string | null> | null): 
   // Press", and a raw lowercase compare stranded that lift with no prescription.
   const lc = String(name).toLowerCase().trim();
   const identity = exerciseIdentityKey(name);
-  const plan = getPlan() as any[];
+  const plan = planForReading();
   // Tier 2 resolves each plan-item name, which is a DB read; memoize so a plan with
   // the same lift on several days costs one lookup, not one per row.
   const identityCache = new Map<string, string>();
@@ -1030,19 +1034,18 @@ function latestTopSet(
 // hardest (top) weight, so warmups/backoffs don't dilute the double-progression read.
 // Bodyweight (null weight) sets are all "working". Empty when nothing's logged. This is
 // how the engine tells "every set capped the range" from "only the top set did".
-let latestSessionMemo: { key: string; date: string | null } | null = null;
+let latestSessionMemo: KeptRead<string | null> | null = null;
 function latestLoggedSessionDate(through: string): string | null {
-  const key = `${through}|${trainingRowsSignature()}`;
-  if (latestSessionMemo?.key === key) return latestSessionMemo.date;
-  const row = db
-    .prepare(
-      `SELECT MAX(s.date) AS date FROM sessions s
-        WHERE s.date <= ? AND EXISTS (SELECT 1 FROM logged_sets l WHERE l.session_id = s.id)`
-    )
-    .get(through) as { date?: string | null } | undefined;
-  const date = row?.date ? String(row.date) : null;
-  latestSessionMemo = { key, date };
-  return date;
+  latestSessionMemo = keptRead(latestSessionMemo, through, trainingRowsSignature, () => {
+    const row = db
+      .prepare(
+        `SELECT MAX(s.date) AS date FROM sessions s
+          WHERE s.date <= ? AND EXISTS (SELECT 1 FROM logged_sets l WHERE l.session_id = s.id)`
+      )
+      .get(through) as { date?: string | null } | undefined;
+    return row?.date ? String(row.date) : null;
+  });
+  return latestSessionMemo.value;
 }
 
 // Is `planWeight` the plan deliberately stepping up from the latest session? Every
@@ -1925,6 +1928,11 @@ function rankedVaryOptions(
   const equip = ctx?.availableEquipment ?? [];
   const exclude = ctx?.excludeNames ?? [];
   const prefs = ctx?.preferences ?? [];
+  // What is off the table, resolved once rather than once per candidate.
+  const plannedLift = sameLiftAsAny(exclude);
+  const plannedKeys = new Set(exclude.map((planned) => normalizedExerciseKey(planned)));
+  const plannedMoves = new Set(exclude.map((planned) => movementKey(planned)));
+  const plannedPresses = new Set(exclude.map((planned) => pressSlotKey(planned)));
   const filtered = (
     suggestAlternatives(name, {
       limit: 20,
@@ -1938,15 +1946,12 @@ function rankedVaryOptions(
     // only the card's name — and its sets, saved under the stored name, opened a
     // second card beside it. Identity is the resolver's, never the spelling.
     if (sameLiftName(candidate.name, name)) return false;
-    const candidateKey = normalizedExerciseKey(candidate.name);
-    const candidateMove = movementKey(candidate.name);
     const candidatePress = pressSlotKey(candidate.name);
-    return !exclude.some(
-      (planned) =>
-        normalizedExerciseKey(planned) === candidateKey ||
-        movementKey(planned) === candidateMove ||
-        sameLiftName(planned, candidate.name) ||
-        (candidatePress != null && pressSlotKey(planned) === candidatePress)
+    return !(
+      plannedKeys.has(normalizedExerciseKey(candidate.name)) ||
+      plannedMoves.has(movementKey(candidate.name)) ||
+      plannedLift(candidate.name) ||
+      (candidatePress != null && plannedPresses.has(candidatePress))
     );
   });
   // A rotation lands on THIS day, so it must not duplicate what the day already
@@ -2056,17 +2061,20 @@ export interface PrescriptionOpts {
 
 /** A ladder read that runs at most once, and only if asked (one per pass, never one per lift). */
 export function onceLadder(read: () => UnitPlateauLadder | null): () => UnitPlateauLadder | null {
-  let memo: { value: UnitPlateauLadder | null } | null = null;
+  let memo: ReturnType<typeof recordReads<UnitPlateauLadder | null>> | null = null;
   return () => {
-    if (!memo) {
-      let value: UnitPlateauLadder | null = null;
-      try {
-        value = read();
-      } catch {
-        value = null;
-      }
-      memo = { value };
+    if (memo) {
+      // The pass asking now depends on it as much as the one that read it.
+      replayReads(memo.reads);
+      return memo.value;
     }
+    memo = recordReads(() => {
+      try {
+        return read();
+      } catch {
+        return null;
+      }
+    });
     return memo.value;
   };
 }
@@ -3948,12 +3956,13 @@ export function planDayProgression(
   // Request-memoized (request-memo.ts): Today's agenda, the coach context and the
   // adjustments card each walk every plan day through this pass. Keyed by every input:
   // the day number AS GIVEN (it is echoed into each row, so a "1" is not a 1), whether
-  // the pass is for the next session, the day the read is for, and the local date the
-  // pass's undated reads (autoregulation, acute gates, the personal-response model)
+  // the pass is for the next session, the day the read is for (an undated ask IS today's,
+  // so the card's dated pass and the coach's undated one are one pass), and the local date
+  // the pass's undated reads (autoregulation, acute gates, the personal-response model)
   // default to. An injected fuel read is an object the key cannot name, so that pass
   // always computes, and so does a pass handed its own ladder.
   if (opts.fuelRead == null && (!("ladder" in opts) || typeof opts.ladder === "function")) {
-    const readDay = /^\d{4}-\d{2}-\d{2}$/.test(String(opts.readDate ?? "")) ? String(opts.readDate) : null;
+    const readDay = /^\d{4}-\d{2}-\d{2}$/.test(String(opts.readDate ?? "")) ? String(opts.readDate) : localDateISO();
     const key = memoKey([dayNumber, opts.forNextSession ? 1 : 0, readDay, localDateISO()]);
     if (key != null)
       return requestMemo(`plan_day_progression:${key}`, () => planDayProgressionRead(dayNumber, opts), copyDeep);
@@ -4838,6 +4847,11 @@ function enduranceByRegion(weeks: number, date: string): Map<string, number> {
 // enduranceByRegion); `over` = above its high landmark. Plain words only.
 export function programBalance(weeks = 2, date = localDateISO()): ProgramBalance {
   const today = String(date || localDateISO()).slice(0, 10);
+  // Request-memoized: the coach, the adjustments and every plan-day pick ask for the same window.
+  return requestMemo(`program_balance:${weeks}:${today}`, () => programBalanceRead(weeks, today), copyDeep);
+}
+
+function programBalanceRead(weeks: number, today: string): ProgramBalance {
   const since = addDaysISO(today, -(weeks * 7 - 1)) ?? today;
   const endurance = enduranceByRegion(weeks, today);
   const enduranceWeekly = (group: string): number => Math.round((endurance.get(group) ?? 0) * 10) / 10;
@@ -5014,7 +5028,7 @@ export interface ProgramAdjustment {
 // cleared with every other training memo; structuredClone on the way out, because
 // consumers sort and annotate these rows.
 const PROGRAM_ADJUSTMENTS_MEMO_SLOTS = 8;
-const programAdjustmentsCache = new Map<string, ProgramAdjustment[]>();
+const programAdjustmentsCache = new Map<string, KeptRead<ProgramAdjustment[]>>();
 registerTrainingCacheClear(() => {
   programAdjustmentsCache.clear();
 });
@@ -5051,23 +5065,19 @@ export function programAdjustments(
   acuteArg?: Map<MuscleGroup, AcuteGateReading>,
   opts?: { runPlan?: WeeklyRunPlan | null; dexa?: DexaTargeting | null; testWeek?: TestWeekDue | null }
 ): ProgramAdjustment[] {
-  const key = [
-    localDateISO(),
-    coachContextBackstopSignature(),
-    adjustmentsArgKey(balArg),
-    adjustmentsArgKey(acuteArg),
-    adjustmentsArgKey(opts),
-  ].join("|");
-  const hit = programAdjustmentsCache.get(key);
-  if (hit) return structuredClone(hit);
-  const value = computeProgramAdjustments(balArg, acuteArg, opts);
-  // Keep the map bounded: drop the oldest insertion once past the slot budget.
-  if (programAdjustmentsCache.size >= PROGRAM_ADJUSTMENTS_MEMO_SLOTS) {
-    const oldest = programAdjustmentsCache.keys().next().value;
-    if (oldest !== undefined) programAdjustmentsCache.delete(oldest);
+  const args = [localDateISO(), adjustmentsArgKey(balArg), adjustmentsArgKey(acuteArg), adjustmentsArgKey(opts)].join("|");
+  const held = programAdjustmentsCache.get(args);
+  const slot = keptRead(held, args, coachContextBackstopSignature, () => computeProgramAdjustments(balArg, acuteArg, opts));
+  if (slot !== held) {
+    // Keep the map bounded: drop the oldest insertion once past the slot budget.
+    programAdjustmentsCache.delete(args);
+    if (programAdjustmentsCache.size >= PROGRAM_ADJUSTMENTS_MEMO_SLOTS) {
+      const oldest = programAdjustmentsCache.keys().next().value;
+      if (oldest !== undefined) programAdjustmentsCache.delete(oldest);
+    }
+    programAdjustmentsCache.set(args, slot);
   }
-  programAdjustmentsCache.set(key, value);
-  return structuredClone(value);
+  return structuredClone(slot.value);
 }
 
 function computeProgramAdjustments(

@@ -961,7 +961,7 @@ function coverageMustWait(proposal: any): boolean {
 function quietApplyMustWait(shape: ProposalShape): boolean {
   if (shape.domain === "nutrition") return true; // never change a partly-lived food day underneath the athlete
   try {
-    const session = getSessionByDate(localDateISO()) as any;
+    const session = getSessionByDate(localDateISO(), { reactions: false }) as any;
     return !!session && !session.finished_at && Array.isArray(session.sets) && session.sets.length > 0;
   } catch {
     return false;
