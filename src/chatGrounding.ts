@@ -183,6 +183,13 @@ export const PLAN_CLAIM_UNGROUNDED_VARIANTS = [
   "Your plan is unchanged for now. Say so and I'll make that change.",
 ] as const;
 
+// A plan change that stays (or is queued for a later day), said to be only for today.
+export const PLAN_CHANGE_STAYS_VARIANTS = [
+  "This change stays in your plan past today. Tell me if you want it back the way it was.",
+  "This is a lasting change to your plan, today included. Say so if you only wanted it for one day.",
+  "The plan keeps this change after today. If you meant one day only, tell me and I'll put it back.",
+] as const;
+
 // Today's session claimed as built, set up or ready over a turn that built or opened
 // nothing (2026-11-12: a template edit and prose, under "I've built your upper session").
 export const SESSION_CLAIM_UNGROUNDED_VARIANTS = [
@@ -2066,6 +2073,31 @@ export function outsideWorldCaveat(
   };
 }
 
+// ── "only for today" ─────────────────────────────────────────────────────────
+// A change ends today only when its rows carry an end date (`until`). One that landed
+// without it stays, and one queued for a later day was never today's. Any change of the
+// day itself, or any row that does end, leaves the sentence alone: it may mean that one.
+function planChangeStays(applied: readonly AppliedEntry[]): boolean {
+  if (applied.some((entry) => entry.type === "today_session" && landed(entry))) return false;
+  const changes = applied.filter((entry) => entry.type === "plan_update" && landed(entry));
+  return (
+    changes.length > 0 &&
+    changes.every((entry) => {
+      const result = (entry.result ?? {}) as Record<string, unknown>;
+      if (result.scheduled === true) return true;
+      const rows = Array.isArray(result.applied) ? result.applied : [];
+      return result.persisted === true && rows.length > 0 && rows.every((row) => !row?.until);
+    })
+  );
+}
+const FOR_TODAY = String.raw`(?:(?:only|just)\s+(?:for\s+)?today|(?:for\s+)?today\s+only)\b`;
+const CHANGE_IS_FOR_TODAY = new RegExp(
+  String.raw`(?<!\bif\s)\b(?:this|that|it|(?:the|this|that)\s+(?:swap|change|edit))(?:['’]s|\s+(?:is|applies|counts|lasts|holds|stays))\s+${FOR_TODAY}`,
+  "i"
+);
+const CHANGED_FOR_TODAY = new RegExp(String.raw`(?<!\bnot)[\s,]+${FOR_TODAY}`, "i");
+const GOES_BACK = /\b(?:goes|go|returns?|is|be)\s+back\s+to\b|\breturns?\s+to\b/i;
+
 // ── the pass ─────────────────────────────────────────────────────────────────
 const RECEIPT_JOIN = "\n\n";
 
@@ -2224,6 +2256,8 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       : one.kind === "recovery" && one.off
       ? pickDayVariant(RECOVERY_WEEK_STANDS_VARIANTS, today, "chat-ground-recovery-stands")
       : honestSentence(cls, { sentence, classes: [cls], goal: null }, today, applied, todayState, ctx.message);
+  const stays = planChangeStays(applied);
+  let saidStays = false;
   const equipmentUnsettled = applied.some(
     (entry) => entry.type === "set_equipment" && (!!entry.error || /\?$/.test(String((entry.result as any)?.sentence ?? "")))
   );
@@ -2235,6 +2269,18 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       if (!modelAuthored(unit)) {
         kept.push(unit);
         continue;
+      }
+      if (stays && !unit.trim().endsWith("?")) {
+        const whole = CHANGE_IS_FOR_TODAY.test(unit) || (saidStays && GOES_BACK.test(unit));
+        const act = !whole && CHANGED_FOR_TODAY.test(unit) && classifySentence(unit, ctx.message)?.classes.includes("plan");
+        if (whole || act) {
+          notes.push({ kind: "claim", class: "plan", sentence: unit.trim() });
+          touched = true;
+          if (act) kept.push(unit.replace(CHANGED_FOR_TODAY, "").trim());
+          if (!saidStays) kept.push(pickDayVariant(PLAN_CHANGE_STAYS_VARIANTS, today, "chat-ground-plan-stays"));
+          saidStays = true;
+          continue;
+        }
       }
       // "I've dropped your row goal" is judged against the goals on file (chatStrengthGoal.ts);
       // a true one never vouches for what else its sentence claims.

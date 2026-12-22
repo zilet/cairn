@@ -4365,6 +4365,8 @@ state. Both classes judge only sentences about TODAY's session of the athlete: "
 set" and "your wife's session is ready" are not today-session claims, and "I've built tomorrow's session"
 is a `plan` claim held to a landed plan change. `read_today_session` is the coach read of what Today will serve.
 An UNDATED `plan_update` the athlete scoped to today now ends today (`until`), like a dated one.
+"Only for today" over a plan change that stays (no row has `until`, or it is queued for a later day) is
+corrected by `groundReply` (`planChangeStays`); a change that does end today leaves the sentence alone.
 
 **A structure request is BUILT, not parked.** Chat has no action that rewrites the shape of a week;
 `flag_training_structure` is the hand-off, and it hands off for real (`src/domain/brain/structure-request.ts`).
@@ -4689,9 +4691,14 @@ the flags keyed on it are unchanged. Only chat names a prefix; every other op la
   directory, written by rename so two processes can share it, checked on every use, cleared after 7 unused
   days. Any failure to write it means the whole prompt goes inline.
 - **What is left is mostly DATA**, so a run with a prefix file always sends it on stdin, whatever its size.
-- Measured on claude 2.1.355 with the demo record (2026-12-22, one message each, back to back): about 28,300
-  of 48,000 tokens came from the cache on every turn after the first, and the API-equivalent cost of a
-  one-round turn fell by about half.
+- Measured on claude 2.1.355 on a running server with an invented full record (2026-12-22, eight coach
+  messages in a row): 29,046 tokens came from the cache on every turn after the first, of about 52,000 in a
+  turn with no read. The API-equivalent cost was $0.42 for the first message and about $0.20 for each one after.
+  About 8,400 of those tokens are the launch itself (the CLI's own prompt and the read tools' definitions).
+- The CLI writes this cache with a one-hour life, and writes the turn's own 22,000 to 25,000 tokens (state,
+  thread, DATA) into it too. The next turn cannot use that part, and it is now most of a warm turn's cost.
+- A read is a second round inside the same launch: it sends everything again, but the first round's tokens
+  come from the cache and only the answer to the read is new (3,400 and 9,600 tokens in the two measured).
 - The prompt loop's read contract stays after DATA, where its results follow it; the agents that use it
   take no prefix file.
 
