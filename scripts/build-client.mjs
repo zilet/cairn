@@ -2,7 +2,7 @@
 // Compile dependency-free browser client slices from src/client into stable
 // public/js filenames. This is intentionally explicit during migration: no
 // bundler, no runtime deps, and no surprise asset names for the service worker.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -1354,6 +1354,15 @@ export function stripIndentation(source, fileName = "bundle.js") {
   return out;
 }
 
+// A rebuild of the same sources leaves its outputs alone, so a test shard reading this
+// folder while another one builds never meets a half-written file, or a bundle newer than
+// its compressed sibling. `notOlderThan`: a sibling older than its source is not served.
+function writeIfChanged(file, content, notOlderThan) {
+  const same = existsSync(file) && readFileSync(file).equals(Buffer.from(content));
+  if (same && !(notOlderThan && statSync(file).mtimeMs < statSync(notOlderThan).mtimeMs)) return;
+  writeFileSync(file, content);
+}
+
 // Concatenate the already-built individual outputs, in manifest order, into the
 // handful of bundle files index.html actually loads. Reads what buildClient()
 // just wrote, so this must run AFTER the per-file emit.
@@ -1365,7 +1374,7 @@ export function buildBundles() {
     const content = `${bundleHeader(bundle.label)}\n${chunks.join("\n;\n")}\n`;
     const outputPath = path.join(root, bundle.output);
     mkdirSync(path.dirname(outputPath), { recursive: true });
-    writeFileSync(outputPath, content);
+    writeIfChanged(outputPath, content);
   }
   console.log(`✓ built client bundles (${BUNDLES.length} bundle${BUNDLES.length === 1 ? "" : "s"})`);
 }
@@ -1391,7 +1400,7 @@ export function buildClient() {
       process.exit(1);
     }
     mkdirSync(path.dirname(outputPath), { recursive: true });
-    writeFileSync(outputPath, wrapClassicScript(result.outputText));
+    writeIfChanged(outputPath, wrapClassicScript(result.outputText));
   }
 
   console.log(`✓ built client output (${CLIENT_OUTPUTS.length} file${CLIENT_OUTPUTS.length === 1 ? "" : "s"})`);
@@ -1516,8 +1525,8 @@ export function precompressAssets() {
         [zlib.constants.BROTLI_PARAM_SIZE_HINT]: bytes.length,
       },
     });
-    writeFileSync(`${source}.gz`, gzipped);
-    writeFileSync(`${source}.br`, brotlied);
+    writeIfChanged(`${source}.gz`, gzipped, source);
+    writeIfChanged(`${source}.br`, brotlied, source);
     raw += bytes.length;
     gz += gzipped.length;
     br += brotlied.length;
