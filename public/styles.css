@@ -4850,8 +4850,14 @@ to{transform:scaleX(1)}
 .tdone-go{flex:none;color:var(--muted)}
 .tdone-facts{margin:0;color:var(--ink);font-size:var(--text-md);line-height:var(--leading-normal);font-variant-numeric:tabular-nums}
 .tdone-note,.tdone-best{margin:0;color:var(--ink2);font-size:var(--text-sm);line-height:var(--leading-normal)}
-.tdone-best-k{color:var(--dawn);margin-right:var(--space-2)}
-.tdone > :is([data-done-best],[data-done-run],[data-done-watch]):empty{display:none}
+.tdone-best{display:flex;align-items:baseline;gap:var(--space-2);white-space:nowrap}
+.tdone-best-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tdone-best-n{flex:none}
+.tdone-best-k{line-height:1;color:var(--dawn);margin-right:var(--space-2)}
+.tdone > :is([data-done-best],[data-done-run],[data-done-watch]):empty:not([data-hold]){display:none}
+.tdone > [data-done-best][data-hold]{min-height:calc(var(--text-sm) * var(--leading-normal))}
+.tdone > [data-done-watch][data-hold]{min-height:44px}
+.tdone > [data-hold] .tdone-run{grid-template-rows:auto auto minmax(calc(2 * var(--text-sm) * var(--leading-normal)),auto)}
 .tdone[data-done-lift] .tdone-run{margin-top:var(--space-4);padding-top:var(--space-5);border-top:1px solid var(--line)}
 .tdone-run{display:grid;gap:var(--space-1);justify-items:start}
 .tdone-feel:empty{display:none}
@@ -4860,7 +4866,7 @@ to{transform:scaleX(1)}
 .tdone-week:empty{display:none}
 .tdone-watch{display:flex;align-items:baseline;gap:var(--space-4);width:100%;min-height:44px;padding:var(--space-4) 0;background:none;border:0;border-top:1px solid var(--line);color:var(--ink2);font:inherit;font-size:var(--text-sm);text-align:left;cursor:pointer}
 .tdone-watch .lbl{flex:none;color:var(--muted)}
-.tdone-watch-t{flex:1;min-width:0;overflow-wrap:anywhere}
+.tdone-watch-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-brief-activities] > :is(#todayDebriefSlot,#todayRunSlot):empty{display:none}
 .adjust-opts{display:flex;flex-direction:column;gap:var(--space-3);margin-bottom:var(--space-6)}
 .adjust-opt{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1);width:100%;min-height:44px;padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--card);text-align:left;cursor:pointer}
