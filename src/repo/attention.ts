@@ -151,7 +151,7 @@ function normalizePolicy(policy: CadencePolicy): NormalizedPolicy {
   };
 }
 
-function cleanStatus(status: AttentionSignalStatus): boolean {
+export function cleanStatus(status: unknown): boolean {
   return status === "clean" || status === "stable" || status === "normal" || status === "optimal";
 }
 
