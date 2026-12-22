@@ -62,6 +62,8 @@ export interface FlexibleRunIntent {
   target_duration_min: number | null;
   target_zone: string | null;
   completion: RunCompletionEvidence | null;
+  /** A run day they called optional: never owed, never missed. */
+  optional?: true;
   /** The week's own plan for this slot, before any morning re-decided it. */
   planned_label: string | null;
   planned_distance_km: number | null;
@@ -1121,6 +1123,7 @@ function flexibleTrainingAgendaRead(
       target_duration_min: validNumber(run.target_duration_min),
       target_zone: run.target_zone ?? null,
       completion,
+      ...(run.optional ? { optional: true as const } : {}),
       planned_label: plannedLabel,
       planned_distance_km: plannedKm,
       rationale: completion

@@ -1744,10 +1744,11 @@ export function renderRunPlan(ctx: PartialCoachContext): string {
             sq.held && sq.stated_work_km != null ? `; held below the stated ${sq.stated_work_km} km this week (${sq.held.reason})` : ""
           }]`
         : "";
-      lines.push(`  - Provisional day ${r.day_number}: ${r.label || "Run"}${dist ? ` ${dist}` : ""}${zone}${ivl}${stated}.`);
+      lines.push(`  - Provisional day ${r.day_number}: ${r.label || "Run"}${dist ? ` ${dist}` : ""}${zone}${ivl}${stated}${r.optional ? " [optional: they may leave it; never count it as missed]" : ""}.`);
     }
-    if (Array.isArray(rp.rationale) && rp.rationale.length) {
-      lines.push(`  Why this week: ${rp.rationale.join(" ")}`);
+    const why = rp.rationale_facts ?? rp.rationale;
+    if (Array.isArray(why) && why.length) {
+      lines.push(`  Why this week: ${why.join(" ")}`);
     }
     const schedule = ctx?.endurance_schedule as { days?: Array<{ dow?: number; kind?: string }> } | null;
     if (schedule && Array.isArray(schedule.days) && schedule.days.length) {

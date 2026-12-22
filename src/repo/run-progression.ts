@@ -43,7 +43,7 @@ import {
   weeklyKm as recordedWeeklyKm,
 } from "./program-state.js";
 import { legLoadGroupsPhrase, NO_LEG_LOAD, type StrengthLegLoad, strengthLegLoad } from "./hybrid-load.js";
-import {
+import { optionalRunDows,
   getEnduranceGoal,
   getEnduranceSchedule,
   getStandingEnduranceSchedule,
@@ -707,6 +707,8 @@ export interface RunPlanPrescription extends RunPrescription {
    * — when this week holds the work below it — the sentence that says why. Additive.
    */
   stated_quality?: StatedQualityRx;
+  /** A run day they called optional: never owed, never missed. */
+  optional?: true;
 }
 
 export interface WeeklyRunPlan {
@@ -714,6 +716,8 @@ export interface WeeklyRunPlan {
   week_start: string;
   runs: RunPlanPrescription[];
   rationale: string[]; // the per-decision plain-words "why this week looks like this"
+  /** Every per-decision line, when `rationale` says a chosen small week briefly. For prompts. */
+  rationale_facts?: string[];
   quality_focus: string | null; // e.g. "Threshold intervals" (null on an all-easy/taper week)
   mix_summary: string; // e.g. "3 easy + 1 long + 1 threshold"
   why: string; // one calm headline sentence
@@ -949,6 +953,36 @@ const RUN_CHOSEN_CUT_VARIANTS: readonly string[] = [
   "Fewer runs, by your choice: the week holds the days you picked, with nothing to climb back to.",
   "You chose fewer runs, so this week keeps to those days and adds nothing.",
   "The smaller run week is yours by choice; it holds as it is.",
+];
+
+const CHOSEN_WHY_RECOVERY_WEEK: readonly [string, ...string[]] = [
+  "It is a recovery week, so they stay short and easy.",
+  "A recovery week is on: keep them short and relaxed.",
+];
+const CHOSEN_WHY_RECOVERY_DOWN: readonly [string, ...string[]] = [
+  "Recovery reads down, so keep them gentle.",
+  "Your recovery is low just now; take them easy.",
+];
+const CHOSEN_WHY_SPIKE: readonly [string, ...string[]] = [
+  "Your running jumped lately, so nothing is added.",
+  "Mileage rose quickly, so this week adds none.",
+];
+const CHOSEN_WHY_HELD: readonly [string, ...string[]] = [
+  "They sit a little under your usual distance for now.",
+  "Each is a touch shorter than usual while the running settles.",
+];
+const CHOSEN_WHY_STATED: readonly [string, ...string[]] = [
+  "Each is the length you asked for.",
+  "They run to the distance you set.",
+];
+const CHOSEN_WHY_USUAL: readonly [string, ...string[]] = [
+  "Each one is your usual distance.",
+  "Fewer days does not mean shorter runs: each stays as you usually run it.",
+];
+const OPTIONAL_RUN_NOTES: readonly [string, ...string[]] = [
+  "Optional: take it if you feel like it.",
+  "Yours to take or leave.",
+  "Optional, so skipping it costs nothing.",
 ];
 
 // The week after a reset taken as a lighter week steps off the level it paused.
@@ -3063,6 +3097,7 @@ function weeklyRunPlanRead(
   // the week above; a race build's volume is its own; the taper, race week and the days
   // after a race are untouched.
   const statedEasyKm = statedSchedule?.easy_km ?? null;
+  let easyHeld = false;
   const shortEasyWeek =
     namedRunCalendar && !qualityType && (chosenCut || noLongScheduled || (statedSchedule?.days.length ?? 0) <= 2);
   if (!taper && !postRaceResume && !raceWeekAhead && (statedEasyKm != null || shortEasyWeek)) {
@@ -3112,6 +3147,7 @@ function weeklyRunPlanRead(
             )
               rationale.splice(i, 1);
         const held = each < (statedEasyKm ?? usual?.km ?? each) * 0.95;
+        easyHeld = held;
         const [lines, key] =
           statedEasyKm != null
             ? held
@@ -3712,11 +3748,60 @@ function weeklyRunPlanRead(
     }
   }
 
+  // The days they called optional say so on the run itself (profile.ts optionalRunDows).
+  const optionalDows = new Set(optionalRunDows(statedSchedule));
+  if (optionalDows.size) {
+    const mark = (run: RunPlanPrescription): RunPlanPrescription =>
+      run.kind_label === "easy" && optionalDows.has(run.day_number % 7)
+        ? { ...run, optional: true as const, note: pickDayVariant(OPTIONAL_RUN_NOTES, week_start, "run-optional") }
+        : run;
+    runs.forEach((run, i) => (runs[i] = mark(run)));
+    planned_runs = planned_runs?.map(mark) ?? null;
+  }
+
+  // A chosen week of a few easy runs says three things: what it is, why it is that size,
+  // and whose choice. Every line the engine weighed stays in `rationale_facts`.
+  let said = rationale;
+  if (
+    chosenCut &&
+    !taper &&
+    !postRaceResume &&
+    !raceWeekAhead &&
+    !weekMove &&
+    runs.length >= 1 &&
+    runs.length <= 3 &&
+    runs.every((run) => run.kind_label === "easy" && run.target_distance_km != null)
+  ) {
+    const kms = runs.map((run) => Number(run.target_distance_km));
+    const each = distanceWords(kms[0], athleteUnits().distance, { approx: true });
+    const size = kms.every((km) => km === kms[0]) ? `, ${each}${runs.length > 1 ? " each" : ""}` : "";
+    const optional = runs.some((run) => run.optional) && runs.length > 1 ? ", one of them optional" : "";
+    const what = `${["One easy run", "Two easy runs", "Three easy runs"][runs.length - 1]} this week${size}${optional}.`;
+    const health = firmHold || softHold ? rationale.find((line) => line.includes(holdMarkerPhrase(firmHold ?? softHold))) : null;
+    const [lines, key] = recoveryWeek
+      ? ([CHOSEN_WHY_RECOVERY_WEEK, "run-chosen-why-recovery-week"] as const)
+      : recoveryDown
+        ? ([CHOSEN_WHY_RECOVERY_DOWN, "run-chosen-why-recovery-down"] as const)
+        : spiking
+          ? ([CHOSEN_WHY_SPIKE, "run-chosen-why-spike"] as const)
+          : easyHeld
+            ? ([CHOSEN_WHY_HELD, "run-chosen-why-held"] as const)
+            : statedEasyKm != null
+              ? ([CHOSEN_WHY_STATED, "run-chosen-why-stated"] as const)
+              : ([CHOSEN_WHY_USUAL, "run-chosen-why-usual"] as const);
+    said = [
+      what,
+      health ?? pickDayVariant(lines, week_start, key),
+      pickDayVariant(RUN_CHOSEN_CUT_VARIANTS, week_start, "run-chosen-cut"),
+    ];
+  }
+
   return {
     available: true,
     week_start,
     runs,
-    rationale,
+    rationale: said,
+    ...(said !== rationale ? { rationale_facts: rationale } : {}),
     quality_focus,
     mix_summary,
     why,

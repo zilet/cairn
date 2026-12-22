@@ -103,6 +103,8 @@ export interface PlanWeekRun {
   completion_date: string | null;
   /** The engine's prescribed distance, or the logged distance once completed. */
   km: number | null;
+  /** An open run on a day they called optional: not owed, never missed. */
+  optional?: true;
   /** An open run the day read rested ("Rest or an easy walk"): no run is prescribed. */
   rested?: true;
 }
@@ -342,6 +344,7 @@ type AgendaIntent = NonNullable<ReturnType<typeof flexibleTrainingAgenda>["inten
 
 function toPlanWeekRun(intent: AgendaIntent): PlanWeekRun {
   const completed = intent.status === "completed";
+  const optional = intent.optional && !completed ? { optional: true as const } : {};
   const loggedKm = intent.completion?.distance_km;
   const targetKm = intent.target_distance_km;
   const km =
@@ -358,6 +361,7 @@ function toPlanWeekRun(intent: AgendaIntent): PlanWeekRun {
     completion_date: intent.completion?.date ? String(intent.completion.date) : null,
     km,
     ...(!completed && intent.adjustment?.dose === "rest" ? { rested: true as const } : {}),
+    ...optional,
   };
 }
 
@@ -645,7 +649,7 @@ export function planWeek(date?: string): PlanWeek {
         liftPlanned: plan_day?.role === "strength",
         liftDone: !!session && (session.finished || session.date !== asOf),
         hasSession: !!session,
-        plannedRun: planned ? { completed: planned.status === "completed" } : null,
+        plannedRun: planned && !planned.optional ? { completed: planned.status === "completed" } : null,
         extraRun: extraRunDates.has(cellDate) || run?.kind === "logged",
         activity: dayActivity(impacts, cellDate),
       });
