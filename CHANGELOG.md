@@ -38,7 +38,7 @@ Cairn fits itself to the person: food and protein targets that follow their body
 - **A move that stacks the same work on two days says so.**
 - **A recovery week is light everywhere.** Session, Today and Train show the same eased doses however the page is opened, and nothing beside them asks for more.
 - **Sets logged offline land on the card they were lifted from.** A set always queues behind its own session.
-- **Chat checks what it says it did.** When a reply says it changed your plan, food targets, recovery week or food log, that is checked against what was really saved, and corrected when it finds a mismatch. It no longer calls a saved fact or number unsaved.
+- **Chat checks what it says it did.** Most replies that say your plan, food targets, recovery week or food log changed are checked against what was really saved, and corrected when they don't match. It no longer calls a saved fact or number unsaved.
 - **The team's assisted-lift changes are read as assistance,** so they are no longer refused as invalid. A refused change now records why.
 - **A session says why, or something calm.** "Day 2." is no longer given as a reason.
 - **No stale checkpoints or broken sentences.** Lifts you have stopped training, and checkpoints with nothing to test, ask for no re-test, and shortened text ends at a word and shows that it was shortened.
