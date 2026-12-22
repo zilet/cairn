@@ -161,7 +161,11 @@ function plateauLifts(ps: any): any[] {
   const cap: ProgramCapability | null = ps?.capability ?? null;
   const stalled = lifts
     // A resting lift (off the plan, not trained lately) is out of the rotation: no play.
-    .filter((l: any) => l && l.resting !== true && (l.status === "plateaued" || l.status === "regressing"))
+    // Nor one whose last session matched its recent best: nothing to break up yet.
+    .filter(
+      (l: any) =>
+        l && l.resting !== true && !l.back_at_best && (l.status === "plateaued" || l.status === "regressing")
+    )
     .filter((l: any) => liftCallStands(cap, String(l.exercise ?? "")))
     .sort((a: any, b: any) => Number(b.in_plan === true) - Number(a.in_plan === true));
   const seen = new Set<string>();
