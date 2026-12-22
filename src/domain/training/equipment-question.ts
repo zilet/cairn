@@ -24,6 +24,10 @@ export interface EquipmentQuestion {
   asked: string;
   /** It asks only how heavy one thing goes, so a yes settles that and nothing about the rest. */
   weight?: true;
+  /** It asks when a stretch ends, after a yes for a while that did not say. */
+  until_when?: true;
+  /** What they said holds only up to this day, so a yes does too. */
+  until?: string;
 }
 
 interface Kept {

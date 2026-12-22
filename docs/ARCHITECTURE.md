@@ -8008,7 +8008,8 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
   or a closed list that restates the loosening ("yes, it's gone") counts; a tail that affirms the condition ("yes, still
   stage 3") is a no, and any other leaves it open. So a loosening question names the act ("should I take peanuts off your
   allergies?"), never the state. What was removed is said in one line (`tookOffLine`), and "that's not right" puts it back
-  (`takeBackLast`). "Wait, no, I still am" does too (`takeBackRemoval`): straight after the removal it can mean nothing
+  (`takeBackLast`). Over a condition, allergy or care-team number just noted or just put back, "that's not right" may be
+  about the number, so `restore` asks before it takes that away. "Wait, no, I still am" does too (`takeBackRemoval`): straight after the removal it can mean nothing
   else, later it counts when it names the thing, and otherwise one line asks what to undo, all only while the removal is
   the last change to their health record. On dialysis, and with a kidney diagnosis under 18 or no weight on file, a protein
   number of their own never stands (`careTeamSetsProtein`): "Is 150 g of protein a day what your care team gave you?" is
@@ -9192,7 +9193,8 @@ weeks show more than a statement leaves (an implement on two days, or a weight p
 acts at once. A weight beside a thing they lift with that gave no limit, with nothing marking it as
 somebody else's, past, lifted, wished for or a body limit (`weightWorthAsking`), is asked about once
 per weight ("Is 50 lb the heaviest your dumbbells go?", `askHowHeavy`); only a yes keeps it, with an
-Undo, and it settles that weight alone. A reply that says a limit is kept when none is loses that
+Undo, and it settles that weight alone. A yes for a while (`src/repo/for-how-long.ts`) is kept as a dated
+stretch, and one whose last day the words do not give is asked for it. A reply that says a limit is kept when none is loses that
 sentence (`load_limit`, `src/chatServerClaims.ts`). `src/repo/load-ceiling.ts` is
 the ONE answer for a lift (`standingLoadLimit`, `loadLimitOn(date)`), read by every place the server
 writes a load: progression, plan writes (`theirWeight`, `plan.ts`; never a person's own edit or an

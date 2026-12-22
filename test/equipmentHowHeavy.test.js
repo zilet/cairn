@@ -9,7 +9,9 @@ import { reconcileChatPlanReply } from "../dist/chat-reconcile.js";
 import { applyChatActions } from "../dist/chatTurns.js";
 import { answerEquipmentQuestion, recordStatedEquipment } from "../dist/domain/training/stated-equipment.js";
 import { revertDecision } from "../dist/domain/brain/autonomy-service.js";
-import { getEquipmentProfile, setEquipmentProfile, standingEquipment } from "../dist/repo/equipment.js";
+import { equipmentOn, getEquipmentProfile, setEquipmentProfile, standingEquipment } from "../dist/repo/equipment.js";
+import { howLongSaid } from "../dist/repo/for-how-long.js";
+import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 import { weightWorthAsking } from "../dist/repo/load-limit-words.js";
 import * as repo from "../dist/repo.js";
 
@@ -149,6 +151,7 @@ test("a limit that was not kept is not claimed", () => {
     "I'll work with that as your dumbbell ceiling.",
     "I'm noting that as your dumbbell limit so your work fits what you have.",
     "I'm capping your loads at 50 lb.",
+    "Everything now tops out at 50 lb.",
   ]) {
     assert.equal(ground(`Nice setup. ${claim}\n\n${ASKED}`, POWERBLOCKS, asked, []), `Nice setup.\n\n${ASKED}`, claim);
     assert.equal(ground(claim, POWERBLOCKS, kept, []), LOAD_LIMIT_CLAIM_UNGROUNDED, claim);
@@ -177,7 +180,115 @@ test("true and harmless lines about weights are left alone", () => {
     ["Powerblocks to 50 lb cover most of it.", POWERBLOCKS, eq],
     ["If 50 lb is the top, I'd cap your loads at 50 lb.", POWERBLOCKS, eq],
     ["Want me to cap your loads at 50 lb?", POWERBLOCKS, eq],
+    ["So your dumbbells go up to 50 lb?", POWERBLOCKS, eq],
+    ["Your dumbbells top out at 50 lb.", POWERBLOCKS, eq],
+    ["Most cable stacks top out at 200 lb.", POWERBLOCKS, eq],
+    ["Everything on that machine tops out at 200 lb.", POWERBLOCKS, eq],
+    ["If you want, I'll keep loads under that.", POWERBLOCKS, eq],
     ["I'll keep your easy run under 150 for the first 2 km.", "easy run today", []],
   ])
     assert.equal(ground(reply, message, applied, []), reply, reply);
+});
+
+test("a limit named by the words before it is held to what was kept", () => {
+  const applied = [{ type: "set_equipment", result: { ok: true, sentence: "Saved." } }];
+  const reply = "Noted: your dumbbells go up to 50 lb, and I'll keep loads under that.";
+  assert.equal(
+    ground(reply, POWERBLOCKS, applied, []),
+    `Your dumbbells go up to 50 lb. ${LOAD_LIMIT_CLAIM_UNGROUNDED}`
+  );
+  assert.equal(ground(reply, POWERBLOCKS, applied, [50]), reply, "true: it is kept");
+});
+
+const TODAY = localDateISO();
+/** A lifter whose log shows a barbell, asked whether dumbbells are all there is. */
+const askedAll = () => {
+  setEquipmentProfile(null);
+  repo.setAppState("equipment_question", "null");
+  for (const n of [3, 6, 9])
+    repo.logSetByName({ date: addDaysISO(TODAY, -n), exercise: "Barbell Row", weight: 135, reps: 8 });
+  const line = say("dumbbells up to 25 lb");
+  assert.match(line, /\?$/);
+  return line;
+};
+
+test("a yes for a while is dated and leaves the standing equipment alone", () => {
+  for (const [yes, days] of [
+    ["yeah for the next two weeks", 13],
+    ["yes but only for 10 days", 9],
+    ["yep, just until tomorrow", 1],
+  ]) {
+    const { answer, result } = answerEquipmentQuestion(yes, askedAll());
+    assert.equal(answer, "yes", yes);
+    assert.equal(result.until, addDaysISO(TODAY, days), yes);
+    assert.doesNotMatch(result.sentence, /from now on/);
+    assert.equal(getEquipmentProfile().equipment, null, yes);
+    assert.equal(equipmentOn(result.until).limits.dumbbell.max, 25, yes);
+    assert.equal(equipmentOn(addDaysISO(result.until, 1)).limits, undefined, yes);
+    revertDecision(result.decision_id);
+  }
+});
+
+test("a stretch with no day in it is asked about, never guessed", () => {
+  for (const yes of ["yes for now", "yeah, until I'm back", "yes for a few weeks"]) {
+    const { result } = answerEquipmentQuestion(yes, askedAll());
+    assert.match(result.error, /Until which day is that so\?$/, yes);
+    assert.equal(getEquipmentProfile().equipment, null, yes);
+    assert.equal(answerEquipmentQuestion("what's for dinner", result.error), null);
+    const again = answerEquipmentQuestion("for a while", result.error).result;
+    assert.match(again.error, /Until which day is that so\?$/);
+    const placed = answerEquipmentQuestion("two weeks", again.error).result;
+    assert.equal(placed.until, addDaysISO(TODAY, 13), yes);
+    assert.equal(getEquipmentProfile().equipment, null, yes);
+    revertDecision(placed.decision_id);
+  }
+});
+
+test("a plain yes is still for good, whatever else it talks about", () => {
+  for (const yes of [
+    "yes",
+    "yeah thats all i have now",
+    "yes, i've had them for two months",
+    "yes. can you plan this week around it?",
+    "yes, from now on",
+  ]) {
+    const { result } = answerEquipmentQuestion(yes, askedAll());
+    assert.match(result.sentence, /^Saved: from now on/, yes);
+    assert.equal(result.until, null, yes);
+  }
+  const { answer, result } = answerEquipmentQuestion("no, until friday I have the gym", askedAll());
+  assert.deepEqual([answer, result], ["no", null]);
+});
+
+test("a yes to how heavy, for a while, keeps the day through the next question", () => {
+  setEquipmentProfile(null);
+  repo.setAppState("equipment_question", "null");
+  repo.savePlanDay(1, "Full", null, [
+    { exercise: "Back Squat", sets: 3, rep_low: 6, rep_high: 10, target_weight: 205 },
+  ]);
+  const next = answerEquipmentQuestion("yes for two weeks", say(POWERBLOCKS)).result;
+  assert.match(next.error, /Is this all you have to train with until .*: dumbbells up to 50 lb and bodyweight\?$/);
+  const kept = answerEquipmentQuestion("yes", next.error).result;
+  assert.equal(kept.until, addDaysISO(TODAY, 13));
+  assert.equal(getEquipmentProfile().equipment, null);
+});
+
+test("the day a stretch ends", () => {
+  const monday = "2026-12-21";
+  for (const [text, until] of [
+    ["yes until friday", "2026-12-25"],
+    ["until monday", "2026-12-28"],
+    ["this week", "2026-12-27"],
+    ["until the end of the month", "2026-12-31"],
+    ["till january 10th", "2027-01-10"],
+    ["until 3 feb", "2027-02-03"],
+    ["for a month", "2027-01-19"],
+    ["until next friday", null],
+    ["until christmas", null],
+    ["until february 31", null],
+    ["for weeks", null],
+  ])
+    assert.equal(howLongSaid(text, monday)?.until, until, text);
+  for (const text of ["yes", "since march", "they go to 25 lb", "what about this week?"])
+    assert.equal(howLongSaid(text, monday), null, text);
 });
