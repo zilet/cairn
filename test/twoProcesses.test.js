@@ -135,9 +135,20 @@ function shuffled(list, seed) {
     .map(([, item]) => item);
 }
 
-test("a day of saves, corrections and requests that fail leaves no answer a restart would change", {
-  timeout: 60_000,
-}, async (t) => {
+// The orders the day's saves are walked in. `TWO_PROCESSES_SEEDS=1-60` (or `3,28`) sweeps others.
+// 28 opens a run-down day twice in one clock hour after a run, when the floor kept replacing itself.
+const SEEDS = (process.env.TWO_PROCESSES_SEEDS || "28,53").split(",").flatMap((part) => {
+  const [first, last = first] = part.split("-").map(Number);
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+});
+assert.ok(SEEDS.length && SEEDS.every(Number.isInteger), "TWO_PROCESSES_SEEDS names no seed");
+
+for (const seed of SEEDS)
+  test(`a day of saves, corrections and requests that fail leaves no answer a restart would change (order ${seed})`, {
+    timeout: 60_000,
+  }, (t) => aDayOfSaves(t, seed));
+
+async function aDayOfSaves(t, seed) {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-19T13:00:00Z") });
   seedDemo();
   const app = await serve(t);
@@ -193,11 +204,11 @@ test("a day of saves, corrections and requests that fail leaves no answer a rest
       ["a set of nothing", refused("POST", "/sets", { reps: 5 })],
       ["a weigh-in", (d) => app.send("POST", "/bodyweight", { date: d, weight_lb: 183.9 })],
     ],
-    53
+    seed
   );
   await livedAgainstFresh(t, app, [...known, ...rest], {
     from: "2026-11-19T13:00:00Z",
     minutes: 45,
     also: (date) => [`/week-ahead?date=${date}`],
   });
-});
+}

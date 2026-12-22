@@ -54,6 +54,13 @@ export const REGRESSING_DELOAD: VoiceSet = [
   "The numbers have been drifting down — take a small step back on the load and rebuild from there.",
 ];
 
+// A downward trend whose latest session matched the best of that run.
+export const BACK_AT_BEST_HOLD: VoiceSet = [
+  "The trend dipped, but your last session matched your recent best — keep the load and see if it holds.",
+  "After a slide, your latest session was back level with your recent best, so stay at this weight and see it through.",
+  "You matched your recent best last time, even with the trend down — hold here and let the next session answer.",
+];
+
 export const PLATEAU_GRIND_DELOAD: VoiceSet = [
   "Stuck and grinding at RIR 0–1 with the load flat — a light step back, then a fresh run, usually breaks it.",
   "Flat load and every rep a grind — ease it a touch and come back at it; that's what usually unsticks this.",
@@ -939,6 +946,7 @@ export function progressionVoicePhrases(): string[] {
   const plain: VoiceSet[] = [
     CONSTRAINED_HOLD,
     REGRESSING_DELOAD,
+    BACK_AT_BEST_HOLD,
     PLATEAU_GRIND_DELOAD,
     PLATEAU_HOLD,
     FRESH_PRESCRIPTION_HOLD,

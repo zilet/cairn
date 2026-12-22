@@ -108,6 +108,26 @@ test("the Brief's open of a floor row does not re-arm inside the window", async 
   assert.equal(state.armed, 1, "the first open past the window arms one self-heal");
 });
 
+test("a sentence replaced only for contradicting the day waits out the window; new facts do not", async () => {
+  const date = localDaysAgo(0);
+  repo.savePlanDay(1, "Lower", "Lower body", [{ exercise: "Squat", sets: 3, rep_low: 5, rep_high: 8 }]);
+  repo.addActivity({ date, type: "run", duration_min: 40, distance_km: 7, rpe: 6 });
+  const state = harness(date);
+  const floor = await computeCanonicalDayRead({ date, agent: "stub" });
+  state.identity = floor.prose_identity;
+  assert.equal(dayReadSelfHealCoolingDown(date, floor.prose_identity), true);
+  const light = "Today's run was light, so there is room left.";
+  repo.saveDayRead(date, { ...repo.getCachedDayRead(date), source: "agent", why: light });
+  const replaced = await readToday({ date });
+  assert.equal(replaced.why, floor.why, "the contradiction is replaced");
+  assert.equal(state.armed, 0, "the facts are the ones the agent just failed on");
+
+  const row = repo.getCachedDayRead(date);
+  repo.saveDayRead(date, { ...row, source: "agent", signals: { ...row.signals, today_load: "light" } });
+  await readToday({ date });
+  assert.equal(state.armed, 1, "a load that moved asks afresh");
+});
+
 test("the window is per date, and a success clears it", () => {
   const date = localDaysAgo(0);
   const state = harness(date);

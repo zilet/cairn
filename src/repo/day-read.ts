@@ -164,6 +164,7 @@ import { tripCoversDay, type UnderfuelingRead } from "./underfueling.js";
 // The engine below imports the words it speaks; neither half imports the engine.
 export * from "./day-read-grammar.js";
 export * from "./day-read-prose.js";
+import { AFTER_WORK_HELD, AFTER_WORK_REST, afterWorkCause, quietAfterWork } from "./day-read-after-work.js";
 import {
   ACUTE_SLEEP_TREND_WHY,
   ACUTE_SLEEP_WHY,
@@ -230,6 +231,7 @@ import {
   STACKED_ON_RHYTHM_CAVEAT,
   RUN_IN_LIFT_OPEN_CAVEAT,
   LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY,
+  afterWorkCauseOf,
   activityNoun,
   STATED_RUN_DAY_WHY,
   STATED_KEY_RUN_DOSE_WHY,
@@ -4200,7 +4202,16 @@ function computeDayRead(
   const unprogrammedWhy = noLifting
     ? pickDayVariant(UNPROGRAMMED_NO_LIFTING_WHY, d, "unprogrammed_easy_day:no_lifting")
     : pickDayVariant(UNPROGRAMMED_WHY, d, "unprogrammed_easy_day");
-  const ruleRead = resolved?.read ?? {
+  // ---- a quiet read after today's hard work speaks only of what is left (day-read-after-work.ts) ----
+  // "So today's work stays light" is untrue beside a 14 km run rated 9. The rule keeps its
+  // code, kind and clock; its sentence keeps the cause and drops what it asked of the day.
+  const afterWork = quietAfterWork(signals as any);
+  const spokenAfterWork = (sentence: string): ReturnType<typeof afterWorkCause> | null => {
+    const subject = signalState.action.voice?.subject;
+    const cause = afterWork ? afterWorkCauseOf(sentence, subject) : null;
+    return cause ? afterWorkCause(cause, d, subject) : null;
+  };
+  const plainRead = resolved?.read ?? {
     kind: "easy" as const,
     focus: null,
     why: startingOut
@@ -4213,6 +4224,8 @@ function computeDayRead(
     est_minutes: 20,
     signals,
   };
+  const ruleSpoken = QUIET_KINDS.has(plainRead.kind) ? spokenAfterWork(plainRead.why) : null;
+  const ruleRead = ruleSpoken ? { ...plainRead, why: ruleSpoken.why } : plainRead;
   const quietKind = quietKindFor(ruleRead.kind);
   // ---- the outcome loop, closed ----
   // A rest the athlete has repeatedly overruled without paying for it becomes an easy
@@ -4387,6 +4400,8 @@ function computeDayRead(
       : softenEasy
         ? DAY_READ_OUTCOMES.outcome_feedback_open
         : ruleOutcome;
+  const softenedWhy = pickDayVariant(OUTCOME_FEEDBACK_SOFTEN_WHY, d, "outcome_feedback_soften");
+  const softenedSpoken = softenRest || learnedEase ? spokenAfterWork(softenedWhy) : null;
   const ladderRead = learnedOpen
     ? {
         ...ruleRead,
@@ -4400,7 +4415,7 @@ function computeDayRead(
         ...ruleRead,
         kind: "easy" as const,
         focus: null,
-        why: pickDayVariant(OUTCOME_FEEDBACK_SOFTEN_WHY, d, "outcome_feedback_soften"),
+        why: softenedSpoken?.why ?? softenedWhy,
         est_minutes: 20,
       }
     : softenEasy
@@ -4425,9 +4440,11 @@ function computeDayRead(
             // never have opened one.
             ...ruleRead,
             why: `${endStopped(ruleRead.why)} ${
-              heldByStatement === "symptom_report"
-                ? pickDayVariant(OUTCOME_FEEDBACK_HELD_SYMPTOM_WHY, d, "outcome_feedback_held_symptom")
-                : pickDayVariant(OUTCOME_FEEDBACK_HELD_WHY, d, "outcome_feedback_held")
+              afterWork
+                ? pickDayVariant(AFTER_WORK_HELD, d, "after_work_held")
+                : heldByStatement === "symptom_report"
+                  ? pickDayVariant(OUTCOME_FEEDBACK_HELD_SYMPTOM_WHY, d, "outcome_feedback_held_symptom")
+                  : pickDayVariant(OUTCOME_FEEDBACK_HELD_WHY, d, "outcome_feedback_held")
             }`,
           }
         : ruleRead;
@@ -4603,9 +4620,25 @@ function computeDayRead(
           "lift_open_after_activity"
         )(activityNoun(bigActivity!.type))}`,
       }
-    : resolvedRead;
+    : afterWork && (resolvedRead.kind === "easy" || resolvedRead.kind === "rest")
+      ? {
+          ...resolvedRead,
+          why: `${endStopped(resolvedRead.why)} ${pickDayVariant(
+            AFTER_WORK_REST[resolvedRead.kind],
+            d,
+            `after_work_${resolvedRead.kind}`
+          )(activityNoun(bigActivity!.type))}`,
+        }
+      : resolvedRead;
+  // The work-around, in the words its day allows (an illness no longer says today is for
+  // recovering "rather than training" once the run is in).
+  const workaroundCause = afterWork ? afterWorkCauseOf(signalVoice(workaroundVoice)[0], workaroundVoice.subject) : null;
+  const workaroundSentence = workaroundCause
+    ? afterWorkCause(workaroundCause, d, workaroundVoice.subject).why
+    : spokenSignalVoice(workaroundVoice, d, SIGNAL_VOICE_KEYS.injury);
   const workaroundAlreadySpoken =
-    !!healthWorkaround && signalVoice(workaroundVoice).some((variant) => liftOpenRead.why.includes(variant));
+    !!healthWorkaround &&
+    [...signalVoice(workaroundVoice), workaroundSentence].some((variant) => liftOpenRead.why.includes(variant));
   const base =
     healthWorkaround && QUIET_KINDS.has(liftOpenRead.kind) && !workaroundAlreadySpoken
       ? {
@@ -4617,7 +4650,7 @@ function computeDayRead(
           // ("…around the active injury: Achilles tendinopathy: an active injury is
           // worth easing or working around."). endStopped stays: everything the
           // continuity voice adds lands AFTER this, so the sentence must close.
-          why: `${liftOpenRead.why} ${endStopped(spokenSignalVoice(workaroundVoice, d, SIGNAL_VOICE_KEYS.injury))}`,
+          why: `${liftOpenRead.why} ${endStopped(workaroundSentence)}`,
         }
       : liftOpenRead;
   // Race morning under an illness keeps the illness's own rest read; it still says the day
@@ -4666,7 +4699,13 @@ function computeDayRead(
     !!continuity.yesterday &&
     continuity.yesterday.kind === withThinness.kind &&
     continuity.yesterday.rule_code === outcome.code;
-  return finalizeDeterministicRead(d, outcome, applyContinuityVoice(d, outcome, withThinness, continuity));
+  // The reason printed beneath the read is one of the same cause's other phrasings.
+  const reasons = QUIET_KINDS.has(withThinness.kind) ? (softenedSpoken ?? ruleSpoken)?.reasons : undefined;
+  return finalizeDeterministicRead(
+    d,
+    reasons ? { ...outcome, reasons } : outcome,
+    applyContinuityVoice(d, outcome, withThinness, continuity)
+  );
 }
 
 // A thin week for signals: less current evidence backing today's read than usual

@@ -30,6 +30,7 @@
 // correction naming what the plan actually has that day. The chat agent once guessed
 // weekdays off the plan's day_numbers and told the athlete Lower was Tuesday when the
 // week had it on Friday (2026-10-19).
+import { readStrengthGoalClaim, withoutStrengthGoalClaim } from "./chatStrengthGoal.js";
 import {
   ACTIVITY_NOT_LOGGED_VARIANTS,
   GOAL_NOT_SAVED_VARIANTS,
@@ -1233,7 +1234,10 @@ function classGrounded(
             (entry.result as Record<string, unknown> | undefined)?.order_saved !== false
         ) ||
         // An acknowledged weigh-in is a log, not a goal.
-        applied.some((entry) => entry.type === "log_weight" && landed(entry))
+        applied.some((entry) => entry.type === "log_weight" && landed(entry)) ||
+        // "I've updated your goals" after a lift goal was dropped or brought back.
+        (/\b(?:updated|changed)\b/i.test(text) &&
+          applied.some((entry) => /^(?:drop|restore)_strength_objective$/.test(entry.type) && landed(entry)))
       );
     // Judged with the server's state in hand, before this table is asked.
     case "undo":
@@ -2226,6 +2230,19 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
     let touched = false;
     for (const unit of unitsOf(line)) {
       if (!modelAuthored(unit)) {
+        kept.push(unit);
+        continue;
+      }
+      // "I've dropped your row goal" is judged against the goals on file (chatStrengthGoal.ts);
+      // a true one never vouches for what else its sentence claims.
+      const liftGoal = readStrengthGoalClaim(unit, appliedFor(unit), ctx.message);
+      if (liftGoal && !liftGoal.so) {
+        notes.push({ kind: "claim", class: "goal", sentence: unit.trim() });
+        touched = true;
+        if (liftGoal.line && !kept.includes(liftGoal.line)) kept.push(liftGoal.line);
+        continue;
+      }
+      if (liftGoal && !classifySentence(withoutStrengthGoalClaim(unit), ctx.message)) {
         kept.push(unit);
         continue;
       }

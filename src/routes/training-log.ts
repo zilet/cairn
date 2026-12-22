@@ -41,6 +41,8 @@ import {
   sessionHighlights,
   setSessionFeedback,
   setStrengthObjective,
+  dropStrengthObjective,
+  restoreStrengthObjective,
   getStrengthJourneys,
   listActiveStrengthObjectives,
   listStrengthObjectives,
@@ -407,6 +409,25 @@ trainingLogRouter.post("/strength-objectives", (req, res) => {
       target_sets: body.target_sets,
     });
     res.json({ objective, journey: getStrengthJourney({ exercise: objective.exercise }) });
+  } catch (error: any) {
+    res.status(400).json({ error: error?.message ?? String(error) });
+  }
+});
+
+// Drop a lift goal by lift name or row id, and bring it back as it was. Both answer
+// { changed, objective }: idempotent (`changed: false` when it already stood that way),
+// null when there is no such goal, 400 when the name fits two.
+trainingLogRouter.post("/strength-objectives/drop", (req, res) => {
+  try {
+    res.json(dropStrengthObjective({ id: req.body?.id, exercise: req.body?.exercise }));
+  } catch (error: any) {
+    res.status(400).json({ error: error?.message ?? String(error) });
+  }
+});
+
+trainingLogRouter.post("/strength-objectives/restore", (req, res) => {
+  try {
+    res.json(restoreStrengthObjective({ id: req.body?.id, exercise: req.body?.exercise }));
   } catch (error: any) {
     res.status(400).json({ error: error?.message ?? String(error) });
   }

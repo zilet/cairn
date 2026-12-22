@@ -529,7 +529,7 @@ type DoneRuntimeGlobals = typeof globalThis & {
 
   function todaySkipNameHtml(name: unknown): string {
     const label = String(name ?? "");
-    return `<button class="skip-name" data-unskip="${encodeURIComponent(label)}" title="Restore ${escAttr(label)}">${escHtml(label)}<span class="skip-undo">↺</span></button>`;
+    return `<button class="skip-name" data-unskip="${encodeURIComponent(label)}" title="Restore ${escAttr(label)}"><span class="skip-what">${escHtml(label)}</span><span class="skip-word">skipped</span><span class="skip-undo">Undo</span></button>`;
   }
 
   function todaySkipLineHtml(names: unknown): string {

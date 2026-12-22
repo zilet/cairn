@@ -109,6 +109,17 @@ test("a Garmin write-back that stopped landing says so, with what happens next",
   assert.match(html, /&lt;2026-06-30T10:00:00\.000Z&gt;/);
 });
 
+test("a session the retries gave up on is named once, calmly, with nothing to do", () => {
+  const sync = loadCardioSync();
+  for (const day of ["2026-06-26", "2026-06-27", "2026-06-28"]) {
+    const html = sync.lineHtml({ ...CONFIGURED, garmin_last_export_status: `stopped: ${day}` });
+    assert.match(html, /cardio-sync-note/);
+    assert.match(html, /lifting session from Jun 2\d/);
+    assert.match(html, /your Cairn log/i);
+    assert.doesNotMatch(html, /again/);
+  }
+});
+
 test("a watch that stopped sending sleep is named once, and only past the threshold", () => {
   const sync = loadCardioSync();
 

@@ -27,12 +27,14 @@
 // the record of truth, and a Garmin write that didn't land costs nothing but a retry
 // on the next sync.
 import { createHash } from "node:crypto";
-import { garminErrorStatus, makeGarminClient, rawDelete, rawGet, rawPost, rawPut } from "./garmin.js";
+import { garminErrorStatus, makeGarminClient, rawDelete, rawGet, rawGetStrict, rawPost, rawPut } from "./garmin.js";
 import { garminSourceLabel, reconcileGarminStrength, upsertGarminActivity, upsertGarminSource } from "./repo/activities.js";
 import { ensureGarminMapping } from "./repo/exercises.js";
 import { cairnShellActivityName, isCairnAuthoredName } from "./repo/garmin-authorship.js";
 import { garminWeightGrams } from "./repo/garmin-exercise-map.js";
-import { clearSessionGarminExport, deleteGarminActivityByExternalId, garminExportSetRows, getSessionGarminExport, listSessionGarminStrengthActivities, recordSessionGarminExport, recordSessionGarminExportCalories, sessionGarminExportContext } from "./repo/garmin-strength-export.js";
+import { isConnectorWideGarminFailure } from "./repo/garmin-export-retry.js";
+import { garminExportErrorClass } from "./repo/garmin-export-telemetry.js";
+import { advanceSessionGarminExportRetry, clearSessionGarminExport, deleteGarminActivityByExternalId, garminExportSetRows, getSessionGarminExport, getSessionGarminExportRetry, listSessionGarminStrengthActivities, recordSessionGarminExport, recordSessionGarminExportCalories, sessionGarminExportContext } from "./repo/garmin-strength-export.js";
 import { getGarminCredentials, getSettings } from "./repo/settings.js";
 import { localDateISO } from "./repo/shared.js";
 import { estimateStrengthSessionKcal, type StrengthEnergyEstimate } from "./repo/strength-energy.js";
@@ -46,6 +48,10 @@ import { log } from "./log.js";
 // ---- the write surface -----------------------------------------------------
 export interface GarminStrengthWriteApi {
   getExerciseSets(activityId: string | number): Promise<any>;
+  /** The same read, but a failure throws: it proves whether a write that errored landed. */
+  readBackExerciseSets(activityId: string | number): Promise<any>;
+  /** The activity itself; throws 404/410 when Garmin no longer has it. */
+  getActivity(activityId: string | number): Promise<any>;
   putExerciseSets(activityId: string | number, payload: any): Promise<void>;
   createManualActivity(input: { name: string; startTimeGmt: string; durationSec: number }): Promise<{
     activityId: number;
@@ -132,6 +138,18 @@ export function createLiveGarminStrengthApi(makeClient: () => Promise<any> = mak
       return guard(() =>
         withDeadline("read", (async () =>
           rawGet(await client(), `/activity-service/activity/${activityId}/exerciseSets`))())
+      );
+    },
+    async readBackExerciseSets(activityId) {
+      return guard(() =>
+        withDeadline("read-back", (async () =>
+          rawGetStrict(await client(), `/activity-service/activity/${activityId}/exerciseSets`))())
+      );
+    },
+    async getActivity(activityId) {
+      return guard(() =>
+        withDeadline("probe", (async () =>
+          rawGetStrict(await client(), `/activity-service/activity/${activityId}`))())
       );
     },
     async putExerciseSets(activityId, payload) {
@@ -274,6 +292,19 @@ function garminSlotTime(ms: number): string {
 /** "YYYY-MM-DD HH:MM:SS" in UTC — the internal instant carried to the adapter. */
 export function garminGmtStamp(ms: number): string {
   return new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+}
+
+/**
+ * The instant a synced activity started. The sync stores Garmin's `startTimeLocal`, a
+ * wall-clock time with no zone, so reading it as UTC put every slot hours off.
+ */
+function localWallClockMs(startTime: string | null | undefined): number | null {
+  const raw = String(startTime ?? "").trim();
+  if (!raw) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?$/.exec(raw);
+  if (!m) return parseSessionStartMs(raw);
+  const [y, mo, d, h, mi, s] = m.slice(1).map(Number);
+  return new Date(y, mo - 1, d, h, mi, s).getTime();
 }
 
 /** The IANA zone this process runs in — the athlete's own (container TZ env). */
@@ -513,6 +544,9 @@ export interface GarminExportResult {
   activity_id?: string;
   mode?: "fill" | "replace" | "create" | "retarget";
   error?: string;
+  /** Which Garmin call failed, and the class of failure the retry is paced by. */
+  step?: string;
+  error_class?: string;
   /** How much of the log reached Garmin on a write that landed (see the RECEIPT). */
   exported_sets?: number;
   skipped_sets?: number;
@@ -595,17 +629,143 @@ function withoutSubExercises(body: { exerciseSets: any[] }): { exerciseSets: any
   };
 }
 
+// ---- naming and recovering a failed write ----------------------------------
+/** A Garmin call that failed, named: "put_sets (PUT /activity-service/…): <their words>". */
+class GarminExportStepError extends Error {
+  readonly status: number | null;
+  readonly errorClass: string;
+  constructor(
+    readonly step: string,
+    call: string,
+    cause: any
+  ) {
+    const message = cause?.message ?? String(cause);
+    super(`${step} (${call}): ${message}`);
+    this.status = garminErrorStatus(cause);
+    this.errorClass = garminFailureClass(this.status, message);
+  }
+}
+
+function garminFailureClass(status: number | null, message: string): string {
+  return garminExportErrorClass(status == null ? message : `status ${status}`);
+}
+
+/** Runs one Garmin call under its name, so a failure says which call it was. */
+type GarminExportStep = <T>(name: string, call: string, work: () => Promise<T>, ms?: number) => Promise<T>;
+
+/** The extra calls a failed write makes to find out what happened get a short deadline each. */
+const GARMIN_RECOVERY_MS = 15_000;
+
+function isMissingStatus(status: number | null): boolean {
+  return status === 404 || status === 410;
+}
+
+/** Garmin refused the create itself, so no activity can have been made. */
+function createWasRefused(error: GarminExportStepError): boolean {
+  if (error.status != null) return error.status >= 400 && error.status < 500 && error.status !== 408;
+  return error.errorClass === "auth" || error.errorClass === "rate_limited";
+}
+
 async function putWithCategoryFallback(
+  step: GarminExportStep,
   api: GarminStrengthWriteApi,
   activityId: string,
   body: { exerciseSets: any[] }
 ): Promise<void> {
+  const call = `PUT /activity-service/activity/${activityId}/exerciseSets`;
   try {
-    await api.putExerciseSets(activityId, body);
+    await step("put_sets", call, () => api.putExerciseSets(activityId, body));
   } catch (error: any) {
     if (garminErrorStatus(error) !== 400) throw error;
-    await api.putExerciseSets(activityId, withoutSubExercises(body));
+    await step("put_sets", call, () => api.putExerciseSets(activityId, withoutSubExercises(body)));
   }
+}
+
+/**
+ * Do the sets Garmin holds say what we sent? The working slots in order: movement, reps
+ * and load, and the time of a hold. Loads come back rounded and an empty field as null or
+ * 0. Matching the movements alone would call last week's version of an edited session
+ * landed.
+ */
+export function garminSlotsMatch(sent: { exerciseSets: any[] }, held: any): boolean {
+  const working = (slots: any[]) => slots.filter((slot) => slot && !isRestSlot(slot));
+  const ours = working(sent.exerciseSets);
+  const theirs = working(existingSlots(held));
+  const near = (a: unknown, b: unknown, within: number) => Math.abs(Number(a ?? 0) - Number(b ?? 0)) <= within;
+  return (
+    ours.length > 0 &&
+    ours.length === theirs.length &&
+    ours.every((slot, i) => {
+      const other = theirs[i];
+      return (
+        slot.exercises?.[0]?.category === other.exercises?.[0]?.category &&
+        near(slot.repetitionCount, other.repetitionCount, 0) &&
+        near(slot.weight, other.weight, 100) &&
+        (slot.repetitionCount != null || near(slot.duration, other.duration, 1))
+      );
+    })
+  );
+}
+
+/**
+ * Write the sets, and when Garmin errors find out what that meant before giving up: the
+ * write may have landed anyway, a sub-name may be what it choked on, or the activity may
+ * be gone. Null means the sets are there. `gone` is true only when Garmin answered that
+ * the activity does not exist; anything less certain is an ordinary failure.
+ */
+async function putSetsWithRecovery(
+  step: GarminExportStep,
+  api: GarminStrengthWriteApi,
+  activityId: string,
+  body: { exerciseSets: any[] }
+): Promise<null | { error: any; gone: boolean }> {
+  let error: any;
+  try {
+    await putWithCategoryFallback(step, api, activityId, body);
+    return null;
+  } catch (e: any) {
+    error = e;
+  }
+  const status = garminErrorStatus(error);
+  let missing = isMissingStatus(status);
+  if (!missing && !(status != null && status >= 500)) return { error, gone: false };
+
+  const path = `/activity-service/activity/${activityId}`;
+  let holdsSets = false; // Garmin still shows sets on it, so whatever a probe says it is not gone
+  if (!missing) {
+    try {
+      const held = await step("read_back", `GET ${path}/exerciseSets`, () => api.readBackExerciseSets(activityId), GARMIN_RECOVERY_MS);
+      if (garminSlotsMatch(body, held)) return null;
+      holdsSets = existingSlots(held).length > 0;
+    } catch (e: any) {
+      if (isConnectorWideGarminFailure(e.errorClass)) return { error, gone: false };
+      missing = isMissingStatus(garminErrorStatus(e));
+    }
+  }
+  if (!missing) {
+    try {
+      const call = `PUT ${path}/exerciseSets`;
+      await step("put_sets", call, () => api.putExerciseSets(activityId, withoutSubExercises(body)), GARMIN_RECOVERY_MS);
+      return null;
+    } catch (e: any) {
+      if (isConnectorWideGarminFailure(e.errorClass)) return { error, gone: false };
+    }
+  }
+  try {
+    await step("probe", `GET ${path}`, () => api.getActivity(activityId), GARMIN_RECOVERY_MS);
+    return { error, gone: false };
+  } catch (e: any) {
+    return { error, gone: !holdsSets && isMissingStatus(garminErrorStatus(e)) };
+  }
+}
+
+/** What a refused payload looked like, for the log: shape and FIT names, never the log itself. */
+function payloadShape(body: { exerciseSets: any[] }): string {
+  const active = body.exerciseSets.filter((slot) => !isRestSlot(slot));
+  const refs = new Set(active.map((slot) => `${slot?.exercises?.[0]?.category}/${slot?.exercises?.[0]?.name ?? "-"}`));
+  return `${active.length} active + ${body.exerciseSets.length - active.length} rest, first slot ${
+    body.exerciseSets[0]?.startTime ?? "none"
+  }, refs ${[...refs].join(" ")}`;
 }
 
 /**
@@ -908,6 +1068,7 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
     ? payloadSetsFor(rows)
     : { sets: [] as GarminExportPayloadSet[], skipped_sets: 0, skipped_exercises: [] as string[] };
   const sets = selection.sets;
+  if (!sets.length) advanceSessionGarminExportRetry(sessionId, { type: "nothing_to_send" });
   if (!sets.length) return await retractGarminExport(sessionId, rows.length ? "no_mapped_exercises" : "no_logged_sets");
   // The receipt travels with every write, so an unchanged re-run and a fresh one agree
   // about what Garmin actually holds.
@@ -945,6 +1106,7 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
       source: prior.source,
       estimate_kcal: estimate?.kcal ?? null,
     });
+    advanceSessionGarminExportRetry(sessionId, { type: "landed" });
     // The receipt first, then the price patched onto it on its own.
     if (!sameReceipt(prior, receipt)) recordSessionGarminExport(sessionId, { ...prior, ...receipt });
     let calories: { sent: number | null; error?: string } | null = null;
@@ -965,6 +1127,10 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
     };
   }
 
+  // An earlier attempt may have asked for a wait, or been the last one.
+  const held = advanceSessionGarminExportRetry(sessionId, { type: "attempt", target: plan.target_id, fingerprint });
+  if (held) return { ok: true, skipped: held, ...(targetId ? { activity_id: targetId } : {}) };
+
   // A retarget whose delete failed re-arms retarget on every later pass, which would
   // otherwise re-PUT the whole set list until Garmin finally accepts the drop. When
   // this fingerprint already landed on this target, the sets are where they belong and
@@ -984,19 +1150,40 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
   let pricing: { api: GarminStrengthWriteApi; activityId: string; kcal: number } | null = null;
   let durationSync: { run: () => Promise<void>; activityId: string } | null = null;
   let result: GarminExportResult;
+  // Which Garmin call is running, so even the job's own deadline can name it.
+  let running = { name: "sign_in", call: "before any call" };
+  // Past the job's deadline an answer still on its way is recorded, but nothing new is sent.
+  let abandoned = false;
+  let sentBody: { exerciseSets: any[] } | null = null;
+  const step: GarminExportStep = async (name, call, work, ms) => {
+    if (abandoned) throw new Error("the export job had already been given up on");
+    running = { name, call };
+    try {
+      return await (ms == null ? work() : withDeadline(name, work(), ms));
+    } catch (e: any) {
+      throw new GarminExportStepError(name, call, e);
+    }
+  };
   try {
     const outcome = await withDeadline(
       "export",
       (async () => {
         const api = await strengthApi();
-        const createdIds = [...(prior?.created_ids ?? [])];
+        let createdIds = [...(prior?.created_ids ?? [])];
+        let createdNow = false;
 
-        if (mode === "create") {
-          const created = await api.createManualActivity({
-            name: cairnShellActivityName(session.title),
-            startTimeGmt: garminGmtStamp(startMs),
-            durationSec,
-          });
+        const createShell = async (replacing?: string) => {
+          // Noted BEFORE the call: whatever happens to the answer, a second shell must
+          // not be made until a sync has looked for this one.
+          advanceSessionGarminExportRetry(sessionId, { type: "creating", fingerprint, replacing });
+          const created = await step("create", "POST /activity-service/activity", () =>
+            api.createManualActivity({
+              name: cairnShellActivityName(session.title),
+              startTimeGmt: garminGmtStamp(startMs),
+              durationSec,
+            })
+          );
+          createdNow = true;
           targetId = String(created.activityId);
           source = "manual";
           if (!createdIds.includes(targetId)) createdIds.push(targetId);
@@ -1034,14 +1221,20 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
             created_ids: [...createdIds],
             ...receipt,
           });
-        }
+          advanceSessionGarminExportRetry(sessionId, { type: "created", target: targetId });
+          return targetId;
+        };
+        if (mode === "create") await createShell();
         if (!targetId) return { duration: null, result: { ok: false as const, error: "no Garmin activity to write to" } };
 
         // Only a watch recording has slots worth filling; a shell we just created has none.
         let existing: any = null;
         if (source === "watch" && !deleteOnly) {
           try {
-            existing = await api.getExerciseSets(targetId);
+            const watchId = targetId;
+            existing = await step("get_sets", `GET /activity-service/activity/${watchId}/exerciseSets`, () =>
+              api.getExerciseSets(watchId)
+            );
           } catch {
             existing = null; // no slots readable → REPLACE, which is the safe shape anyway
           }
@@ -1052,17 +1245,51 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
           : buildGarminExerciseSetsPayload({
               sets,
               existing,
-              sessionStartIso: targetActivity?.start_time ?? garminGmtStamp(startMs),
+              // A shell of ours starts when the session did. Its synced row says the same
+              // moment as local wall-clock time, which is how a retry once sent it hours off.
+              sessionStartIso: garminGmtStamp(
+                (source === "watch" ? localWallClockMs(targetActivity?.start_time) : null) ?? startMs
+              ),
               durationMin,
               totalLoggedSets: rows.length,
             });
-        if (payload) await putWithCategoryFallback(api, targetId, payload.body);
+        if (payload) {
+          sentBody = payload.body;
+          const goneId: string = targetId;
+          const failure = await putSetsWithRecovery(step, api, goneId, payload.body);
+          if (failure && !failure.gone) throw failure.error;
+          if (failure) {
+            const landedBefore = prior?.activity_id === goneId && !!prior.fingerprint;
+            if (source === "watch" || landedBefore) {
+              // Someone removed it on Garmin. That is their answer: nothing is made, moved
+              // or deleted until they ask for the session to be sent again.
+              advanceSessionGarminExportRetry(sessionId, { type: "removed", target: goneId, fingerprint });
+              log.warn(`[garmin-export] session ${sessionId}: activity ${goneId} is gone from Garmin; leaving it that way`);
+              return {
+                duration: null,
+                result: { ok: true as const, skipped: "removed_on_garmin", activity_id: goneId },
+              };
+            }
+            // An empty shell of ours, from an earlier job, that no longer exists. One new one.
+            const replaceable =
+              prior?.activity_id === goneId &&
+              cairnAuthoredIds(prior).includes(goneId) &&
+              !getSessionGarminExportRetry(sessionId)?.recreated_from;
+            if (!replaceable) throw failure.error;
+            deleteGarminActivityByExternalId(goneId);
+            clearSessionGarminExport(sessionId);
+            createdIds = createdIds.filter((id) => id !== goneId);
+            targetId = null;
+            targetId = await createShell(goneId);
+            await putWithCategoryFallback(step, api, targetId, payload.body);
+          }
+        }
 
         const stillPending: string[] = [];
         if (shellsToDrop.length) {
           for (const shellId of shellsToDrop) {
             try {
-              await api.deleteActivity(shellId);
+              await step("delete_shell", `DELETE /activity-service/activity/${shellId}`, () => api.deleteActivity(shellId));
               deleteGarminActivityByExternalId(shellId);
             } catch (e: any) {
               const status = garminErrorStatus(e);
@@ -1114,7 +1341,7 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
         let duration: { run: () => Promise<void>; activityId: string } | null = null;
         if (
           source === "manual" &&
-          mode !== "create" &&
+          !createdNow &&
           !deleteOnly &&
           Number.isFinite(durationSec) &&
           durationSec > 0 &&
@@ -1125,7 +1352,7 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
         }
 
         const resolvedMode: "fill" | "replace" | "create" | "retarget" =
-          mode === "create" || mode === "retarget" ? mode : (payload?.mode ?? priorWriteMode(prior));
+          createdNow ? "create" : mode === "retarget" ? mode : (payload?.mode ?? priorWriteMode(prior));
         recordSessionGarminExport(sessionId, {
           activity_id: targetId,
           source,
@@ -1139,6 +1366,7 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
           ...receipt,
           ...carriedCalorieFields(prior, targetId, source),
         });
+        advanceSessionGarminExportRetry(sessionId, { type: "landed" });
         return {
           duration,
           result: {
@@ -1156,9 +1384,22 @@ export async function exportSessionToGarmin(sessionId: number): Promise<GarminEx
     result = outcome.result;
     durationSync = outcome.duration;
   } catch (e: any) {
-    const message = e?.message ?? String(e);
-    log.warn(`[garmin-export] session ${sessionId} failed: ${message}`);
-    return { ok: false, error: message };
+    abandoned = true;
+    const failure = e instanceof GarminExportStepError ? e : new GarminExportStepError(running.name, running.call, e);
+    const { step: failedStep, errorClass, message } = failure;
+    log.warn(`[garmin-export] session ${sessionId} failed at ${message}`);
+    if (sentBody && !isConnectorWideGarminFailure(errorClass)) {
+      log.warn(`[garmin-export] session ${sessionId} payload: ${payloadShape(sentBody)}`);
+    }
+    advanceSessionGarminExportRetry(sessionId, {
+      type: "failed",
+      target: targetId,
+      fingerprint,
+      step: failedStep,
+      error_class: errorClass,
+      create_refused: failedStep === "create" && createWasRefused(failure),
+    });
+    return { ok: false, error: message, step: failedStep, error_class: errorClass };
   }
 
   // The sets and their receipt are on the ledger. Duration first, then calories: the

@@ -316,7 +316,10 @@ export async function garminExportBackfill(opts: GarminBackfillOptions = {}): Pr
       if (preview.planned === "skip_no_mapped_sets") continue;
       // An unchanged set list still goes to the exporter when its shell owes calories;
       // the exporter skips the sets and writes only the price.
-      if (preview.planned === "unchanged" && preview.calorie_write_kcal == null) continue;
+      const owed = repo.getSessionGarminExportRetry(preview.session_id);
+      if (preview.planned === "unchanged" && preview.calorie_write_kcal == null && !owed) continue;
+      // Asking for a session again revives one that had stopped.
+      if (owed) repo.resendSessionGarminExport(preview.session_id);
       enqueueEnrich("garmin_export", preview.session_id);
       sessionIds.push(preview.session_id);
       enqueued++;
