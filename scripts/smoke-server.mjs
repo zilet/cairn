@@ -1,8 +1,7 @@
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { dropFolder, endChild, spawnKept, tempFolder } from "./leave-nothing.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(here, "..");
@@ -12,7 +11,6 @@ const requestedPort = process.env.SMOKE_PORT ? Number(process.env.SMOKE_PORT) : 
 const usedPorts = new Set();
 const RANDOM_PORT_MIN = 18000;
 const RANDOM_PORT_SPAN = 7000; // 18000-24999: avoids upper loopback ports blocked by some sandboxes.
-const activeServers = new Set();
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -88,19 +86,9 @@ async function waitForHealth(ctx, timeoutMs = 30000) {
 
 export async function stopServer(ctx) {
   try {
-    if (ctx.child.exitCode == null && ctx.child.signalCode == null) {
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 2000);
-        ctx.child.once("exit", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-        ctx.child.kill("SIGKILL");
-      });
-    }
+    await endChild(ctx.child);
   } finally {
-    activeServers.delete(ctx);
-    try { rmSync(ctx.dir, { recursive: true, force: true }); } catch {}
+    dropFolder(ctx.dir);
   }
 }
 
@@ -109,7 +97,7 @@ export async function startBuiltServer({ label, authToken = "", portOffset = 0, 
   for (let attempt = 0; attempt < 5; attempt++) {
     const port = pickPort(portOffset, attempt);
     const base = `http://127.0.0.1:${port}`;
-    const dir = mkdtempSync(path.join(tmpdir(), `cairn-smoke-${label}-`));
+    const dir = tempFolder(`cairn-smoke-${label}-`);
     const env = {
       ...process.env,
       PORT: String(port),
@@ -130,14 +118,13 @@ export async function startBuiltServer({ label, authToken = "", portOffset = 0, 
       ...extraEnv,
     };
 
-    const child = spawn(process.execPath, [serverEntry], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawnKept(process.execPath, [serverEntry], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
 
     let serverLog = "";
     child.stdout.on("data", (d) => { serverLog += d.toString(); });
     child.stderr.on("data", (d) => { serverLog += d.toString(); });
 
     const ctx = { label, port, base, dir, child, serverLog: () => serverLog };
-    activeServers.add(ctx);
     const ready = await waitForHealth(ctx);
     if (ready.ok) return ctx;
 
@@ -152,13 +139,6 @@ export async function startBuiltServer({ label, authToken = "", portOffset = 0, 
   const tail = lastLog.trim() ? `\n--- server output (tail) ---\n${lastLog.split("\n").slice(-20).join("\n")}` : "";
   throw new Error(`${label} server did not become healthy within the timeout${tail}`);
 }
-
-async function stopActiveServers(signal) {
-  await Promise.allSettled([...activeServers].map((ctx) => stopServer(ctx)));
-  process.exit(signal === "SIGINT" ? 130 : 143);
-}
-process.once("SIGINT", () => void stopActiveServers("SIGINT"));
-process.once("SIGTERM", () => void stopActiveServers("SIGTERM"));
 
 export async function withServer(opts, fn) {
   const ctx = await startBuiltServer(opts);

@@ -21,11 +21,12 @@
 //
 // Not part of `npm test` or `npm run verify`: it needs Chrome and ImageMagick.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { dropFolder, tempFolder } from "./leave-nothing.mjs";
 
 // ---------- arguments ----------
 function parseArgs(argv) {
@@ -340,7 +341,7 @@ async function captureApp() {
   mkdirSync(OUT, { recursive: true });
   const routes = ONLY.length ? ROUTES.filter((r) => ONLY.some((o) => r.name === o || r.name.startsWith(`${o}-`))) : ROUTES;
   if (!routes.length) throw new Error(`no route matches --only ${ONLY.join(",")}`);
-  const agentsDir = mkdtempSync(path.join(tmpdir(), "cairn-screens-agents-"));
+  const agentsDir = tempFolder("cairn-screens-agents-");
   let server = null;
   let chrome = null;
   let cdp = null;
@@ -385,7 +386,7 @@ async function captureApp() {
     if (cdp) cdp.close();
     await stopChrome(chrome);
     if (server) await stopServer(server);
-    rmSync(agentsDir, { recursive: true, force: true });
+    dropFolder(agentsDir);
   }
 }
 

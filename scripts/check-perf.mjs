@@ -65,10 +65,11 @@
 //
 // Usage: node scripts/check-perf.mjs [--runs 3] [--only today,ask] [--update | --update-bytes]
 //                                    [--jobs N] [--json <file>] [--no-throttle] [--phases]
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { dropFolder, tempFolder } from "./leave-nothing.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BUDGET_FILE = path.join(here, "perf-budget.json");
@@ -655,7 +656,7 @@ async function main() {
   const routes = ROUTES.filter((r) => !ONLY.length || ONLY.includes(r.name));
   if (!routes.length) throw new Error(`no route matches --only ${ONLY.join(",")}`);
 
-  const agentsDir = mkdtempSync(path.join(tmpdir(), "cairn-perf-agents-"));
+  const agentsDir = tempFolder("cairn-perf-agents-");
   let server = null;
   let chrome = null;
   let cdp = null;
@@ -728,7 +729,7 @@ async function main() {
     cdp?.close();
     if (chrome) await stopChrome(chrome);
     if (server) await stopServer(server);
-    rmSync(agentsDir, { recursive: true, force: true });
+    dropFolder(agentsDir);
   }
 
   if (JSON_OUT) {

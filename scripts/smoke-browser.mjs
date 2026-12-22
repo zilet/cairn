@@ -6,10 +6,11 @@
 // cannot: syntax errors, broken script order, missing globals, and route boot
 // failures in a real browser.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { Cdp, launchChrome, stopChrome, tail } from "./cdp-chrome.mjs";
+import { dropFolder, tempFolder } from "./leave-nothing.mjs";
 import { sessionWorkflows } from "./smoke-session.mjs";
 import { serverEntry, sleep, startBuiltServer, stopServer } from "./smoke-server.mjs";
 
@@ -150,7 +151,7 @@ function ok(cond, label, detail) {
 }
 
 function createSmokeAgentsConfig() {
-  const dir = mkdtempSync(path.join(tmpdir(), "cairn-browser-smoke-agents-"));
+  const dir = tempFolder("cairn-browser-smoke-agents-");
   const file = path.join(dir, "agents.json");
   const streamCommand = [
     "sleep 0.4",
@@ -1762,7 +1763,7 @@ try {
   exitCode = 1;
 } finally {
   if (smokeAgents?.dir) {
-    try { rmSync(smokeAgents.dir, { recursive: true, force: true }); } catch {}
+    dropFolder(smokeAgents.dir);
   }
   await Promise.allSettled([...ownServers, sharedServer].filter(Boolean).map((ctx) => stopServer(ctx)));
   await stopChrome(chrome);
