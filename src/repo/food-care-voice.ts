@@ -6,6 +6,7 @@ import { getAppState, setAppState } from "./app-state.js";
 import { type DeficitReason, type FoodCare, foodCareFacts, resolveFoodCare } from "./food-care.js";
 import { careStatements } from "./food-care-words.js";
 import { computeGoalCheck, getProfile } from "./profile.js";
+import { type ProteinPath, proteinHeadingLine } from "./protein-target.js";
 
 const REASON: Record<DeficitReason, string> = {
   pregnancy: "you're pregnant",
@@ -28,6 +29,34 @@ export function currentFoodCare(goal?: any): FoodCare | null {
   return care.active ? care : null;
 }
 
+/**
+ * What a prompt is told about Cairn's own protein number: today's, the one place it is heading,
+ * and why it last moved. Null while it stands still. Read from a goal check, so it costs nothing.
+ */
+export function proteinPathRule(goal: any): string | null {
+  const path = goal?.protein as ProteinPath | undefined;
+  if (!path) return null;
+  const heading = proteinHeadingLine(path);
+  const step = path.last_step;
+  if (!heading && !step) return null;
+  return [
+    `Protein today is ${path.in_force_g} g; use that number everywhere.`,
+    heading ? `${heading}${path.why ? ` Why: ${path.why}` : ""}` : null,
+    step ? `It went from ${step.from_g} to ${step.to_g} g on ${step.date}.${step.why ? ` Why: ${step.why}` : ""} It can be undone in what changed.` : null,
+    "The server moves it; never set it yourself, and speak of where it is heading only if they ask about protein. If they name a protein number of their own, it stands.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** The goal check as a prompt carries it: Cairn's protein path in words, or not at all. */
+export function goalForPrompt(goal: any): any {
+  if (!goal?.protein) return goal;
+  const { protein: _path, ...rest } = goal;
+  const said = proteinPathRule(goal);
+  return said ? { ...rest, protein: said } : rest;
+}
+
 /** The binding line a prompt carries, or null. Read from a goal check, so it costs nothing. */
 export function foodCareRule(goal: any): string | null {
   const care = (goal?.care ?? null) as Pick<FoodCare, "protein" | "deficit" | "repeat"> | null;
@@ -47,7 +76,7 @@ export function foodCareRule(goal: any): string | null {
     if (protein.source === "clinician")
       lines.push(`Protein is their care team's number: ${about}. Never suggest another.`);
     else if (protein.source === "own")
-      lines.push(`Protein is the number they chose: ${about}. It stands; never raise it or argue for more.`);
+      lines.push(`Protein is the number they chose: ${about}. It stands; never change it or argue with it.`);
     else if (protein.source === "care_team_only")
       lines.push("Only their care team can set their protein. Give no protein number, high or low.");
     else if (protein.source === "kidney")
@@ -65,12 +94,16 @@ export function foodCareRule(goal: any): string | null {
 
 const TOLD_KEY = "food_care_told";
 
+// One note per number they choose: the same one is never explained twice.
+const proteinKey = ({ protein }: Pick<FoodCare, "protein">): string =>
+  protein.source === "own" ? `own_${protein.target_g}` : protein.source;
+
 const keysOf = (care: FoodCare | null): string[] =>
   !care
     ? []
     : [
         ...care.deficit.reasons,
-        ...(care.protein.source === "usual" ? [] : [care.protein.source]),
+        ...(care.protein.source === "usual" ? [] : [proteinKey(care)]),
         ...(care.repeat ? [`repeat_${care.repeat}`] : []),
       ];
 
@@ -84,7 +117,7 @@ function told(): string[] {
 }
 
 // These can cross their line and back with an ordinary weigh-in, so they are never told twice.
-const TOLD_FOR_GOOD = /^(?:underweight|repeat_)/;
+const TOLD_FOR_GOOD = /^(?:underweight|repeat_|own_)/;
 
 function sentences(care: FoodCare, fresh: ReadonlySet<string>): string[] {
   const out: string[] = [];
@@ -99,13 +132,13 @@ function sentences(care: FoodCare, fresh: ReadonlySet<string>): string[] {
   }
   const { protein } = care;
   const grams = `${protein.bound === "limit" ? "at most " : ""}${protein.target_g} g a day`;
-  if (care.deficit.no_numbers || !fresh.has(protein.source)) {
+  if (care.deficit.no_numbers || !fresh.has(proteinKey(care))) {
     // Nothing about protein to say.
   } else if (protein.source === "clinician") {
     out.push(`I'm using the protein number from your care team: ${grams}.`);
   } else if (protein.source === "own") {
     out.push(
-      `Protein stays at ${protein.target_g} g a day, your number.${protein.usual_g != null ? ` The usual range for you is nearer ${protein.usual_g} g, if you ever want it.` : ""}`
+      `Protein stays at ${protein.target_g} g a day, your number.${protein.usual_g != null && Math.abs(protein.usual_g - (protein.target_g ?? 0)) >= 5 ? ` The usual range for you is nearer ${protein.usual_g} g, if you ever want it.` : ""}`
     );
   } else if (protein.source === "care_team_only") {
     out.push(

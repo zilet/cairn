@@ -11,8 +11,8 @@
 
 import { db } from "../db.js";
 import { log } from "../log.js";
-import { careSentence, FOOD_CARE_SOURCE, type FoodCareFacts, foodCareFacts, readCareRow } from "./food-care.js";
-import { type CareStatement, type CareTopic, careStatements, lastCareStatements } from "./food-care-words.js";
+import { careSentence, deficitOff, FOOD_CARE_SOURCE, type FoodCareFacts, foodCareFacts, readCareRow } from "./food-care.js";
+import { type CareStatement, type CareTopic, careStatements, lastCareStatements, takesOurProtein } from "./food-care-words.js";
 import { computeGoalCheck, getProfile, setProfile } from "./profile.js";
 import { deriveDirectives } from "./propagation.js";
 import { invalidateDayRead } from "./day-read-cache.js";
@@ -107,13 +107,14 @@ function fileAge(statement: CareStatement): boolean {
 /** The protein Cairn would give with no clinician's number and no choice of theirs. */
 export function usualProteinG(): number | null {
   const goal: any = computeGoalCheck();
-  const g = goal?.care ? goal.care.protein?.usual_g : goal?.recommended?.protein_g;
+  const g = goal?.care?.protein ? goal.care.protein.usual_g : goal?.recommended?.protein_g;
   return Number(g) > 0 ? Number(g) : null;
 }
 
 /**
- * A protein number they stated for themselves. Lower than Cairn's own, it is kept and stands;
- * at or above it there is nothing to hold, and an earlier lower choice is over.
+ * A protein number they stated for themselves. It is kept and stands, higher or lower than
+ * Cairn's own. While kidneys, a clinician or a deficit that is off decide, only a lower one is:
+ * at or above theirs there is nothing to hold, and an earlier lower choice is over.
  */
 export function recordOwnProtein(
   protein: NonNullable<CareStatement["protein"]>,
@@ -122,9 +123,11 @@ export function recordOwnProtein(
   if (protein.bound === "minimum") return false;
   const kg = Number((getProfile() as any)?.weight_lb) / LB_PER_KG;
   const grams = protein.g_per_day ?? (protein.g_per_kg != null && kg > 0 ? protein.g_per_kg * kg : null);
-  const usual = usualProteinG();
+  const facts = foodCareFacts(date);
+  const theirs = facts.ckd || facts.dialysis || facts.kidney_labs === "persistent" || facts.clinician_protein != null;
+  const usual = theirs || deficitOff(date) ? usualProteinG() : null;
   if (grams != null && usual != null && grams >= usual)
-    return foodCareFacts(date).own_protein ? file({ topic: "own_protein", state: "off" }, date) : false;
+    return facts.own_protein ? file({ topic: "own_protein", state: "off" }, date) : false;
   return file({ topic: "own_protein", state: "on", protein }, date);
 }
 
@@ -147,19 +150,23 @@ const MAY_SPEAK_OF_IT =
 
 /**
  * Learn from words the person wrote themselves. `date` is the day they were about, `previous`
- * the text these words replace: what it already said is not news. Returns what changed.
+ * the text these words replace: what it already said is not news. `reply_to` is what the coach
+ * had just told them, for a bare "do what you recommend". Returns what changed.
  */
 export function learnFoodCare(
   text: string | null | undefined,
-  opts: { date?: string | null; previous?: string | null } = {}
+  opts: { date?: string | null; previous?: string | null; reply_to?: string | null } = {}
 ): LearnedCare[] {
   const words = String(text ?? "");
-  if (!MAY_SPEAK_OF_IT.test(words)) return [];
+  const ours = takesOurProtein(words, opts.reply_to);
+  if (!ours && !MAY_SPEAK_OF_IT.test(words)) return [];
   const today = localDateISO();
   const date = opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date) && opts.date < today ? opts.date : today;
   const learned: LearnedCare[] = [];
   try {
-    const said = lastCareStatements(careStatements(words, "first_person"));
+    const said = ours
+      ? [{ topic: "own_protein", state: "off" } as CareStatement]
+      : lastCareStatements(careStatements(words, "first_person"));
     const before = new Set(
       opts.previous ? careStatements(opts.previous, "first_person").map((s) => JSON.stringify(s)) : []
     );

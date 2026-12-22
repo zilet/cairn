@@ -13,8 +13,8 @@ import { classifyRecompositionStage } from "./recomposition-stage.js";
 import { bodyFatEstimate, type BodyFatSourceKind, profileSex } from "./body-fat-estimate.js";
 import { learnFoodCare } from "./food-care-learn.js";
 import { deficitCare, deficitGuard, deficitOff, foodCareFacts, heldProtein, resolveFoodCare } from "./food-care.js";
-import { doesNotLift, mergeTrainingIntent } from "./training-intent.js";
-import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
+import { mergeTrainingIntent } from "./training-intent.js";
+import { proteinHeadingLine, proteinToday } from "./protein-target.js";
 import { normalizeLocationText } from "./location-context.js";
 import { parseMovementConsiderations, serializeMovementConsiderations } from "./movement-considerations.js";
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
@@ -1682,18 +1682,26 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   const safeMaxRate = lossRates.safe_max_rate_lb; // upper bound (lb/wk)
   const leanIdealRate = lossRates.lean_ideal_rate_lb; // recommended (lb/wk)
 
-  // Protein counts against body weight, capped for someone with a good deal to lose and
-  // lower for someone who does not lift (protein-reference.ts).
-  // Then a clinician's number, a lower one they chose, or a kidney finding decides (food-care.ts).
-  const care = resolveFoodCare(
+  // The target they accepted, read here because the deficit they eat at counts for protein.
+  let accepted: any = null;
+  try {
+    accepted = getLatestNutritionTarget();
+  } catch {
+    accepted = null;
+  }
+  const eats = accepted?.target_kcal != null && !accepted.review_due ? Number(accepted.target_kcal) : null;
+  const deficitKcal =
+    mode === "lose" ? (eats != null && tdee_confidence !== "none" ? tdee - eats : (leanIdealRate * KCAL_PER_LB) / 7) : 0;
+
+  // The protein in force today: a clinician's number, their own, a kidney finding, or Cairn's
+  // (food-care.ts decides whose; protein-target.ts holds Cairn's and where it is heading).
+  const { care, path: proteinPath } = proteinToday({
+    person: p,
+    mode,
     facts,
-    p,
-    proteinForDay(
-      mode === "maintain" ? 0.9 : 1,
-      { ...p, losing: mode === "lose", lean_end_body_fat_pct: measuredLeanEnd(bodyFat) },
-      doesNotLift(p)
-    )
-  );
+    body_fat: bodyFat,
+    deficit_kcal: deficitKcal,
+  });
 
   const proteinG = care.protein.target_g;
   // "with ~150 g protein", "with up to ~120 g protein" under a limit, or nothing at all.
@@ -1779,23 +1787,17 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   // ---- the EFFECTIVE target the surfaces read (accepted > formula) ----------
   // If the athlete has ACCEPTED an adaptive-nutrition target, that number wins over
   // the re-derived formula (closing the loop — the accepted target is persisted, not
-  // recomputed each time). The formula stays the fallback AND the lean-safe floor: protein is
-  // held inside what is in force for them (food-care.ts heldProtein), which for an ordinary
-  // profile is "never below the recommended number". While a deficit is off, an accepted number
+  // recomputed each time). The formula stays the fallback AND the lean-safe floor. Protein is
+  // the number in force above; where a clinician, kidneys or a deficit that is off decide, the
+  // accepted one is held inside theirs (food-care.ts heldProtein). While a deficit is off, an accepted number
   // under maintenance rests at maintenance. `accepted` is null-safe.
-  let accepted: any = null;
-  try {
-    accepted = getLatestNutritionTarget();
-  } catch {
-    accepted = null;
-  }
   const restKcal = guarded ? Math.max(KCAL_ABSOLUTE_FLOOR, Math.round(tdee)) : KCAL_ABSOLUTE_FLOOR;
   const lifted = guarded && accepted?.target_kcal != null && Math.round(accepted.target_kcal) < restKcal;
   const effective_target =
     accepted && accepted.target_kcal != null && !accepted.review_due
       ? {
           target_kcal: Math.max(restKcal, Math.round(accepted.target_kcal)),
-          protein_g: heldProtein(care.protein, accepted.protein_g),
+          protein_g: proteinPath ? proteinG : heldProtein(care.protein, accepted.protein_g),
           // A lifted calorie number no longer adds up with the split it was saved with.
           carbs_g: accepted.carbs_g != null && !lifted ? Math.round(accepted.carbs_g) : null,
           fat_g: accepted.fat_g != null && !lifted ? Math.round(accepted.fat_g) : null,
@@ -1885,6 +1887,8 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     effective_target,
     // Present only when something about this person changes the numbers above (food-care.ts).
     care: care.active ? { protein: care.protein, deficit: care.deficit, repeat: care.repeat } : undefined,
+    // Present only when protein is Cairn's own number: today's, and where it is heading.
+    protein: proteinPath ? { ...proteinPath, line: proteinHeadingLine(proteinPath) } : undefined,
     // Additive (older consumers ignore): the measured-trend forecast.
     trend_lb_wk: goalPace.trend_lb_wk,
     projected_goal_date: goalPace.projected_goal_date,

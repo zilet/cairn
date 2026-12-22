@@ -187,7 +187,8 @@ export { conferenceClinicianNotes, recordConferenceClinicianNotes } from "./conf
 // a one-day layer that restores itself the day after is bounded however many sets it
 // trims, and a surprise budget that pushed it past its day would make it a change about
 // nothing.
-const ROUTINE_CHANGE_SOURCES = new Set(["auto-progression", "auto-run-plan", TRIP_VERSION_AGENT]);
+// A protein step (protein-step.ts) is at most 10 g with calories unmoved.
+const ROUTINE_CHANGE_SOURCES = new Set(["auto-progression", "auto-run-plan", "protein-step", TRIP_VERSION_AGENT]);
 
 type ProposalShape = {
   kind: "nutrition_target" | "training_structure" | "training_target" | "exercise_rotation";
@@ -1653,7 +1654,7 @@ export function applyProposalWithAutonomy(
   // carries one): derive it from the proposed target against the active target so
   // a large calorie swing always announces instead of quiet-applying.
   let nutritionDelta = 0;
-  if (shape.kind === "nutrition_target") {
+  if (shape.kind === "nutrition_target" && proposal.parsed?.nutrition?.target_kcal != null) {
     const proposedKcal = Number(proposal.parsed?.nutrition?.target_kcal);
     const activeKcal = Number((getActiveNutritionTarget() as any)?.target_kcal);
     nutritionDelta =
@@ -3581,7 +3582,7 @@ function activeTargetKcalAtBoundary(asOf: string): number {
 }
 
 function revalidateNutritionTargetAtBoundary(proposal: any, asOf: string): BoundaryTargetRevalidation {
-  const proposed = Number(proposal?.parsed?.nutrition?.target_kcal);
+  const proposed = Number(proposal?.parsed?.nutrition?.target_kcal ?? Number.NaN);
   if (!Number.isFinite(proposed)) return { outcome: "unchanged" };
   let anchor: ReturnType<typeof deriveCutTarget> = null;
   try {
@@ -3790,15 +3791,14 @@ export function userSetNutritionTarget(
     return Number.isFinite(n) ? n : null;
   };
   supersedeQueuedNutritionTargetChanges(asOf);
-  const own = statedOwnProtein({
-    protein_g: optional(input.protein_g),
-    stated: input.protein_stated ?? true,
-    in_force_g: (computeGoalCheck() as any)?.effective_target?.protein_g ?? null,
-  });
+  const inForce = (computeGoalCheck() as any)?.effective_target?.protein_g ?? null;
+  const given = optional(input.protein_g);
+  const own = statedOwnProtein({ protein_g: given, stated: input.protein_stated ?? true, in_force_g: inForce });
   if (own != null) recordOwnProtein({ bound: "target", g_per_day: own, g_per_kg: null }, asOf);
   return setNutritionTarget({
     target_kcal: Math.round(Number(input.target_kcal)),
-    protein_g: optional(input.protein_g),
+    // A number nobody stated is Cairn's, and only a check-in moves that one.
+    protein_g: own ?? (given == null ? null : (inForce ?? given)),
     carbs_g: optional(input.carbs_g),
     fat_g: optional(input.fat_g),
     source: "user",

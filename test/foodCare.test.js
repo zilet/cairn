@@ -78,7 +78,8 @@ test("protein: the first match in the order decides", () => {
   assert.equal(p({ ckd: true }, { age: 45 }).target_g, null, "no weight, nothing to count from");
   const own = p({ own_protein: grams(140) });
   assert.deepEqual([own.source, own.target_g, own.floor_g, own.ceiling_g, own.usual_g], ["own", 140, 140, 140, 198]);
-  assert.equal(p({ own_protein: grams(230) }).source, "usual", "a higher choice is an ordinary target");
+  assert.deepEqual([p({ own_protein: grams(230) }).source, p({ own_protein: grams(230) }).target_g], ["own", 230]);
+  assert.equal(p({ own_protein: grams(230), ckd: true }).target_g, 117, "never over a kidney finding");
   const both = p({
     own_protein: grams(100),
     clinician_protein: { g_per_day: null, g_per_kg: 0.8, bound: "target" },
@@ -106,6 +107,9 @@ test("the deficit is off for each condition, and only an eating disorder takes t
   assert.deepEqual([fine.no_numbers, fine.off], [false, true]);
 });
 
+// What Cairn counts for `person()` on its own: about 1.8 g per kg of the weight counted for his size.
+const USUAL = 165;
+
 test("kidney disease with a visit note's number: it stands on write, on read and in a meal week", () => {
   person();
   egfr(42, 20);
@@ -127,7 +131,7 @@ test("kidney disease with a visit note's number: it stands on write, on read and
 test("reduced kidney function with no clinician number: held at the upper bound, never sent to 0.8", () => {
   person();
   egfr(50, 200);
-  assert.equal(goal().recommended.protein_g, 198, "one reading");
+  assert.equal(goal().recommended.protein_g, USUAL, "one reading");
   egfr(48, 20);
   assert.equal(goal().recommended.protein_g, 117);
   assert.equal(repo.setNutritionTarget({ target_kcal: 2400, protein_g: 220, source: "checkin" }).protein_g, 117);
@@ -139,7 +143,7 @@ test("a recovered reading ends it", () => {
   egfr(48, 150);
   assert.equal(goal().recommended.protein_g, 117);
   egfr(78, 5);
-  assert.equal(goal().recommended.protein_g, 198);
+  assert.equal(goal().recommended.protein_g, USUAL);
 });
 
 test("a lower protein number they stated stands, is never raised, and ends in words", () => {
@@ -149,7 +153,9 @@ test("a lower protein number they stated stands, is never raised, and ends in wo
   assert.equal(goal().effective_target.protein_g, 140);
   assert.equal(repo.setNutritionTarget({ target_kcal: 2300, protein_g: 198, source: "checkin" }).protein_g, 140);
   learnFoodCare("Let's go back to the usual protein.");
-  assert.equal(goal().recommended.protein_g, 198);
+  assert.equal(goal().care, undefined, "no longer theirs");
+  assert.equal(goal().protein.in_force_g, 140, "Cairn's again, and it moves from where they are");
+  assert.equal(goal().protein.heading_g, USUAL);
   learnFoodCare("I want to keep my protein at 150 g a day.");
   assert.equal(goal().recommended.protein_g, 150);
 });
@@ -160,16 +166,17 @@ test("protein that was only carried along is never taken for their choice", () =
   assert.equal(statedOwnProtein({ protein_g: 140, stated: true, in_force_g: 198 }), 140);
   person();
   const saved = userSetNutritionTarget({ target_kcal: 2300, protein_g: 140, protein_stated: false });
-  assert.equal(saved.protein_g, 198);
+  assert.equal(saved.protein_g, USUAL);
   assert.equal(foodCareFacts().own_protein, null);
 });
 
-test("asking for the usual amount or more ends their lower choice", () => {
+test("a higher number they state stands too, and their newest word is the one that counts", () => {
   person();
   userSetNutritionTarget({ target_kcal: 2300, protein_g: 140 });
   assert.equal(userSetNutritionTarget({ target_kcal: 2300, protein_g: 200 }).protein_g, 200);
   assert.equal(goal().effective_target.protein_g, 200);
-  assert.equal(foodCareFacts().own_protein, null);
+  assert.equal(foodCareFacts().own_protein.g_per_day, 200);
+  assert.equal(repo.setNutritionTarget({ target_kcal: 2300, protein_g: 165, source: "checkin" }).protein_g, 200);
 });
 
 test("pregnant: food rests at maintenance everywhere, whoever writes the target", () => {

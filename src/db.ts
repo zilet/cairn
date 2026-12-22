@@ -871,6 +871,7 @@ CREATE TABLE IF NOT EXISTS nutrition_targets (
   fat_g INTEGER,
   source TEXT,                        -- 'checkin' | 'manual' | ...
   note TEXT,
+  protein_origin TEXT,                -- whose protein_g is: 'stated' | 'advised' | 'clinician'; NULL = infer (repo/protein-origin.ts)
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_nutrition_targets_eff ON nutrition_targets(effective_date);

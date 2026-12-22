@@ -882,7 +882,7 @@ function readCurrentPlanDetail(request: Extract<CoachReadToolRequest, { tool: "r
             status: plan.status,
             week_of: plan.week_of,
             daily_kcal: plan.parsed?.daily_kcal ?? null,
-            daily_protein_g: plan.parsed?.daily_protein_g ?? null,
+            daily_protein_g: plan.parsed?.protein_target_g ?? plan.parsed?.daily_protein_g ?? null,
           }
         : null,
       day: matched ? { day: cappedText(matched.day, 40), note: cappedText(matched.note, 500), meals } : null,

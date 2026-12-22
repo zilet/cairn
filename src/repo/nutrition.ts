@@ -3,7 +3,9 @@ import { db, todayISO } from "../db.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import { emitBrainEvent as queueBrainEvent } from "../brainEvents.js";
 import { emitEnrichTransition } from "../enrichBus.js";
+import { foodCareFacts } from "./food-care.js";
 import { learnFoodCare } from "./food-care-learn.js";
+import type { ProteinOrigin } from "./protein-origin.js";
 import { recordDecision } from "./brain-decisions.js";
 import { markerInterventionRecording } from "./marker-response.js";
 import { invalidateDayRead } from "./day-read-cache.js";
@@ -72,6 +74,7 @@ export interface AcceptedNutritionTarget {
   fat_g: number | null;
   source: string | null;
   note: string | null;
+  protein_origin?: ProteinOrigin | null;
   created_at?: string | null;
   age_days?: number;
   freshness?: "fresh" | "review_due" | "explicit";
@@ -102,6 +105,7 @@ export function hydrateNutritionTarget(row: any, referenceDate = localDateISO())
     fat_g: row.fat_g,
     source: row.source,
     note: row.note,
+    protein_origin: row.protein_origin ?? null,
     created_at: row.created_at ?? null,
     age_days: Number.isFinite(ageDays) ? ageDays : 0,
     freshness: explicit ? "explicit" : reviewDue ? "review_due" : "fresh",
@@ -408,6 +412,15 @@ function nutritionTargetBasisLine(effectiveDate: string): string | null {
 export const USER_TARGET_MIN_KCAL = 1_200;
 export const USER_TARGET_MAX_KCAL = 6_000;
 
+/** Whose number the protein being written is: food-care.ts already decided it. */
+function proteinOriginNow(goal: any): ProteinOrigin | null {
+  const source = goal?.care?.protein?.source ?? "usual";
+  if (source === "clinician") return "clinician";
+  if (source !== "own") return "advised";
+  // Theirs only by inference from an older row: the inference keeps reading the history.
+  return foodCareFacts().own_protein ? "stated" : null;
+}
+
 export function setNutritionTarget(
   input: {
     target_kcal?: number | null;
@@ -417,8 +430,12 @@ export function setNutritionTarget(
     source?: string | null;
     note?: string | null;
     effective_date?: string | null;
+    /** Read only from an Undo, which puts a number back with the origin it had. */
+    protein_origin?: ProteinOrigin | null;
   },
-  opts: { recordDecision?: boolean; preserveReviewedKcal?: boolean } = {}
+  // `proteinStep`: the next number on Cairn's own way (protein-target.ts). It is the one write
+  // that may go under the protein in force.
+  opts: { recordDecision?: boolean; preserveReviewedKcal?: boolean; proteinStep?: number | null } = {}
 ): AcceptedNutritionTarget | null {
   let goal: any = null;
   try {
@@ -444,6 +461,7 @@ export function setNutritionTarget(
       safeInput.target_kcal = Math.max(1500, rest, Math.round(reviewed));
     }
   }
+  if (opts.proteinStep != null && goal?.protein) safeInput.protein_g = opts.proteinStep;
   const eff =
     safeInput.effective_date && /^\d{4}-\d{2}-\d{2}$/.test(safeInput.effective_date)
       ? safeInput.effective_date
@@ -466,8 +484,8 @@ export function setNutritionTarget(
   const note = [reason, basis].filter(Boolean).join(" ") || null;
   const info = db
     .prepare(
-      `INSERT INTO nutrition_targets (effective_date, target_kcal, protein_g, carbs_g, fat_g, source, note)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO nutrition_targets (effective_date, target_kcal, protein_g, carbs_g, fat_g, source, note, protein_origin)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       eff,
@@ -476,7 +494,8 @@ export function setNutritionTarget(
       int(safeInput.carbs_g, 2000),
       int(safeInput.fat_g, 1000),
       safeInput.source ? String(safeInput.source).slice(0, 40) : null,
-      note ? capStr(note, NUTRITION_NOTE_MAX) : null
+      note ? capStr(note, NUTRITION_NOTE_MAX) : null,
+      protein == null ? null : input.source === "undo" ? (input.protein_origin ?? null) : proteinOriginNow(goal)
     );
   const saved = getNutritionTarget(Number(info.lastInsertRowid));
   if (saved) {
@@ -1009,8 +1028,8 @@ function refreshMealPlanConstraintState(plan: any): any {
 // formula may silently raise. Thin profiles still receive the absolute 1500-kcal
 // floor and the plan's own positive protein target remains authoritative.
 // The goal read a weekly plan is judged against: the formula recommendation with
-// an ACCEPTED adaptive target folded over it (accepted kcal wins; protein takes
-// the higher of the two, because a floor never falls, unless food-care.ts set it). Exported so the verify
+// an ACCEPTED adaptive target folded over it (accepted kcal wins; protein is the number in
+// force today, so a plan and the screens agree on the day a step lands). Exported so the verify
 // pre-check and this write gate resolve the same reference — a second derivation
 // here is how a prompt and the server come to disagree about the floor.
 export function mealPlanFloorReference(): { goal: any; floorGoal: any; coordinatedTarget: number } {
@@ -1028,7 +1047,7 @@ export function mealPlanFloorReference(): { goal: any; floorGoal: any; coordinat
   }
   // Someone whose protein food-care.ts decides keeps that number; the floor here is `goal.care`.
   if (effective?.protein_g != null && (goal.care?.protein.source ?? "usual") === "usual") {
-    recommended.protein_g = Math.max(Number(recommended.protein_g) || 0, Number(effective.protein_g) || 0);
+    recommended.protein_g = Number(effective.protein_g);
   }
   return { goal, floorGoal: goal?.ok ? { ...goal, recommended } : goal, coordinatedTarget };
 }
@@ -1222,6 +1241,22 @@ function withMealPlanAutonomy(plan: any): any {
 // an upcoming week, not today's menu; it must not silently replace the accepted plan
 // before its natural boundary. With no accepted history, a draft remains a useful
 // preview/fallback for a new installation.
+/**
+ * The protein in force today beside a live plan's own headline, so the plan and the other
+ * screens say one number on the day a step lands. The headline is what its meals add up to, and
+ * the plan's own checks read that; this is never stored.
+ */
+function withProteinToday(plan: any): any {
+  let today: unknown = null;
+  try {
+    today = (computeGoalCheck() as any)?.effective_target?.protein_g ?? null;
+  } catch {
+    today = null;
+  }
+  if (today == null || !plan?.parsed || typeof plan.parsed !== "object") return plan;
+  return { ...plan, parsed: { ...plan.parsed, protein_target_g: today } };
+}
+
 export function currentMealPlan() {
   const rows = db
     .prepare(
@@ -1236,7 +1271,7 @@ export function currentMealPlan() {
     const adequacy = assessMealPlanAdequacy(plan?.parsed);
     // Historical partial rows remain available through explicit get/list/history,
     // but an unchecked or mismatched artifact is never the canonical current plan.
-    if (adequacy.ok && adequacy.checked) return refreshMealPlanConstraintState(withMealPlanAutonomy(plan));
+    if (adequacy.ok && adequacy.checked) return withProteinToday(refreshMealPlanConstraintState(withMealPlanAutonomy(plan)));
   }
   return null;
 }
@@ -1558,7 +1593,7 @@ export function listMealPlans(limit = 10) {
     plan = refreshMealPlanConstraintState(plan);
     if (plan.status === "draft" || plan.status === "accepted" || plan.status === "applied" || plan.status === "kept") {
       const f = mealPlanFreshness(plan);
-      return { ...plan, stale: f.stale, stale_reason: f.reason };
+      return { ...withProteinToday(plan), stale: f.stale, stale_reason: f.reason };
     }
     return plan;
   };

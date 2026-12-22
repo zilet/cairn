@@ -1,4 +1,4 @@
-import { foodCareRule } from "../repo/food-care-voice.js";
+import { foodCareRule, proteinPathRule } from "../repo/food-care-voice.js";
 import { captureMemories } from "../repo/meal-context.js";
 // Conversational chat prompts + the prose-first reply contract (sentinels,
 // stripLeadingNarration, parseChatReply) and the memory/about-me distillers.
@@ -434,6 +434,7 @@ function captureContext(ctx: any): Record<string, unknown> {
       mode: ctx?.goal_mode ?? ctx?.goal?.goal_mode ?? null,
       effective_target: ctx?.goal?.effective_target ?? null,
       recommended: ctx?.goal?.recommended ?? null,
+      protein: proteinPathRule(ctx?.goal) ?? undefined,
     },
     ...(foodCareRule(ctx?.goal) ? { food_care: foodCareRule(ctx?.goal) } : {}),
     hard_constraints: {

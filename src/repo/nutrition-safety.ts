@@ -216,7 +216,8 @@ export function assessMealPlanAdequacy(parsed: any): MealPlanAdequacy {
 // pre-check can NAME the same two numbers the clamp below silently enforces — the
 // floors have one derivation, and a prompt must never restate it in prose.
 // `proteinFloor` is null when the goal carries no usable protein recommendation.
-// `goal.care` is present only when a clinician's number, a lower one they chose or a kidney
+// The protein here is the number in force today (protein-target.ts), never where it is heading.
+// `goal.care` is present only when a clinician's number, one they chose or a kidney
 // finding decides their protein (food-care.ts): then its own floor and ceiling hold.
 export function nutritionFloorsFor(goal?: any): {
   kcalFloor: number;

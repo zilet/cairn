@@ -44,7 +44,7 @@ test("Garmin-only scale history drives the shared expenditure and goal trend", (
 
   const goal = repo.computeGoalCheck();
   assert.equal(goal.lbs_to_lose, 10, "goal distance uses the fresh Garmin weight, not the stale profile value");
-  assert.equal(goal.recommended.protein_g, 180);
+  assert.equal(goal.recommended.protein_g, 145);
   assert.equal(goal.trend_lb_wk, expenditure.trend_lb_wk);
 });
 
@@ -84,7 +84,7 @@ test("fresh canonical weight replaces stale profile weight in goal and weekly pa
 
   const goal = repo.computeGoalCheck();
   assert.equal(goal.lbs_to_lose, 10);
-  assert.equal(goal.recommended.protein_g, 190);
+  assert.equal(goal.recommended.protein_g, 155);
   assert.equal(repo.getProfile().weight_lb, 200, "calculation resolution never writes Garmin weight into profile");
   assert.deepEqual(repo.listWeight(), [], "calculation resolution never creates a manual weigh-in");
 

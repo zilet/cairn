@@ -4,7 +4,7 @@ import { todayISO } from "../db.js";
 import { datedWeek } from "../domain/training/dated-week.js";
 import { getCoachContext } from "../repo/coach.js";
 import { estimateExpenditure } from "../repo/expenditure.js";
-import { foodCareRule } from "../repo/food-care-voice.js";
+import { foodCareRule, proteinPathRule } from "../repo/food-care-voice.js";
 import { listFuelingFeedback } from "../repo/fueling.js";
 import { frequentFoods } from "../repo/nutrition.js";
 import { mealPlanDayKcalTargets, type MealPlanDayEnergy } from "../repo/meal-plan-day-energy.js";
@@ -339,7 +339,8 @@ function renderFuelDemand(ctx: any, opts: { days?: number; weekday?: string } = 
 // Present only while something about them changes their food targets (repo/food-care.ts).
 function renderFoodCare(goal: any): string {
   const rule = foodCareRule(goal);
-  return rule ? `\nFOOD CARE (binding, outranks every rule below): ${rule}\n` : "";
+  const path = proteinPathRule(goal);
+  return `${rule ? `\nFOOD CARE (binding, outranks every rule below): ${rule}\n` : ""}${path ? `\nPROTEIN: ${path}\n` : ""}`;
 }
 
 function renderGoalMode(ctx: any): string {

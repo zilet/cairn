@@ -698,6 +698,12 @@ const MED_CLASSES: MedClass[] = [
   { label: "testosterone therapy", patterns: ["testosterone cypionate", "testosterone enanthate", "testosterone gel", "androgel", "testim", "depo-testosterone", "testosterone injection"], zones: ["Testosterone"], side: "low" },
 ];
 
+/** A GLP-1 medicine among the active meds (repo.activeMedications()). */
+export function takesGlp1(meds: Array<{ name?: string | null }>): boolean {
+  const glp1 = MED_CLASSES.find((c) => c.label === "a GLP-1 medication");
+  return meds.some((m) => glp1?.patterns.some((p) => String(m.name ?? "").toLowerCase().includes(p)));
+}
+
 // The active meds (by name) that target `zoneLabel` in the direction it's currently off.
 // Returns the med names + a generic class label, or null when nothing applies. `meds`
 // comes from repo.activeMedications() (the clinical_facts med list); pure so it's unit-

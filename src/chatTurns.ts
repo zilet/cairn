@@ -478,7 +478,8 @@ export async function runQueuedChatTurn(id: number, deps: ChatCompletionDeps = {
 async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionDeps = {}): Promise<void> {
   // What they just said about pregnancy, their kidneys, an allergy or a protein number holds
   // before anything below reads a target (food-care-learn.ts).
-  learnFoodCare(turn.message);
+  const said = repo.listChatMessagesBefore(turn.user_message_id ?? Number.MAX_SAFE_INTEGER, 1)[0] as any;
+  learnFoodCare(turn.message, { reply_to: said?.role === "assistant" ? said.content : null });
   // A receipt the lane declines (completeInstantFoodCapture -> null) runs as an ordinary turn.
   if (isInstantFoodCaptureDecision(turn.routing, turn.message) && completeInstantFoodCapture(id, turn.message ?? "")) {
     return;

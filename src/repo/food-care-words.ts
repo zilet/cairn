@@ -417,8 +417,21 @@ export function normalizeCareText(text: string | null | undefined): string {
     .replace(/\b(dr|vs|approx|no|st)\./g, "$1")
     .replace(/\bi(m|ve)\b/g, "i'$1")
     .replace(/\b(do|does|did|is|are|was|ca|wo|should)nt\b/g, "$1n't")
-    .replace(/\bi do have\b/g, "i have");
+    .replace(/\bi do have\b/g, "i have")
+    // "Keep my protein at 170": a number for their protein is grams a day.
+    .replace(
+      /\b((?:keep|hold|set|make|put|change) (?:my |the )?(?:daily )?protein (?:at|to) [4-9]\d|(?:keep|hold|set|make|put|change) (?:my |the )?(?:daily )?protein (?:at|to) [1-3]\d\d)(?=\s*(?:$|[.,;!?\n]|(?:please|thanks|from now on|for now|then|and)\b))/g,
+      "$1 g a day"
+    );
 }
+
+const THEIR_YES = new RegExp(
+  String.raw`^(?:(?:ok|okay|yes|yeah|sure|fine|alright|all right|great|then|well|let's|please|just)[ ,.!]*)*(?:do|go with|use|follow|set|take) (?:it to )?(?:what(?:ever)? you(?:'d| would)? (?:recommend|suggest|think is best|think)|your (?:recommendation|recommended (?:number|amount)|suggestion|number|advice))(?: then| please| instead)?[.! ]*$`
+);
+
+/** "OK, do what you recommend", said to a reply about protein: the number is Cairn's again. */
+export const takesOurProtein = (text: string, coachSaid: string | null | undefined): boolean =>
+  /\bprotein\b/i.test(String(coachSaid ?? "")) && THEIR_YES.test(normalizeCareText(text).trim());
 
 const sentencesOf = (text: string): string[] =>
   text

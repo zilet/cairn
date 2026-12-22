@@ -258,7 +258,7 @@ test("historical accepted targets stay attached per day and drive carb-led recor
   assert.match(read.next_move, /if these records reflect most of your day.*carbohydrate/i);
 });
 
-test("current protein provenance stays formula-derived when the accepted target is below its safety floor", () => {
+test("current protein is the accepted number, and says so", () => {
   repo.setProfile({
     age: 40,
     height_cm: 178,
@@ -272,10 +272,8 @@ test("current protein provenance stays formula-derived when the accepted target 
   const reference = repo.nutritionProgress(14).current_reference;
   assert.equal(reference.kcal, 2500);
   assert.equal(reference.provenance.kcal.source, "accepted");
-  assert.equal(reference.protein_g, 180);
-  assert.equal(reference.provenance.protein_g.source, "formula");
-  assert.equal(reference.provenance.protein_g.effective_date, null);
-  assert.equal(reference.source, "mixed");
+  assert.equal(reference.protein_g, 150);
+  assert.equal(reference.provenance.protein_g.source, "accepted");
 });
 
 test("one macro-complete breakfast per day is dense records, never strong or unqualified advice", () => {

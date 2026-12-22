@@ -4,12 +4,13 @@
 //
 //   PROTEIN, first match wins:
 //     1. a number their clinician gave (said, or in a visit note they added);
-//     2. a lower number they chose themselves: it stands on write and on read, never raised;
+//     2. a number they chose themselves: it stands on write and on read, higher or lower. While
+//        kidneys or a rule below hold, only a lower one does;
 //     3. dialysis, or kidney disease under 18, with neither: no Cairn number at all, because
 //        only the care team can set it (dialysis raises the need);
 //     4. kidney function that stayed reduced, or a kidney disease diagnosis: the usual number
 //        held at KDIGO's upper bound, never raised by Cairn, and never set to 0.8 on its word;
-//     5. the usual formula (protein-reference.ts), untouched.
+//     5. the usual number: Cairn's own, the one in force today (protein-target.ts).
 //   THE DEFICIT: whether Cairn may set one at all, and why not. An eating disorder goes further:
 //     no food numbers, until the person says they are fine with them.
 //
@@ -32,6 +33,7 @@ import {
 } from "./food-care-words.js";
 import { canonicalMarker } from "./marker-canon.js";
 import { currentMarkerDataVersion } from "./marker-cache.js";
+import { proteinOrigin } from "./protein-origin.js";
 import { copyDeep, requestMemo, writeOdometer } from "./request-memo.js";
 import { addDaysISO, daysBetweenISO, LB_PER_KG, localDateISO, stampLocalDay } from "./shared.js";
 import { registerTrainingSignature } from "./training-cache.js";
@@ -119,6 +121,8 @@ export interface FoodCareFacts {
   dialysis: boolean;
   clinician_protein: ProteinNumber | null;
   own_protein: ProteinNumber | null;
+  /** A number they stated in a target saved before its origin was recorded (protein-origin.ts). */
+  stated_target_g?: number | null;
   kidney_labs: "persistent" | "single" | null;
   acr: "raised" | null;
 }
@@ -465,6 +469,22 @@ function documentsRead(date: string): DocumentRead {
   return read;
 }
 
+/**
+ * The number they stated in a target written before origins were recorded, or null. Rows since
+ * then carry `protein_origin`, and what they said is a memory row above, deletable there; so an
+ * inferred one yields to anything said about it on that day or later.
+ */
+function statedInTargets(date: string, said: Fact | undefined): number | null {
+  const history = rows(
+    `SELECT id, effective_date AS date, source, note, protein_g, protein_origin FROM nutrition_targets
+      WHERE effective_date <= ? AND protein_g > 0 ORDER BY effective_date, id`,
+    date
+  );
+  if (!history.length || history[history.length - 1].protein_origin != null) return null;
+  const read = proteinOrigin(history);
+  return read?.origin === "stated" && !(said && said.date >= read.since) ? read.protein_g : null;
+}
+
 function readFacts(date: string): FoodCareFacts {
   const docs = documentsRead(date);
   const last = new Map<FactTopic, Fact>();
@@ -489,6 +509,7 @@ function readFacts(date: string): FoodCareFacts {
     dialysis: !!on("dialysis"),
     clinician_protein: on("clinician_protein")?.protein ?? null,
     own_protein: on("own_protein")?.protein ?? null,
+    stated_target_g: statedInTargets(date, last.get("own_protein")),
     ...docs.labs,
   };
 }
@@ -560,9 +581,11 @@ export function proteinCare(facts: FoodCareFacts, body: FoodCareBody, usualG: nu
   const base = careTeamOnly ? null : kidneyRule ? Math.max(lowest, Math.min(usual ?? ceiling, ceiling)) : usual;
 
   const given = grams(facts.clinician_protein);
-  // A choice counts when it is lower than Cairn's own number; a higher one is an ordinary target.
-  const chosen = grams(facts.own_protein);
-  const own = chosen != null && (base == null || chosen < base) ? chosen : null;
+  // Their own number stands, higher or lower. Where kidneys, a clinician or a deficit that is
+  // off speak too, it counts only when it is lower than what those give.
+  const plain = !kidneys && !facts.dialysis && given == null && !deficitCare(facts, body).off;
+  const chosen = grams(facts.own_protein) ?? (plain ? (facts.stated_target_g ?? null) : null);
+  const own = chosen != null && (plain || base == null || chosen < base) ? chosen : null;
 
   if (given != null) {
     const bound = facts.clinician_protein?.bound ?? "target";
@@ -699,8 +722,7 @@ export const noFoodNumbers = (date: string = localDateISO()): boolean =>
  * The protein number a person themselves stated in a target they are saving, or null.
  * A target row with source "user" is no proof: often only calories were spoken of and Cairn's
  * own earlier protein was carried along. So the caller says whether THIS number was stated, and
- * one equal to the number already in force reads as carried. A row's stored origin, once there
- * is one, is one more input here and nowhere else.
+ * one equal to the number already in force reads as carried.
  */
 export function statedOwnProtein(input: {
   protein_g?: number | null;

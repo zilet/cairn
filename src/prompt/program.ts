@@ -58,9 +58,10 @@ no exclamation marks, no numbers about their body, no scores or grades, never "y
 Never name a weekday for a run they did not name themselves: Cairn places the runs on their calendar
 after this conversation, so a weekday you guess here may not be the one it shows.
 Write "fuel_start" only from what they said: protein_g from their bodyweight when they gave one (about
-0.7-1 g per lb, toward the top when cutting or building; when they have a good deal to lose, count it from
-their goal weight, or from a sensible weight for their height when they gave no goal, never from their
-total weight; when they do not lift, about 0.6-0.7 g per lb), target_kcal only when their weight and goal
+1.6 g per kg when they lift, about 2 g per kg when they lift and are losing, about 1.2-1.4 g per kg when they do
+not lift; when they have a good deal to lose, count it from a sensible weight for their height, never from
+their total weight; Cairn works out the exact number and may set another, so name no protein number in
+"welcome_reply"), target_kcal only when their weight and goal
 make a sensible estimate possible (a modest deficit for "lose", maintenance for "maintain"/"recomp", a
 small surplus for "gain"); leave either null when you would be guessing. "why" says what it rests on.
 When "lifting" is "no", "welcome_reply" promises no first week, no lifting and no training plan, and does

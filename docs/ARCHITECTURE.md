@@ -4749,13 +4749,9 @@ connected, then letting it talk. Three server pieces:
   start nothing (`week_state: "on_hold"`), the reply is held to that, and the usual days stay stored.
   It takes their own "I can't lift" and a real pause (weeks, or a body that hurts). A narrower limit
   ("no overhead pressing"), someone else's injury, or a lifting week asked for anyway composes a week.
-- **Starting protein** is bounded by the rule every protein number shares, `src/repo/protein-reference.ts`:
-  0.9-1 g per lb of body weight, with the weight capped when they are losing and have a good deal to
-  lose (10% over the goal weight, else a BMI of 27.5; never below 25), at a BMI of 30 otherwise. The
-  cap eases off over 8 points as the leaner end of a MEASURED body-fat estimate nears 20% (men) or 28%
-  (women); a height outside 120-230 cm counts as unknown; and at most 1.6 g per kg for
-  someone who does not lift. `computeGoalCheck` (so the floor in `setNutritionTarget`) and `cut-target.ts`
-  read it; `welcomeFuel` holds the model's number to it, a lifter's up to 1.1 g per lb.
+- **Starting protein** is Cairn's own number, never the model's: `startingProtein` reads `proteinToday`
+  ("Cairn's own protein number", below). With no weight on file there is nothing to count from, so only a
+  plainly high figure is held.
 - **The one follow-up** (`src/coachOps/welcome-follow-up.ts`): read after the first message lands,
   `welcomeRunFollowUp` asks ONE question — only when running or a race was mentioned and the run
   days (or, with a goal to anchor it, the weekly distance) are still unsaid. It rides the phase meta
@@ -7789,10 +7785,10 @@ Someone with nothing on record gets exactly the ordinary numbers (`care` is abse
 | Protein, first match wins | What is in force |
 |---|---|
 | A clinician's number, said or in a visit note | that number; a limit is a ceiling under which less is fine |
-| A lower number they stated themselves | that number, on write and on read, never raised |
+| A number they stated themselves | that number, higher or lower, on write and on read; where a row below or an off deficit decides too, only a lower one |
 | Dialysis; kidney disease under 18 or with no weight on file | no Cairn number: the care team sets it |
 | A kidney disease diagnosis, or eGFR under 60 on readings at least 90 days apart | the usual number held at 1.3 g/kg; never raised, never sent below 0.8 g/kg |
-| Nothing above | the usual formula (`protein-reference.ts`) |
+| Nothing above | Cairn's own number ("Cairn's own protein number", below) |
 
 A raised urine albumin (ACR) holds Cairn's own increases until it is repeated; one low eGFR changes nothing.
 Both are mentioned once. **The deficit is off** for pregnancy, breastfeeding, an eating disorder (now or
@@ -7807,10 +7803,33 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
   `profile.age`, and one dated live `memory` row per topic (`source: "food_care"`), which consolidation never
   rewords. The newest statement wins, so a correction in words works; a pregnancy also ends by its dates.
 - **A `nutrition_targets` row with source `user` is no proof they chose its protein.** `statedOwnProtein` is the
-  one check, and takes the origin when one exists.
+  one check, and takes the origin when one exists. `nutrition_targets.protein_origin` records it from v138 on.
 - **Telling** (`food-care-voice.ts`): one line, once, appended by the server to the chat or welcome reply; each
   prompt carries `food_care` only while something holds. Nothing here is logged or in a health export.
 - **Fuel ideas** pass `foodIdeaGuard()` (`food-guard.ts`): the meal plan's allergy and diet guards plus stated dislikes.
+
+## Cairn's own protein number (`src/repo/protein-target.ts`)
+
+The last row of the table above: one best-supported number per person, and one read for what is in force today.
+
+- **The calculation** is pure (`protein-recommendation.ts`: no database, evidence ids and rates beside the code).
+  It counts from the weight that fits their size, or from fat-free mass while a scan is recent; then goal, lifting,
+  endurance, age, the deficit, a muscle goal they stated, and, at a check-in only, strength by movement, two scans
+  and the pace of the loss. A GLP-1 medicine caps Cairn's own number under 2 g/kg, never a stated one.
+- **In force** (`proteinToday`): the newest target's protein, else the one a check-in held, else the
+  recommendation. The goal check, the cut target, the day's intake target, the plan floors and every prompt read
+  it, so a step lands on all of them the same day. No read raises or lowers it, and no model sets it. A live
+  meal plan carries `parsed.protein_target_g` beside its own headline, which stays the sum of its meals.
+- **The step** (`src/domain/brain/protein-step.ts`): a nutrition check-in works the recommendation out, keeps it
+  in `app_state.protein_target`, and moves the number at most 10 g towards it, on the calorie change when there is
+  one, else as its own `protein-step` proposal through `applyProposalWithAutonomy`. Calories stay; carbs take the
+  room. At least 6 days apart; an Undo or a refusal stops the steps for 42 days; the premise withdraws a waiting
+  step once the number in force has changed. A raised urine albumin holds upward steps.
+- **Whose rules stay on the old formula**: a clinician, kidneys, dialysis or an off deficit get `proteinForDay`
+  (`protein-reference.ts`), which their rows were built on. `test/fixtures/protein-protected.json` pins them.
+- **People already here** (migration 138 writes `start: "formula"`) begin at the number they were shown and step.
+- **One sentence says where it is heading** (`proteinHeadingLine`): the Fuel page's protein why, and
+  `goal.protein` in a prompt (`goalForPrompt`), which also carries the last step and its reason.
 
 ## Food capture (`src/foodCapture.ts`, `src/repo/nutrition.ts`)
 
