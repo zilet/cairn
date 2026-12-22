@@ -50,11 +50,20 @@ const ASKS_TO_KEEP_RE =
 
 /** The reply without a question of the model's own about keeping the change; its other questions stay. */
 export function withoutKeepQuestions(reply: string): string {
+  return withoutSentences(reply, (sentence) => /\?\W*$/.test(sentence) && ASKS_TO_KEEP_RE.test(sentence));
+}
+
+/** The reply without a word about the change staying, once it cannot. */
+export function withoutKeepClaims(reply: string): string {
+  return withoutSentences(reply, (sentence) => ASKS_TO_KEEP_RE.test(sentence) || /\b(?:kept|keeping|stays?|staying)\b/i.test(sentence));
+}
+
+function withoutSentences(reply: string, drop: (sentence: string) => boolean): string {
   return reply
     .split("\n")
     .map((line) => {
       const said = line.split(/(?<=[.!?])\s+/);
-      const kept = said.filter((sentence) => !(/\?\W*$/.test(sentence) && ASKS_TO_KEEP_RE.test(sentence)));
+      const kept = said.filter((sentence) => !drop(sentence));
       return kept.length === said.length ? line : kept.join(" ");
     })
     .join("\n")
@@ -70,13 +79,38 @@ export function endsOnKeepQuestion(message: string): boolean {
   return at >= 0 && !message.slice(at + KEEP_QUESTION.length).includes("?");
 }
 
-const YES_RE = /^(?:yes|yep|yeah|yup|sure)(?:[\s,]+(?:please|thanks|thank\s+you|do\s+it|do\s+that|go\s+ahead))*$/;
-const KEEP_RE = /\b(?:make\s+(?:it|that|this)\s+(?:permanent|stick)|permanently|for\s+good|from\s+now\s+on)\b|\bkeep\s+(?:it|that|this)(?:\s+(?:that\s+way|in\s+(?:my|the)\s+plan|please))*$|^(?:please\s+)?(?:do\s+it|go\s+ahead)$/;
-const NOT_KEEP_RE = /\b(?:no|not|don't|never|only|just|today|maybe|later|but|wait)\b|\?/;
+const YES = String.raw`(?:yes|yep|yeah|yup|sure|ok(?:ay)?\s+yes)`;
+const KEEP = String.raw`(?:make\s+(?:it|that|this|the\s+(?:swap|change))\s+(?:permanent|stick)|keep\s+(?:it|that|this|the\s+(?:swap|change))|permanently|for\s+good|from\s+now\s+on)`;
+const KIND = String.raw`(?:please|thanks|thank\s+you)`;
+const AFTER = String.raw`(?:${KIND}|permanently|for\s+good|from\s+now\s+on|that\s+way|in\s+(?:my|the)\s+plan)`;
+const ASKING_FOR = String.raw`(?:please|ok(?:ay)?|let'?s|(?:can|could)\s+you|you\s+can|i(?:'d|\s+would)\s+like\s+to|i\s+want\s+(?:you\s+)?to)`;
+const YES_RE = new RegExp(String.raw`^${YES}(?:[\s,]+(?:${KIND}|do\s+(?:it|that)|go\s+ahead))*$`);
+const KEEP_RE = new RegExp(String.raw`^(?:${YES}[\s,]+)?(?:${ASKING_FOR}[\s,]+)*(?:${KEEP}|do\s+it$|go\s+ahead$)(?:[\s,]+${AFTER})*$`);
+/** Where one thing they say can end and another begin. */
+const JOINT_RE = /\s*[,.;!]+\s*(?:(?:and|also|then|plus)\b\s*)*|\s+(?:(?:and|also|then|plus)\b\s*)+/g;
+/** What follows takes the yes back, or only says how things were. */
+const TAKES_BACK_RE =
+  /^(?:no|not|maybe|never|but|only|just|wait|that|it|this|i|we)\b|\b(?:only|just)\s+(?:for\s+)?(?:today|once)\b|\b(?:it|that|this)\s+(?:only\s+|just\s+)?(?:for\s+)?today\b/;
+const REQUEST_RE =
+  /^(?:(?:please|can\s+you|could\s+you)\s+)*(?:move|swap|change|add|drop|remove|make|set|log|put|switch|skip|take|give|replace|bump|lower|raise|cut)\b/;
 
-/** Their answer to PERMANENT_QUESTION_VARIANTS, when it is a yes. */
-export function saysKeepIt(message: string | null | undefined): boolean {
+/**
+ * Their answer to PERMANENT_QUESTION_VARIANTS, when it is a yes. `more` is what else they ask
+ * for in the same message, and null when the yes is all there is. Null for anything in doubt.
+ */
+export function keepAnswer(message: string | null | undefined): { more: string | null } | null {
   const text = String(message ?? "").replace(/[‘’]/g, "'").toLowerCase().replace(/\s+/g, " ").trim().replace(/[.!\s]+$/, "");
-  if (!text || text.length > 80 || NOT_KEEP_RE.test(text)) return false;
-  return YES_RE.test(text) || KEEP_RE.test(text);
+  if (!text || text.length > 400) return null;
+  if (YES_RE.test(text) || KEEP_RE.test(text)) return { more: null };
+  // The longest opening that is a yes: "yes, make it permanent | and move Friday's lifts".
+  for (const joint of [...text.matchAll(JOINT_RE)].reverse()) {
+    const said = text.slice(0, joint.index);
+    const more = text.slice(joint.index + joint[0].length);
+    const keeps = KEEP_RE.test(said);
+    if (!more || (!keeps && !YES_RE.test(said))) continue;
+    if (TAKES_BACK_RE.test(more)) return null;
+    // After a plain yes, only another request: "yeah, long day" is talk.
+    return keeps || /[a-z]/.test(joint[0]) || REQUEST_RE.test(more) ? { more } : null;
+  }
+  return null;
 }
