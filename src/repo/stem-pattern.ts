@@ -122,8 +122,8 @@ export function stemsOf(source: string): Stems {
         mayBeAbsent();
       } else if (c === "." || c === "^" || c === "$" || (c === "\\" && /\w/.test(source[at + 1] ?? ""))) {
         endRun();
-        const escape = /^\\(?:u[0-9a-f]{4}|p\{\w+\}|\w)/i.exec(source.slice(at, at + 32));
-        at += escape ? escape[0].length : 1;
+        const escaped = /^\\(?:u[0-9a-f]{4}|p\{\w+\}|\w)/i.exec(source.slice(at, at + 32));
+        at += escaped ? escaped[0].length : 1;
         mayBeAbsent();
       } else {
         const letter = c === "\\" ? source[++at] : c;
