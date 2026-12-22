@@ -1,4 +1,10 @@
 import fs from "node:fs";
+import { reconcileStrengthGoalChangeReply, strengthGoalChange } from "./chatStrengthGoal.js";
+import {
+  strengthGoalDropInContext,
+  strengthGoalRestoreInContext,
+  type StrengthGoalWords,
+} from "./strengthGoalWords.js";
 import path from "node:path";
 import crypto from "node:crypto";
 import { db } from "./db.js";
@@ -601,7 +607,10 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     const runReply = reconcileChatRunReply(planReply, turn.message, applied);
     const driveReply = reconcileTrainingDriveReply(runReply, applied);
     const targetReply = reconcileNutritionTargetReply(driveReply, applied);
-    const objectiveReply = reconcileStrengthObjectiveReply(targetReply, turn.message, applied);
+    const objectiveReply = reconcileStrengthGoalChangeReply(
+      reconcileStrengthObjectiveReply(targetReply, turn.message, applied),
+      applied
+    );
     const goalReply = reconcileGoalIdentityReply(objectiveReply, droppedGoalFields, appliedGoalPatch);
     const structureReply = reconcileTrainingStructureReply(goalReply, applied);
     const activityReply = reconcileMisfiledActivityReply(structureReply, misfiledCaptures, applied);
@@ -3538,6 +3547,9 @@ export interface ChatActionGates {
   trainingDrive: boolean;
   nutritionTarget: boolean;
   strengthObjective: boolean;
+  /** The lift goal their words drop / ask to have back (strengthGoalWords.ts); null is a closed gate. */
+  strengthGoalDrop: StrengthGoalWords | null;
+  strengthGoalRestore: StrengthGoalWords | null;
   symptomReport: boolean;
   symptomResolve: boolean;
   flagTrainingStructure: boolean;
@@ -3563,8 +3575,9 @@ export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
   const priorMessage = () => (prior ??= inputs.priorAssistant ?? priorAssistantContext(inputs.userMessageId)).message;
   // A go-ahead ("yes, set it up") reads the coach's message before it, once: "build" after
   // a laid-out session or an offer to set one up, "open" after an offer only to open it.
+  const saidYes = carriesPlanApplyAffirmation(message) || carriesDriveAffirmation(message);
   const goAhead =
-    !foodOnly && (carriesPlanApplyAffirmation(message) || carriesDriveAffirmation(message))
+    !foodOnly && saidYes
       ? todaySessionGoAhead(message, priorMessage())
       : null;
   return {
@@ -3588,6 +3601,8 @@ export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
         carriesDriveAffirmation(message) || carriesPlanApplyAffirmation(message) ? priorMessage() : null,
     }),
     strengthObjective: !foodOnly && hasExplicitStrengthObjectiveIntent(message),
+    strengthGoalDrop: foodOnly ? null : strengthGoalDropInContext(message, priorMessage, saidYes),
+    strengthGoalRestore: foodOnly ? null : strengthGoalRestoreInContext(message, priorMessage, saidYes),
     symptomReport: hasExplicitSymptomReportIntent(message),
     symptomResolve: hasExplicitSymptomResolveIntent(message),
     flagTrainingStructure: flagTrainingStructureAuthorized(message),
@@ -3618,6 +3633,8 @@ export const CHAT_ACTION_GATE_FOR: Readonly<Partial<Record<ChatActionType, reado
   set_training_drive: ["trainingDrive"],
   set_nutrition_target: ["nutritionTarget"],
   set_strength_objective: ["strengthObjective"],
+  drop_strength_objective: ["strengthGoalDrop"],
+  restore_strength_objective: ["strengthGoalRestore"],
   report_training_symptom: ["symptomReport"],
   resolve_training_symptom: ["symptomResolve"],
   flag_training_structure: ["flagTrainingStructure"],
@@ -3630,7 +3647,7 @@ export const CHAT_ACTION_GATE_FOR: Readonly<Partial<Record<ChatActionType, reado
 /** Does this turn's gates admit `type`? An ungated type always is. */
 export function chatActionGateOpen(type: ChatActionType, gates: ChatActionGates): boolean {
   const admitting = CHAT_ACTION_GATE_FOR[type];
-  return !admitting || admitting.some((gate) => gates[gate]);
+  return !admitting || admitting.some((gate) => !!gates[gate]);
 }
 
 /**
@@ -3767,6 +3784,8 @@ export function applyChatActions(
     const { result } = aboutEquipment;
     applied.push(result.ok ? { type: "set_equipment", result } : { type: "set_equipment", error: result.error });
   }
+  const dropGoal = strengthGoalChange("drop", gates.strengthGoalDrop);
+  const restoreGoal = strengthGoalChange("restore", gates.strengthGoalRestore);
   for (const a of actions) {
     try {
       switch (a.type) {
@@ -4085,6 +4104,12 @@ export function applyChatActions(
             type: a.type,
             result: { ok: verified, verified, objective: stored, journey: verified ? repo.getStrengthJourney() : null },
           });
+          break;
+        }
+        case "drop_strength_objective":
+        case "restore_strength_objective": {
+          const result = (a.type === "drop_strength_objective" ? dropGoal : restoreGoal)(a.exercise);
+          if (result) applied.push({ type: a.type, result });
           break;
         }
         case "add_memory":

@@ -53,6 +53,8 @@ export const CHAT_ACTION_TYPES = [
   "set_equipment",
   "set_movement_considerations",
   "set_strength_objective",
+  "drop_strength_objective",
+  "restore_strength_objective",
   "set_training_drive",
   "set_nutrition_target",
   "add_memory",
@@ -204,6 +206,17 @@ export interface SetStrengthObjectiveAction extends ChatActionBase {
   /** bodyweight_reps only: reps in one set, or per set with target_sets. */
   target_reps?: unknown;
   target_sets?: unknown;
+}
+
+/** Their own goal, dropped or brought back: which one is read from their words (chatStrengthGoal.ts). */
+export interface DropStrengthObjectiveAction extends ChatActionBase {
+  type: "drop_strength_objective";
+  exercise: string;
+}
+
+export interface RestoreStrengthObjectiveAction extends ChatActionBase {
+  type: "restore_strength_objective";
+  exercise: string;
 }
 
 export interface SetTrainingDriveAction extends ChatActionBase {
@@ -551,6 +564,8 @@ export type ChatAction =
   | SetEquipmentAction
   | SetMovementConsiderationsAction
   | SetStrengthObjectiveAction
+  | DropStrengthObjectiveAction
+  | RestoreStrengthObjectiveAction
   | SetTrainingDriveAction
   | SetNutritionTargetAction
   | AddMemoryAction
@@ -758,6 +773,22 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `Set a strength objective ONLY when the athlete explicitly chooses ONE named anchor lift and states that they want to return to its personal best or reach a specific estimated-1RM. A question like "what should my bench goal be?", comparing exercises, or general comeback talk is exploratory and MUST NOT write an objective — ask one brief clarifying question instead.`,
       `return_to_personal_best snapshots that exact exercise's logged all-time est-1RM now. explicit_est_1rm snapshots the athlete's stated number. Barbell and dumbbell variants are different objectives; never silently merge or substitute them.`,
       `bodyweight_reps is the goal for a lift done at bodyweight (pull-ups, chin-ups, push-ups, dips): "12 pull-ups" is target_reps 12; "3 sets of 10" is target_reps 10 with target_sets 3. It counts unassisted reps only. Never use it for a loaded lift, and never give a bodyweight lift an est-1RM goal; the server refuses both with a plain reason you pass on.`,
+    ],
+  },
+  drop_strength_objective: {
+    type: "drop_strength_objective",
+    applyMode: "immediate",
+    shape: `{ "type": "drop_strength_objective", "exercise": "Barbell Row" }`,
+    guidance: [
+      `Emit drop_strength_objective when they say to drop a lift goal, one action per goal; "replace my row goal with squat 300" is a drop plus a set_strength_objective. A new number on the same lift is only a set_strength_objective. It removes the goal, never the lift, its history or its place in the plan, so send no plan_update with it. If DATA.memory holds that goal as a fact, supersede it too. The server says which goal went, or asks when the name fits two: do not ask that yourself, and do not talk them out of it.`,
+    ],
+  },
+  restore_strength_objective: {
+    type: "restore_strength_objective",
+    applyMode: "immediate",
+    shape: `{ "type": "restore_strength_objective", "exercise": "Barbell Row" }`,
+    guidance: [
+      `Emit restore_strength_objective when they want a dropped lift goal back: it returns with its original target and start. Never re-create it with set_strength_objective.`,
     ],
   },
   set_training_drive: {
@@ -1106,6 +1137,8 @@ const OMITTED_GATED_ACTION_LINES: Readonly<Partial<Record<ChatActionType, string
   set_training_drive: `set_training_drive: only their own words set it. If pushing fits, ask "Want me to open the throttle for the next few weeks?"`,
   set_nutrition_target: `set_nutrition_target: only their own words set it. If a change fits, ask "Want me to set your daily target to 2,100 kcal?" (your number).`,
   set_strength_objective: `set_strength_objective: only their own words set it. If one fits, suggest it so they can say "set my squat goal to 140 kg".`,
+  drop_strength_objective: `drop_strength_objective: only their own words drop a goal. If they sound done with one, offer "Say 'drop my squat goal' and it goes."`,
+  restore_strength_objective: `restore_strength_objective: only their words bring a goal back, like "bring my squat goal back".`,
   report_training_symptom: `report_training_symptom: logged only when they ask. If pain comes up, offer "Say 'log my knee pain' and I'll record it."`,
   resolve_training_symptom: `resolve_training_symptom: only their word closes a pain note. If it eased, offer "Say 'close my knee note' and I'll close it."`,
   flag_training_structure: `flag_training_structure: a question never asks for it. If they want a different shape of training, ask "Want me to flag that for you?"`,
@@ -1439,6 +1472,9 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
           (Number.isInteger(Number(value.target_reps)) && Number(value.target_reps) > 0))
         ? { ...value, type: "set_strength_objective", exercise: value.exercise, target_kind: value.target_kind }
         : null;
+    case "drop_strength_objective":
+    case "restore_strength_objective":
+      return nonBlank(value.exercise) ? { type: value.type, exercise: value.exercise } : null;
     case "set_training_drive": {
       const drive = String(value.drive ?? "")
         .trim()

@@ -2923,6 +2923,14 @@ export interface ClientStrengthJourneySetResponse {
   journey: ClientStrengthJourney;
 }
 
+/** POST /strength-objectives/drop and /restore; null when there is no such goal. */
+export interface ClientStrengthObjectiveChange {
+  changed: boolean;
+  objective: ClientStrengthObjective;
+  /** A restore only: the goal set on this lift since, which stays. */
+  held_by?: ClientStrengthObjective;
+}
+
 export type ClientPerformanceSex = "male" | "female";
 export type ClientPerformanceTone = "strong" | "steady" | "watch" | "missing";
 export type ClientStrengthLevel = "beginner" | "novice" | "intermediate" | "advanced" | "elite";
@@ -4733,6 +4741,8 @@ export interface ClientApiResponses {
   // still answers with the primary anchor plus the no-anchor suggestion.
   "/api/strength-journeys": ClientStrengthJourneysResponse;
   "/api/strength-journey/suggestion/dismiss": { dismissed_at: string };
+  "/api/strength-objectives/drop": ClientStrengthObjectiveChange | null;
+  "/api/strength-objectives/restore": ClientStrengthObjectiveChange | null;
   "/api/activities": ClientActivity[];
   "/api/agent/run": ClientProposalResult | ClientAgentJobEnvelope;
   "/api/garmin/daily": ClientGarminDailyMetric[];

@@ -64,6 +64,8 @@ type WriteInvalidationTargetsApi = {
     set_equipment: t(DAY, GOAL, PLAN, LIFE),
     set_movement_considerations: t(DAY, GOAL, ["plan:"]),
     set_strength_objective: t(DAY, GOAL, ["progress:program"]),
+    drop_strength_objective: t(DAY, GOAL, ["progress:program"]),
+    restore_strength_objective: t(DAY, GOAL, ["progress:program"]),
     add_memory: t(["me:memory", "health:learned"]),
     update_memory: t(["me:memory", "health:learned"]),
     supersede_memory: t(["me:memory", "health:learned"]),
@@ -117,6 +119,8 @@ type WriteInvalidationTargetsApi = {
     proposal_apply: t(DAY, PLAN),
     // A meal plan edit / swap / status change.
     meal_edit: t(["meals:plans", "fuel:ideas:", "@brief"]),
+    // POST /strength-objectives/drop and /restore (the lift goal card).
+    strength_goal: CHAT_ACTION_TARGETS.drop_strength_objective,
     // POST /training-drive/offer/accept: the same push stance a stated push sets
     // (set_training_drive), so the same reach: the day, the drive's goal side, the plan.
     push_offer_accept: CHAT_ACTION_TARGETS.set_training_drive,
