@@ -33,9 +33,9 @@
 // ACROSS WRITES. "Nothing at all was written" is far stricter than "nothing this value was
 // read from was written": one check-in used to throw away a year of lift history that never
 // looked at check-ins, and a Today opened after any save paid for all of it again. A read
-// named in OUTLIVES_WRITES is also kept in `remembered` beside the tables SQLite itself says
-// it read (src/readTracking.ts), and served — in this request or a later one — until one of
-// THOSE is written, the zone or (for a read that asked) the day changes, or a rollback, a
+// named in OUTLIVES_WRITES is also kept in `remembered` beside the SELECTs it ran
+// (src/readTracking.ts), and served — in this request or a later one — until one of THOSE
+// answers something else, the zone or (for a read that asked) the day changes, or a rollback, a
 // schema change or another process touches the file. Name a read there only when it is a pure
 // function of its key, the database and the calendar day: no clock finer than the day, no
 // steer, no module state the tracking does not name, no value handed in that the key only
@@ -82,7 +82,7 @@ type MemoEntry = {
  */
 const OUTLIVES_WRITES: ReadonlySet<string> = new Set([
   // The log, lift by lift and session by session.
-  "exercise_catalog_with_counts", "resolve_exercise_name", "dose_exercise_identity", "progress",
+  "exercise_catalog", "resolve_exercise_name", "dose_exercise_identity", "progress",
   "grade_reps_lift", "recent_working_weight", "recent_working_seconds", "recent_movement_response",
   "recovery_session_dose", "stored_doses", "dosed_outcomes", "exercise_input", "strength_objective_history", "session_lifts", "session_day_candidates", "open_session",
   // The plan and the week it is laid over.
@@ -104,6 +104,9 @@ const OUTLIVES_WRITES: ReadonlySet<string> = new Set([
   "completed_intake_range", "day_energy_week", "canonical_bodyweight_series",
   // The ledger, the labs, the person.
   "brain_decision", "list_brain_decisions", "seat_opinions", "marker_alias", "marker_history", "prioritize_markers",
+  "comparable_lift_dates", "logged_session_day", "week_run_closures", "day_pick_evidence", "adaptive_plan_day", "today_strength_line",
+  "body_fat_estimate", "recovery_refusal_standing", "flexible_training_agenda", "hard_cross_training_days", "usual_easy_run",
+  "recent_sessions", "read_adherence_model", "coaching_focus",
   "nutrition_relevant_directives", "health_focus", "food_care_facts", "steady_rungs_only", "cardiovascular_risk", "profile", "settings",
 ]);
 

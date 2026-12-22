@@ -656,29 +656,28 @@ export interface ResolvedExerciseName {
   key: string;
 }
 
-function exerciseCatalogWithCounts(): Array<{ id: number; name: string; sets: number }> {
-  return requestMemo("exercise_catalog_with_counts", exerciseCatalogWithCountsRead, copyRows);
+function exerciseCatalog(): Array<{ id: number; name: string }> {
+  return requestMemo("exercise_catalog", exerciseCatalogRead, copyRows);
 }
 
-function exerciseCatalogWithCountsRead(): Array<{ id: number; name: string; sets: number }> {
+function exerciseCatalogRead(): Array<{ id: number; name: string }> {
   try {
-    return (
-      db
-        .prepare(
-          `SELECT e.id AS id, e.name AS name, COUNT(ls.id) AS sets
-             FROM exercises e LEFT JOIN logged_sets ls ON ls.exercise_id = e.id
-            GROUP BY e.id`
-        )
-        .all() as any[]
-    ).map((r) => ({ id: Number(r.id), name: String(r.name), sets: Number(r.sets) || 0 }));
+    return (db.prepare(`SELECT id, name FROM exercises ORDER BY id`).all() as any[]).map((r) => ({
+      id: Number(r.id),
+      name: String(r.name),
+    }));
   } catch {
     return [];
   }
 }
 
-function bestCatalogRow<T extends { id: number; sets: number }>(rows: T[]): T | null {
-  if (!rows.length) return null;
-  return [...rows].sort((a, b) => b.sets - a.sets || a.id - b.id)[0];
+// The most logged of them. Their sets are counted only when there are two to choose between, so
+// one more set never makes every name in the catalog resolve again.
+function bestCatalogRow<T extends { id: number }>(rows: T[]): T | null {
+  if (rows.length < 2) return rows[0] ?? null;
+  const count = db.prepare(`SELECT COUNT(*) AS n FROM logged_sets WHERE exercise_id = ?`);
+  const sets = new Map(rows.map((row) => [row.id, Number((count.get(row.id) as { n: number }).n)]));
+  return [...rows].sort((a, b) => sets.get(b.id)! - sets.get(a.id)! || a.id - b.id)[0];
 }
 
 function storedExerciseRow(name: string): { id: number; name: string } | null {
@@ -770,7 +769,7 @@ function resolveExerciseNameRead(name: string): ResolvedExerciseName {
     }
   }
 
-  const catalog = exerciseCatalogWithCounts();
+  const catalog = exerciseCatalog();
   if (!catalog.length) return miss();
 
   // (3) conservative key equality (plurals + "timed" folded, implements intact).
@@ -785,7 +784,7 @@ function resolveExerciseNameRead(name: string): ResolvedExerciseName {
   for (const text of searchTexts) {
     const expanded = expandedExerciseKey(text);
     if (!expanded) continue;
-    const matches: Array<{ id: number; name: string; sets: number }> = [];
+    const matches: Array<{ id: number; name: string }> = [];
     let ambiguous = false;
     for (const row of catalog) {
       const rowKey = expandedExerciseKey(row.name);

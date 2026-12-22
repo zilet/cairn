@@ -9,12 +9,12 @@ import assert from "node:assert/strict";
 import { db } from "./_seed.js";
 import { serve, walkSaves, ZONE } from "./_rememberedWalk.js";
 import { seedDemo } from "../dist/demoSeed.js";
-import { runWithBrainSnapshot } from "../dist/brain/snapshot.js";
-import { readTrackingActive, recordReads, recordedTables } from "../dist/readTracking.js";
+import { brainSignal, runWithBrainSnapshot, runWithFreshBrainSnapshot } from "../dist/brain/snapshot.js";
+import { installingCounters, readTrackingActive, recordReads, recordedTables, restsOn } from "../dist/readTracking.js";
 import { resetResponseMemo } from "../dist/routes/response-memo.js";
 import { copyFlat, requestMemo } from "../dist/repo/request-memo.js";
 import { keptRead } from "../dist/repo/kept-read.js";
-import { calendarDay, localDateISO, readsStillHold, sameUntil } from "../dist/repo/shared.js";
+import { calendarDay, clockNow, localDateISO, readsStillHold, sameUntil } from "../dist/repo/shared.js";
 import { resetTrainingDataCache } from "../dist/repo/training-cache.js";
 import { runWithTimeZone } from "../dist/tz.js";
 
@@ -117,7 +117,7 @@ test("a read is current until a table it was read from is written, whoever write
   run(`UPDATE rt_parent SET n = 2`);
   assert.equal(readsStillHold(kept), false, "its own does not");
 
-  kept = read(`SELECT n FROM rt_log`);
+  kept = read(`SELECT COUNT(*) AS n FROM rt_log`);
   run(`INSERT INTO rt_parent VALUES (2, 2)`);
   assert.equal(readsStillHold(kept), false, "a trigger's write counts");
 
@@ -147,6 +147,77 @@ test("a read is current until a table it was read from is written, whoever write
   // A read inside a read is the outer one's too.
   kept = recordReads(() => recordReads(() => db.prepare(`SELECT * FROM rt_parent`).get()).value).reads;
   assert.deepEqual(recordedTables(kept), ["rt_parent"]);
+});
+
+test("a write that leaves every answer a read was given standing leaves the read standing", (t) => {
+  if (!readTrackingActive()) return t.skip("this Node cannot say which tables a statement reads");
+  db.exec(`CREATE TEMP TABLE rt_sets (id INTEGER PRIMARY KEY, lift TEXT, reps INTEGER)`);
+  t.after(() => db.exec(`DROP TABLE rt_sets`));
+  const run = (sql) => db.prepare(sql).run();
+  const reps = (lift) => db.prepare(`SELECT reps FROM rt_sets WHERE lift = ? ORDER BY id`).all(lift);
+  run(`INSERT INTO rt_sets (lift, reps) VALUES ('row', 8), ('squat', 5)`);
+  const row = recordReads(() => reps("row")).reads;
+  const outer = recordReads(() => recordReads(() => reps("row")).value).reads;
+  run(`INSERT INTO rt_sets (lift, reps) VALUES ('squat', 6)`);
+  assert.equal(readsStillHold(row), true, "a squat says nothing about the row");
+  assert.equal(readsStillHold(outer), true);
+  run(`INSERT INTO rt_sets (lift, reps) VALUES ('row', 9)`);
+  assert.equal(readsStillHold(row), false);
+  assert.equal(readsStillHold(outer), false, "what was built on it goes with it");
+  run(`DELETE FROM rt_sets WHERE id = 4`);
+  assert.equal(readsStillHold(row), false, "an answer that came back is not proof nothing was missed between");
+
+  // A read that takes one answer from a wider one rests on that answer (restsOn).
+  const best = () => String(db.prepare(`SELECT MAX(reps) AS best FROM rt_sets`).get().best);
+  const wide = recordReads(() => restsOn("rt_best", () => (reps("squat"), best()))).reads;
+  run(`INSERT INTO rt_sets (lift, reps) VALUES ('squat', 1)`);
+  assert.equal(readsStillHold(wide), true, "the best is still the best");
+  run(`INSERT INTO rt_sets (lift, reps) VALUES ('squat', 20)`);
+  assert.equal(readsStillHold(wide), false);
+  assert.equal(recordReads(() => restsOn("rt_best", best)).value, "20", "and the new answer is handed out");
+
+  // The TEMP counters a signature counts writes by change no answer; any other exec may.
+  let kept = recordReads(() => reps("row")).reads;
+  installingCounters(() => db.exec(`CREATE TEMP TABLE rt_counter (n INTEGER)`));
+  assert.equal(readsStillHold(kept), true);
+  db.exec(`DROP TABLE rt_counter`);
+  assert.equal(readsStillHold(kept), false);
+
+  // Inside a request the rows are handed over again: always a copy, never past a write.
+  runWithBrainSnapshot(() => {
+    const first = reps("row");
+    first[0].reps = 99;
+    assert.equal(reps("row")[0].reps, 8, "one caller's change is nobody else's");
+    run(`UPDATE rt_sets SET reps = 7 WHERE id = 1`);
+    assert.equal(reps("row")[0].reps, 7);
+    const none = db.prepare(`SELECT reps FROM rt_sets WHERE id = ?`);
+    assert.equal(none.get(1234), undefined);
+    assert.equal(none.get(1234), undefined);
+  });
+});
+
+test("a read built on a request's signals is the request's, unless it opened that scope itself", (t) => {
+  if (!readTrackingActive()) return t.skip("this Node cannot say which tables a statement reads");
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-18T18:10:00Z") });
+  const count = () => db.prepare(`SELECT COUNT(*) AS n FROM checkins`).get().n;
+  const signal = () => brainSignal("rt:checkins", count);
+  runWithBrainSnapshot(() => {
+    signal();
+    assert.equal(readsStillHold(recordReads(signal).reads), false, "handed a signal: good for this request only");
+    const own = recordReads(() => runWithFreshBrainSnapshot(signal)).reads;
+    assert.equal(readsStillHold(own), true, "it saw the signal being built");
+    db.prepare(`INSERT INTO checkins (date, energy) VALUES ('2026-11-18', 3)`).run();
+    assert.equal(readsStillHold(own), false);
+
+    const clocked = () => recordReads(() => runWithFreshBrainSnapshot(() => clockNow())).reads;
+    assert.equal(readsStillHold(clocked()), false, "the time of day is good for this request only");
+    const held = recordReads(() =>
+      runWithFreshBrainSnapshot(() => clockNow(), { clockHoldsUntil: Date.parse("2026-11-18T19:00:00Z") })
+    ).reads;
+    assert.equal(readsStillHold(held), true);
+    t.mock.timers.setTime(Date.parse("2026-11-18T19:00:00Z"));
+    assert.equal(readsStillHold(held), false, "and no longer than its owner said");
+  });
 });
 
 test("a read that looked at the clock knows when its answer turns over", (t) => {

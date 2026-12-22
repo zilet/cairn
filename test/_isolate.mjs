@@ -101,6 +101,7 @@ const watched = new Map(
     ["../dist/dayread.js", "resetDayReadComputeCoalescing"],
     ["../dist/brainEvents.js", "resetBrainEventsForTest"],
     ["../dist/repo/training-cache.js", "resetTrainingDataCache"],
+    ["../dist/today-prepare.js", "resetTodayPreparation"],
   ].map(([rel, name]) => [dist(rel), { url: dist(rel), name, reset: null }])
 );
 const loaded = new Set();

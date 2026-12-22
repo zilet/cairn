@@ -11,6 +11,7 @@ import {
   weekAheadServe,
   type GoalReviewNightlyResult,
 } from "./coachOps.js";
+import { prepareTodaySoon } from "./today-prepare.js";
 import { precomputeDayRead, precomputeDayReadFloor, sleepRowExistsFor, localToday, warmToday } from "./dayread.js";
 import { checkForUpdate } from "./updateCheck.js";
 import { maybeSendUsagePing } from "./usagePing.js";
@@ -1522,8 +1523,8 @@ export function startScheduler() {
         garminLadder.succeeded();
         log.info(`[garmin] auto-sync ok: ${r.activities} activities, ${r.daily_metrics} daily metric days.`);
         // A sync that brought news moves the coach context's key; rebuild it here
-        // rather than on the next Today open (a quiet pass leaves it warm: a hit).
-        repo.prewarmCoachContext();
+        // and Today's own parts rather than on the next open (after a quiet pass, a no-op).
+        prepareTodaySoon({ context: true });
       } else {
         garminFailed(new Error(String(r.error || "sync failed")));
       }
@@ -1544,7 +1545,7 @@ export function startScheduler() {
       const r = await requestGarminLightCheck({ minIntervalMs: GARMIN_LIGHT_CHECK_MS });
       if (r.result?.ok) {
         log.info(`[garmin] light check landed ${r.result.activities} activities (${r.news}).`);
-        repo.prewarmCoachContext();
+        prepareTodaySoon({ context: true });
       }
     } catch (e: any) {
       // requestGarminLightCheck never throws; this is the import failing. Calm: the
@@ -1606,6 +1607,7 @@ export function startScheduler() {
         log.info(`[brief] warmed the deterministic floor for ${stamp} (last night has not synced yet).`);
       }
       precomputeGate.succeed(stamp);
+      prepareTodaySoon({ context: true });
     } catch (e: any) {
       precomputeGate.release(); // the day is NOT spent — the hour keeps its retry
       recordSchedulerFailure("day_read_precompute", e);

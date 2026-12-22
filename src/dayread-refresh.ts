@@ -82,14 +82,16 @@ const DEFAULT_HOOKS: DayReadRefreshHooks = {
     const { precomputeDayRead, warmToday } = await import("./dayread.js");
     await precomputeDayRead(warmToday());
     // The re-warm follows a write the athlete just made, and the open that follows
-    // it would otherwise rebuild the whole coach context inline.
-    const { prewarmCoachContext } = await import("./repo/coach.js");
-    prewarmCoachContext();
+    // it would otherwise read the day's parts and the coach context again.
+    const { prepareTodaySoon } = await import("./today-prepare.js");
+    prepareTodaySoon({ context: true });
   },
   warmFloor: async () => {
     // Lazy import for the same reason as `recompute` above. No agent spawn.
     const { precomputeDayReadFloor, warmToday } = await import("./dayread.js");
     precomputeDayReadFloor(warmToday());
+    const { prepareTodaySoon } = await import("./today-prepare.js");
+    prepareTodaySoon();
   },
   setTimer: (fn, ms) => {
     const t = setTimeout(fn, ms);

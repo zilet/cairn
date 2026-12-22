@@ -5,6 +5,7 @@
 //
 // Split out of the former intelligence.ts monolith (K4). dayRead / forwardLook (in
 // day-read.ts) consume selectAdaptivePlanDay + the helpers re-exported here.
+import { restsOn } from "../readTracking.js";
 import { db } from "../db.js";
 import { mondayOf } from "../lib/dates.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
@@ -1653,7 +1654,15 @@ export function selectAdaptivePlanDay(date: string): AdaptivePlanDayPick | null 
 }
 
 function heldOrLivePlanDay(date: string): AdaptivePlanDayPick | null {
-  const held = heldPlanDay(date, planDayCandidates());
+  // Only WHICH day is held, and why: the row it was read off is rewritten by every open.
+  const kept = JSON.parse(
+    restsOn(`held_plan_day:${date}`, () => {
+      const pick = heldPlanDay(date, planDayCandidates());
+      return JSON.stringify(pick && { number: pick.day.day_number, selection: pick.selection });
+    })
+  ) as { number: number; selection: Record<string, any> } | null;
+  const day = kept && planDayCandidates().find((candidate) => candidate.day_number === kept.number);
+  const held = kept && day ? { day, selection: kept.selection } : null;
   if (!held || planDayRole(held.day) !== "strength") return liveAdaptivePlanDay(date);
   const focus = planDayFocusOn(held.day, date);
   return {

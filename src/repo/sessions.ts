@@ -80,6 +80,12 @@ function hydrateSession(s: any) {
 // pre-existing caller) the behavior is unchanged.
 export function getRecentSessions(limit = 10, opts: { through?: string } = {}) {
   const through = typeof opts.through === "string" && opts.through.trim() ? opts.through.trim() : null;
+  // A long list is an export's, read once: not worth keeping a copy of.
+  if (!(limit <= 20)) return recentSessionsRead(limit, through);
+  return requestMemo(`recent_sessions:${limit}:${through ?? ""}`, () => recentSessionsRead(limit, through), copyDeep);
+}
+
+function recentSessionsRead(limit: number, through: string | null) {
   const sessions = db
     .prepare(`SELECT s.*, pd.name AS day_name FROM sessions s
               LEFT JOIN plan_days pd ON pd.id = s.plan_day_id

@@ -29,6 +29,7 @@
 // Leaf-ish on purpose: it imports only the two signature leaves and the clock, so a
 // route module can read it without dragging a repo cycle in.
 import { db } from "../db.js";
+import { installingCounters } from "../readTracking.js";
 import { agentStateGeneration } from "./agent-state-generation.js";
 import { currentMarkerDataVersion } from "./marker-cache.js";
 import { localHourFraction, nowContext } from "./shared.js";
@@ -115,7 +116,7 @@ function installAuxOdometer(): ReturnType<typeof db.prepare> | null {
 function auxWrites(): number | null {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      if (!auxOdometer) auxOdometer = installAuxOdometer();
+      if (!auxOdometer) auxOdometer = installingCounters(installAuxOdometer);
       const n = (auxOdometer?.get() as { n?: number } | undefined)?.n;
       if (typeof n === "number") return n;
     } catch {

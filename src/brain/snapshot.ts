@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { noteUnwatchedRead } from "../readTracking.js";
+import { type OwnScope, noteScopedRead, noticeOutsideWrites, recordReads, reuseAnswersWhile } from "../readTracking.js";
 
 type SignalKey = string;
 
@@ -11,8 +11,10 @@ interface BrainSnapshotScope {
 }
 
 const als = new AsyncLocalStorage<BrainSnapshotScope>();
+reuseAnswersWhile(() => als.getStore() !== undefined);
 
 function createScope(): BrainSnapshotScope {
+  noticeOutsideWrites();
   return { values: new Map(), computes: new Map(), memos: new Map() };
 }
 
@@ -25,16 +27,22 @@ export function runWithBrainSnapshot<T>(fn: () => T): T {
 // A NEW scope for `fn`, even inside an existing one. For a computation whose inputs
 // differ from the surrounding request's (a steered Brief read — see run-day-steer.ts),
 // so none of its memoized signals leak out into, or in from, the canonical read.
-export function runWithFreshBrainSnapshot<T>(fn: () => T): T {
-  return als.run(createScope(), fn);
+// It sees each of its signals being built, so what it answers can be watched as a whole. (An
+// async `fn` is not one read: what follows its first await belongs to nobody's record.)
+export function runWithFreshBrainSnapshot<T>(fn: () => T, own: OwnScope = {}): T {
+  return recordReads(() => als.run(createScope(), fn), own).value;
+}
+
+/** A scope to come back to: work cut into steps, each run inside it, shares its signals. */
+export function openBrainSnapshot(): <T>(step: () => T) => T {
+  const scope = createScope();
+  return (step) => als.run(scope, step);
 }
 
 export function brainSignal<T>(key: SignalKey, compute: () => T): T {
   const scope = als.getStore();
   if (!scope) return compute();
-  // A signal is held for the whole request, whatever is written meanwhile, and is often
-  // built from other signals handed in: no read that consults one may outlive the request.
-  noteUnwatchedRead();
+  noteScopedRead();
   if (scope.values.has(key)) return scope.values.get(key) as T;
   scope.computes.set(key, (scope.computes.get(key) ?? 0) + 1);
   const value = compute();

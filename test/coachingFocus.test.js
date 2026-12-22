@@ -1135,13 +1135,22 @@ test("under lead mode a due recovery week speaks STATE — the coach sets it up,
 
 test("getCoachingFocus memoizes across requests and invalidates on a data write", async () => {
   const { repo } = await import("./_seed.js");
-  const first = repo.getCoachingFocus();
-  const second = repo.getCoachingFocus();
-  assert.equal(second, first, "identity-equal inside the version window (memo hit)");
+  const { runWithBrainSnapshot } = await import("../dist/brain/snapshot.js");
+  const { activeRequestMemoStats } = await import("../dist/repo/request-memo.js");
+  // How many times one request had to compute the conductor.
+  const request = () =>
+    runWithBrainSnapshot(() => {
+      const focus = repo.getCoachingFocus();
+      return { focus, computed: activeRequestMemoStats().computes.coaching_focus ?? 0 };
+    });
+  request(); // the first read of anything may install its counters
+  const first = request();
+  const second = request();
+  assert.equal(second.computed, 0, "the next request is served the same read");
+  assert.deepEqual(second.focus, first.focus);
 
-  repo.logSetByName({ exercise: "Back Squat", weight: 225, reps: 5 }); // bumps the training version
-  const third = repo.getCoachingFocus();
-  assert.notEqual(third, first, "a training write invalidates the conductor memo");
+  repo.logSetByName({ exercise: "Back Squat", weight: 225, reps: 5 });
+  assert.equal(request().computed, 1, "a training write invalidates the conductor memo");
 });
 
 // The caveat budget keeps WHOLE sentences. A period inside a number or an abbreviation

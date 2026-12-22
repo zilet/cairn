@@ -8474,6 +8474,29 @@ guard is a no-op, exactly as before.
   `test/twoProcesses.test.js` compares the process that lived through every kind of save with one
   started cold on a copy of the database, which also sees a cache the recomputing audit does not know:
   a new kind of save belongs in it.
+- **A write retires answers, not tables** (`src/readTracking.ts`): each SELECT a listed read ran is
+  kept with a digest of what it answered. When its table is written it is asked once more, whoever
+  wants to know, and only a changed answer retires what was built on it: one more set of one lift
+  leaves the others' histories standing. Inside a request a small answer's rows are handed over again
+  (copies, 4 MB in all) until a table it reads is written. Three rules for new code: `restsOn(key, ask)`
+  lets a read depend on one projected answer of a wider read, and that `ask` may consult no re-entrancy
+  guard; a brain signal (`src/brain/snapshot.ts`) is good for its request only, except to the read that
+  opened the scope itself (`runWithFreshBrainSnapshot`), which is how the conductor's focus alone is
+  kept (`coachingFocusNow`, `src/repo/coach.ts`; a Today open no longer builds the whole coach
+  context); and a TEMP counter's install goes through `installingCounters`, or it retires everything.
+- **Today is prepared** (`src/today-prepare.ts`): shortly after a save from the app, a sync that
+  brought news, the Brief's own refresh and a boot, the server runs the plain reads a Today open is
+  made of, one step per turn of the event loop (about 50 ms at most on a Mac), so the open finds them
+  remembered. It prepares the parts, never an answer: nothing it computes is served except through the
+  request memo's own proof, and what an open DOES (the seen stamp, the recorded suggestion, the
+  backlog drain, the Brief's agent) stays with the open. A newer save starts the round again, an
+  unmoved freshness key makes it a no-op, and nothing ticks. A read that becomes heavy on Today joins
+  its list. `test/preparedToday.test.js` holds the reads and SELECTs an open pays after a save, by count.
+- **A set is answered before the day read is checked** (`owingDayReadChecks`,
+  `src/repo/day-read-cache.ts`): whether one more set changes today's read is a whole day read, so the
+  set routes OWE that check. `src/server.ts` settles it right after the response and before the next
+  request, and `getCachedDayRead` settles it first, so no reader meets a row it would have retired.
+  Every other caller still checks on the spot.
 - **Today's instant paint** (`src/client/today-instant-paint-client.ts`): the frame a closed app reopens
   on is the Brief's shape alone (kicker, lift line, Start). It never holds the read's sentences (they
   come from the Brief's own remembered read, and without that there is no frame), a run line, a caveat,

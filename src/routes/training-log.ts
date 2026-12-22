@@ -51,6 +51,7 @@ import {
   updateSet,
   weekWins,
 } from "../domain/training/index.js";
+import { owingDayReadChecks } from "../repo/day-read-cache.js";
 import { weekTrainingLoad } from "../repo/week-training-load.js";
 import { activityDebrief } from "../domain/training/activity-debrief.js";
 
@@ -330,24 +331,29 @@ trainingLogRouter.post("/sets", (req, res) => {
     if (!b.exercise) return res.status(400).json({ error: "exercise is required" });
     // A name the athlete typed here is the one worth cleaning up in the background.
     // The coach answers a set that carries a real signal with one calm line (set-reaction.ts).
-    res.json(withSetReaction(logSetByName(resolveImplicitPlanDay(b), { enrich: true })));
+    // Whether the set changes today's read is checked once this answer is sent (day-read-cache.ts).
+    res.json(withSetReaction(owingDayReadChecks(() => logSetByName(resolveImplicitPlanDay(b), { enrich: true }))));
   } catch (e: any) {
     res.status(400).json({ error: e.message });
   }
 });
 
-trainingLogRouter.delete("/sets/:id", (req, res) => res.json(deleteSet(Number(req.params.id))));
+trainingLogRouter.delete("/sets/:id", (req, res) => 
+  res.json(owingDayReadChecks(() => deleteSet(Number(req.params.id))))
+);
 
 trainingLogRouter.put("/sets/:id", (req, res) => {
   try {
     const b = req.body ?? {};
-    const updated = updateSet(Number(req.params.id), {
-      weight: b.weight,
-      reps: b.reps,
-      rir: b.rir,
-      duration_sec: b.duration_sec,
-      note: b.note,
-    });
+    const updated = owingDayReadChecks(() =>
+      updateSet(Number(req.params.id), {
+        weight: b.weight,
+        reps: b.reps,
+        rir: b.rir,
+        duration_sec: b.duration_sec,
+        note: b.note,
+      })
+    );
     if (!updated) return res.status(404).json({ error: "not found" });
     res.json(updated);
   } catch (e: any) {

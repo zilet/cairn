@@ -1,4 +1,5 @@
 import { db } from "../../db.js";
+import { installingCounters } from "../../readTracking.js";
 import { UNDO_NOT_NOW, UNDO_UNAVAILABLE, UndoRefusal } from "./undo-refusal.js";
 import {
   clinicianFloorHolds,
@@ -2061,7 +2062,7 @@ function orphanSweepPrepared(): { counts: ReturnType<typeof db.prepare>; updates
 
 export function orphanSweepSignature(leadMode?: string): string {
   try {
-    const prepared = orphanSweepPrepared();
+    const prepared = installingCounters(orphanSweepPrepared);
     const updates = (prepared.updates.get() as any)?.n;
     if (updates == null) return `nosweep:${Math.random()}`;
     const counts = Object.values(prepared.counts.get() as Record<string, number>).join(",");

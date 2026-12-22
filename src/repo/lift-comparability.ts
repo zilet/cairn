@@ -23,6 +23,7 @@
 // ============================================================================
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
+import { offTheRecord, restsOn } from "../readTracking.js";
 import { finite } from "../lib/numbers.js";
 import { progressionLineageIds, resolveExerciseName } from "./exercise-canon.js";
 import { loadAtOrAbove } from "./outcome-comparability.js";
@@ -133,6 +134,8 @@ interface EasedWork {
   days: Map<number, DaySets[]>;
   /** The lowest rep floor the plan asks of each lift: the floor of a day logged without a card. */
   floors: Map<number, number>;
+  /** All of the above that concerns one lift, spelled out (easedWorkOf). */
+  about: Map<number, string>;
 }
 
 // Every session we may have eased, read ONCE for the whole log and kept while the tables
@@ -150,10 +153,37 @@ function theEasedWork(): EasedWork {
     try {
       return readEasedWork();
     } catch {
-      return { sessions: new Map(), liftedOn: new Map(), days: new Map(), floors: new Map() };
+      return { sessions: new Map(), liftedOn: new Map(), days: new Map(), floors: new Map(), about: new Map() };
     }
   });
   return easedWork.value;
+}
+
+/** What the eased work says of one lift: all a reader asking about that lift takes from it. */
+function aboutLift(work: EasedWork, id: number): string {
+  let about = work.about.get(id);
+  if (about === undefined) {
+    const sessions: unknown[] = [];
+    for (const [key, { date, recovery, card, sets }] of work.sessions) {
+      const own = sets.filter((set) => Number(set.exercise_id) === id);
+      const asked = card && card.filter((one) => one.id === id);
+      if (own.length || asked?.length) sessions.push([key, date, recovery, asked, own]);
+    }
+    const lifted = [...work.liftedOn].filter(([, ids]) => ids.has(id)).map(([date]) => date);
+    about = JSON.stringify([sessions, lifted, work.days.get(id) ?? null, work.floors.get(id) ?? null]);
+    work.about.set(id, about);
+  }
+  return about;
+}
+
+/** The eased work, for a reader that asks about one lift only: another lift's sets leave its answer standing. */
+function easedWorkOf({ id, ids }: { id: number | null; ids: number[] }): EasedWork {
+  if (id == null || !ids.includes(id)) return theEasedWork();
+  restsOn(`eased_work:${ids.join()}`, () => {
+    const work = theEasedWork();
+    return ids.map((one) => aboutLift(work, one)).join();
+  });
+  return offTheRecord(theEasedWork);
 }
 
 /** Which lift a name is, and the rungs it carries on from. */
@@ -286,7 +316,8 @@ function readEasedWork(): EasedWork {
   const liftedOn = new Map<string, Set<number>>();
   const days = new Map<number, DaySets[]>();
   const floors = new Map<number, number>();
-  if (!sessions.size) return { sessions, liftedOn, days, floors };
+  const about = new Map<number, string>();
+  if (!sessions.size) return { sessions, liftedOn, days, floors, about };
   const dates = [...new Set([...sessions.values()].map((session) => session.date))].sort();
   for (const row of db
     .prepare(
@@ -318,7 +349,7 @@ function readEasedWork(): EasedWork {
     days.get(id)!.push(row);
     if (floor != null) floors.set(id, Number(floor));
   }
-  return { sessions, liftedOn, days, floors };
+  return { sessions, liftedOn, days, floors, about };
 }
 
 /** Did the day itself make this lift lighter on the session's card? */
@@ -331,9 +362,10 @@ function lighterOnCard(
   sessionId: number,
   name: string
 ): (EasedLift & { recovery: boolean; ask: CardAsk | null }) | null {
-  const session = theEasedWork().sessions.get(Number(sessionId));
+  const lift = lineageOf(name);
+  const session = easedWorkOf(lift).sessions.get(Number(sessionId));
   if (!session?.card) return null;
-  const { id } = lineageOf(name);
+  const { id } = lift;
   const hit = session.card.find((one) => (id != null ? one.id === id : one.lift.exercise === name));
   return hit ? { ...hit.lift, recovery: session.recovery, ask: hit.ask } : null;
 }
@@ -472,11 +504,12 @@ function missRepeats(id: number, session: EasedSession, name: string, ids: numbe
 export function exposureEasing(sessionId: number, name: string): "recovery" | "eased" | null {
   const sid = Number(sessionId);
   if (!sessionCountsTowardLiftTrajectory(sid)) return "recovery";
-  const work = theEasedWork();
+  const lift = lineageOf(name);
+  const { ids } = lift;
+  if (!ids.length) return null;
+  const work = easedWorkOf(lift);
   const session = work.sessions.get(sid);
   if (!session) return null;
-  const { ids } = lineageOf(name);
-  if (!ids.length) return null;
   const sets = workOf(session, ids);
   if (session.card) {
     const asked = lighterOnCard(sid, name);
@@ -507,8 +540,9 @@ export function exposureEasing(sessionId: number, name: string): "recovery" | "e
 export function fellShortOfStepBack(sessionId: number, name: string): boolean {
   const lift = lighterOnCard(sessionId, name);
   if (lift?.step_back == null || lift.weight == null || !exposureCounts(sessionId, name)) return false;
-  const { ids } = lineageOf(name);
-  const weights = (theEasedWork().sessions.get(Number(sessionId))?.sets ?? [])
+  const own = lineageOf(name);
+  const { ids } = own;
+  const weights = (easedWorkOf(own).sessions.get(Number(sessionId))?.sets ?? [])
     .filter((set) => set.weight != null && ids.includes(Number(set.exercise_id)))
     .map((set) => Number(set.weight));
   return weights.length > 0 && Math.max(...weights) < lift.weight;
@@ -516,8 +550,9 @@ export function fellShortOfStepBack(sessionId: number, name: string): boolean {
 
 // The sessions whose card took this lift's own step back and that logged it, newest first.
 function stepBacksOf(name: string): Array<{ id: number; date: string }> {
-  const { sessions, liftedOn } = theEasedWork();
-  const { ids } = lineageOf(name);
+  const lift = lineageOf(name);
+  const { sessions, liftedOn } = easedWorkOf(lift);
+  const { ids } = lift;
   const out: Array<{ id: number; date: string }> = [];
   for (const [id, session] of sessions) {
     if (!session.card?.some((one) => one.lift.step_back != null)) continue;

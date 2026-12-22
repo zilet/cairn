@@ -24,6 +24,7 @@
 // surfaced (operator diagnostics + coach context); the tuning decision it informs
 // belongs to the athlete, not to this file. It is not a score and must never be
 // rendered as one — VISION.md bans graded numbers about the person.
+import { restsOn } from "../../readTracking.js";
 import { keptRead, type KeptRead } from "../kept-read.js";
 import { db } from "../../db.js";
 import type { ProposedExpectation } from "../../brain/expectation-contract.js";
@@ -1624,6 +1625,14 @@ export function readAdherenceModel(
   recentDays = 14
 ): ReadAdherenceModel {
   const days = Math.max(1, Math.min(180, Math.trunc(Number(windowDays) || 42)));
+  return requestMemo(
+    `read_adherence_model:${asOf}:${days}:${recentDays}`,
+    () => readAdherenceModelRead(asOf, days, recentDays),
+    copyDeep
+  );
+}
+
+function readAdherenceModelRead(asOf: string, days: number, recentDays: number): ReadAdherenceModel {
   const lastClosed = addDaysISO(asOf, -1) ?? asOf;
   const from = addDaysISO(lastClosed, -(days - 1)) ?? lastClosed;
   const stats = new Map<PredictiveDayReadKind, ReadAdherenceKindStat>(
@@ -1872,7 +1881,15 @@ function readingNumber(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function ledgerMorningSnapshot(morning: string): { value: number; beforeTraining: boolean } | null {
+type LedgerMorning = { value: number; beforeTraining: boolean } | null;
+
+// Every open that reaches a new decision writes one for today, and its readiness is all a
+// reader of this morning takes from it: the same reading leaves what was built on it standing.
+function ledgerMorningSnapshot(morning: string): LedgerMorning {
+  return JSON.parse(restsOn(`ledger_morning:${morning}`, () => JSON.stringify(ledgerMorningSnapshotRead(morning))));
+}
+
+function ledgerMorningSnapshotRead(morning: string): LedgerMorning {
   let decision: MorningDecision | undefined;
   try {
     decision = morningDecisionsByDate(morning, morning).get(morning);

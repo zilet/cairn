@@ -24,6 +24,7 @@
 import { db } from "../db.js";
 import { planDayDisplayName } from "./plan-day-name.js";
 import { planDayCandidates, planDayLabel, resolveSessionPlanDay, type PlanDayCandidate } from "./plan-selection.js";
+import { activeSnapshotMemos } from "../brain/snapshot.js";
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
 import { deriveSessionTitle } from "./training-read.js";
 
@@ -64,7 +65,13 @@ export function loggedSessionDay(
   const link = planDayId == null ? null : Number(planDayId);
   return requestMemo(
     `logged_session_day:${Number(sessionId)}:${String(link)}`,
-    () => loggedSessionDayRead(Number(sessionId), link, candidates ?? sessionDayCandidates()),
+    // Kept across writes, so it reads the plan itself: a list handed in is not on its record.
+    () =>
+      loggedSessionDayRead(
+        Number(sessionId),
+        link,
+        candidates && !activeSnapshotMemos() ? candidates : sessionDayCandidates()
+      ),
     copyFlat
   );
 }

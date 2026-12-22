@@ -20,6 +20,7 @@
 //
 // PURE: no clock, no database. food-care.ts decides what a statement does.
 
+import { hash } from "node:crypto";
 import { LB_PER_KG } from "./display-words.js";
 import { mayBePregnant, phrasesIn } from "./food-care-phrases.js";
 import { mayRuleOut, type StemPattern, stemPattern } from "./stem-pattern.js";
@@ -701,6 +702,11 @@ const KIN =
 const SOLO = /^(?:i|i'm|im|i've|i'd|i'll|we|we're)\b/;
 const CONDITION = /^(?:if|even if|what if|say|assuming|when|whenever|unless|until|before|once|whether|in case|maybe|perhaps|after|either)\b/;
 
+// The same few notes and the same profile text are read on every open, and reading one is
+// dozens of patterns: what each text says is kept by the text itself.
+const HEARD_MAX = 400;
+const heard = new Map<string, CareStatement[]>();
+
 /**
  * Every plain statement in the text, in the order it was said. Callers take the last one
  * per topic (allergies add up).
@@ -709,6 +715,18 @@ export function careStatements(
   text: string | null | undefined,
   register: CareRegister = "first_person"
 ): CareStatement[] {
+  if (!text) return [];
+  const key = `${register}:${text.length > 200 ? hash("sha1", text, "base64") : text}`;
+  let said = heard.get(key);
+  if (said === undefined) {
+    said = readStatements(text, register);
+    if (heard.size >= HEARD_MAX) heard.delete(heard.keys().next().value!);
+  } else heard.delete(key);
+  heard.set(key, said); // the newest use goes last
+  return said.length ? structuredClone(said) : [];
+}
+
+function readStatements(text: string, register: CareRegister): CareStatement[] {
   // Words wholly in quotes are theirs; a quote inside a sentence is somebody speaking.
   const whole = normalizeCareText(text)
     .trim()

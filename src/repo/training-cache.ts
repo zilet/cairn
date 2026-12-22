@@ -31,7 +31,7 @@
 // every registered memo — a fresh-floor test never sees a prior test's training reads.
 
 import { db } from "../db.js";
-import { noteMemoryRead, noteMemoryWrite } from "../readTracking.js";
+import { installingCounters, noteMemoryRead, noteMemoryWrite } from "../readTracking.js";
 
 let trainingDataVersion = 0;
 let foodDataVersion = 0;
@@ -175,7 +175,7 @@ function installCoachContextUpdateOdometer(): ReturnType<typeof db.prepare> | nu
 // a throw for the same reason.
 function coachContextBackstopStatements(): CoachContextBackstopStatements {
   if (coachContextBackstop && !coachContextBackstop.updates) {
-    coachContextBackstop.updates = installCoachContextUpdateOdometer();
+    coachContextBackstop.updates = installingCounters(installCoachContextUpdateOdometer);
   }
   if (!coachContextBackstop) {
     coachContextBackstop = {
@@ -189,7 +189,7 @@ function coachContextBackstopStatements(): CoachContextBackstopStatements {
       ),
       profile: db.prepare(`SELECT * FROM profile WHERE id = 1`),
       settings: db.prepare(`SELECT * FROM settings WHERE id = 1`),
-      updates: installCoachContextUpdateOdometer(),
+      updates: installingCounters(installCoachContextUpdateOdometer),
     };
   }
   return coachContextBackstop;

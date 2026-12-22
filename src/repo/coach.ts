@@ -140,7 +140,7 @@ import { restingHrContradictedByFloor } from "./overnight-band.js";
 import { cardiovascularRiskRead } from "./risk.js";
 import { retestSignalStands, trainingBenchmarkRead } from "./training-milestones.js";
 import { listDueAttention } from "./attention.js";
-import { brainSignal, runWithBrainSnapshot } from "../brain/snapshot.js";
+import { brainSignal, runWithBrainSnapshot, runWithFreshBrainSnapshot } from "../brain/snapshot.js";
 import { weekTrainingLoad } from "./week-training-load.js";
 import {
   listBrainDecisions,
@@ -1419,8 +1419,8 @@ function buildBrainSlice(
 // counts, the profile and settings rows by value, the local date + hour — catches
 // every input the context reads, and its hour component already bounds the residue
 // (state living outside those tables, e.g. an app_state stamp) to the hour boundary.
-// prewarmCoachContext() below builds it off the request path after the background
-// events that usually precede an open.
+// coachContextInSteps() below builds it off the request path after the background
+// events that usually precede an open (src/today-prepare.ts).
 let coachContextMemo: { key: string; value: CoachContext } | null = null;
 registerTrainingCacheClear(() => {
   coachContextMemo = null;
@@ -1442,19 +1442,58 @@ function coachContextMemoKey(): string {
 export function getCoachContext(): CoachContext {
   const key = coachContextMemoKey();
   if (coachContextMemo && coachContextMemo.key === key) return coachContextMemo.value;
-  const value = runWithBrainSnapshot(() => getCoachContextFromSnapshot());
+  const value = runWithBrainSnapshot(() => {
+    const steps = coachContextSteps();
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+    }
+  });
   coachContextMemo = { key: coachContextMemoKey(), value };
   return value;
 }
 
-// Build the shared context OFF the request path — after the day-read re-warm and a
-// Garmin sync, the background events that most often land just before an open — so
-// Today's coaching-focus slice finds it warm. A no-op when the memo already matches.
-// Best-effort: a warm-ahead must never fail the work it rides behind.
-export function prewarmCoachContext(): void {
-  try {
-    getCoachContext();
-  } catch { /* the next consumer builds it on demand, exactly as it would have */ }
+/** The same build in steps, given up as soon as anything it could have read moves between two. */
+export function* coachContextInSteps(): Generator<void, void, void> {
+  const key = coachContextMemoKey();
+  if (coachContextMemo && coachContextMemo.key === key) return;
+  const steps = coachContextSteps();
+  for (;;) {
+    const step = steps.next();
+    if (step.done) {
+      coachContextMemo = { key: coachContextMemoKey(), value: step.value };
+      return;
+    }
+    yield;
+    if (coachContextMemoKey() !== key) return;
+  }
+}
+
+/** The steps the conductor needs and no more, for a scope that will be asked for it next. */
+export function* coachingFocusInSteps(): Generator<void, void, void> {
+  for (const focus of coachContextSteps()) {
+    if (focus) return;
+    yield;
+  }
+}
+
+const HOUR_MS = 3_600_000;
+const endOfHour = (): number => (Math.floor(Date.now() / HOUR_MS) + 1) * HOUR_MS;
+
+// The conductor alone, for the surfaces that show nothing else of the context: the steps up to
+// it, in a scope of their own, so what it was read from is known (request-memo.ts) and a write
+// it never looked at (the open's own stamp, one more day-read decision) leaves it standing. Like
+// the context, it takes the clock's word for the rest of the hour (coachContextMemoKey).
+function coachingFocusNow(): CoachContext["coaching_focus"] {
+  return requestMemo(
+    "coaching_focus",
+    () =>
+      runWithFreshBrainSnapshot(() => {
+        for (const focus of coachContextSteps()) if (focus) return focus;
+        throw new Error("the coach context never reached its focus");
+      }, { clockHoldsUntil: endOfHour() }),
+    copyDeep
+  );
 }
 
 /** Drop the shared build — for tests and for any caller that must not read a memo. */
@@ -1462,7 +1501,10 @@ export function resetCoachContextMemo(): void {
   coachContextMemo = null;
 }
 
-function getCoachContextFromSnapshot(): CoachContext {
+// Written as STEPS: a pause (`yield`) after each heavy group of signals, so the background
+// preparation (src/today-prepare.ts) can let a request through between two of them. The one
+// pause that carries a value is the conductor's focus, for a caller that wants nothing after it.
+function* coachContextSteps(): Generator<CoachContextSignals["coachingFocusView"] | null, CoachContext, void> {
   const today = brainSignal("today", () => localDateISO());
   // Compute the Garmin summary and the unified recovery view ONCE, then thread
   // them through the recovery + day_read keys so a single context build doesn't
@@ -1475,12 +1517,14 @@ function getCoachContextFromSnapshot(): CoachContext {
   const profile = brainSignal("profile", () => getProfile() as any);
   const locationView = brainSignal(`location:${today}`, () => getLocationContext({ on: today, profile }));
   const trainingIntentView = brainSignal("training_intent", () => getTrainingIntent(profile));
+  yield null;
   const enduranceCapacityView = brainSignal(`endurance_capacity:${today}`, () =>
     getEnduranceCapacity(trainingIntentView, { asOf: today })
   );
   // Compute the volume balance + acute load ONCE and thread them into
   // programAdjustments — which would otherwise recompute both from scratch.
   const programBal = brainSignal(`program_balance:2:${today}`, () => programBalance(2, today));
+  yield null;
   const recentLoad = brainSignal(`recent_load:2:${today}`, () => recentMuscleLoad(2, today));
   // The acute gate, read once. `recentLoad` above stays the DESCRIPTIVE recency
   // list the coach context renders ("what you trained lately"); this is the
@@ -1492,7 +1536,9 @@ function getCoachContextFromSnapshot(): CoachContext {
   // the same recovery), so a single context build never computes program-state twice.
   // Keyed through programStateSignalKey, so a partial state (one read while a capability
   // pass is in flight) can never be shared under the finished state's key.
+  yield null;
   const fullProgramState = brainSignal(programStateSignalKey(), () => getProgramState(undefined, recovery));
+  yield null;
   const strengthJourneyView = brainSignal("strength_journey", () => {
     try {
       return getStrengthJourney({ programState: fullProgramState });
@@ -1516,6 +1562,7 @@ function getCoachContextFromSnapshot(): CoachContext {
   // Compute the run plan / DEXA targeting / test-week ONCE here, so both the context
   // keys below AND the programAdjustments digest reuse them (no double compute —
   // dexaTargeting reads healthStanding(), the heaviest of the three).
+  yield null;
   const runPlanView = brainSignal(`run_plan:${today}`, () => {
     try {
       return weeklyRunPlan(today, {
@@ -1539,6 +1586,7 @@ function getCoachContextFromSnapshot(): CoachContext {
   // The lifting week — the athlete's stated weekdays, else the 3-of-6-weeks pattern
   // their log already shows. Computed once here so the context key, the week-layout
   // read and the ring can never disagree about which week they are holding.
+  yield null;
   const strengthScheduleView = brainSignal(`strength_schedule:${today}`, () => {
     try {
       const read = strengthScheduleRead(today);
@@ -1565,6 +1613,7 @@ function getCoachContextFromSnapshot(): CoachContext {
       return null;
     }
   });
+  yield null;
   const raceBuildView = brainSignal(`race_build:${today}`, () => {
     try {
       return raceBuild(today, { runPlan: runPlanView, weekLayout: weekLayoutView });
@@ -1572,6 +1621,7 @@ function getCoachContextFromSnapshot(): CoachContext {
       return null;
     }
   });
+  yield null;
   const dexaTargetingView = brainSignal("dexa_targeting", () => {
     try {
       return dexaTargeting({ profile });
@@ -1588,6 +1638,7 @@ function getCoachContextFromSnapshot(): CoachContext {
   });
   // Hoist the domain reads the CONDUCTOR arbitrates so they're computed ONCE here and
   // shared by both the context keys below and coachingFocus() (no double compute).
+  yield null;
   const healthFocusView = brainSignal("health_focus", () => healthFocus());
   const bodyCompositionView = brainSignal(`body_composition:${today}`, () => {
     try {
@@ -1607,9 +1658,11 @@ function getCoachContextFromSnapshot(): CoachContext {
       return null;
     }
   });
+  yield null;
   const performanceView = brainSignal(`performance:${today}`, () =>
     performanceStanding(today, { programState: fullProgramState, recovery, balance: programBal })
   );
+  yield null;
   const programAdjustmentsView = brainSignal(`program_adjustments:${today}`, () =>
     programAdjustments(programBal, acuteLoad, {
       runPlan: runPlanView,
@@ -1627,6 +1680,7 @@ function getCoachContextFromSnapshot(): CoachContext {
       return [];
     }
   });
+  yield null;
   const groupsTrajectoryView = brainSignal(`groups_trajectory:${today}`, () => {
     try {
       return muscleGroupTrajectory(today, { programState: fullProgramState, recentRotations: recentRotationsView });
@@ -1652,6 +1706,7 @@ function getCoachContextFromSnapshot(): CoachContext {
   // deterministic reads over logged work and the calibration ledger; neither
   // derives or persists here (the nightly tick and the sync path own that), so a
   // context build never writes.
+  yield null;
   const hrModelView = brainSignal(`hr_model:${today}`, () => {
     try {
       return hrModelForCoach(today);
@@ -1666,8 +1721,10 @@ function getCoachContextFromSnapshot(): CoachContext {
       return null;
     }
   });
+  yield null;
   const trajectoryView = brainSignal("trajectory", () => getTrajectory(undefined, { programState: fullProgramState }));
   const wholePersonTrajectoryView = brainSignal("whole_person_trajectory", () => wholePersonTrajectory());
+  yield null;
   const expenditureView = brainSignal("expenditure:21", () => {
     try {
       return estimateExpenditure(21);
@@ -1675,6 +1732,7 @@ function getCoachContextFromSnapshot(): CoachContext {
       return null;
     }
   });
+  yield null;
   const journeyView = brainSignal(`journey:${today}`, () =>
     journeyRead(today, {
       programState: fullProgramState,
@@ -1682,6 +1740,7 @@ function getCoachContextFromSnapshot(): CoachContext {
       expenditure: expenditureView,
     })
   );
+  yield null;
   const underfuelingView = brainSignal(`underfueling:${today}`, () =>
     currentUnderfuelingRead(today, {
       expenditure: expenditureView,
@@ -1692,6 +1751,7 @@ function getCoachContextFromSnapshot(): CoachContext {
   );
   // Goal-aware cut-quality read — reuses the shared expenditure / goal / program-state
   // so it never recomputes. Active only during a genuine weight-loss phase.
+  yield null;
   const cutQualityView = brainSignal(`cut_quality:${today}`, () =>
     cutQualityRead(today, {
       expenditure: expenditureView,
@@ -1730,6 +1790,7 @@ function getCoachContextFromSnapshot(): CoachContext {
   // Brief's copy omitted trainingSignals + programState and so never saw joint
   // pain, the low-performance flag or a due deload). The views already computed
   // above are threaded in so nothing recomputes.
+  yield null;
   const signalStateView = dayPlanningSignalState(today, {
     recovery,
     checkin: getCheckinByDate(today),
@@ -1741,17 +1802,11 @@ function getCoachContextFromSnapshot(): CoachContext {
     contextEvents: contextEventsView,
     completedToday: todayLoadView === "hard" || todayLoadView === "moderate",
   });
-  // The prose cache is an accelerator, not a second brain. Reattach today's
-  // canonical state even when the sentence came from an earlier warm so every
-  // prompt and deterministic planner sees one posture.
-  const dayReadView = brainSignal(`day_read:${today}`, () => {
-    const read = getCachedDayRead(today) ?? dayRead(today, recovery, signalStateView, underfuelingView);
-    return { ...read, signals: { ...(read?.signals ?? {}), signal_state: signalStateView } };
-  });
   // External producer reads the CONDUCTOR arbitrates (K3), computed once here and
   // threaded in so coachingFocus stays a pure function: the PREVENT cardiovascular
   // risk read, benchmark milestones, and the K5 due-attention re-checks (labs/DEXA/
   // lifts). journeyView.milestones is reused for the journey producer (no recompute).
+  yield null;
   const cardioRiskView = brainSignal("cardio_risk", () => {
     try {
       return cardiovascularRiskRead();
@@ -1766,6 +1821,7 @@ function getCoachContextFromSnapshot(): CoachContext {
       return [];
     }
   });
+  yield null;
   const dueAttentionView = brainSignal(`due_attention:${today}`, () => {
     try {
       // Not a draw already taken and awaiting results, nor a re-test that has nothing to say.
@@ -1783,6 +1839,7 @@ function getCoachContextFromSnapshot(): CoachContext {
   // explicit "later", the cross-domain connections, and one batched retest — so the
   // brain AND the interface lead with the same priority instead of a flood of co-equal
   // blocks. Pure, null-safe; degrades to {available:false} on a thin athlete.
+  yield null;
   const coachingFocusView = brainSignal("coaching_focus", () => {
     try {
       return coachingFocus({
@@ -1962,6 +2019,14 @@ function getCoachContextFromSnapshot(): CoachContext {
       };
     }
   });
+  yield coachingFocusView;
+  // The prose cache is an accelerator, not a second brain. Reattach today's
+  // canonical state even when the sentence came from an earlier warm so every
+  // prompt and deterministic planner sees one posture.
+  const dayReadView = brainSignal(`day_read:${today}`, () => {
+    const read = getCachedDayRead(today) ?? dayRead(today, recovery, signalStateView, underfuelingView);
+    return { ...read, signals: { ...(read?.signals ?? {}), signal_state: signalStateView } };
+  });
   const signals: CoachContextSignals = {
     today,
     profile,
@@ -2045,17 +2110,8 @@ function getCoachContextFromSnapshot(): CoachContext {
   };
 }
 
-// The CONDUCTOR as a standalone pull read (for the PWA + MCP): one sequenced
-// whole-athlete focus. Reuses the canonical getCoachContext assembly so it can never
-// drift from what the prompts see. On-demand only; degrades to {available:false}.
-//
-// This GET builds the ENTIRE coach context just to pluck one key, and the PWA asks for
-// it from three surfaces (Today thread, Stand, Program). It used to carry its own
-// cross-request memo for that; the shared getCoachContext memo above now covers it —
-// with a STRICTER key (a write to anything the coach reads invalidates it, where this
-// one waited on a training/marker counter that no settings or directive write ever
-// bumped) and a shorter TTL. ONE memo, so coaching-focus and the prompts can never be
-// looking at two different builds of the same day.
+// The conductor's read, for the surfaces and the MCP tool. It runs the same steps the coach
+// context does (coachingFocusNow above), so the card and the prompts say the same day.
 const STANCE_LEAD_LINE: ReadonlyArray<(until: string) => string> = [
   (until) => `You asked to be pushed through ${until}, and this week carries it.`,
   (until) => `This is the push you asked for, running through ${until}.`,
@@ -2099,7 +2155,7 @@ export function stanceOnLead(
 
 export function getCoachingFocus() {
   try {
-    const focus = getCoachContext().coaching_focus;
+    const focus = coachingFocusNow();
     // The training drive rides on the conductor's card (not inside the coach context
     // build, which the prompts share and which must not compose today's envelope).
     let push: ClientTrainingDriveRead | null = null;

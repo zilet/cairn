@@ -9,6 +9,8 @@ import { resetResponseMemo } from "../dist/routes/response-memo.js";
 import { activeRequestMemoStats, auditRememberedReads } from "../dist/repo/request-memo.js";
 import { localDateISO } from "../dist/repo/shared.js";
 import { resetTrainingDataCache } from "../dist/repo/training-cache.js";
+import { recordClientTimeZone } from "../dist/repo/client-tz.js";
+import { prepareToday, resetTodayPreparation } from "../dist/today-prepare.js";
 import { runWithTimeZone } from "../dist/tz.js";
 
 export const ZONE = "America/Chicago";
@@ -74,7 +76,8 @@ export const answers = async (app, date, paths = readsOf(date)) => {
 
 /**
  * Walk `plan` ([instant, kinds of save]): after each save both answers must be the same bytes,
- * and every remembered value served on the way must be what computing it afresh gives.
+ * and every remembered value served on the way must be what computing it afresh gives. After
+ * every other save the open finds Today prepared (src/today-prepare.ts), as it would seconds later.
  */
 export async function walkSaves(t, app, saves, plan) {
   const differed = new Set();
@@ -89,6 +92,8 @@ export async function walkSaves(t, app, saves, plan) {
   };
   auditRememberedReads(audit);
   t.after(() => auditRememberedReads(null));
+  recordClientTimeZone(ZONE);
+  let steps = 0;
   for (const [instant, kinds] of plan) {
     t.mock.timers.setTime(new Date(instant).getTime());
     const date = runWithTimeZone(ZONE, () => localDateISO());
@@ -99,6 +104,10 @@ export async function walkSaves(t, app, saves, plan) {
         const before = rows();
         await runWithTimeZone(ZONE, () => saves[kind](date));
         assert.ok(rows() > before, `${kind} wrote nothing, so it tested nothing`);
+      }
+      if (steps++ % 2) {
+        resetTodayPreparation();
+        await prepareToday();
       }
       // An open leaves marks (what it showed, the day's read): both start from the same rows.
       db.exec("SAVEPOINT before_open");

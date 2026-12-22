@@ -26,6 +26,8 @@ import { earlyFetchCspHash } from "./earlyFetch.js";
 import { runWithTimeZone } from "./tz.js";
 import { runWithBrainSnapshot } from "./brain/snapshot.js";
 import * as repo from "./repo.js";
+import { settleDayReadChecks } from "./repo/day-read-cache.js";
+import { prepareTodaySoon } from "./today-prepare.js";
 import { apiDiagnosticMiddleware, registerProcessDiagnosticHandlers } from "./diagnostics.js";
 import { installSmokeLifetime } from "./smoke-lifetime.js";
 import { jsonCompression, precompressedStatic } from "./staticCompression.js";
@@ -124,14 +126,26 @@ app.use("/api/health-docs", express.json({ limit: "25mb" }));
 app.use("/api/chat", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "1mb" }));
 
+// When the app last asked for anything: with nobody looking, a write prepares nothing.
+let appSeenAt = 0;
+const APP_OPEN_MS = 10 * 60_000;
+
 // "One local clock that follows the device": the PWA sends its live IANA zone as
 // X-Cairn-TZ, and the rest of the request runs inside it so every "local" framing
 // (the Brief's RIGHT NOW, the day a meal/activity is keyed to, log timestamps)
 // follows the traveling owner WITHOUT touching the server's own TZ. Invalid /
 // absent header → no override (server-local), exactly as before. Covers /api and
 // /mcp (both mounted below). Logs stay UTC instants; only the framing moves.
-app.use((req, _res, next) => {
+app.use((req, res, next) => {
   const tz = req.get("X-Cairn-TZ");
+  settleDayReadChecks(); // no request may meet what the last write still owes
+  res.once("finish", () => setImmediate(settleDayReadChecks));
+  // A save from the app: have the next open ready (src/today-prepare.ts). An AI app's call is
+  // followed by an open only if somebody has Cairn open.
+  const fromApp = tz !== undefined && req.path.startsWith("/api/");
+  if (fromApp) appSeenAt = Date.now();
+  if (req.method !== "GET" && req.method !== "HEAD" && (fromApp || Date.now() - appSeenAt < APP_OPEN_MS))
+    res.once("finish", () => prepareTodaySoon());
   // Remember the device's zone (cheap: writes only on change) so the scheduler's
   // boot-warm + nightly Brief precompute — which run OUTSIDE any request — compute
   // "today" in the device's calendar, not the server's. Best-effort; never blocks.
@@ -297,6 +311,8 @@ const server = app.listen(PORT, HOST, () => {
   // DICOM archives are durable staged jobs. A crash only resets running work to
   // queued; the serial importer re-validates the source before writing records.
   recoverDicomImports();
+  // The first open after a restart would otherwise read everything from scratch.
+  prepareTodaySoon();
   // Warm the generated-art cache shortly after boot so PWA tiles have photos
   // immediately. requestArt() no-ops without a Gemini key / art_enabled.
   setTimeout(() => {

@@ -1,4 +1,4 @@
-import { noteDayRead, noteHoldsUntil, noteUnwatchedRead, noteZoneRead, type ReadRecord, readsAreCurrent } from "../readTracking.js";
+import { noteDayRead, noteHoldsUntil, noteTimeOfDayRead, noteZoneRead, type ReadRecord, readsAreCurrent } from "../readTracking.js";
 import { activeTimeZone } from "../tz.js";
 
 // The canonical calendar-day arithmetic now lives in `src/lib/dates.ts` (dependency-
@@ -179,7 +179,7 @@ export function sameUntil(...instants: number[]): void {
 
 /** The current instant in epoch ms, for a read whose answer drifts with the clock (never remembered). */
 export function clockNow(): number {
-  noteUnwatchedRead();
+  noteTimeOfDayRead();
   return Date.now();
 }
 
@@ -189,7 +189,7 @@ export function clockNow(): number {
 function noteClock(d: Date, tz: string | undefined, day: string | null): void {
   noteZoneRead(tz ?? "");
   if (!(d instanceof Date) || Math.abs(Date.now() - d.getTime()) > 60_000) return;
-  if (day === null) noteUnwatchedRead();
+  if (day === null) noteTimeOfDayRead();
   else noteDayRead(day);
 }
 

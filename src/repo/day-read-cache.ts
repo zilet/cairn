@@ -7,7 +7,9 @@
 // is still true); nothing in the engine reads back into this module.
 import { db } from "../db.js";
 import { scheduleDayReadRefresh } from "../dayread-refresh.js";
-import { invalidateBrainSnapshot } from "../brain/snapshot.js";
+import { invalidateBrainSnapshot, runWithFreshBrainSnapshot } from "../brain/snapshot.js";
+import { log } from "../log.js";
+import { activeTimeZone, runWithTimeZone } from "../tz.js";
 import { recordDayReadDecision, reopenDayReadAdherence } from "./brain/read-adherence.js";
 import { dayPickEvidence, dayPickStands, holdDayPick, releaseDayPick } from "./day-pick.js";
 import { selectAdaptivePlanDay } from "./plan-selection.js";
@@ -32,6 +34,7 @@ import {
 // delete gave it: nothing. Only the two paths that reconcile the row against a live
 // read before serving it — readToday and computeDayRead's prose pin — ask for it.
 export function getCachedDayRead(date: string, opts: { includeStale?: boolean } = {}): any | null {
+  settleDayReadChecks();
   const row = db.prepare(`SELECT * FROM day_reads WHERE date = ?`).get(date) as any;
   if (!row) return null;
   let signals: any = {};
@@ -250,6 +253,48 @@ function reopenJudgedDay(d: string): void {
   }
 }
 
+// ---------- a check that can wait for the answer to be sent ----------
+// Whether one more set changes today is a whole day read, and the tap that logged it is not
+// told the result. So the set routes answer first and the check is OWED: src/server.ts
+// settles it right after the response and before the next request is looked at, and any look
+// at the cached row settles it too, so nobody can meet a row the check would have retired.
+const owed = new Map<string, string | undefined>();
+let deferring = false;
+
+/** Run `write` (synchronous) with its day-read checks owed instead of made on the spot. */
+export function owingDayReadChecks<T>(write: () => T): T {
+  const outer = deferring;
+  deferring = true;
+  try {
+    return write();
+  } finally {
+    deferring = outer;
+  }
+}
+
+/** Make every owed check, each in the zone its write was made in. True when one was owed. */
+export function settleDayReadChecks(): boolean {
+  if (!owed.size) return false;
+  const outer = deferring;
+  deferring = false;
+  try {
+    for (const [date, zone] of [...owed]) {
+      owed.delete(date);
+      try {
+        runWithTimeZone(zone, () => runWithFreshBrainSnapshot(() => invalidateDayReadIfDecisionChanged(date)));
+      } catch (error) {
+        log.warn("[brief] the day-read check after a write failed", { error });
+      }
+    }
+  } finally {
+    deferring = outer;
+  }
+  return true;
+}
+
+/** Test hook: how many checks are owed. */
+export const owedDayReadChecks = (): number => owed.size;
+
 // The same invalidation, but only when the write could actually have changed what
 // today should be. `invalidateDayRead` used to DELETE the row unconditionally, so a
 // six-hourly watch sync (or a re-sync writing byte-identical numbers) destroyed the
@@ -272,6 +317,10 @@ function reopenJudgedDay(d: string): void {
 // judged — see reopenJudgedDay, which runs on every exit path.
 export function invalidateDayReadIfDecisionChanged(date?: string): boolean {
   const d = date || localDateISO();
+  if (deferring) {
+    owed.set(d, activeTimeZone());
+    return false;
+  }
   let cached: any = null;
   try {
     cached = getCachedDayRead(d);

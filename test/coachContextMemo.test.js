@@ -31,9 +31,9 @@ test("the same build is shared while nothing has changed", () => {
   const second = getCoachContext();
   assert.equal(second, first, "one build, shared by reference — not rebuilt per consumer");
 
-  // And the standalone conductor read comes out of that same build, so the
-  // interface and the prompts can never be looking at two different days.
-  assert.equal(getCoachingFocus(), first.coaching_focus);
+  // And the standalone conductor read runs the same steps, so the interface and the
+  // prompts can never be looking at two different days.
+  assert.deepEqual(getCoachingFocus(), first.coaching_focus);
 });
 
 test("any write rebuilds it, including writes no version counter tracks", () => {

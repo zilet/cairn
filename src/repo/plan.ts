@@ -1,4 +1,5 @@
 import { db } from "../db.js";
+import { installingCounters } from "../readTracking.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { emitBrainEvent } from "../brainEvents.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
@@ -114,7 +115,7 @@ function installOdometer(
   // Seeding the counter row is a write no request-memoized read can have seen (the table
   // did not exist a statement ago), so it runs memo-neutral: the first plan read after a
   // boot no longer throws away every read the request memoized before it.
-  memoNeutralWrite(() => {
+  memoNeutralWrite(() => installingCounters(() => {
     db.exec(`CREATE TEMP TABLE IF NOT EXISTS ${counterTable} (n INTEGER NOT NULL)`);
     const seeded = db.prepare(`SELECT COUNT(*) AS c FROM ${counterTable}`).get() as any;
     if (!seeded?.c) db.exec(`INSERT INTO ${counterTable} (n) VALUES (0)`);
@@ -126,7 +127,7 @@ function installOdometer(
         );
       }
     }
-  });
+  }));
 }
 
 let accountableBackstop: ReturnType<typeof db.prepare> | null = null;
