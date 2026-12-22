@@ -51,7 +51,7 @@ type PlanEditorControllerHelpers = {
     day: PlanEditorControllerDay,
     dayIndex: number,
     ann?: PlanEditorProgAnnotation,
-    opts?: { sharedPurpose?: string | null; usualNumbers?: boolean }
+    opts?: { sharedPurpose?: string | null }
   ): string;
   pitemHtml(item: PlanEditorControllerItem, dayIndex: number, itemIndex: number, lastIndex: number): string;
   pdayHtml(day: PlanEditorControllerDay, dayIndex: number): string;
@@ -457,17 +457,6 @@ async function paintPlanEditor(reuseHeads?: PlanHeadReads): Promise<void> {
     if (view.querySelector(".pday") || document.querySelector(".savebar.show")) return;
     draw();
   }, heads.week);
-  // While a lighter week is running, every card says which numbers it shows: these are
-  // the standing ones the editor writes, not the week's eased doses.
-  let lighterWeek = false;
-  void heads.recovery
-    .then((rs) => {
-      if (token !== pollToken || state.tab !== "plan") return;
-      lighterWeek = (rs as { state?: string } | null)?.state === "applied";
-      if (!lighterWeek || view.querySelector(".pday") || document.querySelector(".savebar.show")) return;
-      draw();
-    })
-    .catch(() => {});
 
   function markDirty(): void {
     planBar?.markDirty();
@@ -564,7 +553,7 @@ async function paintPlanEditor(reuseHeads?: PlanHeadReads): Promise<void> {
         const day = model[dayIndex];
         if (editing.has(dayIndex)) return helpers.pdayHtml(day, dayIndex);
         const ann = weekAnn.get(form.dayNumber(day));
-        return helpers.progDayHtml(day, dayIndex, ann, { sharedPurpose, usualNumbers: lighterWeek });
+        return helpers.progDayHtml(day, dayIndex, ann, { sharedPurpose });
       }).join("");
     if (blank) wireComposeWeek(root);
     wireGuides(root);

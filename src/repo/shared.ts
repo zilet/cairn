@@ -549,7 +549,9 @@ export function clipText(value: unknown, max: number, opts: ClipTextOptions = {}
 // Prose a PERSON reads is cut at the end of a sentence, else of a word with an
 // ellipsis: a plain `.slice(0, N)` stops mid-word and reads as broken.
 export function clipProse(value: unknown, max: number): string {
-  return clipText(value, max, { wordBoundary: true, sentenceBoundary: true });
+  const text = String(value ?? "").trim();
+  // One under the cap, so the ellipsis never pushes a cut past it.
+  return text.length <= max ? text : clipText(text, max - 1, { wordBoundary: true, sentenceBoundary: true });
 }
 
 // The read side of the same rule, for text an older `.slice(0, cap)` already stored:

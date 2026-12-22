@@ -121,7 +121,7 @@ function progDayHtml(
   day: PlanEditorDay,
   dayIndex: number,
   ann?: ProgDayAnnotation,
-  opts: { sharedPurpose?: string | null; usualNumbers?: boolean } = {}
+  opts: { sharedPurpose?: string | null } = {}
 ): string {
   const items = strengthPlanItems(Array.isArray(day.items) ? day.items : []);
   const statusLabel = progDayStatusLabel(ann);
@@ -159,7 +159,7 @@ function progDayHtml(
             <div class="lbl">${statusLabel ? escHtml(statusLabel) : `Day ${escHtml(day.day_number)}`}</div>
             <div class="prog-name">${escHtml(day.name || `Day ${day.day_number}`)}</div>
             ${focus ? `<div class="prog-focus">${escHtml(focus)}</div>` : ""}
-            ${opts.usualNumbers && items.length ? `<div class="prog-usual">Your usual numbers, back after this lighter week.</div>` : ""}
+            ${items.length ? `<div class="prog-usual">Your usual numbers, back after this lighter week.</div>` : ""}
             ${purpose ? `<div class="prog-purpose">${escHtml(purpose)}</div>` : ""}
           </div>
           <div class="prog-head-actions">

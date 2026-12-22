@@ -18,6 +18,7 @@ const PROSE = "Fibre helps here. Oats and beans are an easy start, and nudging t
 test("long prose ends at a sentence or a word, never inside one", () => {
   assert.equal(clipProse(PROSE, 60), "Fibre helps here. Oats and beans are an easy start, and…");
   assert.equal(clipProse("Short.", 60), "Short.");
+  assert.equal(clipProse("x".repeat(100), 60).length, 60);
   const cut = PROSE.slice(0, 80);
   const read = mendClippedProse(cut, 80);
   assert.ok(read.endsWith("…") || read.endsWith("."), read);

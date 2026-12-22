@@ -188,7 +188,7 @@ test("a gallery card: units on loads, no Train on a day already done, a shared p
   assert.doesNotMatch(done, /laying down the block/, "the shared purpose is said once, above the cards");
 });
 
-test("a day card shows the read focus, and says whose numbers it prints in a lighter week", () => {
+test("a day card shows the read focus, and carries the line saying whose numbers it prints", () => {
   const editor = loadPlanEditor();
   const day = editor.dayModelFromPlan({
     day_number: 1,
@@ -199,7 +199,7 @@ test("a day card shows the read focus, and says whose numbers it prints in a lig
   });
   const plain = editor.progDayHtml(day, 0);
   assert.ok(plain.includes("Squat-led.") && !plain.includes("easy run"));
-  assert.ok(!plain.includes("usual numbers"));
-  assert.ok(editor.progDayHtml(day, 0, undefined, { usualNumbers: true }).includes("Your usual numbers"));
+  // Present on every card; the stylesheet shows it only under a running recovery banner.
+  assert.ok(plain.includes('class="prog-usual"'));
   assert.ok(editor.progDayHtml({ ...day, focus: "Typed now" }, 0).includes("Typed now"));
 });

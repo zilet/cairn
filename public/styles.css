@@ -558,7 +558,8 @@ body.resting{padding-bottom:calc(152px + max(env(safe-area-inset-bottom),6px) + 
 .prog-num,.prog-head-main .lbl{font-family:var(--font-mono);font-weight:var(--weight-regular);text-transform:uppercase;letter-spacing:var(--tracking-mono);font-size:var(--text-2xs);color:var(--muted)}
 .prog-name{font-family:var(--font-display);font-style:normal;font-weight:var(--weight-regular);font-size:var(--text-xl);line-height:var(--leading-tight);color:var(--ink)}
 .prog-focus{width:100%;font-size:var(--text-sm);color:var(--muted);margin-top:1px}
-.prog-usual{width:100%;font-size:var(--text-sm);color:var(--muted);font-style:italic;margin-top:1px}
+.prog-usual{display:none;width:100%;font-size:var(--text-sm);color:var(--muted);font-style:italic;margin-top:1px}
+#planRecoverySlot:has(.plan-recovery-on) ~ #planedit .prog-usual{display:block}
 .prog-strip{display:flex;align-items:center;padding:var(--space-5) 0 var(--space-2)}
 .prog-strip>*{margin-left:-10px}
 .prog-strip>*:first-child{margin-left:0}
