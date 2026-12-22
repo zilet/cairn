@@ -39,6 +39,7 @@ import {
   trainAnywayPlanDay,
   weeklyLowerExposure,
 } from "./plan-selection.js";
+import { sessionWhyRotation } from "./session-why.js";
 import { getProgramState } from "./program-state.js";
 import { muscleGroupsForPainArea, painAreaLoadsExercise } from "./pain-relevance.js";
 import { planDayProgression, recentAutoregulation, workingWeightUnderPrescription } from "./progression.js";
@@ -3022,13 +3023,12 @@ export function buildDailySessionDecision(
   const intent: "template" | "custom" = kind === "rest" ? "custom" : planIntent;
   if (intent === "template") {
     fire(precedence, "template_rotation");
-    // With no selection reason the day's place in the rotation IS the why. The focus
-    // is not repeated here: every surface that prints this line (the Session header,
-    // the launch card, the cap line) already prints the day's name and focus right
-    // above it, so "Day 3 · <focus>" said the focus twice.
+    // With no selection reason the day's place in the rotation IS the why, said calmly:
+    // every surface that prints this line (the Session header, the launch card, the cap
+    // line) already names the day right above it, and a bare "Day 3" explains nothing.
     rationale.push({
       code: "template_rotation",
-      text: snapshot.plan.reason ?? `Day ${snapshot.plan.day_number}`,
+      text: snapshot.plan.reason ?? sessionWhyRotation(snapshot.date),
     });
   }
 

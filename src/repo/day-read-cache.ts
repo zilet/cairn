@@ -9,6 +9,8 @@ import { db } from "../db.js";
 import { scheduleDayReadRefresh } from "../dayread-refresh.js";
 import { invalidateBrainSnapshot } from "../brain/snapshot.js";
 import { recordDayReadDecision, reopenDayReadAdherence } from "./brain/read-adherence.js";
+import { dayPickEvidence, dayPickStands, holdDayPick, releaseDayPick } from "./day-pick.js";
+import { selectAdaptivePlanDay } from "./plan-selection.js";
 import { localDateISO } from "./shared.js";
 import { afterSqliteCommit } from "./sqlite-savepoint.js";
 import {
@@ -73,7 +75,13 @@ export interface CachedOverrideIdentity {
   computed_at?: string;
 }
 
-function writeDayRead(date: string, read: any, expectedStaleOverride?: CachedOverrideIdentity): boolean {
+function writeDayRead(
+  date: string,
+  read: any,
+  // `pickEvidence`: what the read's plan-day pick was computed on (day-pick.ts).
+  opts: { expectedStaleOverride?: CachedOverrideIdentity; pickEvidence?: string } = {}
+): boolean {
+  const { expectedStaleOverride } = opts;
   if (!date || !read || !read.kind) return false;
   const override = read.override != null && String(read.override).trim() ? String(read.override).trim() : null;
   // A CURATED read is deliberately authored rather than derived — the demo seed's
@@ -151,6 +159,7 @@ function writeDayRead(date: string, read: any, expectedStaleOverride?: CachedOve
     read.agent ?? null,
     override
   );
+  holdReadPick(date, read, opts.pickEvidence);
   // Keep the table to a rolling few weeks — old reads are never served. Measured from
   // Cairn's own local day, never SQLite's UTC 'now', so the window agrees with the
   // date every read is keyed by.
@@ -175,8 +184,30 @@ function writeDayRead(date: string, read: any, expectedStaleOverride?: CachedOve
   return true;
 }
 
-export function saveDayRead(date: string, read: any): boolean {
-  return writeDayRead(date, read);
+// The plan day this read points at is the day's pick for every surface until its evidence
+// moves (day-pick.ts). A read computed on evidence that has since moved (a workout landed
+// while the agent was writing) holds nothing: the next open answers afresh.
+function holdReadPick(date: string, read: any, computedOn?: string): void {
+  try {
+    const now = dayPickEvidence(date);
+    if (computedOn && computedOn !== now) {
+      releaseDayPick(date);
+      return;
+    }
+    const said = read.signals?.plan_selection;
+    // A rest, easy or done read may name no day while the strength line still does.
+    const selection = said?.selected ? said : selectAdaptivePlanDay(date)?.selection;
+    if (selection?.selected) holdDayPick(date, selection, now);
+  } catch { /* an unheld pick is only a live one */ }
+}
+
+/** A cached read served as it stands: its pick is re-held on the evidence it now rests on. */
+export function keepDayPick(date: string, read: any): void {
+  if (!dayPickStands(date)) holdReadPick(date, read);
+}
+
+export function saveDayRead(date: string, read: any, opts: { pickEvidence?: string } = {}): boolean {
+  return writeDayRead(date, read, opts);
 }
 
 // The one trusted exception to saveDayRead's athlete-steer no-clobber guard.
@@ -184,7 +215,7 @@ export function saveDayRead(date: string, read: any): boolean {
 // inspected; a newer/different steer therefore wins and is never cleared.
 export function replaceStaleDayReadOverride(date: string, read: any, expected: CachedOverrideIdentity): boolean {
   if (!expected?.override) return false;
-  return writeDayRead(date, read, expected);
+  return writeDayRead(date, read, { expectedStaleOverride: expected });
 }
 
 // Work that lands for a day ALREADY judged re-opens that judgement. This is the one
@@ -340,6 +371,7 @@ export function discardDayRead(date?: string): void {
   try {
     db.prepare(`DELETE FROM day_reads WHERE date = ?`).run(d);
   } catch { /* nothing cached for that date is the outcome a discard wanted */ }
+  releaseDayPick(d); // a new read chooses the day afresh too
   afterDayReadInvalidation(d);
 }
 

@@ -5790,6 +5790,11 @@ declare global {
     CairnCaptureReadJobs: CaptureReadJobsApi;
     CairnCaptureReads: CaptureReadsRuntime;
 
+    /** The one plan day every part of Today names (today-one-day-client.ts). */
+    CairnTodayOneDay: {
+      settle(): boolean;
+      opensAnother(plan: readonly object[], shownDay: unknown, preview: { plan_day_id?: unknown } | null): boolean;
+    };
     CairnTodayBriefCache: {
       read(date: string): TodayBriefControllerDayRead | null;
       persist(date: string, override: string, read: TodayBriefControllerDayRead | null | undefined): void;
@@ -6489,6 +6494,7 @@ declare global {
   declare const CairnSessionPrimer: Window["CairnSessionPrimer"];
   declare const CairnTodaySessionSkip: Window["CairnTodaySessionSkip"];
   declare const CairnTodaySessionAskSheet: Window["CairnTodaySessionAskSheet"];
+  declare const CairnTodayOneDay: Window["CairnTodayOneDay"];
   declare const CairnTodayOpenSession: Window["CairnTodayOpenSession"];
   declare const CairnTodaySessionRepeat: Window["CairnTodaySessionRepeat"];
   declare const CairnTodaySessionSetModel: Window["CairnTodaySessionSetModel"];

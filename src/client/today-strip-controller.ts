@@ -255,7 +255,11 @@
     if (warm) paint(warm.data);
     deps
       .load(WEEK[0], { key: WEEK[1] })
-      .then((value) => paint(value))
+      .then((value) => {
+        paint(value);
+        // This week may have been read before (or after) the day moved under the Brief.
+        if (live) (globalThis as { CairnTodayOneDay?: Window["CairnTodayOneDay"] }).CairnTodayOneDay?.settle();
+      })
       .catch(() => {
         // A failed read never paints: release the reserved space even while a held copy
         // still sits in the slot (the hold's expiry empties it later, and an empty slot

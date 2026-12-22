@@ -61,8 +61,10 @@ test("Train › Intake's fan-in prepares a bounded number of statements and answ
   // 485 measured (777 before the repeated reads were folded; the week's fuel strip added
   // one, the week's food notes read once). About 150 of them are the week's shape read as
   // of the eve of the week, a second run-plan read by design: the day numbers hold still
-  // while the week is lived. About a sixth of headroom.
-  assert.ok(count <= 560, `GET /api/train-home?view=fuel prepared ${count} statements (budget 560)`);
+  // while the week is lived. 592 now that the seed ends by holding the day's pick
+  // (day-pick.ts): that app_state write leaves the program state to be read cold. About a
+  // tenth of headroom.
+  assert.ok(count <= 650, `GET /api/train-home?view=fuel prepared ${count} statements (budget 650)`);
   const alone = runWithBrainSnapshot(() => fuelIdeasForDay(date, { hour: 12, exclude: [] }));
   assert.deepEqual(value[`/fuel/ideas?date=${date}&hour=12`], alone, "the fan-in's ideas are the route's own");
 });
