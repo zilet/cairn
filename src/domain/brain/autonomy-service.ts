@@ -3856,7 +3856,13 @@ export function userSetNutritionTarget(
     in_force_kcal: kcalNow,
     ...(given != null && given > 0 ? { requested_protein_g: Math.round(given) } : {}),
     in_force_protein_g: proteinNow,
-    ...(given != null && given > 0 && proteinNow != null && Math.round(given) !== Math.round(proteinNow) ? { protein_held: true } : {}),
+    ...(given != null &&
+    given > 0 &&
+    (proteinNow != null
+      ? Math.round(given) !== Math.round(proteinNow)
+      : now?.care?.protein?.source === "care_team_only")
+      ? { protein_held: true }
+      : {}),
     ...(kcalNow != null && kcalNow > asked && cutHold() ? { held_for_question: true } : {}),
     ...(kcalNow != null && kcalNow > asked && now?.care?.deficit.off ? { held_at_maintenance: true, own_cut_starts: ownCutStarts(now, asOf) } : {}),
   };

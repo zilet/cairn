@@ -15,7 +15,7 @@ import {
   resolveFoodCare,
 } from "./food-care.js";
 import { careQuestions, cutHold, markCareAsked, withoutOwnQuestions } from "./food-care-ask.js";
-import { askAboutDocuments, careNews, FINE_WITH_NUMBERS, markAgeStated } from "./food-care-learn.js";
+import { askAboutDocuments, backWords, careNews, FINE_WITH_NUMBERS, markAgeStated } from "./food-care-learn.js";
 import { careStatements, statedProtein } from "./food-care-words.js";
 import { computeGoalCheck, getProfile } from "./profile.js";
 import { markFoodSwapsTold } from "./food-taste.js";
@@ -319,7 +319,7 @@ export function foodCareTurn(): string {
   try {
     askAboutDocuments();
     const question = nextQuestion();
-    const gone = tookOffLine(false);
+    const gone = putBackLine() ?? tookOffLine(false);
     const lines = [
       gone ? `Already done and said under your reply by Cairn: "${gone}" It is done, so do not say you cannot do it or send them to a settings page.` : null,
       question
@@ -330,6 +330,19 @@ export function foodCareTurn(): string {
   } catch {
     return "";
   }
+}
+
+/** What their words just put back, where nothing else in the reply says so. */
+function putBackLine(): string | null {
+  const news = careNews();
+  const said = (news.restored ?? [])
+    .filter((g) => ["allergy", "age", "food_numbers"].includes(g.topic))
+    .map((g) =>
+      g.topic === "age"
+        ? "set your age back to what it was"
+        : backWords(g, news).replace(/^stop showing (.*) again$/, "turned $1 off again")
+    );
+  return said.length ? `I've ${list(said)}.` : null;
 }
 
 /** What they just took off, in one line, so a mistake can be seen and put back in words. */
@@ -391,6 +404,7 @@ export function foodCareLineOwed(message: string | null | undefined): { line: st
     const gone = goneLine(before, care);
     const line = [
       news,
+      putBackLine(),
       tookOffLine(gone != null),
       gone,
       ...(care && fresh.length && about ? sentences(care, new Set(fresh)) : []),

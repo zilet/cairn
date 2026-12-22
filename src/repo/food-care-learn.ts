@@ -32,12 +32,14 @@ import {
   careQuestions,
   closeCareQuestions,
   questionJustAsked,
+  withoutOwnQuestions,
 } from "./food-care-ask.js";
 import {
   AGE_STATED_KEY,
   ageNow,
   careSentence,
   careTeamPlan,
+  careTeamSetsProtein,
   deficitGuard,
   deficitOff,
   FOOD_CARE_EVIDENCE,
@@ -64,7 +66,7 @@ import { setNutritionTarget } from "./nutrition.js";
 import { computeGoalCheck, getProfile, setProfile } from "./profile.js";
 import { deriveDirectives } from "./propagation.js";
 import { invalidateDayRead } from "./day-read-cache.js";
-import { daysBetweenISO, LB_PER_KG, localDateISO } from "./shared.js";
+import { addDaysISO, daysBetweenISO, LB_PER_KG, localDateISO } from "./shared.js";
 
 export interface LearnedCare {
   topic: CareTopic;
@@ -101,7 +103,26 @@ export interface CareNews {
   gone?: { topic: CareTopic; foods?: string[]; age?: number; ended?: boolean }[];
   /** The rows just written over older ones, for "that's not right": the older ones stand again. */
   undo?: { id: number; topic: CareTopic; was: number[] }[];
+  /** What was just put back, said in one line (food-care-voice.ts). */
+  restored?: Gone[];
 }
+type Gone = NonNullable<CareNews["gone"]>[number];
+
+/** The last change to their health record while it took a protection away, and the messages since. */
+const CARE_LAST_KEY = "food_care_last";
+type LastRemoval = CareNews & { since: number; date: string };
+const lastRemoval = (): LastRemoval | null => {
+  try {
+    return JSON.parse(getAppState(CARE_LAST_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+};
+const keepRemoval = (last: LastRemoval | null): void => {
+  if (last || getAppState(CARE_LAST_KEY)) setAppState(CARE_LAST_KEY, JSON.stringify(last));
+};
+/** A confirmed loosening was filed while the message being read was learned. */
+let loosened = false;
 
 export function careNews(): CareNews {
   try {
@@ -115,6 +136,7 @@ export function careNews(): CareNews {
       ...(kept?.kept ? { kept: true } : {}),
       ...(kept?.gone?.length ? { gone: kept.gone } : {}),
       ...(kept?.undo?.length ? { undo: kept.undo } : {}),
+      ...(kept?.restored?.length ? { restored: kept.restored } : {}),
     };
   } catch {
     return { filed: [], unread: [], topics: [] };
@@ -259,6 +281,14 @@ export function recordOwnProtein(
   // Held down by lab readings alone, with no diagnosis: a higher number of theirs is a choice too.
   const labsOnly = facts.kidney_labs === "persistent" && !facts.ckd && !facts.dialysis;
   const theirs = facts.ckd || facts.dialysis || facts.clinician_protein != null;
+  // On dialysis any number is the care team's to give, a lower one too: is this theirs?
+  if (careTeamSetsProtein(facts, getProfile() as any)) {
+    if (grams == null || Math.round(grams) === facts.clinician_protein?.g_per_day) return false;
+    return ask(
+      { topic: "clinician_protein", state: "on", protein: { ...protein, bound: "target" }, unsure: true },
+      date
+    );
+  }
   const usual = theirs || (!labsOnly && deficitOff(date)) ? usualProteinG() : null;
   if (grams != null && usual != null && grams >= usual)
     return facts.own_protein ? file({ topic: "own_protein", state: "off" }, date) : false;
@@ -329,6 +359,18 @@ function questionFor(statement: CareStatement): Omit<CareQuestion, "asked" | "si
       `${topic}:${kcal.kcal}`,
       `does your own care team want you to have ${boundWords[kcal.bound]}${kcal.kcal.toLocaleString("en-US")} calories a day now?`
     );
+  if (
+    topic === "clinician_protein" &&
+    protein &&
+    statement.unsure &&
+    careTeamSetsProtein(foodCareFacts(), getProfile() as any)
+  )
+    return {
+      key: `${topic}:theirs:${protein.g_per_kg ?? protein.g_per_day}`,
+      line: `Is ${protein.g_per_kg != null ? `${protein.g_per_kg} g of protein per kg` : `${protein.g_per_day} g of protein`} a day what your care team gave you?`,
+      yes,
+      loosens: true,
+    };
   if (topic === "clinician_protein" && protein)
     return say(
       `${topic}:${protein.g_per_kg ?? protein.g_per_day}`,
@@ -522,6 +564,7 @@ const OWN_WORDS_ONLY = new Set<CareTopic>(["food_numbers", "own_protein", "cut"]
 
 function learnOne(statement: CareStatement, date: string, own: boolean, confirmed = false): boolean {
   const { topic, state, soft } = statement;
+  if (own && confirmed && loosens(statement, foodCareFacts(date))) loosened = true;
   const ending = topic === "pregnancy" && state === "off" && statement.ended_days !== undefined;
   if (!own && (state === "off" ? !ending : OWN_WORDS_ONLY.has(topic))) return false;
   if (!confirmed && state === "off" && (statement.unsure || loosens(statement, foodCareFacts(date)))) {
@@ -615,6 +658,8 @@ export function goalChosen(date: string = localDateISO()): void {
   if (facts.cut_paused || facts.after_pregnancy) file({ topic: "cut", state: "on" }, date);
 }
 
+export { backWords };
+
 /** Said back to them (food-care-voice.ts). */
 const tookOff = (gone: NonNullable<CareNews["gone"]>[number]): void =>
   addNews({ gone: [...(careNews().gone ?? []), gone] });
@@ -625,9 +670,205 @@ const NOT_RIGHT =
 const LONG_PAST =
   /^(?:(?:no|nope|sorry|oh)[ ,]*)*(?:(?:i'm not pregnant)[ ,]*)?(?:that|it|this) (?:was|happened|is from) (?:(?:about|over|like|almost) )?(?:(?:many|a few|some|several|\w+) )?(?:years ago|a long time ago|ages ago|long ago|last year)$/;
 
+const CORRECTS =
+  /^(?:(?:wait|no|nope|nah|actually|hold on|hang on|sorry|oops|hmm+|never ?mind|nvm|my bad|my mistake|i misspoke|i was wrong|scratch that|oh|yeah|yes|but|i mean|well|uh|um|so|hey|ugh|lol|omg|please)\b[ ,.!;:-]*)+/;
+const TAKES_BACK =
+  /\b(?:wait|no|nope|actually|hold on|hang on|sorry|oops|never ?mind|nvm|my bad|my mistake|misspoke|i was wrong|scratch that)\b/;
+const JUST_NO =
+  /^(?:(?:oh|hey)[ ,]*)?(?:(?:wait|oops|hold on|hang on|actually|sorry)[ ,.!]+no(?:[ ,]+(?:wait|sorry))?|no[ ,.!]+(?:wait|sorry|hold on|stop))$/;
+/** "I still am", "it's still there": only what was just taken off can still be so. */
+const STILL =
+  /^(?:(?:(?:i|we|he|she|they|it|that|this)(?:'m|'ve|'s| am| have| is| do| does)? )?still(?: (?:am|do|is|does|have|got|have (?:it|one|that|them)|got (?:it|one|that)|on it|there|holds?|stands?|applies|counts|true|in (?:place|force)|the (?:case|same)))?|(?:i am|i do|i have it|it is|it does) still|(?:it|that)(?:'s| is|'s| has)? ?(?:not|never|isn't|hasn't|didn't) (?:gone|over|go(?:ne)? away|went away|stopped))(?: (?:though|tho|sadly|actually|now|sorry|unfortunately|lol))*$/;
+const PUT_BACK =
+  /^(?:please )?(?:put (?:it|that|them) back(?: on)?|undo(?: that| it)?|(?:i )?take (?:that|it) back|change (?:it|that) back|keep (?:it|them|that)(?: on)?|leave (?:it|them|that)(?: on| there)?|don't (?:take|remove|delete|drop) (?:it|them|that)(?: off)?)(?: please)?$/;
+const I_AM = /^(?:i am|i'm|i do|i have it|it is|it does)$/;
+const NUMBERS_HURT =
+  /^(?:(?:the |food )?numbers )?still (?:bother|stress|upset|trigger|hurt|get to)\b|^(?:no|hide the|turn off the) (?:food |calorie )?numbers\b|^(?:hide|turn) them (?:again|back off|off)\b|^i(?:'m| am) (?:still )?not (?:ok|okay|fine|good) with (?:them|numbers|food numbers)\b/;
+
+/** Their words name the very thing that was taken off as still so. */
+function stillNames(part: string, { topic, foods = [] }: Gone, news: CareNews): boolean {
+  const still = (what: string): boolean =>
+    new RegExp(
+      String.raw`^(?:i(?:'m|'ve| am| have| do)? |my |the )?(?:actually )?(?:still (?:am |have |do |on |get |got |go to |need |under )?(?:a |an |the |my |very |really |stage \d )*(?:${what})\b|(?:${what}) (?:is |are |'s )?(?:still|not gone|isn't gone))`
+    ).test(part);
+  if (topic === "allergy") {
+    const to = /\ballergic to ([a-z ]+)$/.exec(part)?.[1];
+    const same =
+      !to ||
+      /^(?:it|them|that|those)$/.test(to) ||
+      foods.some((food) => [to, food].some((a, i) => foodWord(a).includes(foodWord([food, to][i]))));
+    return same && still("allergic|allergy|react|carry (?:an |my )?epi ?pen");
+  }
+  if (topic === "ckd") return still("kidney (?:disease|problems?|issues?)|ckd|stage \\d");
+  if (topic === "dialysis") return still("dialysis|on dialysis");
+  if (topic === "pregnancy") return still("pregnant|expecting|pregnancy");
+  if (topic === "breastfeeding") return still("breastfeed\\w*|nursing|pumping");
+  if (topic === "eating_disorder")
+    return still("eating disorder|ed|anorexi\\w*|bulimi\\w*|binge\\w*|struggl\\w*|in recovery");
+  if (topic === "food_numbers") return NUMBERS_HURT.test(part);
+  if (topic === "age")
+    return (
+      (news.age_was != null &&
+        new RegExp(String.raw`^(?:i(?:'m| am) )?(?:still |only |actually )*${news.age_was}(?: years old)?$`).test(
+          part
+        )) ||
+      /\b(?:still under 18|not 18(?: yet)?)\b/.test(part)
+    );
+  const old = (news.undo ?? []).find((u) => u.topic === topic)?.was.at(-1);
+  const row =
+    old == null
+      ? null
+      : readCareRow(String((db.prepare(`SELECT content FROM memory WHERE id = ?`).get(old) as any)?.content ?? ""));
+  const n = row?.kcal?.kcal ?? row?.protein?.g_per_kg ?? row?.protein?.g_per_day;
+  return (
+    /\bstill\b/.test(part) &&
+    ((n != null &&
+      [...part.replace(/(\d),(\d{3})/g, "$1$2").matchAll(/\d+(?:\.\d+)?/g)].some((hit) => Number(hit[0]) === n)) ||
+      /\b(?:limit|restriction|cap|number)\b/.test(part))
+  );
+}
+
+/** What a removal took: the topics gone, and a clinician's number that made room for a looser one. */
+const removed = (news: CareNews): Gone[] => {
+  const gone = (news.gone ?? []).filter((g) => !g.ended);
+  const raised = (news.undo ?? []).filter(
+    (u) => u.was.length && /^clinician_/.test(u.topic) && !gone.some((g) => g.topic === u.topic)
+  );
+  return [...gone, ...raised.map(({ topic }) => ({ topic }))];
+};
+
+const BACK: Partial<Record<CareTopic, string>> = {
+  ckd: "put kidney disease back on your record",
+  dialysis: "put dialysis back on your record",
+  pregnancy: "put the pregnancy back on your record",
+  breastfeeding: "note that you're still breastfeeding",
+  eating_disorder: "put the eating disorder back on your record",
+  food_numbers: "stop showing calorie and protein numbers again",
+  clinician_protein: "go back to your care team's earlier protein number",
+  clinician_kcal: "go back to your care team's earlier calorie number",
+};
+const backWords = ({ topic, foods }: Gone, news: CareNews): string =>
+  topic === "allergy"
+    ? `put ${(foods ?? []).map((food) => food.replace(/(nut|egg)$/, "$1s")).join(" and ")} back on your allergies`
+    : topic === "age"
+      ? `set your age back to ${news.age_was ?? "what it was"}`
+      : (BACK[topic] ?? "undo that");
+const BACK_KEY = "put_back";
+
+/** One line, where their words may mean the last removal or something else. */
+function askWhatToPutBack(news: CareNews, date: string): void {
+  const all = removed(news);
+  if (!all.length) return;
+  const each = [...new Set(all.map((g) => backWords(g, news)))];
+  const line =
+    each.length === 1
+      ? `Do you mean what I last changed on your record? Should I ${each[0]}?`
+      : `Which part should I undo: ${each.join(", or ")}, or all of it?`;
+  closeCareQuestions((q) => q.key === BACK_KEY, false, date);
+  askCare(
+    {
+      key: BACK_KEY,
+      line,
+      yes: { topic: all[0].topic, state: "on", ...(all[0].foods ? { foods: all[0].foods } : {}) },
+    },
+    date,
+    true
+  );
+}
+
+const NAMES: Partial<Record<CareTopic, RegExp>> = {
+  allergy: /\ballerg/,
+  ckd: /\b(?:kidneys?|ckd)\b/,
+  dialysis: /\bdialysis\b/,
+  pregnancy: /\bpregnan/,
+  breastfeeding: /\b(?:breastfeed\w*|nursing)\b/,
+  eating_disorder: /\b(?:eating disorder|ed)\b/,
+  food_numbers: /\bnumbers\b/,
+  age: /\bage\b/,
+  clinician_protein: /\bprotein\b/,
+  clinician_kcal: /\bcalori/,
+};
+
+/**
+ * Words that take back the last removal: "wait, no, I still am", "actually still allergic", "that's
+ * not right". Straight after it they can mean nothing else. Later they do when they name it; when
+ * they do not, they are asked. Only while nothing else about their health changed since.
+ */
+function takeBackRemoval(
+  text: string,
+  date: string,
+  coachSaid?: string | null
+): { back: LearnedCare[]; restored: Gone[] } {
+  const none = { back: [], restored: [] };
+  const last = lastRemoval();
+  if (!last) return none;
+  const all = removed(last);
+  const said = normalizeCareText(text).trim();
+  if (!all.length || !said || /\?/.test(said)) return none;
+  const plain = said.replace(/[.!\s]+$/, "");
+  const rest = plain.replace(CORRECTS, "");
+  const parts = [rest, ...rest.split(/[.,;:!\n]+| (?:but|and|because|cause|cos) /)]
+    .map((part) => part.replace(CORRECTS, "").trim())
+    .filter(Boolean);
+  parts.push(plain);
+  const named = all.filter((g) => parts.some((part) => stillNames(part, g, last)));
+  const wrong = NOT_RIGHT.test(plain) || NOT_RIGHT.test(parts[1] ?? "");
+  const undoIt = (which: Gone[]) => {
+    closeCareQuestions((q) => q.key === BACK_KEY, false, date);
+    keepRemoval(null);
+    const topics = new Set(which.map((g) => g.topic));
+    const partly = which.length < all.length;
+    return {
+      back: restore(
+        partly
+          ? {
+              ...last,
+              topics: last.topics.filter((t) => topics.has(t)),
+              gone: last.gone?.filter((g) => topics.has(g.topic)),
+              undo: last.undo?.filter((u) => topics.has(u.topic)),
+            }
+          : last,
+        date
+      ),
+      restored: which,
+    };
+  };
+  const asked = questionJustAsked(coachSaid);
+  if (asked?.key === BACK_KEY) {
+    const picked = all.filter(
+      (g) => NAMES[g.topic]?.test(said) || g.foods?.some((food) => said.includes(foodWord(food)))
+    );
+    const answer = answerOf(said, asked.yes.topic);
+    if (
+      named.length ||
+      parts.some((part) => STILL.test(part) || PUT_BACK.test(part)) ||
+      answer === "yes" ||
+      /\b(?:both|all|everything)\b/.test(said) ||
+      (all.length > 1 && picked.length && answer !== "no")
+    )
+      return undoIt(named.length ? named : all.length > 1 && picked.length ? picked : all);
+    if (answer === "aside") askCareAgain(BACK_KEY);
+    else if (answer === "no") closeCareQuestions((q) => q.key === BACK_KEY, false, date);
+    return none;
+  }
+  if (named.length) return undoIt(named);
+  const still = parts.some((part) => STILL.test(part));
+  if (last.since === 0) {
+    const alone = !coachSaid || withoutOwnQuestions(coachSaid) === coachSaid;
+    const bare = alone && (JUST_NO.test(plain) || (TAKES_BACK.test(plain) && parts.some((part) => I_AM.test(part))));
+    if (wrong || ((still || bare || parts.some((part) => PUT_BACK.test(part))) && all.length === 1)) return undoIt(all);
+    if (still || bare) askWhatToPutBack(last, date);
+    return none;
+  }
+  if ((wrong || still) && !asked && last.since <= 3 && last.date >= String(addDaysISO(date, -1)))
+    askWhatToPutBack(last, date);
+  return none;
+}
+
 // "That's not right", straight after Cairn said what it had noted: what it had just filed goes.
 function takeBackLast(text: string, date: string, coachSaid?: string | null): LearnedCare[] {
-  const { topics, filed, age_was, gone = [], undo = [] } = careNews();
+  const news = careNews();
+  const { topics, gone = [] } = news;
   const said = normalizeCareText(text)
     .replace(/[.!\s]+$/, "")
     .trim();
@@ -642,6 +883,11 @@ function takeBackLast(text: string, date: string, coachSaid?: string | null): Le
       file({ topic: "clinician_protein", state: "off" }, date)
       ? [{ topic: "clinician_protein", state: "off" }]
       : [];
+  return restore(news, date);
+}
+
+/** The record as it was before that news. */
+function restore({ topics, filed, age_was, gone = [], undo = [] }: CareNews, date: string): LearnedCare[] {
   const out: LearnedCare[] = [];
   // What it replaced stands again: an earlier limit, a diagnosis taken off by mistake.
   const back = new Set<CareTopic>();
@@ -699,10 +945,15 @@ export function learnFoodCare(
   const learned: LearnedCare[] = [];
   written = [];
   try {
+    let restored: Gone[] = [];
+    loosened = false;
     if (own) {
-      learned.push(...takeBackLast(words, date, opts.reply_to));
+      const taken = opts.own === "chat" ? takeBackRemoval(words, date, opts.reply_to) : { back: [], restored: [] };
+      restored = taken.restored;
+      learned.push(...(restored.length ? taken.back : takeBackLast(words, date, opts.reply_to)));
       written = [];
       if (getAppState(CARE_NEWS_KEY)) clearCareNews();
+      if (restored.length) addNews({ restored });
     }
     // "Yes, keep it at 60" answers about their care team's number and chooses none of their own.
     const answering = opts.own === "chat" && /^clinician_/.test(questionJustAsked(opts.reply_to)?.yes.topic ?? "");
@@ -752,6 +1003,7 @@ export function learnFoodCare(
       if (opts.own === "chat") {
         for (const { topic, state } of learned) {
           if (topic === "allergy" || topic === "own_protein" || topic === "cut") continue;
+          if (restored.some((g) => g.topic === topic)) continue;
           const age = Number((getProfile() as any)?.age);
           if (topic === "age") {
             if (age >= 18) tookOff({ topic, age });
@@ -760,6 +1012,15 @@ export function learnFoodCare(
         }
         if (written.length) addNews({ undo: written });
       }
+    }
+    // The last change to their record, kept while it may still be taken back in words.
+    if (learned.some((l) => l.topic !== "own_protein" && l.topic !== "cut")) {
+      const news = careNews();
+      const taken = opts.own === "chat" && !restored.length && (news.gone?.length || loosened);
+      keepRemoval(taken ? { ...news, since: 0, date: today } : null);
+    } else if (opts.own === "chat") {
+      const last = lastRemoval();
+      if (last) keepRemoval({ ...last, since: last.since + 1 });
     }
     settle(learned, today);
   } catch {
@@ -976,6 +1237,7 @@ export function raiseCareFlag(
     if (!opts.ask && messageCarriesFlag(flag, words, foods)) {
       const added = flag === "allergy" ? fileAllergy(statement) : file(statement, date);
       if (added) {
+        keepRemoval(null);
         addNews({ topics: [topic], ...(flag === "allergy" ? { filed: statement.foods } : {}) });
         settle([{ topic, state: "on" }], localDateISO());
       }

@@ -556,6 +556,18 @@ export function looserProtein(protein: ProteinNumber, facts: FoodCareFacts, weig
   return (protein.bound === "minimum" && held.bound !== "minimum") || gramsAt(protein, kg) > gramsAt(held, kg);
 }
 
+/**
+ * PURE. Nobody but their care team sets a protein number: on dialysis, where too little harms as
+ * much as too much, and with a kidney diagnosis under 18 or with no weight to count a limit from.
+ */
+export function careTeamSetsProtein(
+  facts: FoodCareFacts,
+  body: { age?: unknown; weight_lb?: unknown } | null
+): boolean {
+  const age = ageNow(facts, body?.age);
+  return facts.dialysis || (facts.ckd && ((age != null && age < 18) || !(E_KG(body?.weight_lb) > 0)));
+}
+
 /** PURE. Under what anybody their size needs; with kidney disease a supervised low number is ordinary. */
 function unusuallyLow(
   protein: ProteinNumber,
@@ -921,9 +933,9 @@ export function proteinCare(facts: FoodCareFacts, body: FoodCareBody, usualG: nu
   // off speak too, it counts only when it is lower than what those give; held down by lab
   // readings alone, a higher one stands as well.
   const plain = !kidneys && !facts.dialysis && given == null && !deficitCare(facts, body).off;
-  const chosen = grams(facts.own_protein) ?? (plain ? (facts.stated_target_g ?? null) : null);
-  const own =
-    chosen != null && (plain || base == null || chosen < base || (labsOnly && kidneyRule)) ? chosen : null;
+  const chosen =
+    careTeamOnly && !labsOnly ? null : (grams(facts.own_protein) ?? (plain ? (facts.stated_target_g ?? null) : null));
+  const own = chosen != null && (plain || base == null || chosen < base || (labsOnly && kidneyRule)) ? chosen : null;
   const labs = labsOnly ? ({ labs_only: true } as const) : {};
 
   if (given != null) {
