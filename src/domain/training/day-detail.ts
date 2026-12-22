@@ -1539,9 +1539,10 @@ function caveatsOf(date: string): string[] {
     const why = text(item.reason).split("; ")[0];
     if (why) add(`${text(item.title)} — ${why}`);
   }
+  // Only a dated draw can shape a day: an undated one is active on every date.
   for (const e of events) {
     const title = text(e?.title);
-    if (title && contextEventReadsAsLabDraw(e)) add(`${title} — a blood draw: keep any training for after it`);
+    if (title && e?.start_date && contextEventReadsAsLabDraw(e)) add(`${title} — a blood draw: keep any training for after it`);
   }
   return out.slice(0, 4);
 }

@@ -163,7 +163,10 @@ export function bloodMarkerMoves(
 /** The draw whose results are awaited, else the checkup the path already read ("next draw Dec 22–26"). */
 function nextDrawWords(path: TodayPath | null | undefined, today: string): string | null {
   const awaited = awaitedBloodResults(today);
-  if (awaited) return `results awaited from the ${compactRangeWords(awaited.drawn_on, null, today)} draw`;
+  if (awaited) {
+    const day = compactRangeWords(awaited.drawn_on, null, today);
+    return awaited.approximate ? `results awaited from the draw around ${day}` : `results awaited from the ${day} draw`;
+  }
   const m = (path?.milestones ?? []).find((x) => x.kind === "checkup" && x.date && !/· DEXA scan$/.test(x.label));
   return m ? `next draw ${compactRangeWords(m.date, m.end_date ?? null, today)}` : null;
 }

@@ -424,7 +424,7 @@ function renderAwaitedBloodDraw(): string {
   try {
     const awaited = awaitedBloodResults();
     if (!awaited) return "";
-    return `\nBLOOD DRAW: they told Cairn their blood was drawn on ${awaited.drawn_on}. It is remembered on their timeline (You → Life), and the checkup reads now say results are awaited. Do not suggest that draw again. When the results arrive they go in through You, then + Add.\n`;
+    return `\nBLOOD DRAW: they told Cairn their blood was drawn ${awaited.approximate ? "around" : "on"} ${awaited.drawn_on}. It is remembered on their timeline (You → Life), and the checkup reads now say results are awaited. Do not suggest that draw again. When the results arrive they go in through You, then + Add.\n`;
   } catch {
     return "";
   }

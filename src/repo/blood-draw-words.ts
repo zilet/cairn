@@ -7,8 +7,9 @@
 //     morning", "Blood draw done" → the day.
 //   - A plan, an appointment, a question, a negation, a results talk ("got my labs back"),
 //     a blood donation or someone else's draw → null.
-//   - A day too vague to name ("last month") → null: nothing is stored on a guess.
-import { addDaysISO, daysBetweenISO, isoDate } from "../lib/dates.js";
+//   - "Last week", "the other day", "a few days ago" → the stretch it falls in, marked
+//     approximate. Too far back or too vague ("last year", "a while ago") → null.
+import { addDaysISO, daysBetweenISO, isoDate, mondayOf } from "../lib/dates.js";
 
 /** A stated draw older than this no longer has results on the way. */
 export const BLOOD_DRAW_AWAIT_DAYS = 21;
@@ -44,13 +45,47 @@ const NOT_A_DRAW =
   /\b(?:not|never|no|without|cancel\w*|reschedul\w*|postpon\w*|missed|skipped|almost|nearly|scheduled|booked|supposed|going\s+to|gonna|will|should|would|could|might|need|have\s+to|has\s+to|want|plan(?:ning|s|ned)?|if|whenever|when|last\s+time|used\s+to|always|every|usually|tomorrow|tonight|next|donat\w*|plasma|dream\w*|wish)\b|n['’]t\b|['’]ll\b/i;
 const SOMEONE_ELSE =
   /\b(?:he|she|his|her|hers|their|we|our|you|your|(?:my|the)\s+(?:wife|husband|partner|spouse|son|daughter|kids?|child|children|baby|mom|mum|mother|dad|father|parents?|brother|sister|friend|girlfriend|boyfriend|roommate|dog|cat|client|patient))(?:['’]s)?\b/i;
-const CLAUSE_SPLIT = /[.!;\n—–]+|,\s*|\s-\s|\s+(?:and|but|so|then|because|before|after|while|since)\s+/i;
+const CLAUSE_SPLIT = /[.!;\n—–]+|,\s*|\s-\s|\s+(?:and|but|so|then|because|before|after|(?<!\ba\s)while|since)\s+/i;
 const VAGUE_PAST =
-  /\b(?:last|ago|back\s+in|earlier\s+this\s+(?:week|month|year)|this\s+(?:week|month|year)|recently|the\s+other\s+day|before|once|in\s+(?:19|20)\d{2}|weeks?|months?|years?)\b/i;
+  /\b(?:last|ago|a\s+while|back\s+in|earlier\s+this\s+(?:week|month|year)|this\s+(?:week|month|year)|recently|the\s+other\s+day|before|once|in\s+(?:19|20)\d{2}|weeks?|months?|years?)\b/i;
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const NUMBER_WORDS: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, couple: 2 };
+
+/** The day a draw fell on, or the stretch it fell somewhere in. */
+export interface StatedDraw {
+  from: string;
+  to: string;
+  approximate: boolean;
+}
+
+// A stretch the words name without a day, else null.
+function stretchNamed(text: string, today: string): StatedDraw | null {
+  const back = (from: number, to: number): StatedDraw => ({
+    from: addDaysISO(today, -from) ?? today,
+    to: addDaysISO(today, -to) ?? today,
+    approximate: true,
+  });
+  const monday = mondayOf(today);
+  const monthStart = `${today.slice(0, 7)}-01`;
+  if (/\blast\s+week\b/i.test(text))
+    return { from: addDaysISO(monday, -7) ?? today, to: addDaysISO(monday, -1) ?? today, approximate: true };
+  if (/\b(?:earlier\s+)?this\s+week\b/i.test(text)) return { from: monday, to: today, approximate: true };
+  if (/\b(?:earlier\s+)?this\s+month\b/i.test(text)) return { from: monthStart, to: today, approximate: true };
+  if (/\blast\s+month\b/i.test(text)) {
+    const to = addDaysISO(monthStart, -1) ?? today;
+    return { from: `${to.slice(0, 7)}-01`, to, approximate: true };
+  }
+  if (/\b(?:a\s+few|several|some)\s+days\s+ago\b/i.test(text)) return back(6, 2);
+  if (/\b(?:the\s+other\s+day|recently)\b/i.test(text)) return back(7, 1);
+  const weeks = /\b(\d|an?|one|a\s+couple(?:\s+of)?|two|three)\s+weeks?\s+ago\b/i.exec(text);
+  if (weeks) {
+    const n = NUMBER_WORDS[weeks[1].toLowerCase().replace(/^a\s+couple.*$/, "couple").replace(/^an$/, "a")] ?? Number(weeks[1]);
+    return back(n * 7 + 3, Math.max(1, n * 7 - 3));
+  }
+  return null;
+}
 
 // The day the words name, else today for a bare "just had blood drawn"; null when vague.
 function dayNamed(text: string, today: string): string | null {
@@ -84,8 +119,8 @@ function dayNamed(text: string, today: string): string | null {
   return VAGUE_PAST.test(text) ? null : today;
 }
 
-/** The day the athlete says their own blood was drawn, or null. PURE. */
-export function statedBloodDraw(message: unknown, today: string): string | null {
+/** When the athlete says their own blood was drawn, or null. PURE. */
+export function statedBloodDraw(message: unknown, today: string): StatedDraw | null {
   const text = String(message ?? "").replace(/[‘’]/g, "'").slice(0, 2_000);
   if (!/\b(?:blood\w*|labs?|vials|tubes)\b/i.test(text)) return null;
   for (const sentence of text.split(/(?<=[.!?\n])\s+/)) {
@@ -98,8 +133,9 @@ export function statedBloodDraw(message: unknown, today: string): string | null 
       // The day usually sits in the clause; "Yesterday, I had blood drawn" puts it just before.
       const near = dayNamed(clause, today) === today && i > 0 && clauses[i - 1].split(/\s+/).length <= 4 ? `${clauses[i - 1]} ${clause}` : clause;
       const day = dayNamed(near, today);
-      const age = day ? daysBetweenISO(today, day) : null;
-      if (day && age != null && age >= 0 && age <= BLOOD_DRAW_AWAIT_DAYS) return day;
+      const draw = day ? { from: day, to: day, approximate: false } : stretchNamed(near, today);
+      const age = draw ? daysBetweenISO(today, draw.to) : null;
+      if (draw && age != null && age >= 0 && age <= BLOOD_DRAW_AWAIT_DAYS) return draw;
     }
   }
   return null;

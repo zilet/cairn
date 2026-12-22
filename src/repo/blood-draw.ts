@@ -4,7 +4,7 @@
 // over: it was done when they said so, so it claims no part of any day and never reads as a
 // commitment or a load. They can see it, and take it off, in You → Life. While results are
 // awaited the checkup reads stop offering the draw that already happened.
-import { addDaysISO } from "../lib/dates.js";
+import { addDaysISO, daysBetweenISO } from "../lib/dates.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { BLOOD_DRAW_AWAIT_DAYS, statedBloodDraw } from "./blood-draw-words.js";
 import { dateWords } from "./display-words.js";
@@ -16,6 +16,8 @@ export interface AwaitedBloodResults {
   event_id: number;
   /** The day the blood was drawn. */
   drawn_on: string;
+  /** They named a stretch ("last week"), not a day: `drawn_on` is its middle. */
+  approximate: boolean;
   /** One calm sentence for the checkup surfaces. */
   line: string;
 }
@@ -34,33 +36,51 @@ function statedDraws(): any[] {
   }
 }
 
+const bloodworkSince = (day: string, asOf: string) =>
+  labDraws({ through: asOf, today: asOf }).some((row) => row.kind === "bloodwork" && row.date >= day);
+
 /** Remember the draw this message states; the new event, or null when it states none (or a known one). */
 export function rememberStatedBloodDraw(message: unknown, today: string = localDateISO()): any | null {
-  const day = statedBloodDraw(message, today);
-  if (!day || statedDraws().some((event) => event.start_date === day)) return null;
+  const draw = statedBloodDraw(message, today);
+  if (!draw) return null;
+  if (statedDraws().some((event) => event.start_date <= draw.to && (event.end_date ?? event.start_date) >= draw.from))
+    return null;
+  // "Last week" beside a panel from last week is that panel's draw: nothing is awaited.
+  if (draw.approximate && bloodworkSince(draw.from, today)) return null;
   return addContextEvent({
     kind: "life_event",
     title: "Blood draw",
-    start_date: day,
-    end_date: day,
-    resolved_at: day,
-    meta: { blood_draw: true },
+    start_date: draw.from,
+    end_date: draw.to,
+    // Over from its first day, so it is active on none of them.
+    resolved_at: draw.from,
+    meta: { blood_draw: true, ...(draw.approximate ? { approximate: true } : {}) },
   });
 }
 
 /** The newest stated draw whose results have not arrived, within BLOOD_DRAW_AWAIT_DAYS; else null. */
 export function awaitedBloodResults(asOf: string = localDateISO()): AwaitedBloodResults | null {
   const since = addDaysISO(asOf, -BLOOD_DRAW_AWAIT_DAYS) ?? asOf;
+  const endOf = (event: any) => String(event.end_date ?? event.start_date);
   const draw = statedDraws()
-    .filter((event) => event.start_date >= since && event.start_date <= asOf)
-    .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)) || Number(b.id) - Number(a.id))[0];
-  if (!draw) return null;
-  const drawnOn = String(draw.start_date);
-  if (labDraws({ through: asOf, today: asOf }).some((row) => row.kind === "bloodwork" && row.date >= drawnOn)) return null;
-  const day = drawnOn === asOf ? "today" : drawnOn === addDaysISO(asOf, -1) ? "yesterday" : `on ${dateWords(drawnOn, asOf)}`;
+    .filter((event) => endOf(event) >= since && event.start_date <= asOf)
+    .sort((a, b) => endOf(b).localeCompare(endOf(a)) || Number(b.id) - Number(a.id))[0];
+  if (!draw || bloodworkSince(String(draw.start_date), asOf)) return null;
+  const from = String(draw.start_date);
+  const approximate = draw.meta?.approximate === true;
+  // An approximate draw is said by the middle of its stretch, and always as "around".
+  const drawnOn = approximate ? (addDaysISO(from, Math.floor((daysBetweenISO(endOf(draw), from) ?? 0) / 2)) ?? from) : from;
+  const day = approximate
+    ? `around ${dateWords(drawnOn, asOf)}`
+    : drawnOn === asOf
+      ? "today"
+      : drawnOn === addDaysISO(asOf, -1)
+        ? "yesterday"
+        : `on ${dateWords(drawnOn, asOf)}`;
   return {
     event_id: Number(draw.id),
     drawn_on: drawnOn,
+    approximate,
     line: pickDayVariant(AWAITED_LINES, asOf, "blood-draw:awaited")(day),
   };
 }

@@ -29,7 +29,30 @@ test("a stated draw names its day", () => {
     "I had blood drawn on June 24": "2026-06-24",
     "I had blood drawn today. When will you update the checkup?": TODAY,
   };
-  for (const [message, day] of Object.entries(said)) assert.equal(statedBloodDraw(message, TODAY), day, message);
+  for (const [message, day] of Object.entries(said))
+    assert.deepEqual(statedBloodDraw(message, TODAY), { from: day, to: day, approximate: false }, message);
+});
+
+test("a past draw with a fuzzy day is an approximate one", () => {
+  const said = {
+    "I had blood drawn last week": ["2026-06-22", "2026-06-28"],
+    "Last week, I had my labs done": ["2026-06-22", "2026-06-28"],
+    "Got my blood drawn a few days ago": ["2026-06-25", "2026-06-29"],
+    "I had blood work done the other day": ["2026-06-24", "2026-06-30"],
+    "I had blood drawn two weeks ago": ["2026-06-14", "2026-06-20"],
+    "I had blood drawn earlier this week": ["2026-06-29", TODAY],
+  };
+  for (const [message, [from, to]] of Object.entries(said))
+    assert.deepEqual(statedBloodDraw(message, TODAY), { from, to, approximate: true }, message);
+  for (const message of [
+    "My wife had blood drawn last week",
+    "I didn't have blood drawn last week",
+    "Did I have blood drawn last week?",
+    "I got my blood work back last week",
+    "I had blood drawn a while back in 2019",
+    "I had blood drawn five months ago",
+  ])
+    assert.equal(statedBloodDraw(message, TODAY), null, message);
 });
 
 test("a plan, a negation, a question, results, a donation or someone else's draw is not one", () => {
@@ -125,4 +148,32 @@ test("a chat turn remembers the draw before the reply is written, once", async (
     assert.match(prompt, /RIGHT NOW: \w+, \d{4}-\d{2}-\d{2}, .*America\/Denver/);
     assert.match(prompt, /Five tabs: Today, Train, Horizon, Ask, You/);
   });
+});
+
+test("an approximate draw waits for results, unless newer bloodwork covers it", () => {
+  assert.ok(rememberStatedBloodDraw("I had blood drawn last week", TODAY));
+  assert.equal(rememberStatedBloodDraw("yes, I had blood drawn on June 24", "2026-07-01"), null, "the same draw");
+  const wait = awaitedBloodResults(TODAY);
+  assert.equal(wait.approximate, true);
+  assert.match(wait.line, /around Jun 25/);
+  for (const day of ["2026-06-22", "2026-06-25", TODAY])
+    assert.deepEqual(repo.listContextEvents({ activeOnly: true, on: day }), [], day);
+  seedHealthDoc("2026-06-24", [marker("ApoB", 90, { unit: "mg/dL" })]);
+  assert.equal(awaitedBloodResults(TODAY), null);
+});
+
+test("last week's draw is not awaited when last week's panel is already in", () => {
+  seedHealthDoc("2026-06-24", [marker("ApoB", 90, { unit: "mg/dL" })]);
+  assert.equal(rememberStatedBloodDraw("I had blood drawn last week", TODAY), null);
+  assert.equal(repo.listContextEvents().length, 0);
+});
+
+test("an undated future draw shapes no day; a dated one shapes its own", async () => {
+  const { dayDetail } = await import("../dist/domain/training/day-detail.js");
+  const today = repo.localDateISO ? repo.localDateISO() : new Date().toISOString().slice(0, 10);
+  const says = () => JSON.stringify(dayDetail(today));
+  repo.addContextEvent({ kind: "life_event", title: "Follow-up blood draw" });
+  assert.doesNotMatch(says(), /keep any training for after it/);
+  repo.addContextEvent({ kind: "life_event", title: "Blood draw at 9", start_date: today, end_date: today });
+  assert.match(says(), /keep any training for after it/);
 });
