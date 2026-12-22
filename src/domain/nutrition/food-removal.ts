@@ -27,6 +27,10 @@ interface FoodRemovalRollback {
 
 const label = (note: any): string =>
   String(note?.parsed?.summary || note?.raw_output || note?.meal || "that food")
+    // A note not estimated yet is still their sentence: "ate a ripe pear just now" → "ripe pear".
+    .replace(/^\s*(?:i\s+)?(?:just\s+)?(?:had|ate|drank|having|eating)\s+/i, "")
+    .replace(/^\s*(?:an?|some|the)\s+/i, "")
+    .replace(/\s+(?:just\s+now|(?:for|at)\s+(?:breakfast|lunch|dinner|a\s+snack))\s*$/i, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);

@@ -3437,7 +3437,9 @@ function foodAmendment(id: number, a: { ingredients?: unknown; remove_items?: un
 const TAKES_FOOD_BACK =
   /\b(?:delete|remove|erase|scrap|undo|drop|get\s+rid\s+of|duplicate\w*|twice|by\s+mistake|take\b.{0,40}\b(?:off|out)|(?:never|did\s*n['’]?t|did\s+not)\s+(?:actually\s+)?(?:had?|have|ate|eat|drink|drank))\b|^\s*(?:yes|yep|yeah|sure|ok(?:ay)?|go\s+ahead|please\s+do|do\s+it)\b/i;
 
-const ASKED_WHICH_FOOD = /\bwhich\b[^?]*\b(?:take|taken|off|remov\w*|delet\w*|go|gone|mean)\b[^?]*\?/i;
+// The coach's own "which one?" about a removal, in whatever order it was worded.
+const askedWhichFood = (text: string) =>
+  /\bwhich\b[^?]*\?/i.test(text) && /\b(?:tak(?:e|en|ing)|off|remov\w*|delet\w*|go|gone)\b/i.test(text);
 
 // The whole entry comes off when they asked for that and the action says so, or leaves
 // nothing in it. Null when this is an ordinary amendment.
@@ -3451,7 +3453,7 @@ function foodEntryRemoval(
   if (!note) return null;
   // "The lunch one" answers the coach's own "which one should I take off?".
   const said = prior();
-  const question = ASKED_WHICH_FOOD.test(said) ? said : null;
+  const question = askedWhichFood(said) ? said : null;
   const asked = question != null || TAKES_FOOD_BACK.test(String(message ?? ""));
 
   const emptied = rows ? rows.length === 0 : a.kcal != null && Number(a.kcal) === 0;
@@ -3825,7 +3827,7 @@ export function applyChatActions(
           if (a.easy_km !== undefined && !Array.isArray(a.days) && !statesQuality && !statesOptionalLongRun) {
             applied.push({
               type: a.type,
-              result: repo.setProfile({ endurance_schedule: { ...easyRun, source: "chat" } }),
+              result: { ...repo.setProfile({ endurance_schedule: { ...easyRun, source: "chat" } }), said: ["easy_km"] },
             });
             recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
             break;
@@ -3879,9 +3881,12 @@ export function applyChatActions(
           // stored one stays (profile.ts serializeEnduranceSchedule).
           applied.push({
             type: a.type,
-            result: repo.setProfile({
-              endurance_schedule: { ...schedule, ...(a.optional_long_run !== undefined ? { optional_long_run: a.optional_long_run } : {}), ...easyRun, ...(statesQuality ? { quality: a.quality ?? null } : {}) },
-            }),
+            result: {
+              ...repo.setProfile({
+                endurance_schedule: { ...schedule, ...(a.optional_long_run !== undefined ? { optional_long_run: a.optional_long_run } : {}), ...easyRun, ...(statesQuality ? { quality: a.quality ?? null } : {}) },
+              }),
+              said: ["days", ...Object.keys(easyRun)],
+            },
           });
           recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
           break;

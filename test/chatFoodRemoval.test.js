@@ -123,3 +123,32 @@ test("the same food logged twice: either copy may go", async () => {
   await say("I logged the plum twice, delete one", "Took one off.", [{ type: "update_food_note", id: one, remove: true }]);
   assert.equal(repo.listFoodNotes(20).length, 1);
 });
+
+test("the answer counts however the coach worded its question, and a false 'taking it off' never stands", async () => {
+  const soup = Number(repo.addFoodNote("lunch", "had chicken soup for lunch").id);
+  add("dinner", "Chicken wrap");
+  const question = 'Which one: the chicken soup from lunch or the chicken wrap from dinner? Say "the soup" and I\'ll take it off.';
+  await say("delete the chicken", question);
+  const claim = "Taking the chicken soup off your lunch.";
+  const empty = await say("the lunch one", claim);
+  assert.notEqual(empty.content, claim);
+  await say("delete the chicken", question);
+  const done = await say("the lunch one", claim, [{ type: "update_food_note", id: soup, remove: true }]);
+  assert.equal(done.content, claim);
+  assert.equal(raw(soup), undefined);
+  assert.equal(receipts(done)[0].what, "Removed chicken soup from today's log");
+});
+
+test("advice about a plate is not a claim about the log", async () => {
+  const advice = "Taking the cheese off your lunch would save about 100 kcal.";
+  assert.equal((await say("how do I trim lunch?", advice)).content, advice);
+});
+
+test("an easy-run length says what this week really holds, and never that run days were cleared", async () => {
+  const day = (back) => new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+  for (const back of [3, 6, 10, 13, 17, 20, 24, 27]) repo.addActivity({ date: day(back), type: "run", distance_km: 4, duration_min: 26 });
+  const out = await say("make my easy runs 8 km", "Setting your easy runs to 8 km.", [{ type: "set_endurance_schedule", easy_km: 8 }]);
+  assert.equal(repo.getStandingEnduranceSchedule().easy_km, 8);
+  assert.doesNotMatch(out.content, /cleared/);
+  assert.match(out.content, /aim for about 8 km from here on\. This week they stay near \d/);
+});

@@ -148,7 +148,7 @@ function describe(
   if (now && now.easy_km !== before?.easy_km) {
     return now.easy_km != null
       ? {
-          title: `Your easy runs are now about ${distanceWords(now.easy_km, athleteUnits().distance)}`,
+          title: `Your easy runs now aim for about ${distanceWords(now.easy_km, athleteUnits().distance)}`,
           explanation:
             "The run engine aims every easy run at that distance. When your recent running or recovery calls for less, that week holds under it and says so.",
         }

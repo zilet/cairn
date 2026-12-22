@@ -1532,7 +1532,8 @@ runs it names.
 **The length they ask for is stored**: `endurance_schedule.easy_km` (chat and MCP
 `set_endurance_schedule`, null clears; kept by every write that does not state it, on the ledger with
 Undo). It sizes the easy runs of any week, one step past the running already shown at most, and a week
-that holds under it says so. A complaint about run length is this action, never an explanation.
+that holds under it says so. A complaint about run length is this action, never an explanation. The chat
+receipt (`easyRunLengthReceipt`, `chat-reconcile.ts`) reads the week's plan back, so a held week says its real length.
 
 **A hard cross-training day has an eve.** `hardCrossTrainingDays(asOf)` names the recurring non-run days
 that load the legs (ride, hike, ski, snow, court) or the pulling muscles (climb, paddle, row), stated and

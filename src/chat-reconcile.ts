@@ -17,6 +17,9 @@ import { hasFoodEvidence } from "./chatRouting.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import type { StoredRun } from "./repo/run-edit.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
+import { distanceWords } from "./repo/display-words.js";
+import { weeklyRunPlan } from "./repo/run-progression.js";
+import { athleteUnits } from "./repo/settings.js";
 import { localDateISO } from "./repo/shared.js";
 import { isoDow, runDayWords, WEEKDAY_NAMES } from "./repo/profile.js";
 import { describeLandingDay } from "./domain/brain/structure-request.js";
@@ -917,6 +920,23 @@ function runWeekLanded(applied: Array<{ type: ChatActionType; result?: unknown; 
   return applied.some((entry) => entry.type === "set_endurance_schedule" && !entry.error);
 }
 
+// The easy-run length they asked for, beside what this week's easy runs really are: the
+// engine may hold a week under it, and "your runs are 8 km now" over a 4 km card is false.
+function easyRunLengthReceipt(): string {
+  const stated = repo.getStandingEnduranceSchedule()?.easy_km ?? null;
+  if (stated == null) return "Saved: the coach sizes your easy runs again.";
+  const units = athleteUnits().distance;
+  const saved = `Saved: your easy runs aim for about ${distanceWords(stated, units)} from here on.`;
+  const runs = ((weeklyRunPlan() as any)?.runs ?? [])
+    .filter((run: any) => run.kind_label === "easy" && Number(run.target_distance_km) > 0)
+    .map((run: any) => Number(run.target_distance_km));
+  if (!runs.length) return saved;
+  const now = Math.max(...runs);
+  return now < stated * 0.95
+    ? `${saved} This week they stay near ${distanceWords(now, units)}, because your recent running or recovery calls for less.`
+    : `${saved} This week's are already there.`;
+}
+
 // The stored run week read back, in words, with its reach in time said plainly: a
 // one-week move says it is this week only and names the usual days next week returns
 // to; a standing write says it holds every week.
@@ -940,10 +960,19 @@ function runWeekReceipt(applied: Array<{ type: ChatActionType; result?: unknown;
     const saved = `Saved for ${next ? "next" : "this"} week only`;
     return moveDays ? `${saved}: ${moveDays}. ${back}` : `${saved}. ${back}`;
   }
+  const said = new Set(
+    applied.flatMap((entry) =>
+      entry.type === "set_endurance_schedule" && !entry.error ? ((entry.result as any)?.said ?? []) : []
+    )
+  );
+  const length = said.has("easy_km") ? easyRunLengthReceipt() : "";
+  if (length && !said.has("days")) return length;
   const schedule = repo.getStandingEnduranceSchedule();
   const days = schedule?.days ?? [];
+  // Only a turn that spoke of run days can have cleared them.
+  if (!days.length && !said.has("days")) return "";
   if (!days.length) return "Your stated run days are cleared; the coach places your runs by its own spacing again.";
-  return `Saved as your standing run week: ${words(days)}. That holds every week until you change it, not just this one.`;
+  return `Saved as your standing run week: ${words(days)}. That holds every week until you change it, not just this one.${length ? ` ${length}` : ""}`;
 }
 
 // The run counterpart to reconcileChatPlanReply: whatever the model said it would do,

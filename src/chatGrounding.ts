@@ -348,6 +348,13 @@ const FOOD_REMOVED_CLAIM = verbForms(
   String.raw`removed|deleted|erased|(?:took|taken)(?=[^.!?\n]{0,40}\b(?:off|out)\b)`,
   "removing|deleting|erasing"
 );
+// "Taking the soup off your lunch.", "Putting the pear back on today's log.": said as it
+// happens, with no "I'm". Advice about a plate ("taking it off your lunch would…") is not one.
+const FOOD_LOG_MOVE = new RegExp(
+  String.raw`${LEAD}(?:taking|removing|deleting|putting|bringing)\b[^.!?\n]{0,60}\b(?:off|from|out\s+of|back\s+(?:on|in|to|into))\s+(?:your|the|today['’]s|yesterday['’]s)\s+(?:food\s+)?(?:log|diary|breakfast|lunch|dinner|snacks?)\b`,
+  "i"
+);
+const FOOD_ADVICE = /\b(?:would|could|can|might|may|if|saves?|helps?|keeps?|makes?|means|is|isn['’]t)\b/i;
 // The food itself is the object here ("Removed the plum."), so the opener needs no log noun.
 FOOD_REMOVED_CLAIM.lead = new RegExp(
   `${LEAD}(?:removed|deleted|erased|(?:took|taken)(?=[^.!?\\n]{0,40}\\b(?:off|out)\\b))\\b${NOT_LABEL}`,
@@ -772,7 +779,8 @@ export function classifySentence(sentence: string, message?: string | null): Sta
     foodRecord ||
     (FOOD_NOUN.test(text) && claimAt(text, FOOD_CLAIM, message)) ||
     // "Took the chicken off.": the food is its own noun.
-    (namesConcreteFood(text) && !NOT_THE_FOOD_LOG.test(text) && claimAt(text, FOOD_REMOVED_CLAIM, message))
+    (namesConcreteFood(text) && !NOT_THE_FOOD_LOG.test(text) && claimAt(text, FOOD_REMOVED_CLAIM, message)) ||
+    (FOOD_LOG_MOVE.test(text) && !FOOD_ADVICE.test(text))
   )
     classes.push("food");
   // A built session on ANOTHER day ("I've built tomorrow's session as a lower day") is a
