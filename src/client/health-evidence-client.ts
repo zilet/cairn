@@ -45,7 +45,9 @@ type HealthDirectiveRow = {
 
   function truncateEvidenceBody(text: unknown): string {
     const body = String(text || "").trim();
-    return body.length > 240 ? `${body.slice(0, 237).trimEnd()}…` : body;
+    if (body.length <= 240) return body;
+    const cut = body.slice(0, 237).replace(/\s+\S*$/, "");
+    return `${cut.replace(/[\s,;:.]+$/, "")}…`;
   }
 
   function evidenceRow(value: unknown): HealthEvidenceRow {

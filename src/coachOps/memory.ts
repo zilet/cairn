@@ -56,7 +56,7 @@ import {
   type RefreshAnswer,
   type RefreshInputs,
 } from "../repo/refresh-gate.js";
-import { localDateISO } from "../repo/shared.js";
+import { localDateISO, clipProse } from "../repo/shared.js";
 import { settleInsightThreads, type InsightThread } from "../repo/brain/insight-threads.js";
 import {
   followInsightThread,
@@ -1065,7 +1065,7 @@ export async function refreshReactionNarrative(
       };
     }
     setReactionNarrative(text);
-    return { ok: true as const, narrative: text.slice(0, 600), agent: chosen, tried, agent_status: "ok" as const };
+    return { ok: true as const, narrative: clipProse(text, 600), agent: chosen, tried, agent_status: "ok" as const };
   } catch (error) {
     // Any failure degrades to a no-op; the existing narrative stands.
     return { ok: false as const, error: "agent returned no usable narrative", ...agentFailure(error, hooks) };

@@ -94,7 +94,7 @@ import {
   warmExerciseArt,
 } from "./art.js";
 import { classifyMuscleGroup, detectImplement, isPlaceholderExerciseName } from "./repo/exercise-canon.js";
-import { LB_PER_KG, localDateISO, round2_5 } from "./repo/shared.js";
+import { LB_PER_KG, localDateISO, round2_5, clipProse } from "./repo/shared.js";
 import { diagnosticErrorName, recordAsyncFailure, recordDegradedOperation } from "./diagnostics.js";
 import { safeUploadPath } from "./uploadPaths.js";
 import { agentErrorClass } from "./telemetry-privacy.js";
@@ -2371,7 +2371,7 @@ function clinicalNoteFallbackFromText(text: string): { doc_date: string | null; 
     ? ` Future labs ordered: ${labOrders.slice(0, 6).join(", ")}${labOrders.length > 6 ? ", and more" : ""}.`
     : "";
   const followText = followup ? ` Follow-up plan: ${followup.replace(/^[-*]\s*/, "")}.` : "";
-  const summary = `${encounterTitle}${docDate ? ` on ${docDate}` : ""} documented ${topic}.${orderText}${followText}`.slice(0, 1000);
+  const summary = clipProse(`${encounterTitle}${docDate ? ` on ${docDate}` : ""} documented ${topic}.${orderText}${followText}`, 1000);
   const memory: any[] = [];
   if (labOrders.length || followup || referral) {
     const bits = [
@@ -2526,7 +2526,7 @@ function fileImagingOnlySource(id: number, row: any, studies: any[]): void {
       ? [label(studies[0]), asStr(studies[0]?.summary)].filter(Boolean).join(" — ") || "Imaging report"
       : `${studies.length} imaging reports${labels.length ? `: ${labels.slice(0, 4).join("; ")}` : ""}`;
   const dates = studies.map((study) => asStr(study?.doc_date)).filter((d): d is string => !!d).sort();
-  const text = summary.slice(0, 1000);
+  const text = clipProse(summary, 1000);
   // The summary is ours to rewrite only while it is empty or still the one this function
   // wrote (remembered on `imaging_only_summary`); a summary anyone else wrote stays.
   const ownSummary = !row?.summary || (current?.imaging_only_summary != null && row.summary === current.imaging_only_summary);

@@ -47,7 +47,7 @@ import { db } from "../db.js";
 import { addDaysISO } from "../lib/dates.js";
 import { isPersonSuperseded, personSupersededMarker, planChangeKey } from "./plan-annotation-release.js";
 import { getEnduranceGoal } from "./profile.js";
-import { localDateISO, localDayOfStamp } from "./shared.js";
+import { localDateISO, localDayOfStamp, clipProse } from "./shared.js";
 
 export type PlanAdaptationKind = "updated" | "removed" | "added" | "swapped";
 // `kept`: an `asked` return that settled to the safe default — the adaptation stays as it
@@ -1273,7 +1273,7 @@ export function adaptationDecisionWords(input: {
   const lastingLead = mixed ? [`The change to ${listWords(lastingNames)} is a lasting one.`] : [];
   const sentence = (r: string) => (/[.!?]$/.test(r) ? r : `${r}.`);
   return {
-    summary: summary.slice(0, 300),
+    summary: clipProse(summary, 300),
     rationale: [lead, ...reasons.map(sentence), ...lastingLead, ...lastingReasons.map(sentence)].join(" ").slice(0, 1_500),
     for_race: forRace,
     restores_on: restoresOn,
@@ -1321,7 +1321,7 @@ export function restoreDecisionWords(rows: PlanAdaptationRow[], forRace: boolean
   if (rows.length && rows.every((row) => row.layer === "trip")) {
     const day = rows.map((row) => row.until_date).sort().at(-1) ?? "";
     return {
-      summary: `Back to the plan after the trip: ${listWords(back.length ? back : names)} ${back.length === 1 ? "is" : "are"} back as planned.`.slice(0, 300),
+      summary: clipProse(`Back to the plan after the trip: ${listWords(back.length ? back : names)} ${back.length === 1 ? "is" : "are"} back as planned.`, 300),
       rationale: `The lighter trip version ran on ${weekdayWords(day)} and has ended, so the day goes back to the plan as it stood. Undo keeps the trip version one more week.`,
     };
   }
@@ -1332,7 +1332,7 @@ export function restoreDecisionWords(rows: PlanAdaptationRow[], forRace: boolean
   const summary = `${lead}: ${parts.join("; ") || listWords(names)}.`;
   const until = rows.map((row) => row.until_date).sort().at(-1) ?? "";
   const rationale = `The ${forRace ? "race adaptation" : "adaptation"} ran until ${weekdayWords(until)} and has ended, so the plan returns to the lifting it was built for. Undo keeps the ${forRace ? "race adaptation" : "adaptation"} one more week.`;
-  return { summary: summary.slice(0, 300), rationale };
+  return { summary: clipProse(summary, 300), rationale };
 }
 
 /** What the restore's Undo says it did: the adaptation stays one more week. */
@@ -1345,7 +1345,7 @@ export function askedRestoreWords(rows: PlanAdaptationRow[], forRace: boolean): 
   const words = restoreDecisionWords(rows, forRace);
   const names = listWords(rows.map((row) => row.before?.exercise ?? row.exercise));
   return {
-    summary: `${forRace ? "The race adaptation has ended" : "The adaptation has ended"}: bring ${names} back to the regular plan?`.slice(0, 300),
+    summary: clipProse(`${forRace ? "The race adaptation has ended" : "The adaptation has ended"}: bring ${names} back to the regular plan?`, 300),
     rationale: `${words.rationale.replace(/ Undo keeps.*$/, "")} This change was made around pain, so it comes back only when you say so.`,
   };
 }

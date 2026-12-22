@@ -24,6 +24,7 @@ import { isAcknowledgedDirective } from "./directive-feedback.js";
 import { renderLabQuantities } from "./lab-display.js";
 import type { LabUnitSystem } from "./lab-units.js";
 import { labUnitSystem } from "./settings.js";
+import { mendClippedProse } from "./shared.js";
 
 // hydrate a stored row: surface `uncertain` as a boolean for consumers, and whether the
 // athlete has already acknowledged it (in effect, but no longer a new item — the rule
@@ -39,13 +40,18 @@ export function hydrateDirective(row: any) {
 // `renderLabQuantities` (src/repo/lab-display.ts) brings either into today's system. The
 // reconcile, the derive signature and the decision ledger all read the raw table, so a
 // unit switch changes only what is shown. `system` is resolved once per list by the caller.
+// The writer's cap (directives.ts). A row stored before it cut at a boundary reads cleanly.
+function mended(value: unknown): string | null {
+  return value == null ? null : mendClippedProse(String(value), 600);
+}
+
 export function presentDirective(row: any, system: LabUnitSystem) {
   const d = hydrateDirective(row);
   if (!d) return d;
   return {
     ...d,
-    directive: renderLabQuantities(d.directive ?? null, d.marker, system),
-    rationale: renderLabQuantities(d.rationale ?? null, d.marker, system),
+    directive: renderLabQuantities(mended(d.directive), d.marker, system),
+    rationale: renderLabQuantities(mended(d.rationale), d.marker, system),
   };
 }
 
@@ -60,7 +66,7 @@ export function activeDirectiveStoredText(system: LabUnitSystem): Map<string, st
     .prepare(`SELECT directive, marker FROM health_directives WHERE status = 'active'`)
     .all() as any[]) {
     const stored = String(row?.directive ?? "").trim();
-    const shown = String(renderLabQuantities(row?.directive ?? null, row?.marker, system) ?? "").trim();
+    const shown = String(renderLabQuantities(mended(row?.directive), row?.marker, system) ?? "").trim();
     if (!out.has(shown)) out.set(shown, stored);
   }
   return out;

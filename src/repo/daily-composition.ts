@@ -49,6 +49,7 @@ import {
   planItemEffectTier,
   planItemsOutOfOrder,
 } from "../domain/training/plan-item-order.js";
+import { clipProse } from "./shared.js";
 
 // Stage 3 of the adaptive daily training plan — bounded agent composition.
 // The agent composes INSIDE the deterministic Stage 2 envelope; it never
@@ -1210,7 +1211,7 @@ function baselineNote(note: string | null): string {
   const base = "NEW — establishing a baseline; keep it light and log the actual load";
   const trimmed = (note ?? "").trim();
   if (!trimmed) return base;
-  if (/baseline/i.test(trimmed)) return trimmed.slice(0, 500);
+  if (/baseline/i.test(trimmed)) return clipProse(trimmed, 500);
   return `${base}. ${trimmed}`.slice(0, 500);
 }
 

@@ -39,6 +39,7 @@ import { type AcuteGateReading, acuteGates, RUN_PRIME_GROUPS } from "./hybrid-lo
 import { getPlan } from "./plan.js";
 import { occupiedPressSlots, pressSlotKey } from "./plan-quality.js";
 import { finite } from "../lib/numbers.js";
+import { clipProse } from "./shared.js";
 
 // Athlete-facing, and rotated like every other read sentence in Cairn: a stable
 // input fires the same rule every morning, so one literal would print verbatim
@@ -237,7 +238,7 @@ function joinNote(reason: string, existing: unknown): string {
     .trim();
   if (!tail) return reason;
   if (tail.toLowerCase().includes(reason.toLowerCase())) return tail;
-  return `${reason} ${tail}`.slice(0, 500);
+  return clipProse(`${reason} ${tail}`, 500);
 }
 
 /**

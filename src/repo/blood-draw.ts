@@ -8,6 +8,7 @@ import { addDaysISO, daysBetweenISO } from "../lib/dates.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { BLOOD_DRAW_AWAIT_DAYS, statedBloodDraw } from "./blood-draw-words.js";
 import { dateWords } from "./display-words.js";
+import { isDoctorLoopSignal } from "./doctor-loop-items.js";
 import { addContextEvent, listContextEvents } from "./health.js";
 import { labDraws } from "./lab-draws.js";
 import { localDateISO } from "./shared.js";
@@ -85,15 +86,32 @@ export function awaitedBloodResults(asOf: string = localDateISO()): AwaitedBlood
   };
 }
 
+/** The same question for a raw attention-schedule row (a doctor-loop signal). */
+export function signalCoveredByAwaitedDraw(
+  entry: { signal_key?: unknown; reason?: unknown; next_due?: unknown },
+  asOf: string
+): boolean {
+  const key = String(entry.signal_key ?? "");
+  if (!isDoctorLoopSignal(key) || key.startsWith("dexa:")) return false;
+  const review = key.startsWith("review-followup:");
+  return coveredByAwaitedDraw(
+    { kind: review ? "review" : "lab", label: `${key} ${review ? String(entry.reason ?? "") : ""}`.replace(/[-:_]+/g, " "), next_due: entry.next_due },
+    asOf
+  );
+}
+
 // A follow-up that far off is another draw, not this one.
 const COVERED_AHEAD_DAYS = 45;
 
 /** Is this follow-up the draw that already happened (a blood recheck due now or soon)? */
 export function coveredByAwaitedDraw(
-  item: { kind?: unknown; label?: unknown; next_due?: unknown },
+  item: { kind?: unknown; label?: unknown; next_due?: unknown; markers?: unknown },
   asOf: string
 ): boolean {
-  const blood = item.kind === "lab" || (item.kind === "review" && /\b(?:blood\w*|labs?|draw|panel|retest)\b/i.test(String(item.label ?? "")));
+  const label = String(item.label ?? "");
+  // A review follow-up naming lab markers is a draw too; a blood PRESSURE reading is not.
+  const named = /\b(?:blood\w*|labs?|draw|panel|retest)\b/i.test(label) || (Array.isArray(item.markers) && item.markers.length > 0);
+  const blood = !/\bpressure\b/i.test(label) && (item.kind === "lab" || (item.kind === "review" && named));
   const until = addDaysISO(asOf, COVERED_AHEAD_DAYS) ?? asOf;
   return blood && !!item.next_due && String(item.next_due) <= until;
 }

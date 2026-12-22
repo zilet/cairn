@@ -13,12 +13,13 @@ import {
 } from "./propagation.js";
 import { listWeight } from "./profile.js";
 import { dailyManualWeighIns } from "./bodyweight.js";
-import { localDateISO, addDaysISO, sameUntil, stampLocalDay } from "./shared.js";
+import { localDateISO, addDaysISO, sameUntil, stampLocalDay, clipProse } from "./shared.js";
 import { injuryClosuresOn } from "./injury-symptom-link.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { presentMarkerRow, renderLabQuantities } from "./lab-display.js";
 import type { LabUnitSystem } from "./lab-units.js";
 import { labUnitSystem } from "./settings.js";
+import { mendHealthSynthesis } from "../health-synthesis.js";
 
 // ============================================================================
 // HEALTH FOCUS — the prioritization/synthesis substrate (elite-coach layer).
@@ -184,9 +185,7 @@ function healthFocusRead(): HealthFocus {
     if (!inDomain.length) return { uncertain: false };
     const lead = inDomain.find((d) => !d.uncertain) || inDomain[0];
     return {
-      text: String(lead.directive || "")
-        .trim()
-        .slice(0, 240),
+      text: clipProse(lead.directive, 240),
       uncertain: !!lead.uncertain,
     };
   };
@@ -629,7 +628,7 @@ export function getHealthSynthesisView(): {
 } {
   const stored = getHealthSynthesis();
   if (!stored) return { synthesis: null, stale: false, stale_reason: null };
-  const synthesis = presentHealthSynthesis(stored);
+  const synthesis = presentHealthSynthesis(mendHealthSynthesis(stored));
   // Same source of truth the synthesis was stamped against (see coachOps), so the
   // stale comparison can't drift from how source_doc_at was derived.
   const newestDoc = newestHealthDocDate();

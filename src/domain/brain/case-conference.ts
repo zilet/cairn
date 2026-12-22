@@ -42,7 +42,7 @@ import {
 import { getCoachContext } from "../../repo/coach.js";
 import { projectCoachContext } from "../../prompt/context-projection.js";
 import { renderStatedInputLine } from "../../prompt/shared.js";
-import { addDaysISO, clipText, localDateISO } from "../../repo/shared.js";
+import { addDaysISO, clipText, localDateISO, clipProse } from "../../repo/shared.js";
 import { resolveExerciseName } from "../../repo/exercise-canon.js";
 import { seatOpinions, type SeatOpinion } from "../../repo/brain/seat-opinions.js";
 import { noteContractRejection, refuseContract } from "../../contractRejection.js";
@@ -937,7 +937,7 @@ function fallbackConferenceDecision(
     kind: "case_conference",
     // The endurance seat files its decisions under training — a race build is training.
     domain: preferred.domain === "endurance" ? "training" : preferred.domain,
-    summary: preferred.recommendation.slice(0, 300),
+    summary: clipProse(preferred.recommendation, 300),
     rationale: preferred.rationale.slice(0, 1_500),
     risk_class: conflicts.includes("clinical_autonomy") ? "clinical" : conflicts.length ? "moderate" : "low",
     reversible: false,
@@ -956,7 +956,7 @@ function fallbackConferenceDecision(
     ].slice(0, 10),
     expectations,
     review_window: "Review at the next material signal or within two weeks.",
-    user_explanation: preferred.recommendation.slice(0, 700),
+    user_explanation: clipProse(preferred.recommendation, 700),
     revision: null,
   };
 }

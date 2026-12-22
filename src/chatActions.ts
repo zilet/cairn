@@ -7,7 +7,7 @@ import {
 } from "./foodCapture.js";
 import { HEALTH_DOCUMENT_KINDS, normalizeHealthDocumentKind, type HealthDocumentKind } from "./healthDocumentKinds.js";
 import { CONTEXT_TAG_VOCAB, isContextTagKey } from "./contextTags.js";
-import { localDateISO } from "./repo/shared.js";
+import { localDateISO, clipProse } from "./repo/shared.js";
 import {
   type EnduranceScheduleQuality,
   normalizeEnduranceSchedule,
@@ -1629,7 +1629,7 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
       // nothing to route, and a whole transcript pasted into it is not a request.
       const request = nonBlank(value.request) ? value.request.trim().slice(0, TRAINING_STRUCTURE_REQUEST_MAX) : null;
       if (!request) return null;
-      const summary = nonBlank(value.summary) ? value.summary.trim().slice(0, 200) : null;
+      const summary = nonBlank(value.summary) ? clipProse(value.summary, 200) : null;
       return { ...value, type: "flag_training_structure", request, summary };
     }
     case "revert_decision":
@@ -1656,7 +1656,7 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
         });
       if (!items.length) return null;
       const title = nonBlank(value.title) ? value.title.replace(/\s+/g, " ").trim().slice(0, 120) : "Today's session";
-      const why = nonBlank(value.why) ? value.why.replace(/\s+/g, " ").trim().slice(0, 600) : null;
+      const why = nonBlank(value.why) ? clipProse(value.why.replace(/\s+/g, " "), 600) : null;
       const minutes = positiveNumberOrNull(value.est_minutes);
       return {
         type: "today_session",

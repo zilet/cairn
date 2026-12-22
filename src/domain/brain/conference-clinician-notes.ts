@@ -1,6 +1,7 @@
 import { clinicianNoteText } from "../../brain/autonomy.js";
 import { recordDecision } from "../../repo/brain-decisions.js";
 import { recordAsyncFailure } from "../../diagnostics.js";
+import { clipProse } from "../../repo/shared.js";
 
 // ---- THE CLINICAL HALF OF A CONFERENCE BUNDLE --------------------------------------
 //
@@ -27,7 +28,7 @@ export function recordConferenceClinicianNotes(
       effective_date: null,
       kind: "case_conference",
       domain: "health",
-      summary: notes[0].slice(0, 300),
+      summary: clipProse(notes[0], 300),
       rationale: input.rationale ?? null,
       source: "case_conference",
       source_ref_type: null,
@@ -44,7 +45,7 @@ export function recordConferenceClinicianNotes(
         advisory_only: true,
         conference_decision_id: input.conference_decision_id ?? null,
       },
-      action: { user_explanation: notes.join(" ").slice(0, 700), clinician_notes: [...notes] },
+      action: { user_explanation: clipProse(notes.join(" "), 700), clinician_notes: [...notes] },
       specialist: null,
       applied_at: null,
       reverted_at: null,

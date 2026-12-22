@@ -49,7 +49,7 @@ import { contextTagVocab } from "../repo/context-tag-effects.js";
 import { todayPath } from "../repo/today-path.js";
 import { getRecoveryBaselineRead } from "../repo/baseline-bands.js";
 import { dayCarbsRoom, fuelIdeasForDay as fuelIdeas } from "../repo/fuel-ideas-day.js";
-import { localDateISO, localHourFraction } from "../repo/shared.js";
+import { localDateISO, localHourFraction, clipProse } from "../repo/shared.js";
 import { directivesResponse } from "./connected-brain.js";
 import { dailySessionPreviewResponse, weekAheadResponse } from "./day-coach.js";
 import { fuelingFollowupResponse, nutritionDayResponse } from "./nutrition.js";
@@ -97,7 +97,7 @@ export function publicTodayPlanDay(dateQuery?: unknown) {
     };
   }
   const adaptiveReason = typeof selected.selection?.reason === "string"
-    ? selected.selection.reason.trim().slice(0, 240)
+    ? clipProse(selected.selection.reason, 240)
     : null;
   return {
     day_number: selected.day_number,

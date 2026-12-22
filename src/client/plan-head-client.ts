@@ -33,6 +33,7 @@ function planRecoveryBannerHtml(rs: import("../contracts/client.js").ClientRecov
   return `<div class="plan-recovery-banner plan-recovery-on reveal">
     <span class="lbl plan-recovery-mast">RECOVERY WEEK</span>
     <p class="plan-recovery-line">Heads up — this week is deliberately lighter: about half the working volume, same movements, crisp easy efforts. Don't chase PRs; this is where the adaptation lands.</p>
+    <p class="plan-recovery-summary">The days below keep your usual numbers. Each session shows this week's lighter ones.</p>
     ${rs.summary ? `<p class="plan-recovery-summary">${escHtml(rs.summary)}</p>` : ""}
     ${until ? `<p class="plan-recovery-until">Back to building around ${escHtml(until)}.</p>` : ""}
   </div>`;

@@ -13,6 +13,7 @@ import { enduranceTestsDue } from "./run-progression.js";
 import { clipText, localDateISO } from "./shared.js";
 import { round5 } from "../lib/numbers.js";
 import { liftCallStands } from "./capability-consumers.js";
+import { daysBetweenISO } from "../lib/dates.js";
 
 export interface StrengthMilestoneInput {
   key: string;
@@ -182,6 +183,24 @@ export function benchmarkMilestoneCandidates(args: {
   ]
     .sort((a, b) => b.priority - a.priority || a.title.localeCompare(b.title))
     .slice(0, 5);
+}
+
+// A re-test this long past its date and still not done stops being said: the checkpoint
+// stays on the schedule, but nothing should sit weeks overdue asking.
+export const CHECKPOINT_GRACE_DAYS = 14;
+
+/** Re-test rows that make no claim today: a resting lift's, and one long past its date. */
+export function retestSignalStands(
+  entry: { signal_key?: unknown; domain?: unknown; next_due?: unknown },
+  programState: Pick<ProgramState, "lifts"> | null | undefined,
+  asOf: string
+): boolean {
+  if (entry.domain !== "training" && entry.domain !== "running") return true;
+  const due = String(entry.next_due ?? "").slice(0, 10);
+  if (due && (daysBetweenISO(due, asOf) ?? 0) < -CHECKPOINT_GRACE_DAYS) return false;
+  const lifts = Array.isArray(programState?.lifts) ? programState.lifts : [];
+  const named = lifts.filter((lift) => entry.signal_key === `training:strength:${slug(lift.exercise)}`);
+  return !named.length || named.some((lift) => lift.resting !== true);
 }
 
 export function refreshTrainingBenchmarkAttention(

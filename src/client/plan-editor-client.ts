@@ -21,6 +21,9 @@ type PlanEditorDay = {
   day_number?: unknown;
   name?: unknown;
   focus?: unknown;
+  /** The stored focus with its calendar claims dropped (GET /plan), and the text it was read from. */
+  focus_read?: unknown;
+  focus_from?: unknown;
   day_type?: unknown;
   purpose?: unknown;
   out_of_order?: unknown;
@@ -50,11 +53,15 @@ function dayModelFromPlan(
 ): Required<Pick<PlanEditorDay, "day_number" | "name" | "focus" | "day_type" | "items">> & {
   purpose: string;
   out_of_order: boolean;
+  focus_read: unknown;
+  focus_from: unknown;
 } {
   return {
     day_number: day.day_number,
     name: day.name,
     focus: day.focus || "",
+    focus_read: (day as { focus_read?: unknown }).focus_read,
+    focus_from: day.focus || "",
     // Every plan day is a lift day; a rest day is simply a weekday with no lift and
     // no run on it (the calendar), never a row the editor carries.
     day_type: "training",
@@ -123,6 +130,8 @@ function progDayHtml(
   // A day already trained this week offers no "Train" — Edit stays.
   const trainedThisWeek = ann?.status === "done";
   const outOfOrder = day.out_of_order === true && items.length > 1;
+  // A focus edited since it was read shows as typed.
+  const focus = day.focus === day.focus_from ? (day.focus_read ?? day.focus) : day.focus;
   const strip = items.map((item) => {
     const exercise = String(item.exercise || "");
     const tile = artImg("exercise", exercise, "artile-md strip-tile", art("exercise", exercise, item.muscle_group));
@@ -149,7 +158,8 @@ function progDayHtml(
           <div class="prog-head-main">
             <div class="lbl">${statusLabel ? escHtml(statusLabel) : `Day ${escHtml(day.day_number)}`}</div>
             <div class="prog-name">${escHtml(day.name || `Day ${day.day_number}`)}</div>
-            ${day.focus ? `<div class="prog-focus">${escHtml(day.focus)}</div>` : ""}
+            ${focus ? `<div class="prog-focus">${escHtml(focus)}</div>` : ""}
+            ${items.length ? `<div class="prog-usual">Your usual numbers, back after this lighter week.</div>` : ""}
             ${purpose ? `<div class="prog-purpose">${escHtml(purpose)}</div>` : ""}
           </div>
           <div class="prog-head-actions">
