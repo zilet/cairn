@@ -3,6 +3,29 @@
 All notable changes to Cairn are documented here. The project follows [Semantic
 Versioning](https://semver.org/) for tagged releases.
 
+## [2.10.0] — 2026-12-22
+
+Tell Cairn what you're planning, even when it might not happen, and your training makes room.
+
+### Added
+
+- **Plan a day, a trip or "a ride or two".** Say "skiing Monday to Wednesday next week" or "a hike on Saturday" to your coach, and it goes on Horizon. A question, a what-if or a memory never does.
+- **Maybes.** "It may be called off if there's no snow" keeps your lifts exactly where they are until you know. Horizon shows the days with a dashed outline, and each day shows both versions.
+- **"It's on" and "Not happening".** Say it in chat or tap it on Horizon; both can be undone. When it's on, those days belong to the activity and no lift on them counts as missed. When it's off, every day still ahead goes back to what it was. A synced or logged outing also counts as "it's on".
+- **An easier start after days on your legs.** After two or more active days in a row, your heavy leg day trades places with a later one that week when it can. No set is dropped, and it never moves closer to a race.
+- **For connected apps.** Planned activities can be read and changed over the API and MCP.
+
+### Changed
+
+- **On a ski day, skiing comes first.** A run due the same day is offered as optional.
+- **A morning departure is a day at home.** Leave the hotel by noon, and that day keeps its own lift.
+
+### Fixed
+
+- **The coach says a trip is on, moved or off only when it is.** A sentence that contradicts what's saved is corrected before you see it.
+
+This update adds one table and changes nothing you have saved. General guidance, never medical advice.
+
 ## [2.9.1] — 2026-12-22
 
 ### Added
