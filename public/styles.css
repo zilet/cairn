@@ -3712,14 +3712,6 @@ button.prow-name:hover{color:var(--accent)}
 .today-more-body{padding-top:var(--space-2)}
 @media (prefers-reduced-motion: reduce){.today-more-chev{transition:none}
 }
-.changes-line-slot:empty{display:none}
-.changes-line-slot{margin:0 0 var(--space-6)}
-.changes-line{display:flex;align-items:center;gap:var(--space-5);width:100%;min-height:44px;padding:var(--space-3) var(--space-2);background:none;border:none;border-radius:var(--radius-sm);font:inherit;text-align:left;cursor:pointer;color:var(--ink-2);transition:color var(--dur-1) var(--ease),background-color var(--dur-1) var(--ease)}
-.changes-line:hover{color:var(--ink);background:var(--card-2)}
-.changes-line:active{transform:var(--press-lg)}
-.changes-line-mark{flex:none;width:7px;height:7px;border-radius:var(--radius-pill);background:var(--sage)}
-.changes-line-text{flex:1;min-width:0;font-size:var(--text-md);line-height:var(--leading-normal)}
-.changes-line-go{flex:none;color:var(--muted);font-size:var(--text-base);line-height:1}
 .cfocus-slot:empty{display:none}
 .cfocus{background:var(--surface);border:1px solid var(--line);box-shadow:none;border-radius:var(--radius);padding:var(--space-8) var(--space-9);margin-bottom:var(--space-8)}
 .cfocus-mast{display:block;color:var(--muted);margin-bottom:var(--space-4)}
