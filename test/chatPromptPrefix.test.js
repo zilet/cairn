@@ -372,7 +372,7 @@ test("a refused block costs one more run, in one piece, and is not tried again",
     assert.equal(res.code, 0);
     assert.equal(runs().length, 3);
     assert.equal(runs()[2].text, HEAD, "the instructions still go as the file");
-    assert.match(runs()[2].stdin, /ON FILE[^]*What about tomorrow/);
+    assert.match(runs()[2].stdin, /ON FILE[\s\S]*What about tomorrow/);
     await factsTurn();
     assert.equal(runs().length, 4);
     assert.ok(!runs()[3].argv.includes("--input-format"));
