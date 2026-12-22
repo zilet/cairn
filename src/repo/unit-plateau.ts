@@ -54,8 +54,13 @@ import type {
   StrengthCapabilityRead,
 } from "../contracts/strength-capability.js";
 import { progressionLineageIds, resolveExerciseName } from "./exercise-canon.js";
-import { availableEquipment } from "./equipment.js";
+import { offeredFreely } from "./bodyweight-ladder.js";
+import { ladderRungInForce } from "./bodyweight-progress.js";
+import { steadyRungsOnly } from "./steadiness.js";
+import { equipmentBar } from "./equipment-fit.js";
+import { availableEquipment, standingEquipment } from "./equipment.js";
 import { classifyPattern, type Equipment, inferEquipment, suggestAlternatives } from "./exercise-variations.js";
+import { getExercise } from "./exercises.js";
 import { injuryAffectsExercise, listContextEvents } from "./health.js";
 import { movedRepRangeFor, repRangeMoveSpent } from "./lift-response.js";
 import { sessionCountsTowardLiftTrajectory } from "./lift-comparability.js";
@@ -358,6 +363,9 @@ export interface LadderChangeRow {
   since: string | null;
   block_id: number | null;
   created: string;
+  /** A rotation's incoming lift, and which way a bodyweight rung moved (bodyweight-progress.ts). */
+  to_lift: string | null;
+  ladder: "up" | "back" | null;
 }
 
 /** Every ladder change that is open or answered, newest first. Throws when the read fails. */
@@ -396,6 +404,8 @@ export function ladderChangeRows(): LadderChangeRow[] {
       lift: String(step.lift ?? ""),
       since: step.since ? String(step.since).slice(0, 10) : null,
       block_id: Number.isFinite(Number(step.block_id)) && step.block_id != null ? Number(step.block_id) : null,
+      to_lift: step.to_lift ? String(step.to_lift) : null,
+      ladder: step.ladder === "up" || step.ladder === "back" ? step.ladder : null,
       // The LOCAL day the change was written (created_at is a UTC stamp): the calendar
       // week and the plateau's dates are local days.
       created: localDayOfStamp(row.created_at) ?? String(row.created_at ?? "").slice(0, 10),
@@ -485,11 +495,18 @@ export function variationCandidate(
   }
   const ownId = resolveExerciseName(lift.exercise).exercise_id;
   const equipment = safe(() => availableEquipment(), []);
+  // What they do not have is no candidate at all, whatever their history on it.
+  const capability = standingEquipment(date);
+  // A rung moves up or down its own ladder (bodyweight-progress.ts), never sideways.
+  if (ladderRungInForce(lift.exercise, date)) return null;
   const pattern = classifyPattern(lift.exercise, lift.muscle_group ?? undefined);
   if (!pattern) return null;
+  const care = { steady: capability.restricted && steadyRungsOnly(date) };
   const options: Array<{ name: string; why: string; equipment: Equipment }> = suggestAlternatives(lift.exercise, {
     limit: 40,
     ...(equipment.length ? { availableEquipment: equipment } : {}),
+    capability,
+    ...(capability.restricted ? { care } : {}),
     excludeNames: planNames,
   }).map((v) => ({ name: v.name, why: v.why, equipment: v.equipment }));
   // ...and the lifts of this unit he has trained lately, which the curated table may not name.
@@ -518,6 +535,8 @@ export function variationCandidate(
     const unit = capabilityUnitOf(stored, lift.muscle_group);
     if (!unit || unit.key !== unitKey) return;
     if (touches(stored, lift.muscle_group)) return;
+    if (capability.restricted && !offeredFreely(stored, care)) return;
+    if (equipmentBar(stored, capability, { equipment: id != null ? (getExercise(id)?.equipment ?? null) : null })) return;
     ranked.push({
       exercise: stored,
       why: option.why,

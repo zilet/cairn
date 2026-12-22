@@ -882,6 +882,11 @@ export function aboutTodaysOwnSession(text: unknown): boolean {
 const NEGATION_RE =
   /\b(?:not|no|never|nor|stop|without|nevermind|dont|wont|cant|didnt|doesnt|wouldnt|shouldnt|isnt)\b|n't\b|\bnever\s+mind\b/i;
 
+/** A clause that says no to something in it. */
+export function clauseNegates(clause: string): boolean {
+  return NEGATION_RE.test(clause);
+}
+
 function negatedBefore(clause: string, index: number): boolean {
   return NEGATION_RE.test(clause.slice(0, Math.max(0, index)));
 }

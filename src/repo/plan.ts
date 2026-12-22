@@ -17,6 +17,7 @@ import {
 } from "./exercises.js";
 import { relatedLiftStart } from "./related-lift.js";
 import { enteringVariantStart } from "./variant-start.js";
+import { ladderRungInForce } from "./bodyweight-progress.js";
 import { invalidateDayRead } from "./intelligence.js";
 import { localDateISO, localDayOfStamp } from "./shared.js";
 import { memoNeutralWrite } from "./request-memo.js";
@@ -1804,6 +1805,9 @@ function groundIncomingMovement(ex: {
       grounding: { kind: "direct", label: ownLoad != null ? `${seconds}s at ${swapLoadLabel(ownLoad)}` : `${seconds}s` },
     };
   }
+  // A bodyweight rung for someone with nothing to load it with starts as itself: a gym
+  // history or a sibling lift must not put a number on it (bodyweight-progress.ts).
+  if (ladderRungInForce(ex.name)) return none;
   const ownWeight = recentWorkingWeight(ex.name);
   // TIER 2b, THE UNIT (variant-start.ts). No history of its own (or only a stale one with a
   // learned ratio on record): a sibling variant's current working load across the unit's

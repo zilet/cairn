@@ -1,3 +1,4 @@
+import { noteAboutMeWritten } from "./about-me-voice.js";
 import { db } from "../db.js";
 import { activityLoadFamily } from "./endurance-sports.js";
 import { emitBrainEvent } from "../brainEvents.js";
@@ -88,7 +89,7 @@ function carryFollowingPhaseTargets(cur: any, merged: any, goalChanges: string[]
   }
 }
 
-export function setProfile(p: any) {
+export function setProfile(p: any, opts: { about_me_by?: "person" | "agent" } = {}) {
   const cur = getProfile() || {};
   // Height in inches (v59) — mirrors the app's lb/in convention. Same nullable
   // contract as the other optional fields: '' / null clears, undefined leaves
@@ -279,6 +280,7 @@ export function setProfile(p: any) {
     merged.bp_treated,
     merged.statin
   );
+  if (p.about_me !== undefined) noteAboutMeWritten(merged.about_me, cur.about_me ?? null, opts.about_me_by ?? "person");
   // Profile is UPDATEd in place (single row), so the SQL backstop's count/max can't
   // see a sex/age/goal/weight change — bump so program/weekly/expenditure reads refresh.
   bumpTrainingDataVersion();

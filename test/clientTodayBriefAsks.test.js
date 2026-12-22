@@ -114,3 +114,20 @@ test("the check-in slot is mounted quiet only when the server says last night wa
   assert.match(brief.checkinSlotHtml("easy", true, { signals: { wearable_last_night: true } }), /data-quiet="1"/);
   assert.equal(brief.checkinSlotHtml("train", true, { signals: { wearable_last_night: true } }), "");
 });
+
+const WORK = {
+  optional: true,
+  title: "Balance and <bone> work",
+  note: "A few minutes.",
+  items: [{ key: "single_leg_stand", kind: "balance", title: "Single-leg stand", detail: "Near a wall." }],
+};
+
+test("the optional balance block is closed, escaped, and leaving it out answers once", async () => {
+  const { w, calls } = load({ answer: { ok: true, message: "Left out." } });
+  const html = w.CairnTodayBriefAsks.balanceSlotHtml(WORK, "2026-10-22");
+  assert.match(html, /^<div data-brief-asks="2026-10-22" data-balance-only><details/);
+  assert.doesNotMatch(html, /<details[^>]*\bopen\b|<bone>/);
+  assert.match(html, /Leave it out/);
+  assert.equal(w.CairnTodayBriefAsks.balanceSlotHtml(undefined, "2026-10-22"), "");
+  assert.equal(calls.length, 0, "it asks nothing by itself");
+});

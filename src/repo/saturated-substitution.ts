@@ -33,7 +33,7 @@ import {
   normalizedExerciseKey,
   plainGroupWords,
 } from "./exercise-canon.js";
-import { equipmentCompatibility, inferExerciseEquipment, parseEquipmentCapability } from "./equipment-capability.js";
+import { dayEquipment, equipmentBar } from "./equipment-fit.js";
 import { findExercise, recentWorkingSeconds, recentWorkingWeight } from "./exercises.js";
 import { type AcuteGateReading, acuteGates, RUN_PRIME_GROUPS } from "./hybrid-load.js";
 import { getPlan } from "./plan.js";
@@ -288,7 +288,7 @@ export function substituteSaturatedPlanItems(
   // group in it that today's template does NOT already require is the volume
   // signal: an area the week has under-trained. Those lead the pool.
   const required = new Set(groupList(envelope.muscles?.required));
-  const equipment = parseEquipmentCapability(envelope.request?.equipment);
+  const onHand = dayEquipment(envelope);
   const present = new Set<string>();
   for (const item of items) {
     const key = normalizedExerciseKey(String((item as { exercise?: unknown })?.exercise ?? ""));
@@ -326,9 +326,11 @@ export function substituteSaturatedPlanItems(
       const allowedIndex = allowedFresh.indexOf(group);
       if (allowedIndex < 0) continue;
       if (
-        equipment.recognized &&
-        equipment.restricted &&
-        equipmentCompatibility(equipment, inferExerciseEquipment(exercise, stored?.equipment)) !== "compatible"
+        equipmentBar(exercise, onHand.capability, {
+          equipment: stored?.equipment ?? null,
+          target_weight: finite(item?.target_weight),
+          strict: onHand.strict,
+        })
       ) {
         continue;
       }
