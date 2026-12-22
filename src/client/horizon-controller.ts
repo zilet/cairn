@@ -269,14 +269,16 @@
      * rows (or a failed read) hides the segment.
      */
     function loadBehind(): void {
-      void read("/goal-reviews").then((list) => {
+      void Promise.all([read("/goal-reviews"), read("/insights")]).then(([list, insights]) => {
         if (!live || !root.isConnected || typeof CairnHorizonBehind === "undefined") return;
         const slot = root.querySelector<HTMLElement>("[data-horizon-behind]");
         if (!slot) return;
         behindIds.clear();
         for (const row of CairnHorizonBehind.rows(list)) behindIds.add(String(row.id));
-        slot.innerHTML = CairnHorizonBehind.listHtml(list, { hrefFor: deps.hrefFor });
-        behindSeen = behindIds.size > 0;
+        // The newest weekly look-back leads the segment; finished goals follow.
+        const week = typeof CairnCaptureReads !== "undefined" ? CairnCaptureReads.behindWeekHtml(insights) : "";
+        slot.innerHTML = week + CairnHorizonBehind.listHtml(list, { hrefFor: deps.hrefFor });
+        behindSeen = behindIds.size > 0 || !!week;
         // The proof band's "Behind you ›" shows only while the segment does (horizon/week.css).
         if (behindSeen) root.setAttribute("data-horizon-behind-shown", "");
         else root.removeAttribute("data-horizon-behind-shown");

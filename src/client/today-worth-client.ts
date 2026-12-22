@@ -8,7 +8,8 @@
 //                 card when the fuel glance stands under NOW, and a health card whose
 //                 subject the block thread names (CairnTodayAgenda.threadEchoIds). Each
 //                 read stays one tap away where it lives (Fuel, You › Health).
-//   mountInstallRow — the calm, dismissible install note as the group's first row;
+//   mountInstallRow — the calm, dismissible install note as the group's first row (last
+//                 when a weekly read is on the rail, so it never precedes it);
 //                 with no rail on the page it closes the main column instead. Settings
 //                 keeps its own copy of the note.
 {
@@ -63,6 +64,12 @@
       renderPhoneCoachBanner(host);
       const note = host.querySelector(".phone-coach, .app-readd");
       if (!rail || !note) return;
+      // With a week's read on the rail this is someone coming back: the note closes the
+      // group instead of standing ahead of what they came to read.
+      if (rail.querySelector("#weeklySlot")) {
+        rail.append(note);
+        return;
+      }
       let mast = rail.querySelector(".rail-mast");
       if (!mast) {
         const box = document.createElement("div");
