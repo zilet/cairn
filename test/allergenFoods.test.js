@@ -1,8 +1,9 @@
 // The allergy guard reads dishes, not only the allergen's own name: the US 9 and the EU 14.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import "./_seed.js";
-import { assertMealAllergenSafe } from "../dist/repo/nutrition-safety.js";
+import { repo } from "./_seed.js";
+import { foodIdeaGuard } from "../dist/repo/food-guard.js";
+import { assertMealAllergenSafe, mayHoldAllergen, withSafeVersions } from "../dist/repo/nutrition-safety.js";
 
 const blocks = (allergy, dish) => {
   try {
@@ -96,3 +97,41 @@ table(
   ],
   false
 );
+
+test("a dish that only may hold it: never an idea, and a plan names a safe version", () => {
+  const may = [
+    ["milk", "Chocolate bar, Mashed potatoes, Overnight oats, Smoothie"],
+    ["egg", "Fresh pasta, Burger bun"],
+    ["gluten", "Burger, Cereal"],
+    ["peanut", "Granola bar"],
+    ["tree nuts", "Granola, Energy balls"],
+    ["shellfish", "Sushi platter, Pad thai, Tempura"],
+    ["soy", "Veggie burger, Protein bar"],
+    ["sesame", "Sushi roll, Bagel, Burger bun, Poke bowl"],
+  ];
+  const wrong = [];
+  for (const [allergy, dishes] of may)
+    for (const dish of dishes.split(", "))
+      if (blocks(allergy, dish) || !mayHoldAllergen([dish], allergy)) wrong.push(`${allergy}: ${dish}`);
+  assert.deepEqual(wrong, []);
+  const plan = { days: [{ day: "Monday", meals: [{ name: "Bagel and eggs", items: "bagel, eggs" }, { name: "Rice", items: "rice" }] }] };
+  const safe = withSafeVersions(plan, "sesame");
+  assert.equal(safe.days[0].meals[0].items, "bagel, eggs (use sesame-free bagel)");
+  assert.deepEqual(safe.days[0].meals[1], plan.days[0].meals[1]);
+  assert.doesNotThrow(() => assertMealAllergenSafe(safe.days[0].meals[0], "sesame", "meal"));
+  assert.deepEqual(withSafeVersions(safe, "sesame"), safe, "said once");
+  assert.deepEqual(withSafeVersions(plan, "peanuts"), plan);
+});
+
+test("more dishes that hold it, and buckwheat, which has no gluten", () => {
+  const held = [["egg", "Eggs Benedict, Tamagoyaki"], ["shellfish", "Tom yum, Moules frites, XO sauce noodles"], ["fish", "Kedgeree, Miso soup, Taramasalata"]];
+  for (const [allergy, dishes] of held) for (const dish of dishes.split(", ")) assert.ok(blocks(allergy, dish), dish);
+  assert.equal(blocks("gluten", "Buckwheat pancakes"), false);
+  assert.equal(blocks("gluten", "Buckwheat noodles with wheat"), true);
+});
+
+test("a vegan is not offered skyr or a plain protein shake", () => {
+  repo.setProfile({ dietary_restrictions: "vegan", allergies: "" });
+  const may = foodIdeaGuard();
+  assert.deepEqual(["Skyr", "Protein shake", "Pea protein shake", "Tofu scramble"].map((f) => may([f])), [false, false, true, true]);
+});

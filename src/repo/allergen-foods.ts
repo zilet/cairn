@@ -3,7 +3,7 @@
 // `foods` are the allergen itself and dishes named after it; `hidden` are dishes and sauces that
 // usually hold it without saying so. `safe` are phrases that sound like it and are not ("coconut
 // milk", "corn tortilla"): they are taken out of the text before it is checked. A dish that only
-// sometimes holds it is left out unless it usually does, because a wrong block costs a whole meal.
+// sometimes holds it is a `may`: never refused, because a wrong block costs a whole meal.
 //
 // PURE data. nutrition-safety.ts does the checking.
 
@@ -13,6 +13,10 @@ export interface AllergenGroup {
   declarations: string[];
   foods: string[];
   hidden: string[];
+  /** Dishes that only may hold it: Cairn's own ideas leave them out, a plan names a safe version. */
+  may?: string[];
+  /** How a safe version of a dish is named: "sesame-free". */
+  free?: string;
   safe?: RegExp;
 }
 
@@ -36,6 +40,8 @@ export const NUT_MIXES = list(
 export const ALLERGEN_GROUPS: AllergenGroup[] = [
   {
     label: "peanut",
+    free: "peanut",
+    may: list("granola, granola bar, granola bars, energy balls, energy bites, protein bar, protein bars, chocolate bar, thai curry, spring rolls, cereal"),
     declarations: list("peanut, peanuts, groundnut, groundnuts, peanut butter"),
     foods: list("peanut, peanuts, groundnut, groundnuts, monkey nuts, pb and j, pb j, pbj, pb"),
     hidden: list(
@@ -45,6 +51,8 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   },
   {
     label: "tree nuts",
+    free: "nut",
+    may: list("granola, granola bar, granola bars, energy balls, energy bites, protein bar, protein bars, chocolate bar, cereal, brownie, brownies, banana bread, carrot cake"),
     declarations: list("tree nut, tree nuts, nut, nuts"),
     foods: list(
       `${TREE_NUT_KINDS}, almonds, cashews, walnuts, pecans, pistachios, hazelnuts, filberts, macadamias, macadamia nuts, brazil nuts, pine nuts, chestnuts, nuts, nut butter, nut milk, nut`
@@ -56,6 +64,8 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   },
   {
     label: "shellfish",
+    free: "shellfish",
+    may: list("sushi, sushi platter, sushi roll, poke, poke bowl, pad thai, tempura, fried rice, spring rolls, dumplings, kimchi, thai curry"),
     declarations: list(
       "shellfish, seafood, crustacean, crustaceans, shrimp, shrimps, prawn, prawns, crab, crabs, lobster, lobsters, crayfish, crawfish, langoustine, langoustines, mollusc, molluscs, mollusk, mollusks, oyster, oysters, mussel, mussels, clam, clams, scallop, scallops, squid, calamari, octopus"
     ),
@@ -63,23 +73,27 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
       "shellfish, seafood, shrimp, shrimps, prawn, prawns, crab, crabs, crabmeat, crabcakes, lobster, lobsters, crayfish, crawfish, langoustine, langoustines, scampi, krill, mussel, mussels, clam, clams, scallop, scallops, oyster, oysters, cockle, cockles, whelk, whelks, conch, abalone, squid, calamari, octopus, cuttlefish, escargot, snails, sea urchin, uni"
     ),
     hidden: list(
-      "paella, bouillabaisse, cioppino, gumbo, jambalaya, etouffee, bisque, chowder, california roll, surf and turf, shrimp paste, oyster sauce, frutti di mare, laksa"
+      "paella, bouillabaisse, cioppino, gumbo, jambalaya, etouffee, bisque, chowder, california roll, surf and turf, shrimp paste, oyster sauce, frutti di mare, laksa, moules, moules frites, xo sauce, tom yum"
     ),
     safe: /\b(?:oyster|king oyster) mushrooms?\b|\bcrab ?apples?\b|\b(?:chicken|vegetable|veggie|vegan|chorizo|mushroom) (?:paella|gumbo|jambalaya|laksa)\b|\b(?:corn|potato|sweet corn|vegetable|chicken|vegan) chowder\b|\b(?:tomato|vegetable|mushroom|squash|pumpkin|pepper) bisque\b|\b(?:shellfish free|vegan|plant based)(?: (?!and |with )[a-z]+){1,2}/g,
   },
   {
     label: "fish",
+    free: "fish",
+    may: list("pad see ew, thai curry, green curry, red curry, poke bowl, spring rolls"),
     declarations: list("fish, seafood"),
     foods: list(
       "fish, seafood, salmon, lox, gravlax, tuna, ahi, cod, haddock, halibut, hake, pollock, pollack, plaice, flounder, dover sole, lemon sole, sole fillet, tilapia, trout, herring, kipper, kippers, sardine, sardines, mackerel, anchovy, anchovies, catfish, swordfish, monkfish, whitefish, bluefish, bass, sea bass, seabass, branzino, bream, snapper, grouper, perch, pike, carp, turbot, whiting, mahi mahi, barramundi, sturgeon, arctic char, eel, unagi, bonito, roe, caviar, tobiko, masago, surimi, sushi, sashimi, poke, ceviche, bouillabaisse, cioppino, gefilte, fishcake, fishcakes"
     ),
     hidden: list(
-      "caesar, worcestershire, nuoc mam, nam pla, kimchi, pad thai, dashi, tapenade, puttanesca, nicoise, california roll, tonnato, furikake, green goddess"
+      "caesar, worcestershire, nuoc mam, nam pla, kimchi, pad thai, dashi, tapenade, puttanesca, nicoise, california roll, tonnato, furikake, green goddess, kedgeree, taramasalata, taramosalata, miso soup, tom yum, bouillabaisse"
     ),
     safe: /\b(?:avocado|cucumber|veg|veggie|vegetable|tofu|vegan) (?:sushi|poke|ceviche)\b|\b(?:fish free|vegan|plant based)(?: (?!and |with )[a-z]+){1,2}/g,
   },
   {
     label: "milk/dairy",
+    free: "dairy",
+    may: list("chocolate, chocolate bar, mashed potato, mashed potatoes, mash, protein bar, protein bars, protein shake, granola bar, granola bars, smoothie, smoothies, overnight oats, veggie burger, burger bun, brioche, scone, scones, meatballs"),
     declarations: list(
       "milk, dairy, lactose, casein, whey, cheese, butter, cream, yogurt, yoghurt, yogourt, milk protein"
     ),
@@ -104,17 +118,21 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   },
   {
     label: "egg",
+    free: "egg",
+    may: list("fresh pasta, burger bun, burger buns, veggie burger, veggie burgers, meatballs, meatloaf, ramen, fried rice, gnocchi, protein bar, protein bars, bibimbap, tempura"),
     declarations: list("egg, eggs, egg white, egg whites, egg yolk, egg yolks"),
     foods: list(
       "egg, eggs, albumen, albumin, ovalbumin, mayonnaise, mayo, omelette, omelettes, omelet, omelets, frittata, frittatas, eggnog, meringue, meringues"
     ),
     hidden: list(
-      "quiche, aioli, hollandaise, bearnaise, french toast, custard, carbonara, shakshuka, huevos rancheros, souffle, creme brulee, tiramisu, flan, pavlova, macaron, macarons, brioche, challah, pancake, pancakes, waffle, waffles, crepe, crepes, caesar, tartar sauce, tartare sauce, remoulade, coleslaw, slaw dressing, eggs benedict, scotch egg, tortilla espanola, spanish tortilla, lemon curd, popover, popovers, yorkshire pudding"
+      "quiche, aioli, hollandaise, bearnaise, french toast, custard, carbonara, shakshuka, huevos rancheros, souffle, creme brulee, tiramisu, flan, pavlova, macaron, macarons, brioche, challah, pancake, pancakes, waffle, waffles, crepe, crepes, caesar, tartar sauce, tartare sauce, remoulade, coleslaw, slaw dressing, eggs benedict, scotch egg, tortilla espanola, spanish tortilla, lemon curd, popover, popovers, yorkshire pudding, benedict, tamagoyaki, tamago"
     ),
     safe: /\b(?:vegan|plant based|egg free|eggless)(?: (?!and |with |on |in |or )[a-z]+){1,2}|\b(?:flax|chia) eggs?\b|\bjust egg\b/g,
   },
   {
     label: "wheat/gluten",
+    free: "gluten",
+    may: list("burger, burgers, cereal, granola bar, granola bars, protein bar, protein bars, veggie burger, veggie burgers, meatballs, meatloaf, sausage, sausages, miso soup, energy balls, fries, sushi"),
     declarations: list("wheat, gluten, celiac, coeliac, bread, pasta, spelt, semolina"),
     foods: list(
       "wheat, gluten, barley, rye, malt, malted, seitan, spelt, farro, bulgur, bulghur, semolina, durum, kamut, emmer, einkorn, freekeh, triticale, couscous, tabbouleh, bread, breads, breadcrumbs, breaded, toast, sourdough, baguette, ciabatta, focaccia, bagel, bagels, bun, buns, bread roll, dinner roll, pita, pitta, naan, chapati, roti, paratha, tortilla, tortillas, wrap, wraps, flour, pasta, spaghetti, penne, fusilli, rigatoni, linguine, fettuccine, fettucine, tagliatelle, macaroni, orzo, lasagna, lasagne, ravioli, tortellini, cannelloni, noodles, noodle, ramen, udon, crackers, pretzel, pretzels, matzo, matzah, panko, croutons"
@@ -127,6 +145,7 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
         // "Overnight oats (gluten-free)": said after the food.
         String.raw`(?:\b[a-z]+ ){1,3}(?:\| )?gluten free(?= \||$)`,
         String.raw`\bgluten free${TWO_WORDS}(?: (?:tortillas?|bread|crust|pasta))?`,
+        String.raw`\bbuckwheat (?:pancakes?|crepes?|galettes?|waffles?|porridge|groats|bowls?|salad)\b`,
         String.raw`\bgf (?!and )[a-z]+(?: (?:toast|bread|pasta|wraps?|tortillas?|buns?|oats))?`,
         String.raw`\b(?:corn|almond flour|cassava|coconut|chickpea|rice) (?:tortillas?|wraps?|tacos?)\b`,
         String.raw`\b(?:almond|coconut|rice|oat|corn|chickpea|gram|tapioca|buckwheat|cassava|potato|cassava|banana|tigernut) flour(?: (?:pancakes?|waffles?|bread|tortillas?|crepes?|muffins?|cookies?|cake|pizza|crust))?\b`,
@@ -141,6 +160,8 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   },
   {
     label: "soy",
+    free: "soy",
+    may: list("veggie burger, veggie burgers, protein bar, protein bars, chocolate bar, stir fry, ramen, poke bowl, poke, fried rice, dumplings"),
     declarations: list("soy, soya, soybean, soybeans, soy beans, soya beans, tofu, edamame"),
     foods: list(
       "soy, soya, soybean, soybeans, soymilk, tofu, tempeh, edamame, miso, tamari, shoyu, natto, okara, yuba, bean curd, textured vegetable protein, tvp"
@@ -152,6 +173,8 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   },
   {
     label: "sesame",
+    free: "sesame",
+    may: list("bagel, bagels, burger, burgers, burger bun, burger buns, sushi roll, sushi rolls, sushi, poke, poke bowl, stir fry, ramen, granola, crackers, breadsticks, dumplings, bibimbap"),
     declarations: list("sesame, sesame seed, sesame seeds, sesame oil, tahini"),
     foods: list("sesame, tahini, tahina, gomasio, gomashio, benne"),
     hidden: list(
@@ -161,24 +184,32 @@ export const ALLERGEN_GROUPS: AllergenGroup[] = [
   },
   {
     label: "mustard",
+    free: "mustard",
+    may: list("salad dressing, potato salad, burger, burgers, hot dog"),
     declarations: list("mustard"),
     foods: list("mustard, mustards, dijon, dijonnaise, wholegrain mustard"),
     hidden: list("piccalilli, honey mustard, remoulade, vinaigrette, tartar sauce"),
   },
   {
     label: "celery",
+    free: "celery",
+    may: list("soup, stew, stock, broth, bolognese, potato salad, tuna salad"),
     declarations: list("celery, celeriac"),
     foods: list("celery, celeriac, celery salt"),
     hidden: list("mirepoix, soffritto, sofrito, waldorf, bloody mary, bouillon, stock cube, stock cubes, remoulade"),
   },
   {
     label: "lupin",
+    free: "lupin",
+    may: list("gluten free pasta, gluten free bread"),
     declarations: list("lupin, lupine, lupini"),
     foods: list("lupin, lupine, lupini, lupin flour"),
     hidden: [],
   },
   {
     label: "sulphites",
+    free: "sulphite",
+    may: list("dried fruit, balsamic"),
     declarations: list("sulphite, sulphites, sulfite, sulfites, sulphur dioxide, sulfur dioxide"),
     foods: list("sulphite, sulphites, sulfite, sulfites, sulphur dioxide, sulfur dioxide"),
     hidden: list(
