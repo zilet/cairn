@@ -19,6 +19,7 @@
 //     holds no load and reduces nothing; it only says who decides.
 //   - Someone kept to steady rungs (steadiness.ts) is never offered an unsteady one: the
 //     way up ends at the last steady rung, which goes on with reps, tempo and pauses.
+//   - A plain no in chat ("no nordics", rung-words.ts) is a no like the button's.
 //   - An Undo or a no answers for that rung for the block (or NO_BLOCK_RUNG_DAYS without
 //     one), and a rung stepped back from waits RUNG_RETRY_DAYS before it is tried again.
 //   - Never two writes to the slot in one calendar week.
@@ -43,6 +44,7 @@ import { movementConsiderationsRead } from "./movement-considerations.js";
 import { painAreaLoadsExercise } from "./pain-relevance.js";
 import { getPlan } from "./plan.js";
 import { sinceClause, slotAuthorship } from "./prescription-authorship.js";
+import { NO_BLOCK_RUNG_DAYS, refusedRungs } from "./rung-refusals.js";
 import { addDaysISO, localDateISO } from "./shared.js";
 import { steadyRungsOnly } from "./steadiness.js";
 import { exposureLighterOnPurpose } from "./whole-person-trajectory.js";
@@ -51,8 +53,6 @@ import { exposureLighterOnPurpose } from "./whole-person-trajectory.js";
 export const RUNG_SESSIONS = 2;
 /** Capped sessions after which a rep-range move that never came stops holding the ladder. */
 export const RANGE_MOVE_PATIENCE = 4;
-/** With no block running, how long a "no" to a rung stands. */
-export const NO_BLOCK_RUNG_DAYS = 42;
 /** A rung stepped back from is not tried again inside this many days. */
 export const RUNG_RETRY_DAYS = 21;
 /** A rung trained inside this many days is where the person is. */
@@ -85,25 +85,14 @@ export function ladderUnitKey(name: string): string | null {
   return ladderRungInForce(name)?.unit_key ?? null;
 }
 
-// Every word that sets this rung apart is in what they said. Short of that, it is asked.
-const PLAIN_RUNG_WORDS = new Set(["bodyweight", "push", "pull", "up", "squat", "split", "curl", "single", "leg"]);
-function namesRung(words: string, rung: string): boolean {
-  const said = words.toLowerCase();
-  const own = rung
-    .toLowerCase()
-    .split(/[^a-z]+/)
-    .filter((w) => w && !PLAIN_RUNG_WORDS.has(w));
-  return own.length > 0 && own.every((w) => new RegExp(`\\b${w}`).test(said));
-}
-
 /**
  * The rungs a draft would bring in that nobody may add on this person's behalf: a riskier
  * one, or an unsteady one for someone kept to steady rungs. Empty for everyone with weight
- * to add. What is already on the plan is theirs, and so is a rung `words` (what they asked
- * for) names: "harder push work" is not a yes to an archer push-up, "archer push-ups" is.
- * A read that fails names none.
+ * to add. What is already on the plan is theirs, and so is a rung in `asked` (rung-words.ts:
+ * "harder push work" is not a yes to an archer push-up, "add archer push-ups" is). One they
+ * said no to in chat is brought in by nobody else. A read that fails names none.
  */
-export function riskyRungsBrought(parsed: any, words = ""): string[] {
+export function riskyRungsBrought(parsed: any, asked: ReadonlySet<string> = new Set()): string[] {
   try {
     const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
     const names = [
@@ -114,11 +103,12 @@ export function riskyRungsBrought(parsed: any, words = ""): string[] {
       .filter((r): r is LadderRung => r != null && (r.needs_yes || r.unsteady));
     if (!names.length || !climbsByRung(standingEquipment())) return [];
     const steady = steadyRungsOnly();
+    const refused = refusedRungs();
     const planned = new Set(
       (getPlan() as any[]).flatMap((day) => list(day?.items).map((item) => rungOf(String(item?.exercise ?? ""))))
     );
     const brought = names.filter(
-      (r) => !planned.has(r) && !offeredFreely(r.name, { steady }) && !namesRung(words, r.name)
+      (r) => !planned.has(r) && !asked.has(r.name) && (refused.has(r.name) || !offeredFreely(r.name, { steady }))
     );
     return [...new Set(brought.map((r) => r.name))];
   } catch {
@@ -352,6 +342,7 @@ function readStep(
     return say("declined");
 
   if (direction === "up") {
+    if (refusedRungs(asOf).has(to.name)) return say("declined");
     if (ctx.touches(lift, group) || ctx.touches(to.name, group)) return say("protected");
     const retryFrom = addDaysISO(asOf, -RUNG_RETRY_DAYS) ?? asOf;
     if (

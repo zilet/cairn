@@ -26,6 +26,7 @@ import {
   applyProposalWithAutonomy,
   revertDecision,
 } from "../dist/domain/brain/autonomy-service.js";
+import { hearRungAnswers } from "../dist/domain/training/rung-answers.js";
 import { capabilityRead } from "../dist/repo/strength-capability.js";
 import { addContextEvent } from "../dist/repo/health.js";
 import { ladderChangeRows } from "../dist/repo/unit-plateau.js";
@@ -351,12 +352,31 @@ test("a request is a yes only to the rung it names", () => {
     });
     return applyProposalWithAutonomy(draft.id, { explicit_user_request: true, asked_in });
   };
-  for (const words of ["make my push work harder", "", "elevate my push-ups"]) {
+  for (const words of [
+    "make my push work harder",
+    "",
+    "elevate my push-ups",
+    "I hate archer push-ups",
+    "are archer push-ups safe?",
+    "my friend does archer push-ups",
+  ]) {
     assert.equal(ask(words).review_required, true, words);
     assert.deepEqual(names(), ["Push-Up"], words);
   }
   ask("swap my push-ups for archer pushups please");
   assert.deepEqual(names(), ["Archer Push-Up"]);
+});
+
+test("a no in chat closes the open question and stands like the button's", () => {
+  plan([[["Feet-Elevated Push-Up", 11, 15]]]);
+  for (const d of [-12, -10, -5, -2]) log("Feet-Elevated Push-Up", d, TOP);
+  assert.equal(steps()[0].to.name, "Archer Push-Up");
+  const out = settleUnitPlateau({ act: true });
+  assert.equal(out.tier, "ask");
+  hearRungAnswers("no archer push-ups please");
+  assert.equal(repo.getProposal(out.proposal_id).status, "discarded");
+  assert.equal(steps()[0].code, "declined");
+  assert.equal(settleUnitPlateau({ act: true }).status, "none");
 });
 
 test("the questions are calm, whole and offer staying put", () => {

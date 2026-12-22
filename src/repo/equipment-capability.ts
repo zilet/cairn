@@ -382,7 +382,10 @@ export function equipmentWords(equipment: readonly SessionEquipment[]): string {
 }
 
 /** What a coach prompt is told about the equipment. One paragraph, no data dump. */
-export function equipmentPromptBlock(capability: EquipmentCapability, opts: { steady?: boolean } = {}): string {
+export function equipmentPromptBlock(
+  capability: EquipmentCapability,
+  opts: { steady?: boolean; refused?: readonly string[] } = {}
+): string {
   const lacks = capability.prohibited.length ? ` They do NOT have ${equipmentWords(capability.prohibited)}.` : "";
   const load = EXTERNAL_LOADS.some((e) => hasImplement(capability, e) === "yes");
   // The riskier rungs are asked about one at a time (bodyweight-progress.ts), never planned in.
@@ -390,7 +393,8 @@ export function equipmentPromptBlock(capability: EquipmentCapability, opts: { st
     " Never add an inverted or feet-high pike press, a nordic, an archer push-up, a pistol or a pull-up negative yourself: Cairn asks them about those." +
     (opts.steady
       ? " Keep to steady movements: nothing head-down, nothing balanced on one leg under load. Progress those with reps, a slower tempo and pauses."
-      : "");
+      : "") +
+    (opts.refused?.length ? ` They have said no to: ${opts.refused.join(", ")}. Leave those out.` : "");
   if (capability.statement === "unstated")
     return "NO EQUIPMENT PROFILE ON RECORD: prefer movements that work in a normal gym, and keep at least one option per pattern that needs nothing but bodyweight.";
   if (capability.statement === "none")

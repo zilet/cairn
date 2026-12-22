@@ -632,7 +632,7 @@ export function whatIfDo(input: WhatIfDoInput): WhatIfDoResult {
   linkAgentJobRef(jobId, "plan_proposals", Number(proposal.id));
   const holdForAthlete = (!athleteAct && (change.kind === "nutrition" || planMoved)) || floorMoved;
   const routed = applyProposalWithAutonomy(Number(proposal.id), {
-    ...(athleteAct ? { explicit_user_request: true, asked_in: JSON.stringify(change.changes ?? []) } : {}),
+    ...(athleteAct ? { explicit_user_request: true, tapped_yes: true } : {}),
     // Handed over by anyone but the athlete: a calorie target from a what-if waits on
     // them (the check-in's protective caps did not produce it), and so does a training
     // answer whose plan has moved since. A tapped number the floors moved waits too.

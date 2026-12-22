@@ -111,6 +111,7 @@ import { clinicalPlanProvenance, type ClinicalPlanProvenance } from "./domain/br
 // src/domain/brain/structure-request.ts — both doors (chat and the Plan tab) have to
 // resolve to the ONE standing flag, so one module owns both.
 import { describeLandingDay, requestStructureRedraw } from "./domain/brain/structure-request.js";
+import { hearRungAnswers } from "./domain/training/rung-answers.js";
 import { setTrainingDrive } from "./domain/training/training-drive.js";
 import { recordRunWeekMove, recordStatedRunWeek } from "./domain/training/stated-input.js";
 import { applyChatStartSession, applyChatTodaySession } from "./domain/training/chat-today-session.js";
@@ -3551,6 +3552,7 @@ export function applyChatActions(
   // read as "nothing was applied"); reconcileChatRevertReply is their only consumer.
   const refusedReverts: number[] = [];
   const message = ctx.message ?? "";
+  hearRungAnswers(message);
   // The same gates the prompt was built from (chatActionGates), from the same inputs.
   const gates = chatActionGates(ctx);
   const foodOnly = gates.foodOnly;

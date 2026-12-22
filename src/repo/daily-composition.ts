@@ -6,7 +6,8 @@ import { pickDayVariant } from "./brain/day-read-rules.js";
 import { cardioPlanIdentity } from "./cardio-plan-identity.js";
 import { canonicalGroup, classifyMuscleGroup, isMobility, isPrepMovement, normalizedExerciseKey } from "./exercise-canon.js";
 import { cardioPainRelevance, REACH_NO_ROOM_WHY, type DailyDecisionEnvelope } from "./daily-decision.js";
-import { climbsByRung, offeredFreely } from "./bodyweight-ladder.js";
+import { climbsByRung, offeredFreely, rungOf } from "./bodyweight-ladder.js";
+import { refusedRungs } from "./rung-refusals.js";
 import { steadyRungsOnly } from "./steadiness.js";
 import { dayEquipment, equipmentBar, fitOrSubstitute, NO_STAND_IN_NOTES, STAND_IN_REASONS, type StandIn } from "./equipment-fit.js";
 import {
@@ -1412,7 +1413,8 @@ export function normalizeComposedSession(
       !candidate &&
       !ownPlan &&
       !envelope.request?.same_day_request &&
-      !offeredFreely(exercise, { steady: steadyRungsOnly(envelope.date) })
+      (!offeredFreely(exercise, { steady: steadyRungsOnly(envelope.date) }) ||
+        refusedRungs(envelope.date).has(rungOf(exercise)?.name ?? ""))
     ) {
       rejected.push({ exercise, reason: "needs_their_yes" });
       continue;
