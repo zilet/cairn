@@ -3,10 +3,15 @@
 // as the reason, never as a direction.
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { dateWords, type WeightUnit } from "./display-words.js";
-import { type LiftStrength, liftStrengths } from "./lift-strength.js";
+import { db } from "../db.js";
+import { bodyweightLadderKey } from "./exercise-canon.js";
+import { classifyPattern, inferEquipment } from "./exercise-variations.js";
+import { LONG_WINDOW_DAYS, type LiftStrength, liftStrength, liftStrengths, regaining } from "./lift-strength.js";
 import { executionWords } from "./lift-variant.js";
+import { isCompoundLift, liftLeadTier } from "./movement-standing.js";
 import { athleteUnits } from "./settings.js";
-import { LB_PER_KG } from "./shared.js";
+import { addDaysISO, LB_PER_KG, localDateISO } from "./shared.js";
+import { doesNotLift } from "./training-intent.js";
 
 export interface StrengthWords {
   now: string;
@@ -57,8 +62,8 @@ function nowWords(read: LiftStrength, date: string, units: WeightUnit): string {
   const { est, confidence, exposures, top } = read.now;
   const number =
     read.scale === "bodyweight" ? capital(bodyweightWords(top, units)) : `About ${estimateWords(est, units)}`;
-  if (confidence === "stale") return `${number}, last trained ${dateWords(read.now.date, date)}.`;
-  if (read.scale === "bodyweight") return `${number}, last done ${dateWords(read.now.date, date)}.`;
+  if (confidence === "stale") return `${number}, last tested ${dateWords(read.now.date, date)}.`;
+  if (read.scale === "bodyweight") return `${number}, last tested ${dateWords(read.now.date, date)}.`;
   if (confidence === "rough")
     return exposures === 1 ? `${number}, a rough read from one session.` : `${number}, a rough read for now.`;
   return `${number}, from ${COUNT[Math.min(exposures, 3)]}.`;
@@ -98,6 +103,13 @@ function directionWords(read: LiftStrength, date: string): string {
   if (read.scale === "timed") return "";
   const pick = (set: readonly string[], key: string) =>
     pickDayVariant(set, date, `lift-strength:${read.exercise}:${key}`);
+  const old = read.direction === "rising" && read.scale === "load" ? regaining(read, date) : null;
+  if (old) {
+    const best = `your ${monthWords(old.date, date)} best`;
+    return old.back
+      ? pick([`Back at ${best}`, `Back to ${best}`], "back-at-best")
+      : pick([`On the way back to ${best}`, `Climbing back toward ${best}`], "regaining");
+  }
   if (read.direction === "rising") return `${pick(["Moving up", "Going up"], "rising")} ${overWords(read)}`;
   if (read.direction === "falling") return `Down ${overWords(read)}`;
   if (read.direction === "holding") return pick(["Holding", "Holding steady"], "holding");
@@ -154,4 +166,155 @@ export function liftStrengthForCoach(date: string): CoachLiftStrength[] {
 export function strengthSummary(read: LiftStrength, date: string): StrengthSummary {
   const { points: _points, exercise_id: _id, goal: _goal, ...rest } = read;
   return { ...rest, words: strengthWords(read, date) };
+}
+
+// ---------- the big lifts ----------
+
+export type BigLiftPattern =
+  | "squat"
+  | "deadlift"
+  | "bench"
+  | "overhead_press"
+  // Someone with nothing heavy: the bodyweight ladders.
+  | "pull_up"
+  | "chin_up"
+  | "push_up"
+  | "dip";
+
+/** What a tile may claim. Only `ok` stands behind a direction. */
+export type BigLiftState = "too_early" | "new_variant" | "off_plan" | "away" | "lighter_week" | "ok";
+
+export interface BigLift {
+  /** Which of the lifts this one stands for. A key, never a name to print: the name is `exercise`. */
+  pattern: BigLiftPattern;
+  exercise: string;
+  /** `benchmark` the free-weight standard, `machine` their own top lift for it, `bodyweight` a ladder. */
+  kind: "benchmark" | "machine" | "bodyweight";
+  state: BigLiftState;
+  strength: StrengthSummary;
+  /** Null with no goal, or one set aside. */
+  goal: LiftStrength["goal"];
+  /** Bodyweight lifts only: reps at `weight` (0 bodyweight, negative help). Then print these, not pounds. */
+  reps: { now: number; weight: number; date: string } | null;
+}
+
+const BIG_PATTERNS: ReadonlyArray<{ pattern: BigLiftPattern; movement: string }> = [
+  { pattern: "squat", movement: "squat" },
+  { pattern: "deadlift", movement: "hinge" },
+  { pattern: "bench", movement: "horizontal-push" },
+  { pattern: "overhead_press", movement: "vertical-push" },
+];
+const LADDER_PATTERNS: Readonly<Record<string, BigLiftPattern>> = {
+  "pull up": "pull_up",
+  "chin up": "chin_up",
+  "push up": "push_up",
+  dip: "dip",
+};
+/** One tile is no picture of someone's strength. */
+const BIG_LIFTS_MIN = 2;
+
+const STATE_BY_WHY: Readonly<Record<NonNullable<LiftStrength["why"]>, BigLiftState>> = {
+  too_few: "too_early",
+  variant_changed: "new_variant",
+  off_plan: "off_plan",
+  away_equipment: "away",
+  recovery_week: "lighter_week",
+  deliberately_light: "lighter_week",
+  // The number stands with its date, and the words say it has not been trained lately.
+  layoff: "ok",
+};
+
+interface BigCandidate {
+  read: LiftStrength;
+  group: string | null;
+}
+
+/** Every lift that could stand for a pattern: planned, a goal's, or trained inside twelve weeks. */
+function bigCandidates(asOf: string): BigCandidate[] {
+  const since = addDaysISO(asOf, -LONG_WINDOW_DAYS) ?? asOf;
+  const reads = new Map(liftStrengths(asOf).map((read) => [read.exercise, read]));
+  const groups = new Map(
+    (
+      db.prepare(`SELECT name, muscle_group FROM exercises`).all() as Array<{
+        name: string;
+        muscle_group: string | null;
+      }>
+    ).map((row) => [row.name, row.muscle_group])
+  );
+  const recent = db
+    .prepare(
+      `SELECT DISTINCT e.name AS name FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+         JOIN exercises e ON e.id = ls.exercise_id WHERE s.date > ? AND s.date <= ? AND ls.reps > 0`
+    )
+    .all(since, asOf) as Array<{ name: string }>;
+  for (const { name } of recent) {
+    if (reads.has(name) || !(bodyweightLadderKey(name) || isCompoundLift(name, groups.get(name)))) continue;
+    const read = liftStrength(name, asOf);
+    if (!reads.has(read.exercise)) reads.set(read.exercise, read);
+  }
+  return [...reads.values()].map((read) => ({ read, group: groups.get(read.exercise) ?? null }));
+}
+
+const liveGoal = (read: LiftStrength) => (read.goal && read.goal.state !== "set_aside" ? read.goal : null);
+
+/** The plan first, then a goal, then the lift trained last. Between two of a kind, the barbell. */
+function leads(a: LiftStrength, b: LiftStrength): number {
+  return (
+    Number(b.in_plan) - Number(a.in_plan) ||
+    Number(liveGoal(b) != null) - Number(liveGoal(a) != null) ||
+    Number(inferEquipment(b.exercise) === "barbell") - Number(inferEquipment(a.exercise) === "barbell") ||
+    (b.last_trained ?? "").localeCompare(a.last_trained ?? "") ||
+    a.exercise.localeCompare(b.exercise)
+  );
+}
+
+function bigLift(pattern: BigLiftPattern, kind: BigLift["kind"], read: LiftStrength, asOf: string): BigLift {
+  const top = read.now?.top;
+  return {
+    pattern,
+    exercise: read.exercise,
+    kind,
+    state: !read.now && read.why !== "off_plan" ? "too_early" : read.why ? STATE_BY_WHY[read.why] : "ok",
+    strength: strengthSummary(read, asOf),
+    goal: liveGoal(read),
+    reps:
+      kind === "bodyweight" && read.scale === "bodyweight" && top && read.now
+        ? { now: top.reps, weight: top.weight, date: read.now.date }
+        : null,
+  };
+}
+
+/**
+ * The few lifts that say how strong someone is: at most one each for the squat, the deadlift,
+ * the bench and the overhead press. Someone without them gets the top machine or cable lift on
+ * their plan under its own name; someone with nothing heavy gets reps on the bodyweight ladders.
+ * Empty when they do not lift, or with fewer than two to show.
+ */
+export function bigLifts(asOf?: string): BigLift[] {
+  const day = asOf && /^\d{4}-\d{2}-\d{2}/.test(asOf) ? asOf.slice(0, 10) : localDateISO();
+  if (doesNotLift(undefined, day)) return [];
+  const candidates = bigCandidates(day);
+  const loaded: BigLift[] = [];
+  for (const { pattern, movement } of BIG_PATTERNS) {
+    const own = candidates.filter(
+      ({ read, group }) => read.scale === "load" && classifyPattern(read.exercise, group ?? undefined) === movement
+    );
+    const pick = (list: BigCandidate[]) => list.map((one) => one.read).sort(leads)[0];
+    const benchmark = pick(own.filter((one) => liftLeadTier(one.read.exercise, one.group) === 0));
+    const machine = benchmark
+      ? undefined
+      : pick(own.filter((one) => one.read.in_plan && isCompoundLift(one.read.exercise, one.group)));
+    if (benchmark) loaded.push(bigLift(pattern, "benchmark", benchmark, day));
+    else if (machine) loaded.push(bigLift(pattern, "machine", machine, day));
+  }
+  if (loaded.length >= BIG_LIFTS_MIN) return loaded;
+  const ladders = new Map<BigLiftPattern, LiftStrength>();
+  for (const { read } of candidates.sort((a, b) => leads(a.read, b.read))) {
+    const pattern = LADDER_PATTERNS[bodyweightLadderKey(read.exercise) ?? ""];
+    if (pattern && !ladders.has(pattern)) ladders.set(pattern, read);
+  }
+  const reps = Object.values(LADDER_PATTERNS)
+    .filter((pattern) => ladders.has(pattern))
+    .map((pattern) => bigLift(pattern, "bodyweight", ladders.get(pattern)!, day));
+  return reps.length >= BIG_LIFTS_MIN ? reps : [];
 }

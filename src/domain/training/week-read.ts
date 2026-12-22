@@ -612,9 +612,9 @@ function liftDirectionWords(direction: WeekReadGoalDirection | null, goal: strin
   }
 }
 
-/** A lift with no fresh exposure: "Last trained Oct 3, goal 200 lb" (no direction is claimed). */
+/** A lift with no fresh exposure: "Last tested Oct 3, goal 200 lb" (no direction is claimed). */
 function lastTrainedWords(date: string | null | undefined, goal: string | null, today: string): string {
-  return `Last trained ${dateWords(date, today)}${goal ? `, goal ${goal}` : ""}`;
+  return `Last tested ${dateWords(date, today)}${goal ? `, goal ${goal}` : ""}`;
 }
 
 function offPlanWords(goal: string | null): string {

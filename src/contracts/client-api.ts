@@ -2159,6 +2159,20 @@ export interface ClientMuscleGroupTrajectory {
   available: boolean;
   headline: string;
   groups: ClientMuscleGroupRead[];
+  /** At most one lift per big pattern, in the order to show them; empty when there are fewer than two. */
+  big_lifts?: ClientBigLift[];
+}
+
+/** One big lift. Print `exercise`, never `pattern`; only `state: "ok"` stands behind a direction. */
+export interface ClientBigLift {
+  pattern: "squat" | "deadlift" | "bench" | "overhead_press" | "pull_up" | "chin_up" | "push_up" | "dip";
+  exercise: string;
+  kind: "benchmark" | "machine" | "bodyweight";
+  state: "too_early" | "new_variant" | "off_plan" | "away" | "lighter_week" | "ok";
+  strength: ClientLiftStrength;
+  goal: ClientStrengthGoalRead | null;
+  /** Bodyweight lifts only: reps at `weight` (0 bodyweight, negative help). */
+  reps: { now: number; weight: number; date: ISODateString | string } | null;
 }
 
 export interface ClientTestWeekDue {

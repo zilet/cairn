@@ -21,7 +21,7 @@ import {
   getProgramState,
   listBlocks,
   listProposals,
-  muscleGroupTrajectory,
+  muscleTrajectoryRead,
   performanceStanding,
   planDayProgression,
   programAdjustments,
@@ -356,9 +356,9 @@ export function registerProgramTools(server: McpToolRegistrar) {
 
   server.tool(
     "get_muscle_trajectory",
-    "Per-canonical-muscle-group ADVANCING vs STALLING read (the user's own mental model) — folds each group's member-lift statuses + its volume band/trend into one plain verdict (advancing/stalling/building/maintaining), and for a stalling group names the lead stalled lift + a MENU of same-pattern variations to rotate in. {available:false} when nothing's logged.",
+    "Per-canonical-muscle-group ADVANCING vs STALLING read (the user's own mental model) — folds each group's member-lift statuses + its volume band/trend into one plain verdict (advancing/stalling/building/maintaining), and for a stalling group names the lead stalled lift + a MENU of same-pattern variations to rotate in. `big_lifts` beside it: at most one lift each for squat, deadlift, bench and overhead press (or the person's own machine or bodyweight lifts), with where it stands, its goal and what may be claimed of it; empty when there are fewer than two. {available:false} when nothing's logged.",
     { date: z.string().optional() },
-    async ({ date }) => asText(muscleGroupTrajectory(date))
+    async ({ date }) => asText(muscleTrajectoryRead(date))
   );
 
   server.tool(

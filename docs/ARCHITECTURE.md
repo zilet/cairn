@@ -1092,15 +1092,24 @@ which way it is going. Every surface, prompt, chat read and decision that says a
   speak for themselves, and reserve counts only when every compared set was rated. A young lift is read
   first sessions against last, and with four or five only past the estimate's error. Otherwise `unknown`,
   with a `why`.
+- **A change of rep range**: fewer pounds for four or more extra reps, or many more pounds for as many fewer,
+  is no change at all inside the estimate's band (`compareStandings` answers 0).
+- **In a lighter week a lift holds instead of backing off** when its "slide" was only a new way of doing it or
+  work kept far from the limit: neither is counted, so there is no slide to answer (fixture in
+  `test/liftStrength.test.js`). This is where a prescription can differ from the old read's.
+- **The big lifts** (`bigLifts`, `big_lifts` beside `GET /api/muscle-trajectory`'s groups): at most one lift for
+  the squat, deadlift, bench and overhead press, the planned one first, then a goal's, then the last trained;
+  a machine lift under its own name, or reps on the bodyweight ladders; `state` says what may be claimed.
 - **Beside it, in program state**: more reps at a load that sat still is `reps_climbing` (the step rules act
   on it; a stall is counted from that gain), and a load just stepped up to is no stall. After a step back a
   slide is judged on the work since, or stands when that work was rated near the limit and is no better.
 - **What counts**: not a warm-up, a day made lighter (`exposureEasing`), a recovery week or an all-easy
-  day; not borrowed equipment on a trip (it may be a labelled best); and only one way of doing the lift.
+  day; not borrowed equipment on a trip (it may be a labelled best; a session is away as a whole, when at
+  least half its loaded sets do not exist on their usual plates); and only one way of doing the lift.
   `lift-variant.ts` reads "full depth", "paused", "tempo" and a few more off the plan and session notes;
   `logged_sets.variant_key` keeps it as the set is logged, so a deliberate change is never a loss.
 - **Goals** (`goalStanding`): `moving`, `flat`, `back`, `untrained`, `set_aside` or `unknown` over twelve
-  weeks, so a rebound is not progress; the pace, and so any projection, exists only while moving. A goal is
+  weeks, so a rebound is not progress (nor is climbing back under an old best, `regaining`: "Back at your May best"); the pace, and so any projection, exists only while moving. A goal is
   reached by lifting the target or by an estimate clear of it by its band; a return to a best by matching
   it. v140 put the numbers goals already kept on this scale.
 - **A new best** (`isNewBest`) clears the old one, same way of doing it, by more than half the band.

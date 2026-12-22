@@ -230,16 +230,28 @@ export function compareStandings(then: readonly EstimatePoint[], now: readonly E
   const load = mid(then, (point) => point.load);
   const loadMove = load > 0 ? Math.abs(mid(now, (point) => point.load) / load - 1) : 1;
   const sameLoad = loadMove <= SAME_LOAD;
-  const value = (point: EstimatePoint) => epleyLoad(point.load, sameLoad ? reps(point) : Math.min(reps(point), REP_CAP));
+  const value = (point: EstimatePoint) =>
+    epleyLoad(point.load, sameLoad ? reps(point) : Math.min(reps(point), REP_CAP));
   const from = mid(then, value);
   const to = mid(now, value);
   if (!(from > 0)) return null;
-  const share = to / from - 1;
-  const apart = loadMove >= RANGE_LOAD_APART && Math.abs(mid(now, reps) - mid(then, reps)) >= REP_RANGE_APART;
+  const moved = to / from - 1;
+  const more = Math.max(
+    mid(now, reps) - mid(then, reps),
+    mid(now, (point) => point.reps) - mid(then, (point) => point.reps)
+  );
+  // Fewer pounds for many more reps is a choice, at any size of step down; more pounds for fewer
+  // reps only when the load moved with them, or a slide would hide behind a small step up.
+  const lighter = !sameLoad && mid(now, (point) => point.load) < load;
+  const apart = lighter
+    ? more >= REP_RANGE_APART
+    : loadMove >= RANGE_LOAD_APART && Math.abs(mid(now, reps) - mid(then, reps)) >= REP_RANGE_APART;
   const noise = apart ? Math.max(...[...then, ...now].map((point) => estimateBand(point.reps, point.rir))) : 0;
+  // Inside the guesswork there is no difference: not a direction, and not a number to add up.
+  const share = Math.abs(moved) < noise ? 0 : moved;
   const under = now.filter((point) => value(point) < from).length;
   return {
-    lb: round1(to - from),
+    lb: share === 0 ? 0 : round1(to - from),
     pct: round1(share * 100),
     share,
     from: then.at(-1)!.date,
@@ -509,9 +521,11 @@ function awayDates(asOf: string): ReadonlyArray<{ from: string; to: string }> {
 
 /**
  * On a trip, was this lift done on equipment that is not the usual? Only when the day's card
- * was the trip version of it, or the load does not exist on the plates they normally use.
+ * was the trip version of it, or the loads do not exist on the plates they normally use. A
+ * session is one or the other as a whole: at least half its loaded sets have to be odd, so a
+ * hotel weight that exists at home too stays with its session, and one stray set moves nothing.
  */
-function awayReader(lift: Lift, rows: readonly SetRow[], asOf: string): (row: SetRow) => boolean {
+function awayReader(lift: Lift, rows: readonly SetRow[], asOf: string): (work: readonly SetRow[]) => boolean {
   const trips = awayDates(asOf);
   const onTrip = (date: string) => trips.some((trip) => date >= trip.from && date <= trip.to);
   if (!trips.length || !rows.some((row) => onTrip(row.date))) return () => false;
@@ -526,10 +540,14 @@ function awayReader(lift: Lift, rows: readonly SetRow[], asOf: string): (row: Se
   const usual = [LB_GRID, KG_GRID].find(
     (grid) => home.length >= 4 && home.filter((w) => onGrid(w, grid)).length >= home.length * 0.9
   );
-  return (row) =>
-    onTrip(row.date) &&
-    (overlays.some((one) => row.date >= one.since && row.date <= one.until) ||
-      (usual != null && row.weight != null && row.weight !== 0 && !onGrid(Number(row.weight), usual)));
+  return (work) => {
+    const date = work[0]?.date;
+    if (!date || !onTrip(date)) return false;
+    if (overlays.some((one) => date >= one.since && date <= one.until)) return true;
+    const loaded = work.filter((row) => row.weight != null && row.weight !== 0);
+    const odd = loaded.filter((row) => usual != null && !onGrid(Number(row.weight), usual));
+    return odd.length > 0 && odd.length * 2 >= loaded.length;
+  };
 }
 
 // ---------- the series ----------
@@ -563,6 +581,7 @@ function seriesOf(lift: Lift, asOf: string, loadedOnly: boolean): Day[] {
     );
     const easing = exposureEasing(session_id, lift.name);
     const light = work.every((set) => set.rir != null && set.rir >= LIGHT_RIR);
+    const awaySession = away(work);
     const said = notes.has(session_id) ? sessionNoteTokens(lift.name, notes.get(session_id)) : [];
     for (const set of work) {
       const weight = set.weight == null ? 0 : Number(set.weight);
@@ -581,7 +600,7 @@ function seriesOf(lift: Lift, asOf: string, loadedOnly: boolean): Day[] {
       // Added weight and a whole body are two scales: going from one to the other is no loss.
       const scale = weight > 0 ? "load" : "bodyweight";
       const excluded: StrengthExcluded =
-        easing === "recovery" ? "recovery_week" : easing === "eased" || light ? "eased" : away(set) ? "away" : null;
+        easing === "recovery" ? "recovery_week" : easing === "eased" || light ? "eased" : awaySession ? "away" : null;
       const tested = set.note != null && AMRAP_NOTE.test(set.note);
       const key = `${date}|${way}|${scale}`;
       const held = days.get(key);
@@ -749,16 +768,17 @@ function read(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
   const direction: StrengthDirection = change?.direction ?? "unknown";
   const long = readable ? (changeOver(comparable, asOf, LONG_WINDOW_DAYS) ?? null) : null;
   const inWindow = own.filter((day) => day.date >= fresh);
-  const why: StrengthWhy = recoveryWeekRunning(asOf)
-    ? "recovery_week"
-    : !own.some((day) => day.date >= fresh)
-      ? "layoff"
-      : direction === "unknown" && other && !steppedBack && !onlyLight
-        ? "variant_changed"
-        : inWindow.length && inWindow.every((day) => day.excluded === "away")
-          ? "away_equipment"
-          : !base.in_plan && plan.names.length > 0
-            ? "off_plan"
+  const offPlan = !base.in_plan && plan.names.length > 0;
+  const why: StrengthWhy = offPlan
+    ? "off_plan"
+    : recoveryWeekRunning(asOf)
+      ? "recovery_week"
+      : !own.some((day) => day.date >= fresh)
+        ? "layoff"
+        : direction === "unknown" && other && !steppedBack && !onlyLight
+          ? "variant_changed"
+          : inWindow.length && inWindow.every((day) => day.excluded === "away")
+            ? "away_equipment"
             : onlyLight || steppedBack || inWindow.every((day) => day.excluded === "eased")
               ? "deliberately_light"
               : direction === "unknown"
@@ -859,6 +879,22 @@ export function goalLiftStrength(objective: GoalObjective, asOf?: string): LiftS
   return loadedStrength(strengthObjectiveCarry(objective)?.exercise ?? objective.exercise, asOf);
 }
 
+/** This close under an old best is back at it. */
+const BACK_AT = 0.02;
+
+/**
+ * The old best a climbing lift has not passed yet: work regained is not progress. Their usual
+ * equipment only, done the same way, older than the six weeks a "now" is read from. Null when
+ * the best is recent, or passed.
+ */
+export function regaining(lift: LiftStrength, asOf: string): { date: string; back: boolean } | null {
+  if (!lift.now) return null;
+  const counted = lift.points.filter((point) => point.counts && point.est != null);
+  const best = counted.reduce<LiftStrengthPoint | null>((top, one) => (!top || one.est! > top.est! ? one : top), null);
+  if (!best || best.date >= back(asOf, NOW_WINDOW_DAYS) || lift.now.est > best.est!) return null;
+  return { date: best.date, back: lift.now.est >= best.est! * (1 - BACK_AT) };
+}
+
 /** Under this many exposures of a lift the week does not carry, its goal is not being trained. */
 const OFF_PLAN_MIN_EXPOSURES = 2;
 const FLAT_CHANGE_PCT = 2;
@@ -878,11 +914,12 @@ export function goalStanding(objective: GoalObjective, asOf?: string): StrengthG
   if (objective.status === "archived") state = "set_aside";
   else if (
     (lift.last_trained ?? "") < back(day, FRESH_DAYS) ||
-    (!lift.in_plan && lift.why === "off_plan" && lift.exposures_28d < OFF_PLAN_MIN_EXPOSURES)
+    (!lift.in_plan && lift.exposures_28d < OFF_PLAN_MIN_EXPOSURES)
   )
     state = "untrained";
   else if (!over) state = "unknown";
   else if (over.pct <= BACK_CHANGE_PCT || lift.direction === "falling") state = "back";
+  else if (regaining(lift, day)) state = "flat";
   else if (over.pct >= FLAT_CHANGE_PCT) state = "moving";
   else state = span >= FLAT_MIN_EXPOSURES ? "flat" : "unknown";
   return {

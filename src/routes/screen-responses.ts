@@ -37,7 +37,7 @@ import {
   getProgramState,
   getRecentSessions,
   getStrengthJourneys,
-  muscleGroupTrajectory,
+  muscleTrajectoryRead,
   muscleLoadPayload,
   performanceStanding,
   planLookAhead,
@@ -149,7 +149,7 @@ export function trainHomeResponses(viewQuery: unknown, dateQuery: unknown, hourQ
   if (view === "overview") {
     put(out, "/stats", () => weeklyStatsResponse());
     put(out, "/program/balance", () => programBalanceRead());
-    put(out, "/muscle-trajectory", () => muscleGroupTrajectory(undefined));
+    put(out, "/muscle-trajectory", () => muscleTrajectoryRead(undefined));
     put(out, "/muscle-load", () => muscleLoadPayload(2));
     put(out, "/training-load", () => ({ band: trainingLoadBand() }));
     put(out, "/program/adjustments", () => programAdjustments());
@@ -169,7 +169,7 @@ export function trainHomeResponses(viewQuery: unknown, dateQuery: unknown, hourQ
     put(out, "/program/blocks/active", () => getActiveBlock());
     put(out, "/program/adjustments", () => programAdjustments());
     put(out, "/test-week", () => testWeekDue(undefined));
-    put(out, "/muscle-trajectory", () => muscleGroupTrajectory(undefined));
+    put(out, "/muscle-trajectory", () => muscleTrajectoryRead(undefined));
     put(out, "/dexa-targeting", () => dexaTargeting());
     put(out, "/plan/look-ahead", () => withLiftingScreens(planLookAhead()));
   } else {
