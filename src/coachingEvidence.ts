@@ -175,6 +175,16 @@ const RAW: RawEntry[] = [
     governs: ["repo/age-work.ts#ageWork", "repo/age-work-today.ts#AGE_WORK_EVIDENCE_IDS"],
   },
   {
+    id: "falls-balance-before-impact",
+    claim:
+      "People at risk of falls should start with targeted strength and balance training, and progress gradually to higher-impact exercise after it.",
+    source_title: CONSENSUS_TITLE,
+    url: CONSENSUS_URL,
+    year: 2022,
+    certainty: "low",
+    governs: ["repo/age-work.ts#ageWork", "repo/age-work-today.ts#AGE_WORK_EVIDENCE_IDS"],
+  },
+  {
     id: "bone-strength-and-impact",
     claim:
       "For bone, strength work on two or three days and at least 50 moderate impacts on most days are advised for people with osteoporosis and no vertebral or multiple low-trauma fractures.",

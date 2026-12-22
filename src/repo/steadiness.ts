@@ -4,7 +4,8 @@
 //
 // About the RUNG, never the effort: nothing else reads this, so load, sets, reps and every
 // other lift are what they would be for anyone. The answer is no at 65 and over, when the
-// age is not known, and when falls or low bone density have been stated.
+// age is not known, and when low bone density has been stated, or a
+// fall that speaks for their footing (age-work.ts decides which do).
 // ============================================================================
 import { statedFooting } from "./age-work.js";
 import { ownStatements } from "./own-words.js";
@@ -32,7 +33,8 @@ export const UNKNOWN_STEADINESS: Readonly<SteadinessFlags> = Object.freeze({ fal
 /** What their own words say (own-words.ts, matched by age-work.ts). Nothing said is unknown. */
 export function steadinessFlags(date: string = localDateISO()): SteadinessFlags {
   try {
-    const said = statedFooting(ownStatements(date));
+    const age = Number((getProfile() as any)?.age) || null;
+    const said = statedFooting({ age, statements: ownStatements(date), today: date });
     return { falls: said.falls || null, low_bone_density: said.low_bone_density || null };
   } catch {
     return { ...UNKNOWN_STEADINESS };
