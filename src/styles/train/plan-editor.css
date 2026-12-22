@@ -12,6 +12,7 @@
   font-size:var(--text-xl);line-height:var(--leading-tight);color:var(--ink);
 }
 .prog-focus{width:100%;font-size:var(--text-sm);color:var(--muted);margin-top:1px}
+.prog-usual{width:100%;font-size:var(--text-sm);color:var(--muted);font-style:italic;margin-top:1px}
 
 /* contact-strip of the day's exercise art, overlapping */
 .prog-strip{display:flex;align-items:center;padding:var(--space-5) 0 var(--space-2)}

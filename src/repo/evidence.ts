@@ -1,5 +1,5 @@
 import { db } from "../db.js";
-import { localDateISO } from "./shared.js";
+import { localDateISO, clipProse } from "./shared.js";
 import { coachingEvidenceReview, type CoachingEvidenceReview } from "../coachingEvidence.js";
 import { EVIDENCE_PACK } from "../evidencePack.js";
 import {
@@ -607,6 +607,6 @@ export function safetyGate(
     if (note) notes.push(note);
   }
   if (!notes.length) return base;
-  const annotated = `${text} ${notes.join(" ")}`.trim().slice(0, 600);
+  const annotated = clipProse(`${text} ${notes.join(" ")}`, 600);
   return { directive: annotated, rationale: directive?.rationale ?? null, uncertain: true, annotated: true };
 }

@@ -12,7 +12,7 @@ import { safeUploadPath } from "../uploadPaths.js";
 import { invalidateDayRead } from "./intelligence.js";
 import { injuriesResolvedBySymptoms, type SymptomResolution } from "./injury-symptom-link.js";
 import { sensorAgeDays } from "./sensor-freshness.js";
-import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
+import { daysBetweenISO, localDateISO, stampLocalDay, clipProse } from "./shared.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { listExercises } from "./exercises.js";
 import { bodyRegion, resolveGroup } from "./exercise-canon.js";
@@ -780,7 +780,7 @@ function insertHealthPanels(
           .filter((m: any) => m.name && !isNonAnalyteMarkerName(m.name) && plausibleMarkerValue(m.name, m.value, m.unit).plausible)
       : [];
     const date = typeof p.doc_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.doc_date) ? p.doc_date : null;
-    const summary = p.summary == null ? null : String(p.summary).slice(0, 1000);
+    const summary = p.summary == null ? null : clipProse(p.summary, 1000);
     const clinicalFacts = cleanClinicalFacts((p as any).clinical_facts, 80);
     if (!markers.length && !summary && !clinicalFacts.length) continue; // an empty panel is noise
     const parsed: Record<string, any> = { markers };

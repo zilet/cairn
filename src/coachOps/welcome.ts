@@ -14,7 +14,7 @@ import { getLatestNutritionTarget, setNutritionTarget } from "../repo/nutrition.
 import { placeFirstWeekLifts } from "../repo/first-week.js";
 import { getPlan } from "../repo/plan.js";
 import { executionProfileForOp, getSettings, interactiveTimeoutForOp, setSettings } from "../repo/settings.js";
-import { localDateISO } from "../repo/shared.js";
+import { localDateISO, clipProse } from "../repo/shared.js";
 import { liftingOnHold } from "../repo/lifting-words.js";
 import { foodCareFacts, noFoodNumbers } from "../repo/food-care.js";
 import { learnFoodCare } from "../repo/food-care-learn.js";
@@ -514,7 +514,7 @@ export function welcomeReplyFrom(
   opts: { noLifting?: boolean; onHold?: boolean; fuel?: StartingFuel; hasWeight?: boolean; noFoodNumbers?: boolean } = {}
 ): string {
   const raw = typeof parsed?.welcome_reply === "string" ? parsed.welcome_reply : "";
-  const text = raw.replace(/\s+/g, " ").replace(/!/g, ".").trim().slice(0, 700);
+  const text = clipProse(raw.replace(/\s+/g, " ").replace(/!/g, "."), 700);
   const honest =
     (!(opts.noLifting || opts.onHold) || !promisesLifting(text, opts.onHold)) &&
     (opts.fuel === undefined || !misstatesFuel(text, opts.fuel));
@@ -554,7 +554,7 @@ function fuelStartFrom(
   const target_kcal = num(f.target_kcal, 1000, 6000);
   const protein_g = num(f.protein_g, 40, 400);
   if (target_kcal == null && protein_g == null) return null;
-  const why = typeof f.why === "string" && f.why.trim() ? f.why.trim().slice(0, 240) : null;
+  const why = typeof f.why === "string" && f.why.trim() ? clipProse(f.why, 240) : null;
   return { target_kcal, protein_g, why };
 }
 

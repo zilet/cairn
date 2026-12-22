@@ -55,7 +55,7 @@ import {
 } from "./brain/query-loop-contract.js";
 import type { CoachReadToolRequest, CoachReadToolResult } from "./brain/read-tools.js";
 import type { CoachReadToolExecutionContext } from "./brain/read-tool-runtime.js";
-import { chatHistoryTimeLabel, localDateISO, mealLabelForTime, nowContext, parseDbTime } from "./repo/shared.js";
+import { chatHistoryTimeLabel, localDateISO, mealLabelForTime, nowContext, parseDbTime, clipProse } from "./repo/shared.js";
 import { runWithTimeZone } from "./tz.js";
 import {
   availabilityHolds,
@@ -1617,7 +1617,7 @@ function applyBackgroundPlanUpdate(
     };
   }
   const proposal = repo.createProposal(agent, "background: chat signal", "", {
-    summary: String(summary ?? "Plan adjusted from a new coaching signal.").slice(0, 500),
+    summary: clipProse(summary ?? "Plan adjusted from a new coaching signal.", 500),
     changes: split.strength,
     ...(clinicalProvenance ? { clinical_provenance: clinicalProvenance } : {}),
   });

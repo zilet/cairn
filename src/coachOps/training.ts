@@ -31,7 +31,7 @@ import { nextNaturalBoundary } from "../brain/autonomy.js";
 import { backgroundTimeoutForOp, interactiveTimeoutForOp } from "../repo/settings.js";
 import { listTrainingSymptoms } from "../repo/training-symptoms.js";
 import { planDraftFloorPrecheck, sessionFloorPrecheck } from "../repo/verify-floors.js";
-import { localDateISO } from "../repo/shared.js";
+import { localDateISO, clipProse } from "../repo/shared.js";
 import { liftingOnHold } from "../repo/lifting-words.js";
 import { clearNoLifting, statesNoLifting } from "../repo/training-intent.js";
 import { pickDayVariant } from "../repo/brain/day-read-rules.js";
@@ -1255,7 +1255,7 @@ function sanitizeWeekAhead(input: any): { days: any[]; summary: string } | null 
         .trim()
         .slice(0, 60),
       ...(d?.note != null && String(d.note).trim()
-        ? { note: String(d.note).replace(/\s+/g, " ").trim().slice(0, 90) }
+        ? { note: clipProse(String(d.note).replace(/\s+/g, " "), 90) }
         : {}),
     }))
     .filter((d: any) => d.label);
@@ -1811,7 +1811,7 @@ export async function reconcileExercises(
       suggested.push({
         from: fromRow.name,
         into: intoRow.name,
-        why: String(m?.why ?? "").slice(0, 200),
+        why: clipProse(m?.why, 200),
         confidence: confidence || "medium",
       });
     }

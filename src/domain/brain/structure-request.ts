@@ -21,7 +21,7 @@ import { recordAsyncFailure } from "../../diagnostics.js";
 import { getProposal } from "../../repo/proposals.js";
 import { getSettings } from "../../repo/settings.js";
 import { getSessionByDate } from "../../repo/sessions.js";
-import { addDaysISO, localDateISO } from "../../repo/shared.js";
+import { addDaysISO, localDateISO, clipProse } from "../../repo/shared.js";
 
 // Stored on the proposal as `instruction` — deliberately readable prose, because a
 // proposal's instruction is the athlete-facing fallback for a decision's reason when the
@@ -193,7 +193,7 @@ export function enqueueStructureRebuild(input: {
       structure_rebuild: {
         of_decision_id: input.decision_id,
         of_proposal_id: Number(input.proposal.id) || null,
-        reason: input.reason.slice(0, 300),
+        reason: clipProse(input.reason, 300),
       },
     },
   }) as any;
@@ -711,7 +711,7 @@ export function requestStructureRedraw(input: {
         effective_date: null,
         kind: "training_structure",
         domain: "training",
-        summary: requestSummary.slice(0, 300),
+        summary: clipProse(requestSummary, 300),
         // The athlete's words, verbatim — never a paraphrase.
         rationale: request,
         source: input.source,

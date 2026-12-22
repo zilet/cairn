@@ -44,6 +44,7 @@ import { canonicalBodyweightSeries } from "./bodyweight.js";
 import { addDaysISO, localDateISO } from "./shared.js";
 import type { TodayAgendaCandidate } from "./today-agenda.js";
 import { dayEpoch } from "../lib/dates.js";
+import { awaitedBloodResults, signalCoveredByAwaitedDraw } from "./blood-draw.js";
 
 // ---- thresholds --------------------------------------------------------------
 
@@ -361,8 +362,9 @@ export function measurementRequestState(asOf: string = localDateISO()): Measurem
   let overdueDue: string | null = null;
   let overdueLabel: string | null = null;
   try {
+    const awaited = awaitedBloodResults(today);
     const due = listDueAttention(today, { domain: "health", limit: 20 }).filter(
-      (entry) => entry.source !== MEASUREMENT_REQUEST_SOURCE
+      (entry) => entry.source !== MEASUREMENT_REQUEST_SOURCE && !(awaited && signalCoveredByAwaitedDraw(entry, today))
     );
     const oldest = due.reduce<(typeof due)[number] | null>(
       (best, entry) => (best == null || String(entry.next_due) < String(best.next_due) ? entry : best),

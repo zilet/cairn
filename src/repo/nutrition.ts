@@ -47,6 +47,7 @@ import {
   addDaysISO,
   stampLocalDay,
   localDayStartStamp,
+  clipProse,
 } from "./shared.js";
 import { afterSqliteCommit, withSqliteSavepoint } from "./sqlite-savepoint.js";
 import { bumpFoodDataVersion } from "./training-cache.js";
@@ -1706,7 +1707,7 @@ function recordMealPlanStatusDecision(plan: any, transition: string): void {
         kind: "meal_plan",
         domain: "nutrition",
         summary: accepted
-          ? String(plan.parsed?.summary ?? "Meal plan accepted.").slice(0, 300)
+          ? clipProse(plan.parsed?.summary ?? "Meal plan accepted.", 300)
           : transition === "superseded"
             ? "Meal plan superseded by a newer accepted plan."
             : "Meal plan declined.",

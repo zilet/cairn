@@ -1,3 +1,4 @@
+import { clipProse, mendClippedProse } from "./repo/shared.js";
 export interface HealthSynthesisPriority {
   label: string | null;
   why_it_matters: string | null;
@@ -47,9 +48,31 @@ export function normalizeHealthSynthesis(
   };
 }
 
+// Caps the writer above holds each field to; a read stored before it cut at a boundary
+// is mended on the way out.
+const PRIORITY_CAPS = { why_it_matters: 220, the_move: 320, recheck: 160 } as const;
+const LEAD_CAPS = { headline: 300, story: 1400, one_change: 200 } as const;
+
+export function mendHealthSynthesis<T>(stored: T): T {
+  if (!stored || typeof stored !== "object") return stored;
+  const mend = (row: Record<string, unknown>, caps: Record<string, number>) => {
+    const out = { ...row };
+    for (const [key, cap] of Object.entries(caps)) {
+      const value = out[key];
+      if (typeof value === "string") out[key] = mendClippedProse(value, cap);
+    }
+    return out;
+  };
+  const read = mend(stored as Record<string, unknown>, LEAD_CAPS);
+  if (Array.isArray(read.priorities)) {
+    read.priorities = read.priorities.map((row) => (row && typeof row === "object" ? mend(row, PRIORITY_CAPS) : row));
+  }
+  return read as T;
+}
+
 function cleanHealthSynthesisField(v: unknown, n: number): string | null {
   const s = String(v ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  return s ? s.slice(0, n) : null;
+  return s ? clipProse(s, n) : null;
 }

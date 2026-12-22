@@ -5,6 +5,7 @@ type TodayPlanSurfaceDay = {
   day_number?: unknown;
   name?: unknown;
   focus?: unknown;
+  focus_read?: unknown;
   // A single quiet "why this session" line tying the day to the strength
   // block/endurance goal (repo/day-read.ts planDayPurpose). Absent whenever
   // the program state can't ground one — never a fallback literal.
@@ -79,7 +80,7 @@ type TodayRunLineDeps = Pick<TodayPlanSurfaceDeps, "escapeHtml"> & {
     }
 
     const sessionName = options.day?.name ? String(options.day.name) : "Today's session";
-    const sessionFocus = options.day?.focus ? String(options.day.focus) : "";
+    const sessionFocus = String((options.day?.focus_read ?? options.day?.focus) || "");
     const sessionPurpose = options.day?.purpose ? String(options.day.purpose) : "";
     // A run synced today beside the lift still reads as a hybrid day in the kicker
     // (a cross-reference, not a card): the lift list below stays lifts only.

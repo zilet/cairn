@@ -34,6 +34,7 @@
 import { ABSOLUTE_KCAL_FLOOR } from "./kcal-floor.js";
 import { DAY_SHIFT_STEP_KCAL, inSteps } from "./day-energy-step.js";
 import { addDaysISO } from "../lib/dates.js";
+import { clipProse } from "./shared.js";
 
 export const MEAL_PLAN_DAY_ENERGY_VERSION = 1;
 
@@ -194,7 +195,7 @@ export function readMealPlanDayEnergy(parsed: any): MealPlanDayEnergy | null {
       weekday: weekdayKeyOfDate(String(d.date)) ?? "",
       kcal: Math.round(Number(d.kcal)),
       shift_kcal: Math.round(Number(d.kcal)) - Math.round(average),
-      why: String(d.why ?? "").slice(0, 120),
+      why: clipProse(d.why, 120),
     }));
   if (!days.length) return null;
   return {

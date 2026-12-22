@@ -34,7 +34,7 @@ import {
 } from "./exercise-canon.js";
 import { getAppState, setAppState } from "./app-state.js";
 import { addMemory } from "./memory.js";
-import { addDaysISO, localDateISO, metricLabel, stampLocalDay, localDayStartStamp } from "./shared.js";
+import { addDaysISO, localDateISO, metricLabel, stampLocalDay, localDayStartStamp, clipProse } from "./shared.js";
 // Single sources of truth (function-level cycle, resolved at call time — the same
 // pattern coach↔intelligence↔propagation already rely on): the acute-marker classifier
 // (with its chronic-cluster guard) and the prior-week training-load helpers.
@@ -2331,7 +2331,7 @@ export function setReactionNarrative(text: string | null): void {
   const s = String(text ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  setAppState("reaction_model_narrative", s ? s.slice(0, 600) : "");
+  setAppState("reaction_model_narrative", s ? clipProse(s, 600) : "");
 }
 
 export function saveReactionModel(): void {

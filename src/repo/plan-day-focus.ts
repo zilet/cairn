@@ -27,6 +27,7 @@ const CALENDAR_CLAIMS: readonly RegExp[] = [
   /\b(?:the\s+)?(?:next|previous|following)\s+day\b/i,
   /\b(?:tomorrow|yesterday|tonight)\b/i,
   /\bclear\s+days?\b/i,
+  /\bclear\s+of\s+(?:(?:the|your)\s+)?[\w-]+['’]s\s+(?:session|lift|run)\b/i,
   /\b(?:\w+|\d+)\s+(?:full\s+)?days?\s+(?:from|after|before|out\s+from|away\s+from|clear\s+of)\b/i,
   /\b\d+\s*(?:h|hrs?|hours)\s+(?:from|after|before)\b/i,
   /\bon\s+(?:the|a|an|its|this)\s+(?:[\w’'-]+\s+){0,2}day\b/i,

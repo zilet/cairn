@@ -4,7 +4,7 @@
 // ahead of today-screen.ts, which draws it (sessionLaunchCardHtml there).
 
 type SessionLaunchOptions = {
-  day: { name?: unknown; focus?: unknown; items?: Array<{ exercise?: unknown }> | null } | null | undefined;
+  day: { name?: unknown; focus?: unknown; focus_read?: unknown; items?: Array<{ exercise?: unknown }> | null } | null | undefined;
   dailySession?: import("../contracts/client-api.js").ClientDailySessionComposition | null;
   preview?: DailySessionPreview | null;
   exDone: number;
@@ -48,7 +48,7 @@ type SessionLaunchFacts = {
       planName ||
       (opts.isRunDay ? "Today's run" : "Today's session");
     const focusText =
-      opts.dailySession?.focus || opts.preview?.focus || (opts.day && opts.day.focus ? String(opts.day.focus) : "");
+      opts.dailySession?.focus || opts.preview?.focus || String((opts.day?.focus_read ?? opts.day?.focus) || "");
     // Say each fact once: the focus rides the title only when it adds something.
     const focus = CairnTodayBrief.distinctLine(focusText, name);
     const started = opts.open ? opts.open.action === "continue" : opts.exDone > 0 || opts.hasLoggedSets;

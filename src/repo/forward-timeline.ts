@@ -19,7 +19,12 @@ import { EXPECTATION_FOLLOWUP_SOURCE, listAttentionSchedule, type AttentionSched
 import { getMarkerHistory } from "./health.js";
 import { normalizedExerciseKey } from "./exercise-canon.js";
 import { currentLiftCapacities } from "./performance.js";
-import { strengthBenchmarkMilestones, type StrengthMilestoneInput } from "./training-milestones.js";
+import {
+  CHECKPOINT_GRACE_DAYS,
+  retestSignalStands,
+  strengthBenchmarkMilestones,
+  type StrengthMilestoneInput,
+} from "./training-milestones.js";
 import { awaitedBloodResults, coveredByAwaitedDraw } from "./blood-draw.js";
 import { doctorLoopItems, loopPolicySentence, type DoctorLoopItem } from "./doctor-loop.js";
 import { dexaRescanWindow, latestDexaDate } from "./dexa-window.js";
@@ -134,13 +139,13 @@ function liftLabelMap(programState: ProgramState): Map<string, string> {
 }
 
 // A scheduled attention checkpoint is on the road ahead when its next_due sits
-// inside the forward horizon (a small backward grace keeps a just-passed re-check
+// inside the forward horizon (a small backward grace, CHECKPOINT_GRACE_DAYS, keeps a just-passed re-check
 // visible instead of silently dropping it).
 function inHorizon(nextDue: string | null, today: string): boolean {
   const d = iso(nextDue);
   if (!d) return false;
   const delta = daysBetweenISO(d, today);
-  return delta != null && delta >= -OVERDUE_GRACE_DAYS && delta <= HORIZON_DAYS;
+  return delta != null && delta >= -CHECKPOINT_GRACE_DAYS && delta <= HORIZON_DAYS;
 }
 
 function attentionBasis(entry: AttentionScheduleEntry, today: string): string {
@@ -357,7 +362,7 @@ export function forwardTimeline(today = localDateISO(), opts: ForwardTimelineOpt
     // scheduled re-test — it has no benchmark to redo and no date to plan around.
     // It speaks through the coach's watch list instead of this dated horizon.
     .filter((entry) => entry.source !== EXPECTATION_FOLLOWUP_SOURCE)
-    .filter((entry) => inHorizon(entry.next_due, today))
+    .filter((entry) => inHorizon(entry.next_due, today) && retestSignalStands(entry, programState, today))
     .sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)));
   const seenRetest = new Set<string>();
   for (const entry of trainingEntries) {

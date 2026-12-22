@@ -546,6 +546,19 @@ export function clipText(value: unknown, max: number, opts: ClipTextOptions = {}
   return ellipsis ? `${cut}${ellipsis}` : cut;
 }
 
+// Prose a PERSON reads is cut at the end of a sentence, else of a word with an
+// ellipsis: a plain `.slice(0, N)` stops mid-word and reads as broken.
+export function clipProse(value: unknown, max: number): string {
+  return clipText(value, max, { wordBoundary: true, sentenceBoundary: true });
+}
+
+// The read side of the same rule, for text an older `.slice(0, cap)` already stored:
+// a value filling its cap with no closing punctuation was cut there.
+export function mendClippedProse(value: string, cap: number): string {
+  if (value.length < cap - 1 || /[.!?…)\]"'”’]$/.test(value.trimEnd())) return value;
+  return clipProse(value, cap - 2);
+}
+
 // Round a load to the nearest 2.5 lb plate — the smallest realistic gym increment.
 // Shared by the progression engine's step math and the Garmin kg→lb conversion.
 export function round2_5(n: number): number {

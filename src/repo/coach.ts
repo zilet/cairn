@@ -137,7 +137,7 @@ import { nextBestStep } from "./next-step.js";
 import { restingHrContradictedByFloor } from "./overnight-band.js";
 // Read-only reads folded into the conductor as external FocusCandidate producers (K3).
 import { cardiovascularRiskRead } from "./risk.js";
-import { trainingBenchmarkRead } from "./training-milestones.js";
+import { retestSignalStands, trainingBenchmarkRead } from "./training-milestones.js";
 import { listDueAttention } from "./attention.js";
 import { brainSignal, runWithBrainSnapshot } from "../brain/snapshot.js";
 import { weekTrainingLoad } from "./week-training-load.js";
@@ -167,6 +167,7 @@ import { copyDeep, requestMemo } from "./request-memo.js";
 import { stanceHeldBy, trainingDriveForCoach, trainingDriveRead } from "./training-drive-read.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import type { ClientTrainingDriveRead } from "../contracts/training-drive.js";
+import { awaitedBloodResults, signalCoveredByAwaitedDraw } from "./blood-draw.js";
 
 // ---------- coach context (shared by prompts) ----------
 // Compact view of a health doc for coaching: kind, date, summary, key markers
@@ -1763,7 +1764,12 @@ function getCoachContextFromSnapshot(): CoachContext {
   });
   const dueAttentionView = brainSignal(`due_attention:${today}`, () => {
     try {
-      return listDueAttention(today, { limit: 12 });
+      // Not a draw already taken and awaiting results, nor a re-test that has nothing to say.
+      const awaited = awaitedBloodResults(today);
+      return listDueAttention(today, { limit: 40 })
+        .filter((entry) => !awaited || !signalCoveredByAwaitedDraw(entry, today))
+        .filter((entry) => retestSignalStands(entry, fullProgramState, today))
+        .slice(0, 12);
     } catch {
       return [];
     }

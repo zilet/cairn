@@ -1,7 +1,7 @@
 import { db } from "../db.js";
 import { deficitOff } from "./food-care.js";
 import { computeGoalCheck, currentBodyFatEstimate, effectiveGoalMode, getProfile, leanGainRate, leannessAwareLossRates, projectGoalPace, protectiveBodyFatPct } from "./profile.js";
-import { localDateISO } from "./shared.js";
+import { localDateISO, clipProse } from "./shared.js";
 import { withSqliteSavepoint } from "./sqlite-savepoint.js";
 import { dailyManualWeighIns } from "./bodyweight.js";
 import { mayProposeEaseFromCut } from "./cut-target.js";
@@ -195,7 +195,7 @@ export function createJourneyPhase(input: JourneyPhaseInput) {
         // other activation: it lands as proposed and is activated just below, so a
         // create can never leave two phases active side by side.
         status === "active" ? "proposed" : status,
-        input.reason == null ? null : String(input.reason).trim().slice(0, 400) || null,
+        input.reason == null ? null : clipProse(input.reason, 400) || null,
         input.source == null ? "manual" : String(input.source).trim().slice(0, 80) || "manual"
       );
     const id = Number(info.lastInsertRowid);

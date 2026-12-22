@@ -187,3 +187,19 @@ test("a gallery card: units on loads, no Train on a day already done, a shared p
   assert.match(done, /data-editday="0"/);
   assert.doesNotMatch(done, /laying down the block/, "the shared purpose is said once, above the cards");
 });
+
+test("a day card shows the read focus, and says whose numbers it prints in a lighter week", () => {
+  const editor = loadPlanEditor();
+  const day = editor.dayModelFromPlan({
+    day_number: 1,
+    name: "Lower",
+    focus: "Squat-led, easy run in the morning.",
+    focus_read: "Squat-led.",
+    items: [{ exercise: "Back Squat", sets: 3, rep_low: 5, rep_high: 8 }],
+  });
+  const plain = editor.progDayHtml(day, 0);
+  assert.ok(plain.includes("Squat-led.") && !plain.includes("easy run"));
+  assert.ok(!plain.includes("usual numbers"));
+  assert.ok(editor.progDayHtml(day, 0, undefined, { usualNumbers: true }).includes("Your usual numbers"));
+  assert.ok(editor.progDayHtml({ ...day, focus: "Typed now" }, 0).includes("Typed now"));
+});

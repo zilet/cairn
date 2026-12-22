@@ -136,7 +136,7 @@ import {
 } from "./draft-regeneration.js";
 import { setAppStateStrict } from "../../repo/app-state.js";
 import { recordAsyncFailure } from "../../diagnostics.js";
-import { addDaysISO, localDateISO, parseDbTime } from "../../repo/shared.js";
+import { addDaysISO, localDateISO, parseDbTime, clipProse } from "../../repo/shared.js";
 import { getSessionByDate } from "../../repo/sessions.js";
 import { activeCompositionPlanDayNumber, refreshPreparedDayForPlanChange } from "../../repo/adaptive-session.js";
 import { COVERAGE_AGENT, coverageAddsLift, coverageChangeStillFits } from "../../repo/plan-coverage.js";
@@ -451,7 +451,7 @@ function holdProposalForReview(
     freshness?: ProposalFreshness | null;
   }
 ): any {
-  const reasons = input.reasons.map((reason) => String(reason).trim().slice(0, 300)).filter(Boolean);
+  const reasons = input.reasons.map((reason) => clipProse(reason, 300)).filter(Boolean);
   // ONE OPEN ASK PER DRAFT. Every held adoption pass re-derives the refusal and records
   // it, and recordDecision's fingerprint covers `action` — which carries the reason code
   // and the reason provenance. So a pass whose refusal MOVED (a clinical ceiling one
@@ -471,7 +471,7 @@ function holdProposalForReview(
     effective_date: null,
     kind: shape.kind,
     domain: shape.domain,
-    summary: String(proposal.parsed?.summary ?? "A coaching change needs your decision.").slice(0, 300),
+    summary: clipProse(proposal.parsed?.summary ?? "A coaching change needs your decision.", 300),
     rationale: String(proposal.parsed?.rationale ?? proposal.instruction ?? "").slice(0, 1_500) || null,
     source: proposal.agent || "autonomy",
     source_ref_type: "plan_proposal",
@@ -1472,7 +1472,7 @@ function holdTodayScopedProposal(proposal: any, shape: ProposalShape, wouldHaveL
       effective_date: today,
       kind: shape.kind,
       domain: shape.domain,
-      summary: String(proposal.parsed?.summary ?? "A change asked for today was not made.").slice(0, 300),
+      summary: clipProse(proposal.parsed?.summary ?? "A change asked for today was not made.", 300),
       rationale:
         "You asked for this to happen today, and it could not. Nothing was scheduled for another day — the day it was about is the only day it was for.",
       source: proposal.agent || "autonomy",
@@ -4965,7 +4965,7 @@ export function expirePlanAdaptations(today: string = localDateISO()): PlanAdapt
         effective_date: today,
         kind: "training_target",
         domain: "training",
-        summary: `The race adaptation has ended; ${outcome.skipped.map((row) => row.note).join("; ")}.`.slice(0, 300),
+        summary: clipProse(`The race adaptation has ended; ${outcome.skipped.map((row) => row.note).join("; ")}.`, 300),
         rationale: null,
         source: "plan_adaptation",
         source_ref_type: null,
@@ -5249,7 +5249,7 @@ function keepUntiedAdaptations(
         effective_date: today,
         kind: "training_target",
         domain: "training",
-        summary: `${names || "The adapted lift"} stays as adapted.`.slice(0, 300),
+        summary: clipProse(`${names || "The adapted lift"} stays as adapted.`, 300),
         rationale: KEPT_UNTIED_NOTE,
         source: "plan_adaptation",
         source_ref_type: null,

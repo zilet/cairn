@@ -256,6 +256,7 @@ import {
   quietOrdinal,
   weekAheadDayNote,
 } from "./day-read-prose.js";
+import { stripCalendarClaims } from "./plan-day-focus.js";
 
 // ---------- T1: day intelligence ----------
 export interface DayRead {
@@ -4836,7 +4837,7 @@ export function weekAheadPlan(date = localDateISO()): { days: WeekAheadDay[]; su
       (pd): WeekAheadDay => ({
         day: null,
         kind: "lift",
-        label: String(pd.focus || pd.name || `Day ${pd.day_number}`)
+        label: String(stripCalendarClaims(String(pd.focus ?? "")).text || pd.name || `Day ${pd.day_number}`)
           .replace(/\s+/g, " ")
           .trim()
           .slice(0, 60),
@@ -4901,6 +4902,8 @@ export function getPlanWithPurpose(date = localDateISO()): Array<Record<string, 
   const phase = planPurposePhase(d);
   return getPlan().map((day: any) => ({
     ...day,
+    // The ring's days are undated, so a calendar claim in the stored focus is never true here.
+    focus_read: day?.focus == null ? null : stripCalendarClaims(String(day.focus)).text,
     purpose: day?.id != null ? planDayPurposeLine(day, d, phase) : null,
     out_of_order: planItemsOutOfOrder(Array.isArray(day?.items) ? day.items : []),
   }));
