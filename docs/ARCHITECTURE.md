@@ -8009,7 +8009,9 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
   stage 3") is a no, and any other leaves it open. So a loosening question names the act ("should I take peanuts off your
   allergies?"), never the state. What was removed is said in one line (`tookOffLine`), and "that's not right" puts it back
   (`takeBackLast`). Over a condition, pregnancy, breastfeeding, allergy or care-team number just noted or just put back, "that's not right" may be
-  about the number, so `restore` asks before it takes that away. "Wait, no, I still am" does too (`takeBackRemoval`): straight after the removal it can mean nothing
+  about the number, so `restore` asks before it takes that away. For a pregnancy or breastfeeding, only a bare yes, "take it off" or words
+  that say it never was so file a mistake (`answerToNotedByMistake`); a yes with any other words about it is an ending with its
+  protection, and only a plainly separate request has the question put once more. "Wait, no, I still am" does too (`takeBackRemoval`): straight after the removal it can mean nothing
   else, later it counts when it names the thing, and otherwise one line asks what to undo, all only while the removal is
   the last change to their health record. On dialysis, and with a kidney diagnosis under 18 or no weight on file, a protein
   number of their own never stands (`careTeamSetsProtein`): "Is 150 g of protein a day what your care team gave you?" is

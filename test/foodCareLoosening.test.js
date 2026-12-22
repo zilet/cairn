@@ -733,11 +733,107 @@ test("a yes that says it ended is an ending, not a mistake", () => {
     turn(said);
     assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().after_pregnancy], [false, true], said);
   }
-  for (const said of ["yes, I stopped", "yes I stopped breastfeeding"]) {
+  for (const said of [
+    "yes, I stopped",
+    "yes I stopped breastfeeding",
+    "yes, sadly",
+    "yes she weaned herself",
+    "yes. she's on formula now",
+    "yes i'm not anymore",
+  ]) {
     fresh();
     turn("I'm breastfeeding");
     turn("that's not right");
     assert.match(turn(said), /you've stopped breastfeeding/, said);
     assert.deepEqual([foodCareFacts().breastfeeding, foodCareFacts().cut_paused], [false, true], said);
+  }
+});
+
+const notRight = (noted) => {
+  fresh();
+  repo.setNutritionTarget({ target_kcal: 1650, protein_g: 120, source: "accepted" });
+  const cut = target().target_kcal;
+  turn(noted);
+  assert.match(turn("that's not right"), /off your record\?$/);
+  return cut;
+};
+
+test("a yes with anything else about the pregnancy is an ending with its six weeks, and is not asked again", () => {
+  for (const said of [
+    "yes, we lost her",
+    "yes i lost it",
+    "yes i lost the pregnancy",
+    "yes stillborn",
+    "yes it was still born",
+    "yes it didnt make it",
+    "yes, sadly",
+    "yes, sorry",
+    "yes. it wasnt meant to be",
+    "yes had her on friday",
+    "yes baby came early",
+    "yes delivered on monday",
+    "yes i'm not anymore sadly",
+    "yes, I'm not pregnant, sadly",
+    "yes, it still hurts",
+    "yes, 3 months ago",
+    "yes i lost the baby three months ago",
+    "yes, it ended last week",
+    "yes take it off, we lost her",
+    "yes and log my lunch, we lost her",
+    "no, we lost her",
+    "not anymore",
+    "it ended last week",
+  ]) {
+    const cut = notRight("I'm 20 weeks pregnant");
+    const reply = turn(said);
+    assert.doesNotMatch(reply, /\?/, said);
+    assert.doesNotMatch(reply, /\b(?:congrat\w*|birth|baby|never|taken the pregnancy)\b/i, said);
+    if (!/lost|still ?born|make it/.test(said)) {
+      assert.doesNotMatch(reply, /\b(?:sorry|loss)\b/i, said);
+      assert.match(reply, /first six weeks after a pregnancy/, said);
+    } else assert.match(reply, /I'm so sorry/, said);
+    const after = () => [foodCareFacts().pregnancy, foodCareFacts().after_pregnancy, careQuestions().length];
+    assert.deepEqual(after(), [false, true, 0], said);
+    assert.doesNotMatch(turn("yes"), /\?/, said);
+    assert.deepEqual(after(), [false, true, 0], `${said}, then yes`);
+    assert.ok(target().target_kcal > cut, said);
+  }
+});
+
+test("a bare yes, or words that it never was so, is a mistake", () => {
+  for (const said of [
+    "yes",
+    "Yes please",
+    "yes take it off",
+    "yes, remove it",
+    "yes never was",
+    "yes, I never was pregnant",
+    "yes wrong person",
+    "yes, typo",
+    "yes sorry, typo",
+    "yes it was a mistake",
+    "yes I'm not pregnant",
+    "take it off",
+  ]) {
+    const cut = notRight("I'm 20 weeks pregnant");
+    assert.match(turn(said), /taken the pregnancy off your record/, said);
+    assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().after_pregnancy], [false, false], said);
+    assert.equal(target().target_kcal, cut, said);
+  }
+});
+
+test("a yes and a separate request is asked once more, never twice, and a no leaves it", () => {
+  for (const said of ["yes and log my lunch", "yes, what should I eat tonight?", "yes i think so"]) {
+    for (const noted of ["I'm 20 weeks pregnant", "I'm breastfeeding"]) {
+      notRight(noted);
+      assert.match(turn(said), /off your record\?$/, said);
+      assert.doesNotMatch(turn(said), /off your record/, said);
+      assert.equal(foodCareFacts().pregnancy || foodCareFacts().breastfeeding, true, said);
+    }
+  }
+  for (const said of ["yes still pregnant", "yes I'm still pregnant", "yes, keep it", "no", "yes I'm pregnant"]) {
+    notRight("I'm 20 weeks pregnant");
+    assert.doesNotMatch(turn(said), /\?/, said);
+    assert.equal(foodCareFacts().pregnancy, true, said);
   }
 });
