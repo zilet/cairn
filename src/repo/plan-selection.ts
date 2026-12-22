@@ -856,6 +856,8 @@ interface WeekLayout {
   order: {
     /** The weekdays whose session the athlete chose: the whole week they asked for, or the ones they placed. */
     asked_dows: number[];
+    /** The weekdays they put a session on themselves (lift-placement.ts). */
+    placed_dows: number[];
     hard_days: { dow: number; region: CrossTrainingRegion }[];
     key_run_dows: number[];
     lived: number[];
@@ -995,18 +997,29 @@ function thisWeekPlanDayMapRead(
     });
     return { start, map: cleared.map, swaps: placed.swaps, crossSwaps: cleared.swaps };
   };
-  // In a week the athlete asked for, a session done out of order trades places with the
-  // one it displaced, so every session of the week still has its day.
-  const tradeWithin = (dow: number, did: number, onDate: string): Map<number, PlanDayCandidate> => {
+  // In a week the athlete asked for, or one that holds every session of the plan, a session
+  // done out of order trades places with the one it displaced, so every session still has its
+  // day. Re-dealing the ring from it would drop the ones it skipped over. Undefined: the ring
+  // deals on (a repeating or a longer plan, or a session the week had no later place for).
+  const tradeWithin = (dow: number, did: number, onDate: string): Map<number, PlanDayCandidate> | undefined => {
     const map = new Map(placed.map);
     const displaced = map.get(dow);
     const slot = lift.find((n) => weekDateOf(monday, n) > onDate && map.get(n)?.day_number === did);
     if (displaced && slot != null) {
       map.set(dow, map.get(slot)!);
       map.set(slot, displaced);
-    }
+    } else if (!asked) return undefined;
     return map;
   };
+  const tradesPlaces = asked || pool.length === lift.length;
+  // A shorter plan repeats, so the ring usually brings a skipped session round again. When it
+  // no longer can this week and a trade would, the trade it is.
+  const missedIn = (at: ReadonlyMap<number, PlanDayCandidate>, onDate: string) =>
+    pool.filter(
+      (day) =>
+        ![...logged.values()].some((did) => did.day_number === day.day_number) &&
+        !lift.some((n) => weekDateOf(monday, n) > onDate && at.get(n)?.day_number === day.day_number)
+    ).length;
   let placed = placeFrom(preWeekAnchor);
   const logged = new Map<number, PlanDayCandidate>();
   for (const anchor of inWeek) {
@@ -1016,8 +1029,11 @@ function thisWeekPlanDayMapRead(
     if (did && lift.includes(dow)) logged.set(dow, did);
     // A placed session done on another day says nothing about where the ring has got to.
     if (!wholeWeek && pinnedDays.has(anchor.resolved.day_number)) continue;
-    if (placed.map.get(dow)?.day_number !== anchor.resolved.day_number)
-      placed = placeFrom(anchor, asked ? tradeWithin(dow, anchor.resolved.day_number, anchor.date) : undefined);
+    if (placed.map.get(dow)?.day_number === anchor.resolved.day_number) continue;
+    const traded = pool.length <= lift.length || asked ? tradeWithin(dow, anchor.resolved.day_number, anchor.date) : undefined;
+    const dealt = tradesPlaces && traded ? null : placeFrom(anchor);
+    const trade = traded && (!dealt || missedIn(traded, anchor.date) < missedIn(dealt.map, anchor.date));
+    placed = trade || !dealt ? placeFrom(anchor, traded) : dealt;
   }
   // The log is the truth for a day already lived.
   const map = new Map(placed.map);
@@ -1030,6 +1046,7 @@ function thisWeekPlanDayMapRead(
     ...(placed.crossSwaps.length ? { cross_training_swaps: placed.crossSwaps } : {}),
     order: {
       asked_dows: asked ? lift : [...pinned.keys()],
+      placed_dows: [...pinned.keys()],
       hard_days: hardDays.map(({ dow, region }) => ({ dow, region })),
       key_run_dows: keyRunDows,
       lived: lift.filter((dow) => weekDateOf(monday, dow) < date),
@@ -1581,7 +1598,7 @@ function swapKeepsWeek(
     ? undefined
     : ahead.find((dow) => dow !== today && week.map.get(dow)?.day_number === pickNumber);
   // A session they put on a later weekday themselves is not taken off it.
-  if (slot != null && order.asked_dows.includes(slot) && !order.asked_dows.includes(today)) return false;
+  if (slot != null && order.placed_dows.includes(slot)) return false;
   const keyRuns = new Set(normalizeDows(order.key_run_dows));
   // A leg day is never re-placed onto a key run (week-strength-placement.ts), so this trade
   // would drop it from the week.
@@ -1598,11 +1615,22 @@ function swapKeepsWeek(
     loggedLower: order.logged_lower,
   });
   const before = cost(week.map, ahead);
+  // What the week still holds: a plan that fits its lifting days keeps every session, and a
+  // longer one, whose ring carries the rest into next week, keeps its leg day.
+  const held = (at: ReadonlyMap<number, PlanDayCandidate>) =>
+    new Set(week.lift_dows.flatMap((dow) => (at.has(dow) ? [at.get(dow)!.day_number] : [])));
+  const holdsLegs = (at: ReadonlyMap<number, PlanDayCandidate>) =>
+    order.logged_lower.length > 0 || week.lift_dows.some((dow) => at.has(dow) && isHeavyLowerPlanDay(at.get(dow)!));
+  const fits = candidates.filter((day) => planDayRole(day) === "strength").length <= week.lift_dows.length;
+  const keepsSessions = (at: ReadonlyMap<number, PlanDayCandidate>) => {
+    const still = held(at);
+    return fits ? [...held(week.map)].every((n) => still.has(n)) : holdsLegs(at) || !holdsLegs(week.map);
+  };
   // Both weeks the swap makes: the trade the strip shows today, and the rest of the week as it
   // is laid again once the pick is logged (the ring deals on from it).
   return [after, thisWeekPlanDayMapRead(date, date, pick).map].every((laid) => {
     const then = cost(laid, ahead);
-    return (Object.keys(before) as (keyof WeekPlacementCost)[]).every((key) => then[key] <= before[key]);
+    return keepsSessions(laid) && (Object.keys(before) as (keyof WeekPlacementCost)[]).every((key) => then[key] <= before[key]);
   });
 }
 

@@ -6,6 +6,7 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo } from "./_seed.js";
 import { selectAdaptivePlanDay, thisWeekPlanDayMap } from "../dist/repo/plan-selection.js";
+import { moveTraining } from "../dist/domain/training/lift-move.js";
 import { resetLiveWeekTables } from "./_liveWeekFixture.js";
 
 const MON = "2031-03-03";
@@ -43,11 +44,7 @@ function lift(date, name) {
 }
 const ride = (date, duration_min = 60) => repo.addActivity({ type: "ride", date, duration_min, text: "ride" });
 
-function athlete(
-  t,
-  { order = ASKED, asked = true, rides = [6, 0], runs = [3, 5], lastFriday = "Lower A", weekendMin = 60 } = {}
-) {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date(`${MON}T12:00:00Z`) });
+function seedPlanWeek({ order, asked, rides, runs, dows = [1, 2, 3, 4, 5], keyRuns = [] }) {
   for (const [name, muscle_group] of Object.entries(GROUPS)) repo.upsertExercise({ name, muscle_group, mode: "reps" });
   order.forEach((name, i) =>
     repo.savePlanDay(
@@ -59,9 +56,12 @@ function athlete(
   );
   repo.setProfile({
     primary_discipline: "hybrid",
-    strength_schedule: { days: [1, 2, 3, 4, 5].map((dow) => ({ dow })), source: "athlete" },
+    strength_schedule: { days: dows.map((dow) => ({ dow })), source: "athlete" },
     endurance_schedule: {
-      days: runs.map((dow) => ({ dow, kind: "easy" })),
+      days: [
+        ...runs.map((dow) => ({ dow, kind: "easy" })),
+        ...keyRuns.map((dow) => ({ dow, kind: dow === 0 ? "long" : "quality" })),
+      ],
       cross_training: rides.map((dow) => ({ dow, sport: "ride" })),
     },
   });
@@ -76,6 +76,14 @@ function athlete(
       JSON.stringify({ plan_proposal_id: 7, day_count: order.length }),
       "2031-02-01T09:00:00.000Z"
     );
+}
+
+function athlete(
+  t,
+  { order = ASKED, asked = true, rides = [6, 0], runs = [3, 5], lastFriday = "Lower A", weekendMin = 60 } = {}
+) {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(`${MON}T12:00:00Z`) });
+  seedPlanWeek({ order, asked, rides, runs });
   for (let w = 3; w >= 1; w--) {
     order.forEach((name, i) => lift(day(-7 * w + i), w === 1 && i === 4 ? lastFriday : name));
     for (const dow of rides) ride(day(-7 * w + (dow || 7) - 1), w === 1 ? weekendMin : 120);
@@ -89,6 +97,44 @@ const scoreOf = (picked, name) => {
   const at = repo.getPlan().find((d) => d.name === name).day_number;
   return picked.selection.scores.find((s) => s.day_number === at);
 };
+
+/** A seeded, invented athlete-week, lived as offered (or with one session done out of order). */
+function randomWeek(t, seed, outOfOrder) {
+  let state = seed * 7919 + 13;
+  const rnd = () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+  const any = (list) => list[Math.floor(rnd() * list.length)];
+  const some = (list, n) =>
+    list
+      .map((x) => [rnd(), x])
+      .sort((a, b) => a[0] - b[0])
+      .slice(0, n)
+      .map(([, x]) => x);
+  const at = (dow) => (dow + 6) % 7;
+  const dows = some([0, 1, 2, 3, 4, 5, 6], 2 + Math.floor(rnd() * 5)).sort((a, b) => at(a) - at(b));
+  const order = some(Object.keys(DAYS), Math.min(dows.length, 2 + Math.floor(rnd() * 4)));
+  const rides = any([[], [6], [6, 0], [0]]);
+  resetLiveWeekTables();
+  t.mock.timers.setTime(Date.parse(`${MON}T12:00:00Z`));
+  seedPlanWeek({ order, dows, asked: rnd() < 0.4, rides, keyRuns: any([[], [3], [2, 0]]), runs: [] });
+  let turn = 0;
+  for (let w = 2; w >= 1; w--) {
+    for (const dow of dows) lift(day(-7 * w + at(dow)), order[turn++ % order.length]);
+    for (const dow of rides) ride(day(-7 * w + at(dow)), any([60, 240, 420]));
+  }
+  const done = [];
+  const changed = Math.floor(rnd() * dows.length);
+  dows.forEach((dow, i) => {
+    t.mock.timers.setTime(Date.parse(`${day(at(dow))}T12:00:00Z`));
+    const others = order.filter((name) => !done.includes(name));
+    const name = outOfOrder && i === changed && others.length ? any(others) : pickOn(day(at(dow))).name;
+    lift(day(at(dow)), name);
+    done.push(name);
+  });
+  return { order, done, dows };
+}
 
 /** Live the week: `did(name, i)` says what the athlete really does with the day offered. */
 function walk(t, did = (name) => name) {
@@ -195,4 +241,28 @@ test("a group the acute gate reads fresh is not marked down as just trained", (t
   const legs = scoreOf(pickOn(MON), "Lower A");
   assert.deepEqual(legs.recovering, []);
   assert.deepEqual(legs.repeated, ["quads"]);
+});
+
+for (const outOfOrder of [false, true])
+  test(`every session gets its day when the plan fits the week${outOfOrder ? ", one done out of order" : ""}`, (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(`${MON}T12:00:00Z`) });
+    for (let seed = 1; seed <= 60; seed++) {
+      const { order, done, dows } = randomWeek(t, seed, outOfOrder);
+      assert.deepEqual(
+        order.filter((name) => !done.includes(name)),
+        [],
+        `seed ${seed}: ${order} over ${dows} lived ${done}`
+      );
+    }
+  });
+
+test("a session they put on a day themselves is never offered early", (t) => {
+  athlete(t, { weekendMin: 420 });
+  assert.equal(pickOn(MON).name, "Push A", "precondition: deep legs would trade with Tuesday");
+  const moved = moveTraining({ what: "Push A", to: 4, today: MON });
+  assert.equal(moved.ok, true, moved.error);
+  const picked = pickOn(MON);
+  assert.equal(scoreOf(picked, "Lower A").mostly_recovering, true);
+  assert.equal(picked.name, "Lower A", "today is eased where it stands");
+  assert.equal(thisWeekPlanDayMap(MON).map.get(4).name, "Push A");
 });
