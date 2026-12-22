@@ -11,7 +11,7 @@ import { safeUploadPath } from "../uploadPaths.js";
 import { invalidateDayRead } from "./intelligence.js";
 import { injuriesResolvedBySymptoms, type SymptomResolution } from "./injury-symptom-link.js";
 import { sensorAgeDays } from "./sensor-freshness.js";
-import { daysBetweenISO, localDateISO } from "./shared.js";
+import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { listExercises } from "./exercises.js";
 import { bodyRegion, resolveGroup } from "./exercise-canon.js";
@@ -117,7 +117,7 @@ function healthDocumentSignalState(row: any): { markers: boolean; medications: b
 function emitHealthDocumentSignals(row: any, changed?: { markers?: boolean; medications?: boolean }): void {
   if (!row) return;
   const state = healthDocumentSignalState(row);
-  const date = validHealthSignalDate(row.doc_date ?? row.created_at);
+  const date = validHealthSignalDate(stampLocalDay(row.doc_date || row.created_at));
   const entityId = row.source_doc_id ?? row.id;
   if (changed?.markers ?? state.markers) {
     emitBrainEvent({
@@ -1058,14 +1058,15 @@ export function newestHealthDocDate(): string | null {
   try {
     const row = db
       .prepare(
-        `SELECT COALESCE(doc_date, substr(created_at, 1, 10)) AS d
+        `SELECT doc_date, created_at
          FROM health_documents
         WHERE COALESCE(enrichment_status,'') != 'pending_confirm'
         ORDER BY COALESCE(doc_date, substr(created_at, 1, 10)) DESC, id DESC
         LIMIT 1`
       )
       .get() as any;
-    const d = row?.d ? String(row.d).trim().slice(0, 10) : "";
+    // An undated record falls back to its upload stamp, which is UTC.
+    const d = stampLocalDay(row?.doc_date || row?.created_at);
     return d || null;
   } catch {
     return null; // table absent / no docs
@@ -1869,7 +1870,7 @@ function computeMarkerHistory() {
       parsed = null;
     }
     const markers = Array.isArray(parsed?.markers) ? parsed.markers : [];
-    const date = (d.doc_date && String(d.doc_date).trim()) || String(d.created_at ?? "").slice(0, 10);
+    const date = (d.doc_date && String(d.doc_date).trim()) || stampLocalDay(d.created_at);
     for (const m of markers) {
       if (!m || typeof m !== "object") continue;
       const rawName = String(m.name ?? "")

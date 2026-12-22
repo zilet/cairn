@@ -123,7 +123,7 @@
   /** `enter` gives the first paint its one settle; a repaint after a toggle swaps quietly. */
   function previewHtml(preview: Preview, opts: { enter?: boolean } = {}): string {
     const bits = [
-      preview.generated ? `Prepared ${absDate(preview.generated)}` : "",
+      preview.generated ? `Prepared ${absDate(stampLocalDay(preview.generated))}` : "",
       preview.range ? `readings ${absDate(preview.range.from)} to ${absDate(preview.range.to)}` : "",
     ].filter(Boolean);
     const head = bits.length ? `<p class="packet-pv-head">${escHtml(bits.join(" · "))}</p>` : "";

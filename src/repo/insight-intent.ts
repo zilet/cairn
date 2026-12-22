@@ -22,6 +22,7 @@ import { db } from "../db.js";
 // a SOFTER cousin of a thumbs-down, folded into the same corpus below rather than
 // given its own hard suppression — see repeatedlyDismissedKeys' own doc comment
 // for the repetition gate itself.
+import { stampLocalDay } from "./shared.js";
 import { repeatedlyDismissedKeys } from "./surface-dismissals.js";
 // "Worse than last time" is an EVENT, and an event outranks a 90-day territorial
 // key (owner ruling R2). The epochs themselves are computed in health-outcomes.ts,
@@ -649,7 +650,8 @@ export function intentKeySupersededByEvidence(
 ): boolean {
   const parsed = splitInsightIntentKey(key);
   if (!parsed || !epochs.length) return false;
-  const said = String(saidAt ?? "").slice(0, 10);
+  // `saidAt` is a UTC stamp and an epoch is a LOCAL day: re-key it before comparing.
+  const said = stampLocalDay(saidAt);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(said)) return false;
   return epochs.some((e) => parsed.facets.includes(e.facet) && String(e.at).slice(0, 10) > said);
 }
