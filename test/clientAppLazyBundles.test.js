@@ -135,6 +135,7 @@ test("every lazy bundle maps to its own precached url", () => {
     "change-receipt": "/js/bundle-27-change-receipt.js",
     "add-exercise": "/js/bundle-28-add-exercise.js",
     energy: "/js/bundle-29-energy.js",
+    "tidy-suggestions": "/js/bundle-30-tidy-suggestions.js",
   });
 });
 
@@ -479,6 +480,7 @@ test("the idle warm-up executes every lazy bundle one at a time, once", async ()
     "agent-login",
     "settings",
     "welcome",
+    "tidy-suggestions",
   ]);
   assert.equal(env.scripts.length, 22, "one tag per bundle");
 });

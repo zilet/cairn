@@ -110,6 +110,7 @@ const lazyBundles = {
   "change-receipt": { file: "bundle-27-change-receipt", globals: { CairnChangeReceipt: "object" } },
   energy: { file: "bundle-29-energy", globals: { CairnProgressEnergy: "object" } },
   "add-exercise": { file: "bundle-28-add-exercise", globals: { CairnTodayAddExerciseController: "object" } },
+  "tidy-suggestions": { file: "bundle-30-tidy-suggestions", globals: { showExerciseSuggestions: "function" } },
   settings: { file: "bundle-11-settings", globals: { renderSettings: "function", CairnSettingsAgents: "object" } },
   calendar: { file: "bundle-12-calendar", globals: { renderDay: "function", CairnDayRecord: "object", CairnDrill: "object" } },
   meals: { file: "bundle-13-meals", globals: { CairnMealRecipeController: "object" } },

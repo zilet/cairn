@@ -126,6 +126,8 @@ test("a preload names the exact url ensureBundle injects, and the worker precach
     LAZY_BUNDLE_SRC["exercise-detail"],
     // The session's "+ Add exercise" form.
     LAZY_BUNDLE_SRC["add-exercise"],
+    // The cards Program's Tidy button can return.
+    LAZY_BUNDLE_SRC["tidy-suggestions"],
     LAZY_BUNDLE_SRC["health-arrival"],
   ]);
   // …and each bundle's own stylesheet (LAZY_BUNDLE_CSS), preloaded as a style beside it.
