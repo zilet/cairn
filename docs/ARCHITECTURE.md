@@ -4816,13 +4816,9 @@ connected, then letting it talk. Three server pieces:
   start nothing (`week_state: "on_hold"`), the reply is held to that, and the usual days stay stored.
   It takes their own "I can't lift" and a real pause (weeks, or a body that hurts). A narrower limit
   ("no overhead pressing"), someone else's injury, or a lifting week asked for anyway composes a week.
-- **Starting protein** is bounded by the rule every protein number shares, `src/repo/protein-reference.ts`:
-  0.9-1 g per lb of body weight, with the weight capped when they are losing and have a good deal to
-  lose (10% over the goal weight, else a BMI of 27.5; never below 25), at a BMI of 30 otherwise. The
-  cap eases off over 8 points as the leaner end of a MEASURED body-fat estimate nears 20% (men) or 28%
-  (women); a height outside 120-230 cm counts as unknown; and at most 1.6 g per kg for
-  someone who does not lift. `computeGoalCheck` (so the floor in `setNutritionTarget`) and `cut-target.ts`
-  read it; `welcomeFuel` holds the model's number to it, a lifter's up to 1.1 g per lb.
+- **Starting protein** is Cairn's own number, never the model's: `startingProtein` reads `proteinToday`
+  ("Cairn's own protein number", below). With no weight on file there is nothing to count from, so only a
+  plainly high figure is held.
 - **The one follow-up** (`src/coachOps/welcome-follow-up.ts`): read after the first message lands,
   `welcomeRunFollowUp` asks ONE question — only when running or a race was mentioned and the run
   days (or, with a goal to anchor it, the weekly distance) are still unsaid. It rides the phase meta
@@ -7894,6 +7890,72 @@ not evidence the athlete keeps failing the lift.
 
 ---
 
+## What a person's health and words change about food targets (`src/repo/food-care.ts`)
+
+One read, for a date, that every site which sets, clamps, checks or shows a target asks: the protein in
+force with its source, and whether an automatic deficit is off and why. Never write a second rule beside it.
+Someone with nothing on record gets exactly the ordinary numbers (`care` is absent from the goal check).
+
+| Protein, first match wins | What is in force |
+|---|---|
+| A clinician's number, said or in a visit note | that number; a limit is a ceiling under which less is fine |
+| A number they stated themselves | that number, higher or lower, on write and on read; where a row below or an off deficit decides too, only a lower one |
+| Dialysis; kidney disease under 18 or with no weight on file | no Cairn number: the care team sets it |
+| A kidney disease diagnosis, or eGFR under 60 on readings at least 90 days apart | the usual number held at 1.3 g/kg; never raised, never sent below 0.8 g/kg |
+| Nothing above | Cairn's own number ("Cairn's own protein number", below) |
+
+A raised urine albumin (ACR) holds Cairn's own increases until it is repeated; one low eGFR changes nothing.
+Both are mentioned once. **The deficit is off** for pregnancy, breastfeeding, an eating disorder (now or
+before), under 18, and a BMI or goal BMI under 18.5: food rests at maintenance and `effectiveGoalMode`
+reads `maintain`. An eating disorder goes further, `no_numbers`, until they say they are fine with food
+numbers. `FOOD_CARE_EVIDENCE` holds every number with its source; `basis: "caution"` marks Cairn's own choices.
+Surfaces that only choose words ask `deficitOff()`; the training caches carry it through `registerTrainingSignature`.
+
+- **Learning** (`food-care-words.ts` reads, `food-care-learn.ts` files): chat, the welcome, about me, and food,
+  check-in and session notes. The reader acts only on a whole clause it knows, first person and current; every
+  other sentence is nothing (`test/foodCareWordsAdversarial.test.js`). It writes `profile.allergies`,
+  `profile.age`, and one dated live `memory` row per topic (`source: "food_care"`), which consolidation never
+  rewords. The newest statement wins, so a correction in words works; a pregnancy also ends by its dates.
+- **A `nutrition_targets` row with source `user` is no proof they chose its protein.** `statedOwnProtein` is the
+  one check, and takes the origin when one exists. `nutrition_targets.protein_origin` records it from v138 on.
+- **Telling** (`food-care-voice.ts`): one line, once, appended by the server to the chat or welcome reply; each
+  prompt carries `food_care` only while something holds. Nothing here is logged or in a health export.
+- **Fuel ideas** pass `foodIdeaGuard()` (`food-guard.ts`): the meal plan's allergy and diet guards plus stated dislikes.
+- **Foods they leave out** (`food-taste.ts`): a disliked food, or one that sits badly, is one `memory` line
+  (`source: "food_taste"`) read from the same words. Ideas, a drafted week and a meal swap leave it out, after the
+  allergy guard. Two or three stand-ins are offered in that one reply; one eaten on two days is kept as a line.
+
+## Cairn's own protein number (`src/repo/protein-target.ts`)
+
+The last row of the table above: one best-supported number per person, and one read for what is in force today.
+
+- **The calculation** is pure (`protein-recommendation.ts`: no database, evidence ids and rates beside the code).
+  It counts from the weight that fits their size, or from fat-free mass while a scan is recent; then goal, lifting,
+  endurance, age, the deficit, a muscle goal they stated, and, at a check-in only, strength by movement, two scans
+  and the pace of the loss. A GLP-1 medicine caps Cairn's own number under 2 g/kg, never a stated one.
+- **In force** (`proteinToday`): the newest target's protein, else the one a check-in held, else the
+  recommendation. The goal check, the cut target, the day's intake target, the plan floors and every prompt read
+  it, so a step lands on all of them the same day. No read raises or lowers it, and no model sets it. A live
+  meal plan carries `parsed.protein_target_g` beside its own headline, which stays the sum of its meals.
+- **The step** (`src/domain/brain/protein-step.ts`): a nutrition check-in works the recommendation out, keeps it
+  in `app_state.protein_target`, and moves the number at most 10 g towards it, on the calorie change when there is
+  one, else as its own `protein-step` proposal through `applyProposalWithAutonomy`. Calories stay; carbs take the
+  room. At least 6 days apart; an Undo or a refusal stops the steps for 42 days; the premise withdraws a waiting
+  step once the number in force has changed. A raised urine albumin holds upward steps.
+- **Whose rules stay on the old formula**: a clinician, kidneys, dialysis or an off deficit get `proteinForDay`
+  (`protein-reference.ts`), which their rows were built on. `test/fixtures/protein-protected.json` pins them.
+- **The deficit it counts** (`cut-deficit.ts`) is the planned pace (lean-safe, or faster when the goal date needs
+  it, up to the safe ceiling), moved at most halfway to what four weeks of weigh-ins show. Maintenance minus the
+  calorie target is not used: a small difference between two estimates would swing the number.
+- **The destination holds** between check-ins (`recommended_g`, 28 days, a 5 g dead band at the next one); the daily
+  propagation tick keeps the first one shown (`holdProteinHeading`).
+- **Rows from before origins were kept** (`protein-origin.ts`): the row that brought the number in says whose it is,
+  then only insisting on it makes it theirs and only agreeing makes it Cairn's. "Keeping 140 g protein" in a calorie
+  edit carries it. A target described in about me, or repeated back while it is Cairn's, chooses nothing.
+- **People already here** (migration 138 writes `start: "formula"`) begin at the number they were shown and step.
+- **One sentence says where it is heading** (`proteinHeadingLine`): the Fuel page's protein why, and
+  `goal.protein` in a prompt (`goalForPrompt`), which also carries the last step and its reason.
+
 ## Food capture (`src/foodCapture.ts`, `src/repo/nutrition.ts`)
 
 ### One contract, three surfaces
@@ -8271,6 +8333,19 @@ guard is a no-op, exactly as before.
   their TEMP counter rows (`src/repo/plan.ts`, a table nothing read before it existed) — a write any
   memoized read can see must never go through it. The Intake and Today fan-ins hand the day read's
   guides to the ideas (`dayCarbsRoom`, `src/repo/fuel-ideas-day.ts`), so one open derives them once.
+- **Reads kept across writes** (`src/readTracking.ts`, `OUTLIVES_WRITES` in `request-memo.ts`): a save
+  used to retire every memoized read, so a check-in recomputed the whole lift history. SQLite's
+  authorizer (`setAuthorizer`, Node 24.10+) names the tables each statement reads and writes, views,
+  triggers and cascades included, so a LISTED read is served until one of ITS tables is written, the
+  calendar day turns (when it asked for today), the device zone changes, or an instant it declared
+  passes. A write that cannot be placed (`db.exec` outside a plain transaction, a ROLLBACK, DDL,
+  another process) retires everything, and a runtime without the authorizer keeps the old behaviour.
+  Listing a read is a claim: its answer is a function of its key, the database and a declared clock,
+  and it reads no in-memory state outside them. A read that compares with the time of day declares it
+  through `shared.ts` (`daysSinceInstant`, `localDateDaysAgo`, `sameUntil(instant)`); one that calls
+  `Date.now()` directly is not listable. `keptRead` (`src/repo/kept-read.ts`) gives single-slot caches
+  the same rule. `test/rememberedReads.test.js` recomputes every remembered answer from nothing after
+  each kind of save and compares, and counts the plan's progression passes per Today open.
 - **Fan-ins** (`src/routes/today-responses.ts`, `src/routes/screen-responses.ts`):
   `/today?surface=today` carries `responses` — the exact body of every other GET a Today
   open makes, keyed by path — and `/today?surface=session` (Session), `/horizon-race?dates=`
@@ -8297,6 +8372,11 @@ guard is a no-op, exactly as before.
   for 1.5 s without the wire (any answer from Cairn, or the device coming online, clears
   it), and a failed early fetch is a network failure, never a second request. A timeout
   or an HTTP error is not proof of an outage: those reads still ask for themselves.
+- **Today's instant paint** (`src/client/today-instant-paint-client.ts`): the hydrated screen is kept per
+  tab (sessionStorage), and the bare frame of the last real write (no health slot filled) on disk
+  beside the SWR reads, so a closed app opens on today's last frame instead of a blank page. Both are
+  dated: another day's never paints. Sets the page saw saved, and a food day Intake refreshed, are laid
+  on it at once; a Start tapped before the screen is live is answered when it is.
 - **Early fetch**: `index.html`'s one inline script starts `/today-read`,
   `/daily-session/preview` and `/today?surface=today` before the bundles parse; its CSP
   hash is computed at boot from the served file (`src/earlyFetch.ts`), and api() takes
@@ -8992,7 +9072,11 @@ age, and for stated falls or low bone density. The `unsteady` rungs (head-down, 
 then never offered: the way up ends at the last steady rung, which goes on with reps, tempo and
 pauses. It is about the rung only; no dose reads it. `steadinessFlags` matches the person's own
 sentences through `statedFooting` (`age-work.ts`); a vertebral or fragility fracture counts as low
-bone density, and unknown flags change nothing.
+bone density, and unknown flags change nothing. From 65 any fall in the last year counts. Under 65
+one counts only when the words make it about footing (`fallsRead`: repeated, unexplained, dizzy or
+faint, unsteady, raised by a clinician), so coming off a bike or slipping on ice costs nobody a rung.
+While falls are a reason the balance block holds no impact work: balance and strength come first
+(`falls-balance-before-impact`).
 
 **Whose words.** `ownStatements` (`src/repo/own-words.ts`) is the one assembler: about me, notes,
 movement considerations, injury and life events, and memory the person stated (`user`, `chat`,

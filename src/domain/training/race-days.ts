@@ -18,6 +18,7 @@
 //
 // Changes nothing. Words, kilometres and paces in the athlete's units; no score, no gate.
 import type { DayDetailChange } from "../../contracts/day-changes.js";
+import { crossDayName } from "../../repo/cross-training-day.js";
 import {
   RACE_DAYS_WINDOW,
   type RaceDay,
@@ -307,6 +308,7 @@ export function raceDays(opts: { today?: string; through?: string } = {}): RaceD
       run,
       lift,
       rest: !run && !lift,
+      ...(!run && !lift && cell?.cross ? { cross: crossDayName(cell.cross.label) } : {}),
       travel: travelOf(travelField(cell)) ?? travelOf(travelField(legDay)),
       changes: dayChanges,
     };

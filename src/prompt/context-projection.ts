@@ -27,6 +27,8 @@
 // serialized string, which would hand the agent malformed JSON.
 import type { CoachContextEnvelope, PartialCoachContext } from "../brain/coach-context-contract.js";
 import type { CoachReadToolName } from "../brain/read-tools.js";
+import { foodCareRule, goalForPrompt } from "../repo/food-care-voice.js";
+import { foodSwapRule } from "../repo/food-taste.js";
 
 export type PromptContextKey = keyof CoachContextEnvelope;
 
@@ -2009,6 +2011,13 @@ export function projectCoachContext(ctx: PartialCoachContext, site: PromptSite):
                       ? compactWeekTrainingLoad(value)
                       : value;
   }
+  // At every site, and only while something about them changes their food targets.
+  const care = foodCareRule(source.goal);
+  if (care) out.food_care = care;
+  // Only the reply being written may make the offer, and only once.
+  const swap = site === "chat" || site === "chat_core" ? foodSwapRule() : null;
+  if (swap) out.food_swap = swap;
+  if (out.goal) out.goal = goalForPrompt(out.goal, source.goal);
   return out as PartialCoachContext;
 }
 
@@ -2043,6 +2052,9 @@ export function projectCoachContextKeys(
                   ? compactSessions(value, SESSIONS_FULL)
                   : value;
   }
+  const care = foodCareRule(source.goal);
+  if (care) out.food_care = care;
+  if (out.goal) out.goal = goalForPrompt(out.goal, source.goal);
   return out;
 }
 

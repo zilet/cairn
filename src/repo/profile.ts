@@ -8,19 +8,27 @@ import { lsqSlopePerDay } from "./health.js";
 import { invalidateDayRead } from "./intelligence.js";
 import { getLatestNutritionTarget } from "./nutrition.js";
 import { latestMeasuredRmr, measuredRmrAssessment } from "./metabolism.js";
-import { LB_PER_KG, addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
+import { LB_PER_KG, addDaysISO, daysBetweenISO, localDateISO, sameUntil } from "./shared.js";
 import { bumpTrainingDataVersion } from "./training-cache.js";
 import { BODYFAT_TOLERANCE_PCT, GOAL_DIRECTED_PHASE_KINDS, WEIGHT_TOLERANCE_LB } from "./goal-consistency.js";
 import { canonicalBodyweightSeries, recentIdenticalWeighIn, resolvedCurrentBodyweight } from "./bodyweight.js";
 import { classifyRecompositionStage } from "./recomposition-stage.js";
-import { bodyFatEstimate, type BodyFatSourceKind } from "./body-fat-estimate.js";
-import { doesNotLift, mergeTrainingIntent } from "./training-intent.js";
-import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
+import { bodyFatEstimate, type BodyFatSourceKind, profileSex } from "./body-fat-estimate.js";
+import { learnFoodCare } from "./food-care-learn.js";
+import { deficitCare, deficitGuard, deficitOff, foodCareFacts, heldProtein, resolveFoodCare } from "./food-care.js";
+import { mergeTrainingIntent } from "./training-intent.js";
+import { proteinHeadingLine, proteinToday } from "./protein-target.js";
 import { normalizeLocationText } from "./location-context.js";
 import { parseMovementConsiderations, serializeMovementConsiderations } from "./movement-considerations.js";
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
 import { keepCompletedRace } from "./race-results.js";
 import { mondayOf } from "../lib/dates.js";
+
+const WEEK_MS = 7 * 864e5;
+
+function nextUtcMidnight(instant: number): number {
+  return (Math.floor(instant / 864e5) + 1) * 864e5;
+}
 
 // ---------- profile ----------
 export function getProfile(): any {
@@ -301,6 +309,14 @@ export function setProfile(p: any, opts: { about_me_by?: "person" | "agent" } = 
     "start_weight_lb",
     "start_date",
   ]);
+  // New words about themselves, never the ones already on file (food-care-learn.ts).
+  for (const field of ["about_me", "notes"] as const) {
+    if (p[field] !== undefined && merged[field] !== (cur[field] ?? null))
+      learnFoodCare(merged[field], {
+        previous: cur[field],
+        description: field === "about_me" && opts.about_me_by === "agent" ? "written_for_them" : "by_them",
+      });
+  }
   const profileChanges = changed([
     "home_location",
     "sex",
@@ -400,7 +416,15 @@ export function normalizeGoalMode(v: any, current?: any): GoalMode | null {
 // The EFFECTIVE goal mode used by the math/prompts/UI. An explicit profile
 // goal_mode wins; otherwise derive for back-compat — 'lose' when a goal weight
 // meaningfully below current is set, else 'maintain'. Never returns null.
+// A 'lose' goal reads as 'maintain' while an automatic deficit is off for this person
+// (food-care.ts): every loss rate, cut phase and piece of cut wording keys off this mode.
 export function effectiveGoalMode(p?: any): GoalMode {
+  const mode = statedGoalMode(p);
+  return mode === "lose" && deficitGuard(p).off ? "maintain" : mode;
+}
+
+/** The goal as they set it, before anything about their health is read. */
+export function statedGoalMode(p?: any): GoalMode {
   const prof = p ?? getProfile();
   const explicit =
     prof?.goal_mode && GOAL_MODES.has(String(prof.goal_mode).toLowerCase() as GoalMode)
@@ -567,6 +591,8 @@ export type EnduranceScheduleSource = "athlete" | "chat";
 export type EnduranceScheduleDay = {
   dow: 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sunday
   kind: EnduranceScheduleKind;
+  /** A run they may take or leave: never counted as missed. */
+  optional?: true;
 };
 /**
  * A recurring NON-RUN day the athlete named ("Saturday optional, MTB or other"). It lives
@@ -834,7 +860,11 @@ export function normalizeEnduranceSchedule(
     if (!SCHEDULE_KIND_SET.has(kind)) continue;
     if (seen.has(dow)) continue;
     seen.add(dow);
-    days.push({ dow: dow as EnduranceScheduleDay["dow"], kind: kind as EnduranceScheduleKind });
+    days.push({
+      dow: dow as EnduranceScheduleDay["dow"],
+      kind: kind as EnduranceScheduleKind,
+      ...(entry.optional === true ? { optional: true as const } : {}),
+    });
   }
   // Nothing named was understood -> reject, not a clear. A days[] that held only a
   // cross-training day was understood: it states no run day, and that cross day.
@@ -914,6 +944,43 @@ export function mondayFirst<T extends { dow: number }>(days: ReadonlyArray<T>): 
   return [...days].sort((a, b) => ((a.dow + 6) % 7) - ((b.dow + 6) % 7));
 }
 
+const COUNT_WORDS: Readonly<Record<string, number>> = { one: 1, once: 1, two: 2, twice: 2, three: 3, four: 4 };
+const COUNT = "([1-4]|one|once|two|twice|three|four)";
+const RUN_RANGE = new RegExp(`\\b${COUNT}\\s*(?:-|–|to|or)\\s*${COUNT}\\b[^.;!?]*?\\b(?:run|runs|jogs?)\\b`);
+const countOf = (word: string): number => COUNT_WORDS[word] ?? Number(word);
+
+/**
+ * The run weekdays they said are optional: the days flagged so, else what their own note
+ * says ("1 to 2 easy runs a week, the second one optional", "the Thursday run is
+ * optional"). A counted option falls on the latest easy days of the week. Never a long or
+ * quality day by count.
+ */
+export function optionalRunDows(schedule: Pick<EnduranceSchedule, "days" | "note"> | null | undefined): number[] {
+  const days = mondayFirst(schedule?.days ?? []);
+  const flagged = days.filter((day) => day.optional).map((day) => day.dow);
+  if (flagged.length) return flagged;
+  const sentences = String(schedule?.note ?? "")
+    .toLowerCase()
+    .split(/[.;!?\n]+/);
+  const named = days.filter((day) => {
+    const name = (WEEKDAY_NAMES[day.dow] ?? "").toLowerCase();
+    return sentences.some((s) => new RegExp(`\\b${name}s?(?:\\s+(?:run|jog))?\\s+(?:is\\s+)?optional\\b`).test(s));
+  });
+  if (named.length) return named.map((day) => day.dow);
+  let count = 0;
+  for (const sentence of sentences) {
+    if (!/\b(?:run|runs|jogs?)\b/.test(sentence)) continue;
+    const range = RUN_RANGE.exec(sentence);
+    if (range && countOf(range[2]) === days.length) count = Math.max(count, days.length - countOf(range[1]));
+    else if (/\b(?:second|2nd|third|3rd|extra)\b(?:\s+(?:one|run))?\s+(?:is\s+)?optional\b/.test(sentence)) count = Math.max(count, 1);
+  }
+  if (count <= 0) return [];
+  return days
+    .filter((day) => day.kind === "easy" || day.kind === "any")
+    .slice(-count)
+    .map((day) => day.dow);
+}
+
 // The run days of a list, under the standing parser's own rules: a bad entry is dropped,
 // a duplicate weekday keeps the first kind, and a non-run sport is never a run day.
 export function normalizeRunDays(entries: unknown): EnduranceScheduleDay[] {
@@ -929,7 +996,11 @@ export function normalizeRunDays(entries: unknown): EnduranceScheduleDay[] {
       .toLowerCase();
     if (!SCHEDULE_KIND_SET.has(kind) || seen.has(dow)) continue;
     seen.add(dow);
-    days.push({ dow: dow as EnduranceScheduleDay["dow"], kind: kind as EnduranceScheduleKind });
+    days.push({
+      dow: dow as EnduranceScheduleDay["dow"],
+      kind: kind as EnduranceScheduleKind,
+      ...(entry.optional === true ? { optional: true as const } : {}),
+    });
   }
   return days.sort((a, b) => a.dow - b.dow);
 }
@@ -1669,11 +1740,26 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   const storedProfile = prof ?? getProfile();
   const currentWeight = resolvedCurrentBodyweight(storedProfile);
   const p = currentWeight ? { ...storedProfile, weight_lb: currentWeight.weight_lb } : storedProfile;
+  // An eating disorder on record: no food numbers here at all, not even a request for a weight.
+  const facts = foodCareFacts();
+  const early = resolveFoodCare(facts, p ?? {}, 0);
+  if (early.deficit.no_numbers) {
+    return {
+      ok: false,
+      message: "Cairn isn't setting food numbers. Meals can be logged in words, with nothing to hit.",
+      no_numbers: true,
+      care: { protein: early.protein, deficit: early.deficit, repeat: early.repeat },
+    };
+  }
   if (!p || !p.weight_lb || !p.height_cm || !p.age) {
-    return { ok: false, message: "Profile incomplete (need age, height, weight)." };
+    return {
+      ok: false,
+      message: "Profile incomplete (need age, height, weight).",
+      ...(early.active ? { care: { protein: early.protein, deficit: early.deficit, repeat: early.repeat } } : {}),
+    };
   }
   const kg = p.weight_lb / LB_PER_KG;
-  const sexAdj = (p.sex || "male") === "female" ? -161 : 5;
+  const sexAdj = profileSex(p) === "female" ? -161 : 5;
   const formulaBmr = 10 * kg + 6.25 * p.height_cm - 5 * p.age + sexAdj;
   const measuredRmrOpts = { syncHealthDocs: opts.syncMeasuredRmr !== false };
   const measuredRmr = latestMeasuredRmr(measuredRmrOpts);
@@ -1723,7 +1809,9 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   }
 
   const mode = effectiveGoalMode(p);
-  const lbsToLose = p.goal_weight_lb != null ? Math.max(0, p.weight_lb - p.goal_weight_lb) : 0;
+  // What their health and words change: the protein in force, and whether a deficit is off.
+  const guarded = deficitCare(facts, p).off;
+  const lbsToLose = p.goal_weight_lb != null && !guarded ? Math.max(0, p.weight_lb - p.goal_weight_lb) : 0;
 
   // lean-safe loss: early cuts can run near ~0.5-1% BW/week, but the ceiling
   // tapers as body fat falls. It reads the leaner end of the ONE body-fat estimate's
@@ -1740,10 +1828,19 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   const safeMaxRate = lossRates.safe_max_rate_lb; // upper bound (lb/wk)
   const leanIdealRate = lossRates.lean_ideal_rate_lb; // recommended (lb/wk)
 
-  // Protein counts against body weight, capped for someone with a good deal to lose and
-  // lower for someone who does not lift (protein-reference.ts).
-  const proteinAt = (gPerLb: number) =>
-    proteinForDay(gPerLb, { ...p, losing: mode === "lose", lean_end_body_fat_pct: measuredLeanEnd(bodyFat) }, doesNotLift(p));
+  // The protein in force today: a clinician's number, their own, a kidney finding, or Cairn's
+  // (food-care.ts decides whose; protein-target.ts holds Cairn's and where it is heading).
+  const { care, path: proteinPath } = proteinToday({
+    person: p,
+    mode,
+    facts,
+    body_fat: bodyFat,
+  });
+
+  const proteinG = care.protein.target_g;
+  // "with ~150 g protein", "with up to ~120 g protein" under a limit, or nothing at all.
+  const proteinWords = (lead: string) =>
+    proteinG == null ? "" : `${lead}${care.protein.bound === "limit" ? "up to " : ""}~${proteinG} g protein`;
 
   let requested: any = null;
   let recommended: {
@@ -1751,7 +1848,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     daily_deficit_kcal: number;
     target_intake_kcal: number;
     weeks_to_goal: number;
-    protein_g: number;
+    protein_g: number | null;
   };
   let message: string;
 
@@ -1763,9 +1860,11 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
       daily_deficit_kcal: 0,
       target_intake_kcal: Math.max(KCAL_ABSOLUTE_FLOOR, tdee),
       weeks_to_goal: 0,
-      protein_g: proteinAt(0.9),
+      protein_g: proteinG,
     };
-    message = `Maintaining — anchor to ~${tdee} kcal with ~${recommended.protein_g} g protein. Hold steady; we only nudge if your weight genuinely drifts.`;
+    message = guarded
+      ? `Food rests at maintenance: ~${recommended.target_intake_kcal} kcal${proteinWords(" with ")}. Cairn isn't setting a calorie cut.`
+      : `Maintaining — anchor to ~${tdee} kcal${proteinWords(" with ")}. Hold steady; we only nudge if your weight genuinely drifts.`;
   } else if (mode === "gain") {
     // Conservative lean gain: ~0.25% bodyweight/week (capped at 0.5 lb/wk) — slow
     // enough to bias muscle over fat. NEVER a dirty bulk; lab quality (e.g. ApoB)
@@ -1777,14 +1876,19 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
       daily_deficit_kcal: -dailySurplus, // negative = a surplus (field name kept for back-compat)
       target_intake_kcal: Math.max(KCAL_ABSOLUTE_FLOOR, tdee + dailySurplus),
       weeks_to_goal: 0,
-      protein_g: proteinAt(1),
+      protein_g: proteinG,
     };
-    message = `Lean gain — eat ~${recommended.target_intake_kcal} kcal (about +${dailySurplus}/day over maintenance) with ~${recommended.protein_g} g protein. Slow and steady builds muscle, not fat.`;
+    message = `Lean gain — eat ~${recommended.target_intake_kcal} kcal (about +${dailySurplus}/day over maintenance)${proteinWords(" with ")}. Slow and steady builds muscle, not fat.`;
   } else {
     // lose (explicit, or derived from a goal weight below current).
     if (p.goal_date && lbsToLose > 0) {
-      const weeks = Math.max(0.1, (new Date(p.goal_date).getTime() - Date.now()) / (7 * 864e5));
+      const goalAt = new Date(p.goal_date).getTime();
+      const weeksLeft = (goalAt - Date.now()) / WEEK_MS;
+      const weeks = Math.max(0.1, weeksLeft);
       const rate = +(lbsToLose / weeks).toFixed(2);
+      // The weeks left shrink continuously, but nothing below reads past these two roundings.
+      if (!(weeksLeft < 0.1))
+        sameUntil(goalAt - (+weeks.toFixed(1) - 0.05) * WEEK_MS, goalAt - (lbsToLose / (rate + 0.005)) * WEEK_MS);
       const dailyDeficit = Math.round((rate * KCAL_PER_LB) / 7);
       requested = {
         weeks: +weeks.toFixed(1),
@@ -1800,16 +1904,16 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
       daily_deficit_kcal: recDailyDeficit,
       target_intake_kcal: Math.max(KCAL_ABSOLUTE_FLOOR, tdee - recDailyDeficit),
       weeks_to_goal: lbsToLose > 0 ? Math.ceil(lbsToLose / leanIdealRate) : 0,
-      protein_g: proteinAt(1),
+      protein_g: proteinG,
     };
     if (lbsToLose <= 0) {
       message = "At or below goal weight — maintain and keep training for lean mass.";
     } else if (requested?.aggressive) {
-      message = `Goal of ${lbsToLose} lb by ${p.goal_date} needs ~${requested.weekly_rate_lb} lb/wk (~${requested.daily_deficit_kcal} kcal/day deficit). That's above the lean-safe ceiling of ~${safeMaxRate} lb/wk and will likely cost muscle. Recommended: ~${recommended.weekly_rate_lb} lb/wk → about ${recommended.weeks_to_goal} weeks, eating ~${recommended.target_intake_kcal} kcal with ~${recommended.protein_g} g protein.`;
+      message = `Goal of ${lbsToLose} lb by ${p.goal_date} needs ~${requested.weekly_rate_lb} lb/wk (~${requested.daily_deficit_kcal} kcal/day deficit). That's above the lean-safe ceiling of ~${safeMaxRate} lb/wk and will likely cost muscle. Recommended: ~${recommended.weekly_rate_lb} lb/wk → about ${recommended.weeks_to_goal} weeks, eating ~${recommended.target_intake_kcal} kcal${proteinWords(" with ")}.`;
     } else if (requested) {
-      message = `On track: ~${requested.weekly_rate_lb} lb/wk is within the lean-safe range. Eat ~${requested.target_intake_kcal} kcal, ~${recommended.protein_g} g protein.`;
+      message = `On track: ~${requested.weekly_rate_lb} lb/wk is within the lean-safe range. Eat ~${requested.target_intake_kcal} kcal${proteinWords(", ")}.`;
     } else {
-      message = `No target date set. Lean-safe pace ~${recommended.weekly_rate_lb} lb/wk → ${recommended.weeks_to_goal} weeks to lose ${lbsToLose} lb, eating ~${recommended.target_intake_kcal} kcal, ~${recommended.protein_g} g protein.`;
+      message = `No target date set. Lean-safe pace ~${recommended.weekly_rate_lb} lb/wk → ${recommended.weeks_to_goal} weeks to lose ${lbsToLose} lb, eating ~${recommended.target_intake_kcal} kcal${proteinWords(", ")}.`;
     }
   }
 
@@ -1817,38 +1921,43 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   // The static math above asks "what rate would HIT the date"; this projects
   // where the CURRENT measured trend actually lands. Plain language + a date —
   // never a score. Null/silent when there isn't enough scale data or no goal.
-  const goalPace = projectGoalPace(p, lbsToLose);
+  const goalPace = guarded ? projectGoalPace({ ...p, goal_weight_lb: null }, 0) : projectGoalPace(p, lbsToLose);
 
   // ---- the EFFECTIVE target the surfaces read (accepted > formula) ----------
   // If the athlete has ACCEPTED an adaptive-nutrition target, that number wins over
   // the re-derived formula (closing the loop — the accepted target is persisted, not
-  // recomputed each time). The formula stays the fallback AND the lean-safe floor:
-  // protein never drops below the recommended protein floor. `accepted` is null-safe.
+  // recomputed each time). The formula stays the fallback AND the lean-safe floor. Protein is
+  // the number in force above; where a clinician, kidneys or a deficit that is off decide, the
+  // accepted one is held inside theirs (food-care.ts heldProtein). While a deficit is off, an accepted number
+  // under maintenance rests at maintenance. `accepted` is null-safe.
   let accepted: any = null;
   try {
     accepted = getLatestNutritionTarget();
   } catch {
     accepted = null;
   }
+  const restKcal = guarded ? Math.max(KCAL_ABSOLUTE_FLOOR, Math.round(tdee)) : KCAL_ABSOLUTE_FLOOR;
+  const lifted = guarded && accepted?.target_kcal != null && Math.round(accepted.target_kcal) < restKcal;
   const effective_target =
     accepted && accepted.target_kcal != null && !accepted.review_due
       ? {
-          target_kcal: Math.max(KCAL_ABSOLUTE_FLOOR, Math.round(accepted.target_kcal)),
-          protein_g: Math.max(Math.round(accepted.protein_g ?? 0), Math.round(recommended.protein_g || 0)),
-          carbs_g: accepted.carbs_g != null ? Math.round(accepted.carbs_g) : null,
-          fat_g: accepted.fat_g != null ? Math.round(accepted.fat_g) : null,
+          target_kcal: Math.max(restKcal, Math.round(accepted.target_kcal)),
+          protein_g: proteinPath ? proteinG : heldProtein(care.protein, accepted.protein_g),
+          // A lifted calorie number no longer adds up with the split it was saved with.
+          carbs_g: accepted.carbs_g != null && !lifted ? Math.round(accepted.carbs_g) : null,
+          fat_g: accepted.fat_g != null && !lifted ? Math.round(accepted.fat_g) : null,
           source: "accepted" as const,
           effective_date: accepted.effective_date,
           age_days: accepted.age_days ?? 0,
           freshness: accepted.freshness ?? "fresh",
           review_due: !!accepted.review_due,
           divergence_from_formula_kcal: Math.round(
-            Math.max(KCAL_ABSOLUTE_FLOOR, Number(accepted.target_kcal)) - Number(recommended.target_intake_kcal)
+            Math.max(restKcal, Number(accepted.target_kcal)) - Number(recommended.target_intake_kcal)
           ),
         }
       : {
           target_kcal: Math.round(recommended.target_intake_kcal),
-          protein_g: Math.round(recommended.protein_g || 0),
+          protein_g: proteinG,
           carbs_g: null,
           fat_g: null,
           source: "formula" as const,
@@ -1871,7 +1980,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
         };
   const effectiveMessage =
     accepted && accepted.target_kcal != null && !accepted.review_due
-      ? `Active target: ~${effective_target.target_kcal} kcal a day on average with ~${effective_target.protein_g} g protein${effective_target.carbs_g != null ? `, ${effective_target.carbs_g} g carbs` : ""}${effective_target.fat_g != null ? `, and ${effective_target.fat_g} g fat` : ""}. Cairn will recheck it against your weight trend and training performance.`
+      ? `Active target: ~${effective_target.target_kcal} kcal a day on average${effective_target.protein_g != null ? ` with ${care.protein.bound === "limit" ? "up to " : ""}~${effective_target.protein_g} g protein` : ""}${effective_target.carbs_g != null ? `, ${effective_target.carbs_g} g carbs` : ""}${effective_target.fat_g != null ? `, and ${effective_target.fat_g} g fat` : ""}. Cairn will recheck it against your weight trend and training performance.`
       : accepted?.review_due
         ? `${message} The prior adaptive target is review-due, so it remains visible in history but no longer overrides this current read.`
         : message;
@@ -1901,7 +2010,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     // The effective journey shape (v41) — drives the day-intake target framing,
     // the pace verdict, and every nutrition prompt. Additive; older consumers ignore.
     goal_mode: mode,
-    safe_max_rate_lb: safeMaxRate,
+    safe_max_rate_lb: guarded ? null : safeMaxRate,
     leanness_rate: {
       // NOT the person's body fat: the leaner end of the one body-fat range, which the
       // pacing reads (protective by default). The body fat itself is the estimate's
@@ -1909,9 +2018,9 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
       planning_body_fat_pct: lossRates.body_fat_pct,
       planning_body_fat_note: "the leaner end of the body-fat range, used for pacing",
       body_fat_source: bodyFat?.source ?? null,
-      reason: lossRates.reason,
-      safe_max_rate_lb: safeMaxRate,
-      lean_ideal_rate_lb: leanIdealRate,
+      reason: guarded ? "no loss pace is set" : lossRates.reason,
+      safe_max_rate_lb: guarded ? null : safeMaxRate,
+      lean_ideal_rate_lb: guarded ? null : leanIdealRate,
     },
     requested,
     recommended,
@@ -1921,6 +2030,10 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     // should read (accepted wins, formula is the fallback/floor). Additive.
     accepted_target: accepted,
     effective_target,
+    // Present only when something about this person changes the numbers above (food-care.ts).
+    care: care.active ? { protein: care.protein, deficit: care.deficit, repeat: care.repeat } : undefined,
+    // Present only when protein is Cairn's own number: today's, and where it is heading.
+    protein: proteinPath ? { ...proteinPath, line: proteinHeadingLine(proteinPath) } : undefined,
     // Additive (older consumers ignore): the measured-trend forecast.
     trend_lb_wk: goalPace.trend_lb_wk,
     projected_goal_date: goalPace.projected_goal_date,
@@ -1961,7 +2074,8 @@ export function projectGoalPace(
   const curW = resolvedCurrentBodyweight(p, today)?.weight_lb ?? null;
   const goalW = p?.goal_weight_lb;
   const remainingLb = goalW != null && curW != null ? Math.max(0, curW - Number(goalW)) : lbsToLose;
-  if (remainingLb <= 0 || curW == null) return { trend_lb_wk: trend, projected_goal_date: null, projection_text: null };
+  // No countdown to a lower weight while a deficit is off for this person (food-care.ts).
+  if (remainingLb <= 0 || curW == null || deficitOff(today)) return { trend_lb_wk: trend, projected_goal_date: null, projection_text: null };
   if (trend == null)
     return {
       trend_lb_wk: null,
@@ -1992,7 +2106,12 @@ export function projectGoalPace(
       projection_text: "At this trend the goal is a long way out — worth revisiting the pace.",
     };
   }
-  const projDate = new Date(Date.now() + weeksToGoal * 7 * 864e5);
+  const now = Date.now();
+  const projDate = new Date(now + weeksToGoal * WEEK_MS);
+  // The projected instant slides with the clock; the answer only turns over with its date
+  // (as written, and as spoken in the server's zone) and with the rounded weeks beside it.
+  const projected = projDate.getTime();
+  sameUntil(now + nextUtcMidnight(projected) - projected, now + new Date(projected).setHours(24, 0, 0, 0) - projected);
   const projected_goal_date = projDate.toISOString().slice(0, 10);
   const niceDate = projDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
@@ -2000,7 +2119,8 @@ export function projectGoalPace(
   if (p?.goal_date) {
     const goalDateMs = Date.parse(p.goal_date);
     if (Number.isFinite(goalDateMs)) {
-      const diffWeeks = Math.round((projDate.getTime() - goalDateMs) / (7 * 864e5));
+      const diffWeeks = Math.round((projected - goalDateMs) / WEEK_MS);
+      sameUntil(now + goalDateMs + (diffWeeks + 0.5) * WEEK_MS - projected);
       if (diffWeeks <= -1)
         projection_text = `At your current trend, ~${niceDate} — about ${Math.abs(diffWeeks)} week${Math.abs(diffWeeks) === 1 ? "" : "s"} ahead of your date.`;
       else if (diffWeeks >= 1)

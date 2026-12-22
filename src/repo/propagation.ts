@@ -1,4 +1,5 @@
 import { db } from "../db.js";
+import { deficitOff } from "./food-care.js";
 import { type ContextEffect, activeContextEffect, markerInTransientWindow } from "./context-effect.js";
 import {
   DIRECTIVE_DOMAINS,
@@ -51,8 +52,8 @@ import { canonicalMarker } from "./marker-canon.js";
 import { isSupersededMarker } from "./doctor-loop-derived.js";
 import { maybeRequestMealRefreshForDirectives } from "./meal-directive-trigger.js";
 import { getProfile, listWeight } from "./profile.js";
-import { bodyFatEstimate } from "./body-fat-estimate.js";
-import { addDaysISO, localDateISO } from "./shared.js";
+import { bodyFatEstimate, profileSex } from "./body-fat-estimate.js";
+import { addDaysISO, daysSinceInstant, localDateDaysAgo, localDateISO } from "./shared.js";
 import { brainDecisionFingerprint, recordDecision } from "./brain-decisions.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import {
@@ -199,7 +200,7 @@ function markerZone(m: any, profile?: ZoneProfile | null): OptimalZone | null {
 }
 
 function wearableFitnessMarkers(days = 120): any[] {
-  const since = localDateISO(new Date(Date.now() - Math.max(1, days - 1) * 864e5));
+  const since = localDateDaysAgo(Math.max(1, days - 1));
   const today = localDateISO();
   // Each spec: the marker label + the daily-metrics column it reads (Garmin
   // preferred, daily_metrics fallback), and a sane plausibility clamp.
@@ -953,7 +954,10 @@ export function deriveDirectives() {
   // Short-circuit: nothing that drives derivation changed since the last pass — including
   // the reading-age fold, so a directive that crosses its class's horizon purely by the
   // passage of time re-derives instead of being skipped.
-  const sig = deriveSignature(markers, profile, meds, ageFold(markers, offMarkers, firing), bpLines);
+  // No advice to run a deficit while one is off for this person (food-care.ts).
+  const noDeficit = deficitOff();
+  const context = noDeficit ? [...bpLines, "no_deficit"] : bpLines;
+  const sig = deriveSignature(markers, profile, meds, ageFold(markers, offMarkers, firing), context);
   if (getAppState(DERIVE_SIG_KEY) === sig) {
     return { source: SOURCE, derived: 0, directives: listActiveDirectives() };
   }
@@ -965,6 +969,7 @@ export function deriveDirectives() {
   const seen = new Set<string>();
 
   const consumedZones = new Set<string>();
+  if (noDeficit) consumedZones.add("Body fat");
   for (const cl of firing) for (const z of cl.consumesZones) consumedZones.add(z);
 
   // 3. Mapped levers (skipping zones a firing cluster consumed), then the generic
@@ -1683,7 +1688,7 @@ function buildAnemiaCluster(
   };
   // WHO anemia thresholds are sex-specific: hemoglobin < 13 g/dL in men, < 12 in
   // (non-pregnant) women. Using the male 13.0 for a woman would over-call anemia.
-  const hgbThreshold = String(profile?.sex || "male").toLowerCase() === "female" ? 12.0 : 13.0;
+  const hgbThreshold = profileSex(profile) === "female" ? 12.0 : 13.0;
   const hgbLow = hgbM?.latest?.flag === "low" || (numOf(hgbM) != null && (numOf(hgbM) as number) < hgbThreshold);
   const mcvVal = numOf(mcvM);
   const mcvLow = mcvM?.latest?.flag === "low" || (mcvVal != null && mcvVal < 80);
@@ -1908,8 +1913,9 @@ export function directiveFreshness(
   let ageDays: number | null = null;
   const td = anchor ? Date.parse(String(anchor)) : Number.NaN;
   if (Number.isFinite(td)) {
-    const now = today ? Date.parse(today) : Date.now();
-    if (Number.isFinite(now)) ageDays = Math.floor((now - td) / 864e5);
+    const now = today ? Date.parse(today) : null;
+    if (now === null) ageDays = daysSinceInstant(td);
+    else if (Number.isFinite(now)) ageDays = Math.floor((now - td) / 864e5);
   }
   return { acute, ageDays, stale: acute && ageDays != null && ageDays > ACUTE_DIRECTIVE_STALE_DAYS };
 }
@@ -2030,8 +2036,7 @@ function readingStaleness(
 ): { stale: boolean; reason: string | null; delta_lb: number | null } {
   const t = anchor ? Date.parse(String(anchor)) : Number.NaN;
   if (!Number.isFinite(t)) return { stale: false, reason: null, delta_lb: null };
-  const now = today ? Date.parse(today) : Date.now();
-  const ageDays = Math.floor((now - t) / 864e5);
+  const ageDays = today ? Math.floor((Date.parse(today) - t) / 864e5) : daysSinceInstant(t);
   if (ageDays <= rule.min_age_days) return { stale: false, reason: null, delta_lb: null };
   const delta = weightDeltaSince(String(anchor).slice(0, 10), weights);
   const latest = Number(weights?.[weights.length - 1]?.weight_lb);

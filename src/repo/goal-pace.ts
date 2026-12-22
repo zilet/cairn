@@ -11,6 +11,7 @@
 // null under 2 points or a <3-day span). estimateExpenditure leans on the same slope
 // with recency weighting for the TDEE outcome anchor; here the plain slope is the
 // honest thing to draw.
+import { deficitOff } from "./food-care.js";
 import { canonicalBodyweightSeries, resolvedCurrentBodyweight } from "./bodyweight.js";
 import { getProfile } from "./profile.js";
 import { addDaysISO, localDateISO } from "./shared.js";
@@ -189,11 +190,13 @@ export function goalPace(windowDays = 90, asOf: string = localDateISO()): GoalPa
 
   // ---- needed: the straight line to the goal ----
   const profile = getProfile();
-  const goalWeight = Number(profile?.goal_weight_lb);
-  const goalWeightLb = Number.isFinite(goalWeight) && goalWeight > 0 ? goalWeight : null;
+  const statedGoal = Number(profile?.goal_weight_lb);
   const goalDate = typeof profile?.goal_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(profile.goal_date) ? profile.goal_date : null;
   const current = resolvedCurrentBodyweight(profile, today);
   const currentLb = current && Number.isFinite(current.weight_lb) && current.weight_lb > 0 ? current.weight_lb : null;
+  // No line down to a goal while a deficit is off for this person (food-care.ts).
+  const heldBack = currentLb != null && statedGoal < currentLb && deficitOff(today);
+  const goalWeightLb = Number.isFinite(statedGoal) && statedGoal > 0 && !heldBack ? statedGoal : null;
 
   let needed: GoalPaceLineResult = { lb_wk: null, line: null };
   if (goalWeightLb != null && goalDate != null && currentLb != null) {
@@ -213,7 +216,7 @@ export function goalPace(windowDays = 90, asOf: string = localDateISO()): GoalPa
     points,
     trend,
     needed,
-    goal: { weight_lb: goalWeightLb, date: goalDate },
+    goal: { weight_lb: goalWeightLb, date: heldBack ? null : goalDate },
     window_days: window,
   };
 }

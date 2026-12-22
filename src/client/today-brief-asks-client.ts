@@ -62,13 +62,13 @@ function balanceWorkHtml(value: unknown): string {
   const rows = items
     .map(
       (i) =>
-        `<div class="read-contrib"><span class="read-contrib-pip quiet" aria-hidden="true"></span><span class="read-contrib-label">${escHtml(i.title)}</span><span class="read-contrib-state">${escHtml(i.detail)}</span></div>`
+        `<li><b>${escHtml(i.title)}</b><span>${escHtml(i.detail)}</span></li>`
     )
     .join("");
-  return `<details class="tpush-offer brief-ask" data-brief-ask="age_work">
-    <summary class="lbl">${escHtml(work.title)} · optional</summary>
+  return `<details class="balance-work brief-ask" data-brief-ask="age_work">
+    <summary><span class="lbl">${escHtml(work.title)} · optional</span><span class="balance-work-chev" aria-hidden="true">▾</span></summary>
     <p class="tpush-offer-until">${escHtml(work.note)}</p>
-    <div class="read-contribs">${rows}</div>
+    <ul>${rows}</ul>
     <div class="tpush-offer-btns"><button class="btn" type="button" data-brief-ask-answer="no">Leave it out</button></div>
   </details>`;
 }

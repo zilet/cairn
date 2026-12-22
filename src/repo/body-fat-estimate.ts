@@ -38,6 +38,9 @@ import { matchOptimalZone } from "./propagation-data.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { LB_PER_KG, localDateISO, stampLocalDay } from "./shared.js";
 import { round1 } from "../lib/numbers.js";
+import { profileSex } from "./profile-sex.js";
+
+export { profileSex };
 
 export type BodyFatSourceKind =
   | "dexa"
@@ -246,12 +249,6 @@ export interface BodyFatAnchor {
   doc_id: number;
   /** The scan document's own rows, for its regional detail (visceral fat, lean mass …). */
   markers: Array<{ name: string; value: unknown; unit: string | null }>;
-}
-
-/** Sex as the formulas read it: "female" / "male" by its first letter, else null (unset). */
-export function profileSex(p: any): "female" | "male" | null {
-  const s = String(p?.sex ?? "").trim().toLowerCase();
-  return s.startsWith("f") ? "female" : s.startsWith("m") ? "male" : null;
 }
 
 // A total body-fat PERCENTAGE: the canonical total zone ("Body fat %", "Percent Body

@@ -100,87 +100,6 @@ type TodaySideComposite = Record<string, unknown>;
     return CairnTodayLately.garminSessionCard(value);
   }
 
-  // Today: personal-baseline recovery bands under the wearable strip — today's
-  // HRV / resting HR / sleep read against the athlete's OWN range in plain words
-  // (no score). Independent of the Garmin cell strip below: it draws from the
-  // unified recovery view, so it surfaces even when only Apple/Oura data is
-  // present. Absent/thin → the slot stays empty (the client degrades silently).
-  //
-  // A dimension whose newest reading is too old to speak for today arrives with
-  // `position: null` — the band draws WITHOUT a dot (never a stale value placed as
-  // though it were current) and picks up a quiet "last reading N ago" note so the
-  // range is dated honestly. Information, not a nudge to go put the watch on.
-  //
-  // A dot present is NOT the same claim as "the range is fresh": the sample-
-  // anchored band (src/repo/baseline-bands.ts) can span months for an episodic
-  // wearer sitting behind a single recent reading — the newest 28 readings within
-  // 180 days, not the newest 28 DAYS. Past this many days of span the range is
-  // disclosed even WITH a dot, so a months-wide range never quietly passes as a
-  // tight recent one. A daily wearer's span sits well under this, so their row
-  // stays exactly as it read before.
-  const BAND_SPAN_DISCLOSURE_DAYS = 45;
-
-  // A short, calm, fixed qualifier — a UI row fragment (like the phrase/label sets
-  // in baseline-bands.ts), not the day read's rotating prose, so one fixed
-  // template is the right shape here rather than a variant set.
-  function spanQualifier(spanDays: number): string {
-    if (spanDays >= 60) {
-      const months = Math.max(1, Math.round(spanDays / 30));
-      return `range from readings over the last ~${months} month${months === 1 ? "" : "s"}`;
-    }
-    const weeks = Math.max(1, Math.round(spanDays / 7));
-    return `range from readings over the last ~${weeks} week${weeks === 1 ? "" : "s"}`;
-  }
-
-  function recoveryBandPhrase(d: Record<string, unknown>, hasDot: boolean): string {
-    const phrase = d.phrase == null ? "" : String(d.phrase);
-    const last = typeof d.last_reading_date === "string" ? d.last_reading_date : "";
-    const span = typeof d.span_days === "number" && Number.isFinite(d.span_days) ? d.span_days : null;
-    if (!hasDot) {
-      if (!last) return phrase;
-      const age = relAge(last);
-      return age ? (phrase ? `${phrase} · last reading ${age}` : `last reading ${age}`) : phrase;
-    }
-    if (span != null && span > BAND_SPAN_DISCLOSURE_DAYS) {
-      const qualifier = spanQualifier(span);
-      return phrase ? `${phrase} · ${qualifier}` : qualifier;
-    }
-    return phrase;
-  }
-
-  async function loadRecoveryBands(deps: TodaySideLoaderDeps): Promise<void> {
-    const slot = deps.root.querySelector<HTMLElement>("#wearBands");
-    if (!slot) return;
-    let data: unknown = await sideValue(deps, "recovery_baseline");
-    if (data === undefined) {
-      try { data = await deps.api("/recovery/baseline"); } catch { return; }
-    }
-    if (!isCurrentToday(deps) || !slot.isConnected) return;
-    const dims = data && typeof data === "object" && Array.isArray((data as { dimensions?: unknown }).dimensions)
-      ? ((data as { dimensions: Array<Record<string, unknown>> }).dimensions)
-      : [];
-    if (!dims.length) { slot.innerHTML = ""; return; }
-    const rows = dims
-      .map((d) => {
-        const hasDot = typeof d.position === "number" && Number.isFinite(d.position);
-        return CairnUiReads.baselineBandHtml({
-          label: d.label,
-          position: hasDot ? d.position : null,
-          rangeStart: d.range_start,
-          rangeEnd: d.range_end,
-          phrase: recoveryBandPhrase(d, hasDot),
-          hot: hasDot && d.hot === true,
-        });
-      })
-      .filter(Boolean)
-      .join("");
-    // Layout-only inline styles (band visuals come from the §04d .read-band
-    // primitive); no new CSS, so no service-worker cache bump is needed here.
-    slot.innerHTML = rows
-      ? `<div class="wear-bands" style="display:flex;flex-direction:column;gap:12px;margin-top:14px">${rows}</div>`
-      : "";
-  }
-
   // The bands the recovery gauges draw with a current reading (today-week-client).
   async function gaugedKeys(deps: TodaySideLoaderDeps): Promise<Set<string>> {
     let data: unknown = await sideValue(deps, "recovery_baseline");
@@ -204,9 +123,6 @@ type TodaySideComposite = Record<string, unknown>;
   async function loadWearable(isToday: unknown, deps: TodaySideLoaderDeps): Promise<void> {
     const slot = deps.root.querySelector<HTMLElement>("#wearStrip");
     if (!slot || !isToday) return;
-    // The recovery bands share the wearable card's fold but their own slot + data
-    // source, so kick them off independently of the Garmin-cell early returns below.
-    void loadRecoveryBands(deps);
     let rows: unknown = await sideValue(deps, "garmin_daily");
     if (rows === undefined) {
       // A failed read settles a held copy at once (today-slot-hold.ts), never 10 s later.
@@ -334,7 +250,6 @@ type TodaySideComposite = Record<string, unknown>;
     primeTodaySide,
     garminSessionCard,
     loadWearable,
-    loadRecoveryBands,
     loadTableHint,
     loadContextBanner,
     loadHealthFocusBanner,

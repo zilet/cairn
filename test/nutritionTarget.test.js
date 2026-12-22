@@ -47,7 +47,9 @@ test("applying a nutrition_target proposal persists the accepted target", () => 
   const active = repo.getActiveNutritionTarget();
   assert.ok(active, "an accepted target is now persisted");
   assert.equal(active.target_kcal, 3000);
-  assert.equal(active.protein_g, 200);
+  // Protein is the server's own number, whatever the draft carried (repo/protein-target.ts).
+  assert.equal(active.protein_g, repo.computeGoalCheck().protein.heading_g);
+  assert.equal(active.protein_origin, "advised");
 });
 
 test("a nutrition target persistence failure leaves the proposal reviewable and unapplied", () => {
@@ -138,7 +140,7 @@ test("the fuel card + goal math + next check-in read the accepted number", () =>
   const goal = repo.computeGoalCheck();
   assert.equal(goal.effective_target.source, "accepted");
   assert.equal(goal.effective_target.target_kcal, 3000);
-  assert.equal(goal.effective_target.protein_g, 200);
+  assert.equal(goal.effective_target.protein_g, goal.protein.in_force_g);
   assert.match(goal.message, /Active target: ~3000 kcal/, "the human summary agrees with the accepted target");
   assert.notEqual(
     goal.message,

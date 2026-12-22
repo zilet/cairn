@@ -192,7 +192,8 @@ function produceFuel(date: string): Candidate | null {
 
   let goal: any = null;
   try { goal = computeGoalCheck(); } catch { goal = null; }
-  const target = goal?.ok ? Number(goal?.recommended?.protein_g) : null;
+  // Under a protein limit there is no shortfall to close.
+  const target = goal?.ok && goal.care?.protein.bound !== "limit" ? Number(goal?.recommended?.protein_g) : null;
   if (!target || !Number.isFinite(target) || target <= 0) return null;
 
   const gap = Math.round(target - protein);

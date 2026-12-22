@@ -15,6 +15,7 @@
 // Informational, never medical advice; no score, no grade. A protective factor never
 // softens, clears or rewrites a finding: it is listed beside them.
 
+import { profileSex } from "./body-fat-estimate.js";
 import { getRecoverySummary } from "./coach.js";
 import { bpRead, bloodPressureHistory } from "./health.js";
 import { markerAgingClause, readingAgeDays, readingPastValidity } from "./marker-validity.js";
@@ -78,7 +79,7 @@ export function riskReadingContext(profile: any, age: number | null): RiskReadin
   return {
     vo2,
     fitness: vo2 ? safe(() => fitnessComparison(vo2, profile, age), null) : null,
-    bodyFat: safe(() => bodyFatReading(markers, profile, rec, { weights }), null),
+    bodyFat: safe(() => bodyFatReading(markers, profile, rec, { weights, nowISO: "" }), null),
     bloodworkAge: safe(() => bloodworkAgeReading(markers, age), null),
     bp: bpRead(safe(() => bloodPressureHistory() as any[], [] as any[])),
     imaging: safe(() => cardiovascularImagingOnFile(), [] as CardiovascularImagingFact[]),
@@ -107,7 +108,7 @@ export function recheckNote(
 }
 
 function sexWord(profile: any): string {
-  const sex = String(profile?.sex ?? "").toLowerCase();
+  const sex = profileSex(profile);
   return sex === "female" ? "women" : sex === "male" ? "men" : "people";
 }
 

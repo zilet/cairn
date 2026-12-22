@@ -151,13 +151,27 @@ test("falls and thin bones come from the person's own words only", () => {
   repo.addFamily({ relation: "mother", notes: "osteoporosis" });
   repo.setProfile({ about_me: "I had two falls last month and I have osteoporosis." }, { about_me_by: "agent" });
   assert.deepEqual(flags(), none, JSON.stringify(ownStatements(today)));
-  assert.ok(ownStatements(today).includes("I like hiking."), "their last words stand in for the rewrite");
+  assert.ok(
+    ownStatements(today).some((s) => s.text === "I like hiking."),
+    "their last words stand in for the rewrite"
+  );
   // Their own.
   addMemory("The athlete has osteopenia.", "observation", "chat");
   assert.deepEqual(flags(), { falls: null, low_bone_density: true });
-  addContextEvent({ kind: "injury", title: "I had a fall on the stairs", start_date: today });
+  addContextEvent({ kind: "injury", title: "I got dizzy and fell on the stairs", start_date: today });
   assert.deepEqual(flags(), { falls: true, low_bone_density: true });
   assert.equal(steadyRungsOnly(today), true);
+});
+
+test("a young rider keeps every rung after a crash; an older fall in the log goes out of date", () => {
+  repo.setProfile({ age: 30, about_me: "I fell off my bike last month." });
+  addContextEvent({ kind: "injury", title: "Fell on ice", start_date: today });
+  assert.equal(steadinessFlags(today).falls, null);
+  assert.equal(steadyRungsOnly(today), false);
+  repo.setProfile({ age: 70 });
+  assert.equal(steadinessFlags(today).falls, true);
+  repo.setProfile({ about_me: "I like cycling." });
+  assert.equal(steadinessFlags(addDaysISO(today, 400)).falls, null);
 });
 
 test("a past vertebral fracture speaks for the bones", () => {

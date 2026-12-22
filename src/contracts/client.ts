@@ -442,7 +442,10 @@ export interface ClientFoodEntry {
 
 export interface ClientNutritionTarget {
   kcal: number;
-  protein_g: number;
+  /** Null when only their care team can set it. */
+  protein_g: number | null;
+  /** The number is the most to eat, not one to reach. */
+  protein_limit?: true;
   mode: string;
   source?: string;
   /** The accepted target's own carbs / fat grams, only when it names them. */
@@ -482,7 +485,7 @@ export interface ClientDayIntake {
   /** Entries whose estimate has not landed; they are in no total. Absent on older payloads. */
   pending?: number;
   target: ClientNutritionTarget | null;
-  remaining: Pick<ClientMacroTotals, "kcal" | "protein_g"> | null;
+  remaining: { kcal: number; protein_g: number | null } | null;
   // Present on GET /nutrition/day; never on an optimistically patched local copy's
   // recompute path, which only touches entries/totals. Additive and always optional.
   fuel_demand?: ClientDayFuelDemand | null;

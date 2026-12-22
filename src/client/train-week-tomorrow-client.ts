@@ -62,6 +62,7 @@
     if (tomorrow) {
       if (tomorrow.plan_day?.role === "strength") parts.push(word(tomorrow.plan_day.name));
       if (tomorrow.run && !tomorrow.run.rested) parts.push(runWords(tomorrow.run.label, tomorrow.run.km));
+      if (!parts.length && tomorrow.cross) parts.push(word(tomorrow.cross.label));
     } else {
       // Tomorrow is next week's Monday: Program's look-ahead holds it when it was read.
       const ahead = (aheadValue === undefined ? held<Ahead>("plan:look-ahead") : aheadValue) as Ahead | null;
@@ -70,6 +71,7 @@
       if (!day) return "";
       if (day.lift) parts.push(word(day.lift.title));
       if (day.run) parts.push(runWords(day.run.label, day.run.km));
+      if (!parts.length) parts.push(word(day.cross));
     }
     const words = parts.filter(Boolean).join(" · ") || "a rest day";
     return `<button class="brief-forward brief-tomorrow" type="button" data-open-day="${escAttr(date)}"><span class="brief-forward-arrow" aria-hidden="true">↗</span><span class="brief-forward-txt">Tomorrow: ${escHtml(words)}</span></button>`;

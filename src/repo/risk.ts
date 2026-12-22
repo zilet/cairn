@@ -1,3 +1,5 @@
+import { profileSex } from "./body-fat-estimate.js";
+import { deficitOff } from "./food-care.js";
 import { getMarkerHistory } from "./health.js";
 import { estimatePreventRisk, type PreventInputs } from "./prevent.js";
 import { matchOptimalZone } from "./propagation-data.js";
@@ -217,7 +219,7 @@ function cardiovascularRiskReadUncached() {
     }
   })();
   const age = asNumber(profile?.age);
-  const sex = profile?.sex ? String(profile.sex).toLowerCase() : null;
+  const sex = profileSex(profile);
   const weightLb = asNumber(profile?.weight_lb);
   const heightIn =
     asNumber(profile?.height_in) ?? (asNumber(profile?.height_cm) != null ? asNumber(profile.height_cm)! / 2.54 : null);
@@ -293,7 +295,7 @@ function cardiovascularRiskReadUncached() {
   // to the population-typical LOWER-RISK value and keeps the read provisional.
   // Diabetes uses the same HbA1c-derived flag as `inputs.diabetes_by_a1c` above,
   // assuming non-diabetic when HbA1c is missing.
-  const preventSex: "male" | "female" | null = sex === "male" || sex === "female" ? sex : null;
+  const preventSex: "male" | "female" | null = sex;
   const preventReady =
     age != null &&
     preventSex != null &&
@@ -547,7 +549,9 @@ function cardiovascularRiskReadUncached() {
     label: "Adiposity lever",
     finding: `Body fat ${bodyFat?.value}%${bodyFat?.source ? `, ${bodyFat.source}` : ""}${bodyFat?.date ? ` (${bodyFat.date})` : ""}`,
     why: "Body composition is a shared lever for blood pressure, inflammation, insulin sensitivity, and long-run cardiovascular risk.",
-    lever: "Continue the lean-safe cut while preserving training performance and protein.",
+    lever: deficitOff()
+      ? "Regular easy cardio and strength work, with no calorie cut."
+      : "Continue the lean-safe cut while preserving training performance and protein.",
   });
   addEnhancer(enhancers, vo2maxBelowTarget(context), {
     key: "vo2max",
@@ -607,7 +611,7 @@ function cardiovascularRiskReadUncached() {
   // far side of its target (body fat already under 20%, VO2max already past 42) is dropped
   // rather than pointing the person backwards.
   const openProjections = projections.filter(
-    (p) => p.current == null || (p.expected_direction === "lower" ? p.current > p.target : p.current < p.target)
+    (p) => (p.key !== "body_fat" || !deficitOff()) && (p.current == null || (p.expected_direction === "lower" ? p.current > p.target : p.current < p.target))
   );
 
   // Each lipid/inflammation finding says when its reading may no longer describe the person.

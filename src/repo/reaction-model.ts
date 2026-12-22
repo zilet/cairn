@@ -19,6 +19,7 @@
 // daily_metrics here (the same column shapes getRecoverySummary/latestSleep
 // read) rather than calling them.
 
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
 import { getMarkerHistory } from "./health.js";
 import { labValueText, renderLabQuantities } from "./lab-display.js";
@@ -1956,7 +1957,7 @@ function dayReadAdherenceLearnings(rows: EvaluatedDecisionRow[]): CoachOutcomeLe
 //     than any count. Two indexed LIMIT-1 reads, next to the 500-row join they guard.
 // The training version stays in the key as the cheap over-invalidation belt: a
 // session-feedback edit or a plan write costs one recompute, never staleness.
-let whatWorksCache: { key: string; value: CoachWhatWorksForYou | null } | null = null;
+let whatWorksCache: KeptRead<CoachWhatWorksForYou | null> | null = null;
 registerTrainingCacheClear(() => {
   whatWorksCache = null;
 });
@@ -1986,11 +1987,9 @@ function personalResponseBackstop(): string {
 // filtered read below and the belief-inspection listing.
 function cachedWhatWorksForYouRaw(): CoachWhatWorksForYou | null {
   // Request-memoized over the process memo below (one Today open reads the model ~25
-  // times, each a ledger backstop query and a structuredClone). Keyed by what that
-  // memo's key holds that the request memo does not already: the local date and the
-  // in-process training write counter.
+  // times, each a ledger backstop query and a structuredClone).
   return requestMemo(
-    `what_works_for_you_raw:${localDateISO()}:${currentTrainingDataVersion()}`,
+    "what_works_for_you_raw",
     whatWorksForYouRawCached,
     copyDeep
   );
@@ -1998,15 +1997,15 @@ function cachedWhatWorksForYouRaw(): CoachWhatWorksForYou | null {
 
 function whatWorksForYouRawCached(): CoachWhatWorksForYou | null {
   const today = localDateISO();
-  const key = `${currentTrainingDataVersion()}|${today}|${trainingSymptomOnRecord(today) ? 1 : 0}|${personalResponseBackstop()}`;
-  if (whatWorksCache && whatWorksCache.key === key) {
-    // Cloned on the way out: callers read `modifiers`/`learnings` and the arrays must
-    // not become shared mutable state across reads.
-    return whatWorksCache.value ? structuredClone(whatWorksCache.value) : null;
-  }
-  const value = computeWhatWorksForYou(today);
-  whatWorksCache = { key, value };
-  return value ? structuredClone(value) : null;
+  whatWorksCache = keptRead(
+    whatWorksCache,
+    today,
+    () => `${currentTrainingDataVersion()}|${trainingSymptomOnRecord(today) ? 1 : 0}|${personalResponseBackstop()}`,
+    () => computeWhatWorksForYou(today)
+  );
+  // Cloned on the way out: callers read `modifiers`/`learnings` and the arrays must
+  // not become shared mutable state across reads.
+  return whatWorksCache.value ? structuredClone(whatWorksCache.value) : null;
 }
 
 // The public read every consumer (progression/nutrition/recovery modifier

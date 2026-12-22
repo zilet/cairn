@@ -782,7 +782,7 @@ export function unitPlateauLadder(date: string = localDateISO(), opts: UnitPlate
   try {
     if (opts.capability) return computeLadder(d, opts.capability);
     return requestMemo(
-      `unit_plateau_ladder:${d}:${localDateISO()}:${currentTrainingDataVersion()}`,
+      `unit_plateau_ladder:${d}`,
       () => computeLadder(d, undefined),
       copyDeep
     );

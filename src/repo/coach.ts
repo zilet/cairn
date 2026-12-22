@@ -1,7 +1,9 @@
 import { INSIGHT_THREAD_KIND } from "./brain/insight-threads.js";
+import { statedCrossSport } from "./cross-training-day.js";
 import { teamStandingCore } from "./team-standing.js";
 import { db } from "../db.js";
 import { emitBrainEvent } from "../brainEvents.js";
+import { learnFoodCare } from "./food-care-learn.js";
 import { GARMIN_DAILY_ROW_COLS, getGarminCoachSummary, hydrateJson, jsonOrNull, listActivities } from "./activities.js";
 import {
   cleanClinicalFacts,
@@ -80,6 +82,19 @@ import { symptomMarkerLinks } from "./symptom-links.js";
 // The active-directive read lives in its own leaf so the eight modules that ask
 // "what is the athlete acting on?" need not import coach.ts. Re-exported below for
 // the callers that have always imported it from here.
+// A day they stored as "other" carries the sport their own words name, beside what they
+// stored (cross-training-day.ts statedCrossSport), so a prompt reads it as the screens do.
+function scheduleAsRead(schedule: ReturnType<typeof getStandingEnduranceSchedule>) {
+  if (!schedule?.cross_training) return schedule;
+  return {
+    ...schedule,
+    cross_training: schedule.cross_training.map((day) => {
+      const { sport } = statedCrossSport(day, schedule.note);
+      return sport === day.sport ? day : { ...day, read_as: sport };
+    }),
+  };
+}
+
 export {
   directiveIdentityKey,
   directiveIntentOf,
@@ -98,7 +113,7 @@ import { recordSymptomReport } from "./symptom-reports.js";
 import { symptomAreaKey } from "./symptom-area.js";
 import { symptomTextMentionsBody } from "../symptomCapture.js";
 import { listTrainingSymptoms } from "./training-symptoms.js";
-import { addDaysISO, localDateISO, nowContext } from "./shared.js";
+import { addDaysISO, localDateDaysAgo, localDateISO, nowContext } from "./shared.js";
 import {
   bumpTrainingDataVersion,
   coachContextBackstopSignature,
@@ -1123,7 +1138,7 @@ function buildRunningSlice(
     // these weekdays and never propose a run off-schedule. Null when unset.
     // The STANDING week (what "resend every day they keep" is built from), with this
     // week's one-week move beside it as `this_week` while it is in force.
-    endurance_schedule: getStandingEnduranceSchedule(),
+    endurance_schedule: scheduleAsRead(getStandingEnduranceSchedule()),
     // The LIFTING WEEK (v102). The calendar half of the week's shape: the ring lays the
     // plan's strength days onto exactly these weekdays and the restructure prompt may
     // not put a strength session anywhere else. `source` says how we know — the
@@ -2160,6 +2175,7 @@ export function addCheckin(date: string, fields: CheckinInput = {}) {
       note
     );
   const fromChat = fields.source_kind === "chat";
+  if (!fromChat) learnFoodCare(note, { date: d });
   if (!fromChat || fields.capture_note_symptom === true) {
     captureCheckinNoteSymptomReport(d, note, fromChat ? "chat" : "api");
   }
@@ -2332,7 +2348,7 @@ export function recordDailyMetrics(source: string, date: string, metrics: DailyM
 export function getDailyMetrics(source?: string | null, days = 30) {
   const windowDays = recoveryWindowDays(days, 30);
   const today = localDateISO();
-  const since = localDateISO(new Date(Date.now() - Math.max(0, windowDays - 1) * 864e5));
+  const since = localDateDaysAgo(Math.max(0, windowDays - 1));
   const src = source == null ? null : dailyMetricSource(source);
   const rows = src
     ? (db

@@ -4,6 +4,7 @@
 // numeric grade. The agentic evolution loop can use it to focus a proposal, but
 // the athlete still chooses whether anything changes.
 import { db } from "../db.js";
+import { deficitOff } from "./food-care.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { unverifiedRegressionHold } from "./calibration.js";
 import { appliedProgressionDeloads } from "./plan.js";
@@ -78,11 +79,11 @@ function eachDate(start: string, end: string): string[] {
 function effectiveGoalMode(): string | null {
   try {
     const p = getProfile() as any;
-    if (p?.goal_mode) return String(p.goal_mode);
+    if (p?.goal_mode) return p.goal_mode === "lose" && deficitOff() ? "maintain" : String(p.goal_mode);
     const weight = Number(p?.weight_lb);
     const goal = Number(p?.goal_weight_lb);
     if (Number.isFinite(weight) && Number.isFinite(goal)) {
-      if (goal < weight - 1) return "lose";
+      if (goal < weight - 1) return deficitOff() ? "maintain" : "lose";
       if (goal > weight + 1) return "gain";
       return "maintain";
     }
@@ -231,7 +232,7 @@ function endurancePlateauPlays(ps: any): PlateauPlay[] {
   const e = ps?.endurance;
   if (!e) return [];
   const out: PlateauPlay[] = [];
-  if (e.pace_trend === "declining" || e.status === "detraining") {
+  if (e.pace_trend === "declining" || (e.status === "detraining" && !e.by_choice)) {
     out.push({
       kind: "endurance_plateau",
       title: "Endurance plateau: pace is not responding",

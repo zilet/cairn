@@ -107,6 +107,9 @@ import {
 import { recordBloodPressureReading } from "./domain/health/blood-pressure.js";
 import { settleNewHealthRecords } from "./domain/health/record-dedupe.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
+import { deficitOff, noFoodNumbers } from "./repo/food-care.js";
+import { allergiesWith, learnFoodCare } from "./repo/food-care-learn.js";
+import { withFoodCare } from "./repo/food-care-voice.js";
 import { applyProposalWithAutonomy, revertDecision, userSetNutritionTarget } from "./domain/brain/autonomy-service.js";
 import { clinicalPlanProvenance, type ClinicalPlanProvenance } from "./domain/brain/clinical-provenance.js";
 // The re-ask lookup that used to live here moved beside the hand-off it guards, in
@@ -485,6 +488,10 @@ export async function runQueuedChatTurn(id: number, deps: ChatCompletionDeps = {
 }
 
 async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionDeps = {}): Promise<void> {
+  // What they just said about pregnancy, their kidneys, an allergy or a protein number holds
+  // before anything below reads a target (food-care-learn.ts).
+  const said = repo.listChatMessagesBefore(turn.user_message_id ?? Number.MAX_SAFE_INTEGER, 1)[0] as any;
+  learnFoodCare(turn.message, { reply_to: said?.role === "assistant" ? said.content : null });
   const bloodDraw = rememberBloodDraw(turn.message);
   // A receipt the lane declines (completeInstantFoodCapture -> null) runs as an ordinary turn.
   if (isInstantFoodCaptureDecision(turn.routing, turn.message) && completeInstantFoodCapture(id, turn.message ?? "")) {
@@ -616,7 +623,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       const kinds = grounded.notes.map((n) => (n.kind === "claim" ? n.class : n.kind));
       log.info(`[chat] turn#${id} grounded: ${kinds.join(", ")}`);
     }
-    const reply = grounded.reply;
+    const { reply, sent: foodCareSent } = withFoodCare(grounded.reply, turn.message);
     const failedAttempts = attempts.filter((a) => !a.ok);
     const meta: {
       applied: typeof applied;
@@ -652,6 +659,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     const clinicalLineage = clinicalLineageForTurn(applied, id, directTurnClinical);
     if (clinicalLineage) meta.clinical_lineage = clinicalLineage;
     const assistant = withChangeReceipts(repo.addChatMessage("assistant", reply, agent, meta));
+    foodCareSent();
     const finished = repo.finishChatTurn(id, {
       reply,
       chosen_agent: agent,
@@ -3743,6 +3751,11 @@ export function applyChatActions(
           } else if (goalFieldsRequested.length) {
             appliedGoalPatch = Object.fromEntries(goalFieldsRequested.map((field) => [field, patch[field]]));
           }
+          // An allergy is added to what is on file; taking one off is read from their own words.
+          if ("allergies" in patch) {
+            if (typeof patch.allergies === "string" && patch.allergies.trim()) patch.allergies = allergiesWith(patch.allergies);
+            else delete patch.allergies;
+          }
           if (Object.keys(patch).length) applied.push({ type: a.type, result: repo.setProfile(patch) });
           break;
         }
@@ -3985,16 +3998,23 @@ export function applyChatActions(
           // named a new one; carbs/fat split from the OLD number would no longer add up,
           // so those ride only when stated.
           const previous = repo.getActiveNutritionTarget();
+          if (noFoodNumbers()) {
+            applied.push({ type: a.type, error: `I'm leaving food numbers out for now; say "I'm fine with food numbers" if you want them` });
+            break;
+          }
           const saved = userSetNutritionTarget({
             target_kcal: a.target_kcal,
             protein_g: a.protein_g ?? previous?.protein_g ?? null,
             carbs_g: a.carbs_g ?? null,
             fat_g: a.fat_g ?? null,
             note: `Set in chat: "${message.trim().slice(0, 200)}"`,
+            // The model may carry the protein along: it is theirs only when they said it.
+            protein_stated:
+              a.protein_g != null && /\bprotein\b/i.test(message) && new RegExp(`(?<!\\d)${a.protein_g}(?!\\d)`).test(message),
           });
           applied.push(
             saved
-              ? { type: a.type, result: { ...saved, requested_kcal: a.target_kcal, previous_kcal: previous?.target_kcal ?? null } }
+              ? { type: a.type, result: { ...saved, requested_kcal: a.target_kcal, previous_kcal: previous?.target_kcal ?? null, ...(deficitOff() ? { held_at_maintenance: true } : {}) } }
               : { type: a.type, error: "the target could not be saved" }
           );
           break;

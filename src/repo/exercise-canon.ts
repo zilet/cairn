@@ -18,6 +18,7 @@
 // never a 0-100 score. Classification MERGES/labels for analysis; it never changes
 // what the athlete typed as the exercise name on a logged set.
 
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
 import { createAliasStore } from "./canon-aliases.js";
 import { copyFlat, copyRows, requestMemo } from "./request-memo.js";
@@ -712,6 +713,31 @@ export function sameLiftName(a: string | null | undefined, b: string | null | un
   return !!leftNorm && leftNorm === normalizedExerciseKey(right);
 }
 
+/** `sameLiftName` against any of `names`, resolving each of them once however many are asked. */
+export function sameLiftAsAny(names: readonly string[]): (name: string) => boolean {
+  const spellings = new Set<string>();
+  const keys = new Set<string>();
+  const norms = new Set<string>();
+  for (const raw of names) {
+    const name = String(raw ?? "").trim();
+    if (!name) continue;
+    spellings.add(name.toLowerCase());
+    keys.add(resolveExerciseName(name).key);
+    norms.add(normalizedExerciseKey(name));
+  }
+  keys.delete("");
+  norms.delete("");
+  return (raw) => {
+    const name = String(raw ?? "").trim();
+    if (!name) return false;
+    return (
+      spellings.has(name.toLowerCase()) ||
+      keys.has(resolveExerciseName(name).key) ||
+      norms.has(normalizedExerciseKey(name))
+    );
+  };
+}
+
 function resolveExerciseNameRead(name: string): ResolvedExerciseName {
   const raw = String(name ?? "").trim();
   const norm = normalizeExerciseName(raw);
@@ -843,12 +869,15 @@ export function trainingRowsSignature(): string {
 }
 
 type LineageRow = { id: number; name: string; first_date: string | null; last_date: string | null };
-let lineageRowsMemo: { key: string; rows: LineageRow[] } | null = null;
+let lineageRowsMemo: KeptRead<LineageRow[]> | null = null;
 
 function lineageRows(): LineageRow[] {
-  const key = trainingRowsSignature();
-  if (lineageRowsMemo?.key === key) return lineageRowsMemo.rows;
-  const rows = db
+  lineageRowsMemo = keptRead(lineageRowsMemo, "", trainingRowsSignature, readLineageRows);
+  return lineageRowsMemo.value;
+}
+
+function readLineageRows(): LineageRow[] {
+  return db
     .prepare(
       `SELECT e.id AS id, e.name AS name, MIN(s.date) AS first_date, MAX(s.date) AS last_date
          FROM exercises e
@@ -857,8 +886,6 @@ function lineageRows(): LineageRow[] {
         GROUP BY e.id`
     )
     .all() as LineageRow[];
-  lineageRowsMemo = { key, rows };
-  return rows;
 }
 
 export function progressionLineageIds(name: string): number[] {

@@ -4,6 +4,8 @@
 // number to act on. Null-safe throughout.
 //
 // Split out of the former intelligence.ts monolith (K4).
+import { keptRead, type KeptRead } from "./kept-read.js";
+import { profileSex } from "./body-fat-estimate.js";
 import { db } from "../db.js";
 import { listContextEvents } from "./health.js";
 import { measuredRmrAssessment } from "./metabolism.js";
@@ -180,7 +182,7 @@ function activityPattern(byDay: Map<string, number>): {
 // function of (windowDays, today, weigh-ins/profile/context [the training backstop] and
 // food notes [the food backstop]), so memoize on exactly that and serve a structuredClone.
 // Single-slot — the hot path is windowDays=21 for today.
-let expenditureCache: { key: string; value: ExpenditureEstimate } | null = null;
+let expenditureCache: KeptRead<ExpenditureEstimate> | null = null;
 registerTrainingCacheClear(() => {
   expenditureCache = null;
 });
@@ -200,12 +202,9 @@ export function estimateExpenditure(
   const asOf = typeof opts.asOf === "string" && opts.asOf.trim() ? opts.asOf.trim() : localDateISO();
   // Request-memoized on top of the single-slot process memo below: a Today open asks for
   // the 21- and the 28-day windows alternately, which evict each other there every time.
-  // Keyed by every argument plus the local date and the two in-process write counters
-  // the process memo keys on (a write the odometer sees moves those too).
   const rmr = syncMeasuredRmr ? "sync-rmr" : "read-rmr";
-  const versions = `${currentTrainingDataVersion()}|${currentFoodDataVersion()}`;
   return requestMemo(
-    `expenditure:${normalizedWindow}|${rmr}|${asOf}|${localDateISO()}|${versions}`,
+    `expenditure:${normalizedWindow}|${rmr}|${asOf}`,
     () => estimateExpenditureCached(normalizedWindow, syncMeasuredRmr, asOf),
     copyDeep
   );
@@ -216,11 +215,13 @@ function estimateExpenditureCached(
   syncMeasuredRmr: boolean,
   asOf: string
 ): ExpenditureEstimate {
-  const key = `${normalizedWindow}|${syncMeasuredRmr ? "sync-rmr" : "read-rmr"}|${asOf}|${trainingBackstopSignature()}|${foodBackstopSignature()}`;
-  if (expenditureCache && expenditureCache.key === key) return structuredClone(expenditureCache.value);
-  const value = computeExpenditure(normalizedWindow, { syncMeasuredRmr, asOf });
-  expenditureCache = { key, value };
-  return structuredClone(value);
+  expenditureCache = keptRead(
+    expenditureCache,
+    `${normalizedWindow}|${syncMeasuredRmr ? "sync-rmr" : "read-rmr"}|${asOf}`,
+    () => `${trainingBackstopSignature()}|${foodBackstopSignature()}`,
+    () => computeExpenditure(normalizedWindow, { syncMeasuredRmr, asOf })
+  );
+  return structuredClone(expenditureCache.value);
 }
 
 function computeExpenditure(windowDays = 21, opts: { syncMeasuredRmr: boolean; asOf?: string }): ExpenditureEstimate {
@@ -674,7 +675,7 @@ function profileSeedAnchor(profile: any): PriorAnchor | null {
   const heightCm = Number(profile?.height_cm);
   const age = Number(profile?.age);
   if (![weightLb, heightCm, age].every(Number.isFinite) || weightLb <= 0 || heightCm <= 0 || age <= 0) return null;
-  const sexAdjustment = String(profile?.sex || "male").toLowerCase() === "female" ? -161 : 5;
+  const sexAdjustment = profileSex(profile) === "female" ? -161 : 5;
   const bmr = 10 * (weightLb / LB_PER_KG) + 6.25 * heightCm - 5 * age + sexAdjustment;
   const rawFactor = Number(profile?.activity_factor);
   const factor = Number.isFinite(rawFactor) ? Math.min(2.5, Math.max(1.1, rawFactor)) : 1.5;

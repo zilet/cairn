@@ -1,6 +1,8 @@
 import { db } from "../db.js";
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { median, plausibleRir } from "../lib/numbers.js";
 import { emitBrainEvent } from "../brainEvents.js";
+import { learnFoodCare } from "./food-care-learn.js";
 import { detectStrengthCalibration } from "./calibration.js";
 import { reconcileDailySessionSafe } from "./daily-reconciliation.js";
 import { sessionNoteSuggestsFatigue } from "./training-fatigue.js";
@@ -96,7 +98,9 @@ export function getRecentSessions(limit = 10, opts: { through?: string } = {}) {
   }));
 }
 
-export function getSessionByDate(date: string) {
+// `reactions: false` leaves out the set marks, which re-read each set's whole history: for
+// a reader that never shows a set.
+export function getSessionByDate(date: string, opts: { reactions?: boolean } = {}) {
   const s = db
     .prepare(`SELECT s.*, pd.name AS day_name FROM sessions s
               LEFT JOIN plan_days pd ON pd.id = s.plan_day_id
@@ -111,7 +115,7 @@ export function getSessionByDate(date: string) {
     ...hydrateSession(s),
     title: loggedSessionTitle(s.id, s.plan_day_id),
     daily_session: getActiveDailySessionForSession(s.id),
-    sets: setsWithReactions(s.id, String(s.date)),
+    sets: opts.reactions === false ? setsForSession(s.id) : setsWithReactions(s.id, String(s.date)),
     skips: skipsForSession(s.id),
   };
 }
@@ -217,6 +221,7 @@ export function finishSession(sessionId: number, notes?: string | null) {
   db.prepare(
     `UPDATE sessions SET duration_min = ?, notes = COALESCE(?, notes), finished_at = datetime('now') WHERE id = ?`
   ).run(duration_min, cleanNotes, sessionId);
+  learnFoodCare(cleanNotes, { date: s.date, previous: s.notes });
   bumpTrainingDataVersion();
   emitBrainEvent({
     kind: "session_finished",
@@ -315,10 +320,11 @@ export function reopenSession(sessionId: number) {
 // session detail, or null if the id is unknown. A corrected fatigue note is a
 // material signal, so the coach can re-evaluate instead of waiting for another set.
 export function updateSessionNotes(sessionId: number, notes: string | null) {
-  const s = db.prepare(`SELECT id, date FROM sessions WHERE id = ?`).get(sessionId) as any;
+  const s = db.prepare(`SELECT id, date, notes FROM sessions WHERE id = ?`).get(sessionId) as any;
   if (!s) return null;
   const clean = notes != null ? String(notes).trim().slice(0, 1000) || null : null;
   db.prepare(`UPDATE sessions SET notes = ? WHERE id = ?`).run(clean, sessionId);
+  learnFoodCare(clean, { date: s.date, previous: s.notes });
   bumpTrainingDataVersion();
   // Deliberately UNCONDITIONAL while the set-logging paths around it are guarded. A
   // note is athlete-authored prose — it is not in the decision fingerprint and must
@@ -1349,7 +1355,7 @@ export function getEndurancePRs(type?: string | null): EndurancePRs {
 // todayAgenda). It's a pure function of the logged training/weigh-in/plan data for
 // a date, so memoize on (date, training version + SQL backstop) and serve a
 // structuredClone. Single-slot — the hot path is always `today`.
-let weeklyStatsCache: { key: string; value: WeeklyStats } | null = null;
+let weeklyStatsCache: KeptRead<WeeklyStats> | null = null;
 registerTrainingCacheClear(() => {
   weeklyStatsCache = null;
 });
@@ -1359,11 +1365,13 @@ type WeeklyStats = ReturnType<typeof computeWeeklyStats>;
 export function getWeeklyStats(date?: string): WeeklyStats {
   const requested = String(date || "").slice(0, 10);
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : localDateISO();
-  const key = `${anchor}|${currentTrainingDataVersion()}|${trainingBackstopSignature()}`;
-  if (weeklyStatsCache && weeklyStatsCache.key === key) return structuredClone(weeklyStatsCache.value);
-  const value = computeWeeklyStats(date);
-  weeklyStatsCache = { key, value };
-  return structuredClone(value);
+  weeklyStatsCache = keptRead(
+    weeklyStatsCache,
+    anchor,
+    () => `${currentTrainingDataVersion()}|${trainingBackstopSignature()}`,
+    () => computeWeeklyStats(date)
+  );
+  return structuredClone(weeklyStatsCache.value);
 }
 
 function computeWeeklyStats(date?: string) {

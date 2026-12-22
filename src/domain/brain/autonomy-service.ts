@@ -73,6 +73,8 @@ import { getPlan, replacePlan, restoreEmptyPlan } from "../../repo/plan.js";
 import { stampsByPlanKey } from "../../repo/prescription-authorship.js";
 import { movementKey, normalizeExerciseName, normalizedExerciseKey } from "../../repo/exercise-canon.js";
 import { cancelRecoveryCycle, getRecoveryCycle } from "../../repo/recovery-cycles.js";
+import { statedOwnProtein } from "../../repo/food-care.js";
+import { recordOwnProtein } from "../../repo/food-care-learn.js";
 import { computeGoalCheck, getProfile, setProfile } from "../../repo/profile.js";
 import { applyProposal, createProposal, getProposal, isProposalRefusal, listProposals, listReviewHeldProposals, proposalStatus, ProposalRefusedError, setProposalStatus, type NormalizedProposalApplyPayload, type OrphanSiblingCleanup } from "../../repo/proposals.js";
 import { RECOVERY_WEEK_INSTRUCTION_PREFIX, revertRecoveryWeekIfOwned } from "../../repo/recovery-week.js";
@@ -192,7 +194,8 @@ export { conferenceClinicianNotes, recordConferenceClinicianNotes } from "./conf
 // a one-day layer that restores itself the day after is bounded however many sets it
 // trims, and a surprise budget that pushed it past its day would make it a change about
 // nothing.
-const ROUTINE_CHANGE_SOURCES = new Set(["auto-progression", "auto-run-plan", TRIP_VERSION_AGENT]);
+// A protein step (protein-step.ts) is at most 10 g with calories unmoved.
+const ROUTINE_CHANGE_SOURCES = new Set(["auto-progression", "auto-run-plan", "protein-step", TRIP_VERSION_AGENT]);
 
 type ProposalShape = {
   kind: "nutrition_target" | "training_structure" | "training_target" | "exercise_rotation";
@@ -990,7 +993,7 @@ function coverageMustWait(proposal: any): boolean {
 function quietApplyMustWait(shape: ProposalShape): boolean {
   if (shape.domain === "nutrition") return true; // never change a partly-lived food day underneath the athlete
   try {
-    const session = getSessionByDate(localDateISO()) as any;
+    const session = getSessionByDate(localDateISO(), { reactions: false }) as any;
     return !!session && !session.finished_at && Array.isArray(session.sets) && session.sets.length > 0;
   } catch {
     return false;
@@ -1685,7 +1688,7 @@ export function applyProposalWithAutonomy(
   // carries one): derive it from the proposed target against the active target so
   // a large calorie swing always announces instead of quiet-applying.
   let nutritionDelta = 0;
-  if (shape.kind === "nutrition_target") {
+  if (shape.kind === "nutrition_target" && proposal.parsed?.nutrition?.target_kcal != null) {
     const proposedKcal = Number(proposal.parsed?.nutrition?.target_kcal);
     const activeKcal = Number((getActiveNutritionTarget() as any)?.target_kcal);
     nutritionDelta =
@@ -3613,7 +3616,7 @@ function activeTargetKcalAtBoundary(asOf: string): number {
 }
 
 function revalidateNutritionTargetAtBoundary(proposal: any, asOf: string): BoundaryTargetRevalidation {
-  const proposed = Number(proposal?.parsed?.nutrition?.target_kcal);
+  const proposed = Number(proposal?.parsed?.nutrition?.target_kcal ?? Number.NaN);
   if (!Number.isFinite(proposed)) return { outcome: "unchanged" };
   let anchor: ReturnType<typeof deriveCutTarget> = null;
   try {
@@ -3811,6 +3814,8 @@ export function userSetNutritionTarget(
     carbs_g?: number | null;
     fat_g?: number | null;
     note?: string | null;
+    /** Whether they said this protein number themselves; false when it is only carried along. */
+    protein_stated?: boolean;
   },
   asOf: string = localDateISO()
 ): ReturnType<typeof setNutritionTarget> {
@@ -3820,9 +3825,14 @@ export function userSetNutritionTarget(
     return Number.isFinite(n) ? n : null;
   };
   supersedeQueuedNutritionTargetChanges(asOf);
+  const inForce = (computeGoalCheck() as any)?.effective_target?.protein_g ?? null;
+  const given = optional(input.protein_g);
+  const own = statedOwnProtein({ protein_g: given, stated: input.protein_stated ?? true, in_force_g: inForce });
+  if (own != null) recordOwnProtein({ bound: "target", g_per_day: own, g_per_kg: null }, asOf);
   return setNutritionTarget({
     target_kcal: Math.round(Number(input.target_kcal)),
-    protein_g: optional(input.protein_g),
+    // A number nobody stated is Cairn's, and only a check-in moves that one.
+    protein_g: own ?? (given == null ? null : (inForce ?? given)),
     carbs_g: optional(input.carbs_g),
     fat_g: optional(input.fat_g),
     source: "user",

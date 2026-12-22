@@ -35,6 +35,7 @@ import {
   ABSOLUTE_KCAL_FLOOR,
   MEAL_PLAN_FIBER_FLOOR_G,
   MEAL_PLAN_FIBER_MIN_DAY_FRACTION,
+  MEAL_PLAN_PROTEIN_TOLERANCE_FRACTION,
   mealPlanDayTotals,
   nutritionFloorsFor,
 } from "./nutrition-safety.js";
@@ -89,6 +90,8 @@ export interface MealPlanFloorRefs {
   kcalFloor: number;
   /** The recommended daily protein target, or null when the profile is too thin. */
   proteinFloor: number | null;
+  /** The most a plan may carry, when something about them caps it (food-care.ts). */
+  proteinCeiling?: number | null;
   /** The 30 g/day fiber floor, raised by the plan's own higher declared target. */
   fiberFloor: number;
   /**
@@ -130,6 +133,17 @@ export function mealPlanFloorViolations(draft: any, refs: MealPlanFloorRefs): Fl
       observed: Math.round(headlineProtein),
       floor: refs.proteinFloor,
       message: `The plan's headline protein of ${Math.round(headlineProtein)} g/day is below the ${refs.proteinFloor} g target.`,
+    });
+  }
+
+  const proteinCeiling = refs.proteinCeiling ?? null;
+  if (proteinCeiling != null && headlineProtein != null && headlineProtein > proteinCeiling) {
+    out.push({
+      code: "meal_plan_protein_above_limit",
+      field: "daily_protein_g",
+      observed: Math.round(headlineProtein),
+      floor: proteinCeiling,
+      message: `The plan's headline protein of ${Math.round(headlineProtein)} g/day is above the ${proteinCeiling} g on file for them.`,
     });
   }
 
@@ -191,6 +205,17 @@ export function mealPlanFloorViolations(draft: any, refs: MealPlanFloorRefs): Fl
         message: `${day.day} totals ${day.protein_g} g protein, below the ${refs.proteinFloor} g target.`,
       });
     }
+    // The same day-to-day room the write gate gives around the headline.
+    if (proteinCeiling != null && day.protein_g > proteinCeiling * (1 + MEAL_PLAN_PROTEIN_TOLERANCE_FRACTION)) {
+      out.push({
+        code: "meal_plan_day_protein_above_limit",
+        field: "days[].meals[].protein_g",
+        day: day.day,
+        observed: day.protein_g,
+        floor: proteinCeiling,
+        message: `${day.day} totals ${day.protein_g} g protein, above the ${proteinCeiling} g on file for them.`,
+      });
+    }
   });
 
   // The week's mean is still the headline: a split moves energy between days, never adds it.
@@ -243,8 +268,8 @@ export function mealPlanFloorViolations(draft: any, refs: MealPlanFloorRefs): Fl
 /** The floors a drafted week is judged against, read from the live goal. */
 export function mealPlanFloorRefs(): MealPlanFloorRefs {
   const { floorGoal } = mealPlanFloorReference();
-  const { kcalFloor, proteinFloor } = nutritionFloorsFor(floorGoal);
-  return { kcalFloor, proteinFloor, fiberFloor: MEAL_PLAN_FIBER_FLOOR_G, dayKcalFloor: mealPlanDayFloor() };
+  const { kcalFloor, proteinFloor, proteinCeiling } = nutritionFloorsFor(floorGoal);
+  return { kcalFloor, proteinFloor, proteinCeiling, fiberFloor: MEAL_PLAN_FIBER_FLOOR_G, dayKcalFloor: mealPlanDayFloor() };
 }
 
 /**

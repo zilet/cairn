@@ -23,8 +23,13 @@ import { sessionNoteSuggestsFatigue, sessionNoteSuggestsRapidFade } from "../rep
 import type { FallbackResult } from "../agents.js";
 import { runChosen, runChosenStreaming } from "../runChosen.js";
 import { buildMealPlanPrompt, buildMealSwapPrompt, buildRecipePrompt, buildPlanVerifyPrompt, buildNutritionCheckinPrompt } from "../prompt.js";
+import { noFoodNumbers } from "../repo/food-care.js";
 import { clampNutritionFloors } from "../repo/nutrition-safety.js";
 import { applyGoalDateAdaptationWithAutonomy, applyMealPlanWithAutonomy, applyProposalWithAutonomy } from "../domain/brain/autonomy-service.js";
+import { markProteinStep, type ProteinStep, proteinStepSentence, readProteinStep, routeProteinStep } from "../domain/brain/protein-step.js";
+import { log } from "../log.js";
+import { mealsTheyLeaveOut } from "../repo/food-guard.js";
+import { noteMealSwap } from "../repo/food-taste.js";
 import { personalizedNutritionStep } from "../domain/brain/underfueling-service.js";
 import { MEAL_PLAN_STRUCTURE_SCHEMA, MEAL_SWAP_SCHEMA, NUTRITION_CHECKIN_SCHEMA, RECIPE_SCHEMA, isMealPlanStructureResult, isMealSwapResult, isNutritionCheckinResult, isRecipeResult } from "../agent-contracts.js";
 import { agentFailure, agentStatusFor, runVerify } from "./shared.js";
@@ -158,8 +163,11 @@ export function personalizeNutritionCheckinTarget(
         : {}),
     },
     { kcal: "target_kcal", protein: "protein_g" },
-    goal
+    goal,
+    { automatic: true }
   );
+  // Cairn's own protein number is never the model's to move (repo/protein-target.ts).
+  if (goal?.protein) bounded.protein_g = goal.protein.in_force_g;
   if (Number.isFinite(previous)) {
     const delta = Math.round(Number(bounded.target_kcal) - previous);
     if ("delta_kcal" in bounded) bounded.delta_kcal = delta;
@@ -269,7 +277,17 @@ export async function draftMealPlan(
   const { draft: verifiedParsed, verified } = await runVerify(
     agent,
     withDayEnergy(p),
-    (d) => mealPlanFloorPrecheck(d, { dietary_instruction: instruction, day_energy: dayEnergy }),
+    (d) => {
+      const pre = mealPlanFloorPrecheck(d, { dietary_instruction: instruction, day_energy: dayEnergy });
+      const out = mealsTheyLeaveOut(d).map((meal) => ({
+        code: "meal_plan_food_left_out",
+        field: "days[].meals[]",
+        observed: null,
+        floor: 0,
+        message: `${meal} names a food they dislike or that sits badly with them; plan another meal with the same calories and protein.`,
+      }));
+      return { ...pre, violations: [...pre.violations, ...out] };
+    },
     (d, violations) => buildPlanVerifyPrompt(withDayEnergy(d), violations, { dietary_instruction: instruction }),
     planSane,
     "meal_plan_verify",
@@ -277,10 +295,11 @@ export async function draftMealPlan(
     MEAL_PLAN_STRUCTURE_SCHEMA
   );
   const safety = validateMealPlanDraftForPersistence(withDayEnergy(verifiedParsed), instruction);
-  if (!safety.ok) {
+  const leftOut = mealsTheyLeaveOut(verifiedParsed);
+  if (!safety.ok || leftOut.length) {
     return {
       ok: false as const,
-      error: safety.error,
+      error: safety.ok ? `The week still names a food they leave out (${leftOut[0]}).` : safety.error,
       agent: chosen,
       tried,
       agent_status: agentStatusFor({ ok: false, agent: chosen, tried }),
@@ -399,8 +418,45 @@ export async function nutritionCheckin(
   hooks?: OpHooks,
   opts: { initiated?: "user" | "auto" } = {}
 ) {
+  // Cairn's protein number takes its step at the check-in whatever the calories do: on the
+  // calorie change when there is one, else on a card of its own.
+  let step: ProteinStep | null = null;
+  try {
+    step = readProteinStep();
+  } catch (error) {
+    log.warn("[protein] the check-in could not read the protein number", { error });
+  }
+  const result = await calorieCheckin(agent, windowDays, hooks, opts, step);
+  const rides = "proposal" in result && result.proposal?.parsed?.protein_step != null;
+  if (!step) return result;
+  if (rides) markProteinStep();
+  if (rides) return result;
+  const routed = routeProteinStep(step);
+  if (routed?.ok !== true) return result;
+  // The check-in may have nothing to say about calories; it still says this.
+  const said = "summary" in result && typeof result.summary === "string" ? result.summary : "";
+  return { ...result, summary: `${said} ${proteinStepSentence(step)}`.trim(), protein_step: step };
+}
+
+async function calorieCheckin(
+  agent: string | undefined,
+  windowDays: number | undefined,
+  hooks: OpHooks | undefined,
+  opts: { initiated?: "user" | "auto" },
+  step: ProteinStep | null
+) {
   hooks?.onPhase?.("reading your energy balance");
   const expenditure = estimateExpenditure(Number.isFinite(windowDays as number) ? (windowDays as number) : 21);
+  if (noFoodNumbers()) {
+    return {
+      ok: true as const,
+      change: false as const,
+      proposal: null,
+      summary: "Cairn isn't setting food numbers, so there is nothing to change here.",
+      reason: "no_food_numbers" as const,
+      expenditure,
+    };
+  }
   // The athlete's veto is respected for a bounded window on AUTOMATIC paths only
   // (scheduler cadence, brain signal boundaries): one "no" to a target change must
   // not be re-asked at the next weigh-in. A manual check-in (Energy Balance button,
@@ -518,10 +574,19 @@ export async function nutritionCheckin(
   // Persist the target change, then route it through the shared autonomy policy.
   // Lead mode schedules it for the next un-lived food day with Undo; explicit
   // review posture keeps the same row as a reviewable draft.
+  if (step) {
+    const carbs = Number(nutrition.carbs_g ?? Number.NaN);
+    if (Number.isFinite(carbs)) nutrition.carbs_g = Math.max(0, Math.round(carbs + step.from_g - step.to_g));
+    nutrition.protein_g = step.to_g;
+    nutrition.reason = [proteinStepSentence(step), typeof nutrition.reason === "string" ? nutrition.reason.trim() : ""]
+      .filter(Boolean)
+      .join(" ");
+  }
   const proposal = createProposal(chosen, "nutrition: adaptive check-in", result.raw, {
     kind: "nutrition_target",
     summary: typeof p.summary === "string" ? p.summary : "",
     nutrition,
+    ...(step ? { protein_step: step } : {}),
     notes: typeof p.notes === "string" ? p.notes : "",
     expenditure,
   });
@@ -594,8 +659,12 @@ export async function swapMealAgentic(
   const saneMeal =
     p && typeof p === "object" && typeof p.name === "string" && p.name.trim() && Number.isFinite(Number(p.kcal));
   if (!saneMeal) return { ok: false as const, error: "agent returned no usable meal", agent: chosen, tried };
+  if (mealsTheyLeaveOut({ days: [{ day, meals: [p] }] }).length)
+    return { ok: false as const, error: "the swap names a food they leave out", agent: chosen, tried };
+  const before = plan?.parsed?.days?.find((d: any) => d?.day === day)?.meals?.[mealIndex]?.name;
   const swapped = swapMealInPlan(id, day, mealIndex, p, { dietary_instruction: hint });
   if (!swapped) return { ok: false as const, error: "day or meal_index not found in plan", agent: chosen, tried };
+  noteMealSwap(before, swapped.meal?.name, hint);
   return { ok: true as const, plan: swapped.plan, meal: swapped.meal, agent: chosen, tried };
 }
 

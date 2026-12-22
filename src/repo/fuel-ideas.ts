@@ -49,6 +49,8 @@
 
 import type { ClientFuelEnergyBound, ClientFuelIdea, ClientFuelIdeaWith, ClientFuelIdeas, ClientIntakeBand } from "../contracts/fuel.js";
 import { db } from "../db.js";
+import { noFoodNumbers } from "./food-care.js";
+import { foodIdeaGuard } from "./food-guard.js";
 import { intakeBand } from "./intake-band.js";
 import { dayIntakeCoverage, dayIntakeTarget, frequentFoodKey, frequentFoods, getDayIntake } from "./nutrition.js";
 import { dayEnergyTarget } from "./day-energy.js";
@@ -96,6 +98,8 @@ export interface FuelStaple {
   source?: "staple" | "components";
   /** The food the idea is built around, so two ideas never lead with the same one. */
   lead_key?: string;
+  /** Every food in it, as logged: what the allergy, diet and dislike guard reads. */
+  contains?: string[];
 }
 
 const num = (v: unknown): number | null => {
@@ -398,6 +402,7 @@ function readStaples(asOf: string, hour?: number): { staples: FuelStaple[]; carb
       usual_now: usualNow.has(key),
       source: "staple",
       lead_key: lead ? componentKey(String(lead.item)) : key,
+      contains: [v.title, est.items, ...rowsOf.map((ing) => ing?.item)].filter(Boolean).map(String),
     });
   }
 
@@ -449,6 +454,7 @@ function readStaples(asOf: string, hour?: number): { staples: FuelStaple[]; carb
       usual_now: [...usualNow].some((k) => k.includes(leadKey)),
       source: "components",
       lead_key: leadKey,
+      contains: parts.map((c) => c.title),
     });
   }
   // Carb-leaning foods the athlete keeps eating: only what is in their own log.
@@ -923,7 +929,12 @@ export function fuelIdeas(date: string = localDateISO(), opts: FuelIdeasOptions 
   const excluded = new Set((opts.exclude ?? []).map((k) => safeKey(String(k).split("@")[0])));
   const eatenToday = new Set(day.entries.map((e: any) => foodKey(String(e.summary ?? ""))));
   const read = readStaples(date, opts.hour);
-  const staples = read.staples.filter((s) => !excluded.has(s.key) && !eatenToday.has(s.key));
+  // The meal plan's own allergy and diet guard, then the foods they said they dislike.
+  const mayOffer = foodIdeaGuard();
+  const staples = read.staples.filter(
+    (s) => !excluded.has(s.key) && !eatenToday.has(s.key) && mayOffer([s.title, s.prefill, ...(s.contains ?? [])])
+  );
+  const carbSides = read.carbSides.filter((side) => mayOffer([side.title, side.key]));
 
   const fitRank = (f: boolean | null) => (f === true ? 2 : f === null ? 1 : 0);
   const ranked = staples
@@ -983,7 +994,7 @@ export function fuelIdeas(date: string = localDateISO(), opts: FuelIdeasOptions 
         },
         share.energy_kcal,
         opts.carbsRoomG ?? null,
-        read.carbSides
+        carbSides
       ),
     };
   });
@@ -1001,6 +1012,30 @@ export function fuelIdeas(date: string = localDateISO(), opts: FuelIdeasOptions 
           carbsRoomG: opts.carbsRoomG ?? null,
         })
       : null;
+
+  // Food numbers may do harm here (food-care.ts): the same foods, with no amounts to hit.
+  if (noFoodNumbers(date))
+    return {
+      kind: "ideas",
+      date,
+      protein_anchor: null,
+      today_so_far: todaySoFar(day, state, date),
+      room: { protein_g: null, energy_kcal: null, energy_bound: null, meals_ahead: mealsAhead, meal_share: { protein_g: null, energy_kcal: null } },
+      band_status: band.status,
+      ideas: ideas.map((idea) => ({
+        ...idea,
+        kcal: null,
+        protein_g: null,
+        carbs_g: null,
+        fat_g: null,
+        fiber_g: null,
+        fits_band: null,
+        why: "Something you eat often.",
+        with: null,
+      })),
+      words: setWords(ideas.length),
+      room_words: null,
+    };
 
   return {
     kind: "ideas",

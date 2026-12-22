@@ -43,7 +43,7 @@ const WELCOME_SCHEMA = `{${ONBOARD_FIELDS},
   "fuel_start": { "target_kcal": <int|null>, "protein_g": <int|null>, "why": "<one plain sentence: what this starting point is based on>" }
 }`;
 
-export function buildOnboardPrompt(text: string, opts: { welcome?: boolean; today?: string } = {}): string {
+export function buildOnboardPrompt(text: string, opts: { welcome?: boolean; today?: string; care?: string | null } = {}): string {
   const welcome = opts.welcome === true;
   const today = opts.today ?? localDateISO();
   const welcomeRules = welcome
@@ -59,9 +59,10 @@ no exclamation marks, no numbers about their body, no scores or grades, never "y
 Never name a weekday for a run they did not name themselves: Cairn places the runs on their calendar
 after this conversation, so a weekday you guess here may not be the one it shows.
 Write "fuel_start" only from what they said: protein_g from their bodyweight when they gave one (about
-0.7-1 g per lb, toward the top when cutting or building; when they have a good deal to lose, count it from
-their goal weight, or from a sensible weight for their height when they gave no goal, never from their
-total weight; when they do not lift, about 0.6-0.7 g per lb), target_kcal only when their weight and goal
+1.6 g per kg when they lift, about 2 g per kg when they lift and are losing, about 1.2-1.4 g per kg when they do
+not lift; when they have a good deal to lose, count it from a sensible weight for their height, never from
+their total weight; Cairn works out the exact number and may set another, so name no protein number in
+"welcome_reply"), target_kcal only when their weight and goal
 make a sensible estimate possible (a modest deficit for "lose", maintenance for "maintain"/"recomp", a
 small surplus for "gain"); leave either null when you would be guessing. "why" says what it rests on.
 When "lifting" is "no", "welcome_reply" promises no first week, no lifting and no training plan, and does
@@ -98,7 +99,7 @@ null ("I don't lift, teach me" is wanting to start), and a pause ("can't lift th
 stated: a race with a date is mode "race" (resolve the date against today, ${today}, to the next
 such day; a race with no date at all is not a race goal), an ongoing aim with no date ("stay 10k-ready")
 is mode "standing"; a half marathon is 21.1 km, a marathon 42.2 km. Otherwise null.
-${welcomeRules}
+${welcomeRules}${opts.care ? `ON RECORD ABOUT THEIR FOOD (it wins over the rules above): ${opts.care}\n` : ""}
 ${renderJsonContract(welcome ? WELCOME_SCHEMA : ONBOARD_SCHEMA)}
 
 USER'S INTRO:

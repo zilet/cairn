@@ -4,6 +4,7 @@ import { todayISO } from "../db.js";
 import { datedWeek } from "../domain/training/dated-week.js";
 import { getCoachContext } from "../repo/coach.js";
 import { estimateExpenditure } from "../repo/expenditure.js";
+import { foodCareRule, proteinPathRule } from "../repo/food-care-voice.js";
 import { listFuelingFeedback } from "../repo/fueling.js";
 import { frequentFoods } from "../repo/nutrition.js";
 import { mealPlanDayKcalTargets, type MealPlanDayEnergy } from "../repo/meal-plan-day-energy.js";
@@ -335,6 +336,13 @@ function renderFuelDemand(ctx: any, opts: { days?: number; weekday?: string } = 
   return `\nDAY-SPECIFIC FUEL DEMAND (deterministic, from the training plan and this week's run intentions):\n${lines}\n- ${FUEL_DEMAND_RULE}${carbRule}\n`;
 }
 
+// Present only while something about them changes their food targets (repo/food-care.ts).
+function renderFoodCare(goal: any): string {
+  const rule = foodCareRule(goal);
+  const path = proteinPathRule(goal);
+  return `${rule ? `\nFOOD CARE (binding, outranks every rule below): ${rule}\n` : ""}${path ? `\nPROTEIN: ${path}\n` : ""}`;
+}
+
 function renderGoalMode(ctx: any): string {
   const mode = String(ctx?.goal_mode || ctx?.goal?.goal_mode || "maintain");
   const goal = ctx?.goal && ctx.goal.ok ? ctx.goal : null;
@@ -345,7 +353,7 @@ function renderGoalMode(ctx: any): string {
   const tgt = eff?.target_kcal ?? goal?.recommended?.target_intake_kcal;
   const protein = eff?.protein_g ?? goal?.recommended?.protein_g;
   const anchor = tgt
-    ? ` Anchor daily calories near ~${tgt} kcal with ~${protein} g protein (${accepted ? "the user's ACCEPTED adaptive-nutrition target — honor it over the formula" : eff?.review_due ? "the prior adaptive target is review-due and visible in expired_target; use this current formula until it is reviewed" : "goal.recommended"}).`
+    ? ` Anchor daily calories near ~${tgt} kcal${protein == null ? "" : ` with ${goal?.care?.protein.bound === "limit" ? "at most " : ""}~${protein} g protein`} (${accepted ? "the user's ACCEPTED adaptive-nutrition target — honor it over the formula" : eff?.review_due ? "the prior adaptive target is review-due and visible in expired_target; use this current formula until it is reviewed" : "goal.recommended"}).`
     : "";
   if (mode === "maintain") {
     return `\nGOAL MODE: MAINTAIN — the user is holding steady, NOT losing weight. Do NOT prescribe a deficit or frame food as "getting lean"; fuel to maintenance — enough to support training and recovery, protein-forward, whole-food quality. Only flag intake if the measured weight trend genuinely drifts.${anchor}\n`;
@@ -811,6 +819,11 @@ export function buildNutritionCheckinPrompt(ctx?: CoachContext, opts: { windowDa
   const currentTarget = goal?.ok ? (eff?.target_kcal ?? goal.recommended?.target_intake_kcal ?? null) : null;
   const proteinTarget = goal?.ok ? (eff?.protein_g ?? goal.recommended?.protein_g ?? null) : null;
   const targetIsAccepted = eff?.source === "accepted";
+  // A clinician's number, one they chose, or a kidney finding: Cairn may not raise it.
+  const holdProtein = (goal as any)?.care?.protein.hold_increases === true;
+  const checkinSchema = holdProtein
+    ? NUTRITION_CHECKIN_SCHEMA.replace("hold or raise; never drop protein under a deficit", "keep it at the current target; never raise it")
+    : NUTRITION_CHECKIN_SCHEMA;
   // A retarget must respect a HARD whole-diet identity too (it steers macros and
   // is echoed back to the coach) — scan the profile diet + meal prefs.
   const mealPrefs = (getSettings().meal_prefs || "").trim();
@@ -851,7 +864,7 @@ ${JSON.stringify(exp)}
 
 CURRENT TARGET: ${currentTarget != null ? `~${currentTarget} kcal/day` : "(none set)"}, protein ~${proteinTarget != null ? `${proteinTarget} g/day` : "(unset)"}${targetIsAccepted ? " (the user's ACCEPTED target from a prior check-in — set prev_target_kcal to this, and only change it if the trend has genuinely moved since)" : ""}.
 GOAL CHECK (mode-correct recommendation): ${JSON.stringify(goal)}
-${renderGoalMode(context)}${hardDiet}${plantProteinNote}
+${renderFoodCare(goal)}${renderGoalMode(context)}${hardDiet}${plantProteinNote}
 WHEN TO PROPOSE A CHANGE (else change:false):
 - Outcome confidence must be at least "medium" AND the trend must have drifted meaningfully off the goal
   pace FOR THIS GOAL MODE — see below. Otherwise set change:false and stay quiet (the common, correct
@@ -870,7 +883,7 @@ WHEN TO PROPOSE A CHANGE (else change:false):
 - Keep any change SMALL: nudge calories by roughly ±100-250 kcal toward the right pace, never a crash cut.
   Respect the coordinated effective target and the absolute ~1500 kcal floor. A formula refresh is
   not permission to silently rewrite a previously reviewed target.
-- MACRO FLOORS: protect PROTEIN first (hold or raise — protein_g >= the current protein target), then fat
+- MACRO FLOORS: protect PROTEIN first (${holdProtein ? "keep protein_g at the current protein target, never above it" : "hold or raise — protein_g >= the current protein target"}), then fat
   to a healthy minimum, and let CARBS take the adjustment.
 - If an active trip/illness window is in the data, prefer change:false — the data is disrupted; wait.${
     disciplineOf(context) !== "strength"
@@ -889,7 +902,7 @@ USER: profile: ${JSON.stringify(profile)}
 
 ${renderStreamingContract(
   "write the ONE or two plain sentences you'd say to them — what the data shows and what you'd suggest, or (if nothing has meaningfully moved) why staying put is right (the same thing that goes in the JSON's \"summary\")",
-  NUTRITION_CHECKIN_SCHEMA
+  checkinSchema
 )}`;
 }
 

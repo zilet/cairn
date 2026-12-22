@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { runMigrations } from "./migrate.js";
 import { migrationSnapshotRequired, snapshotBeforeMigrations } from "./migrationSnapshot.js";
+import { noteRollback, startReadTracking, trackStatement } from "./readTracking.js";
 import { localDateISO } from "./repo/shared.js";
 
 // A run under node:test that skipped test/run.mjs never opens the real data/cairn.db
@@ -26,7 +27,10 @@ db.exec = (sql: string): void => {
   try {
     execRaw(sql);
   } finally {
-    if (/^\s*ROLLBACK\b/i.test(sql)) sqliteRollbackEpoch++;
+    if (/^\s*ROLLBACK\b/i.test(sql)) {
+      sqliteRollbackEpoch++;
+      noteRollback();
+    }
   }
 };
 
@@ -871,6 +875,7 @@ CREATE TABLE IF NOT EXISTS nutrition_targets (
   fat_g INTEGER,
   source TEXT,                        -- 'checkin' | 'manual' | ...
   note TEXT,
+  protein_origin TEXT,                -- whose protein_g is: 'stated' | 'advised' | 'clinician'; NULL = infer (repo/protein-origin.ts)
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_nutrition_targets_eff ON nutrition_targets(effective_date);
@@ -2102,7 +2107,10 @@ const STATEMENT_CACHE_MAX = 2000;
 type PreparedStatement = ReturnType<DatabaseSync["prepare"]>;
 /** The raw, un-memoized compile. The escape hatch for anything that needs a statement
  *  of its OWN (today: nothing — see the `iterate()` note above). */
-export const prepareUncached: (sql: string) => PreparedStatement = db.prepare.bind(db);
+const prepareRaw: (sql: string) => PreparedStatement = db.prepare.bind(db);
+// Every statement from here on records which tables it reads and writes (src/readTracking.ts).
+startReadTracking(db);
+export const prepareUncached = (sql: string): PreparedStatement => trackStatement(() => prepareRaw(sql));
 const statementCache = new Map<string, PreparedStatement>();
 let statementCacheHits = 0;
 let statementCacheCompiles = 0;

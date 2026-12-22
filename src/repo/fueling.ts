@@ -32,7 +32,12 @@ function clampScale13(value: unknown): number | null {
 
 // The most recent APPLIED nutrition-target decision (newest-first by id), or null.
 function latestAppliedTargetDecision(): any | null {
-  return listBrainDecisions({ status: "applied", kind: "nutrition_target", limit: 1 })[0] ?? null;
+  // A protein step moves no calories, so there is nothing to ask about after one.
+  return (
+    listBrainDecisions({ status: "applied", kind: "nutrition_target", limit: 10 }).find(
+      (d) => (d.action as any)?.protein_step == null || d.source !== "protein-step"
+    ) ?? null
+  );
 }
 
 // The local calendar day (YYYY-MM-DD) a decision took effect: prefer applied_at,

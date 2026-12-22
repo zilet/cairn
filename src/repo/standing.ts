@@ -1,9 +1,11 @@
+import { clockNow } from "./shared.js";
+import { deficitOff } from "./food-care.js";
 import { getRecoverySummary } from "./coach.js";
 import { parseDexaRegional } from "./dexa-canon.js";
 import { distanceValue } from "./display-words.js";
 import { bpRead, bloodPressureHistory } from "./health.js";
 import { getProfile, listWeight } from "./profile.js";
-import { bodyFatEstimate, bodyFatRangeText } from "./body-fat-estimate.js";
+import { bodyFatEstimate, bodyFatRangeText, profileSex } from "./body-fat-estimate.js";
 import { resolvedCurrentBodyweight } from "./bodyweight.js";
 import { healthFocus, prioritizeMarkers } from "./propagation.js";
 import { getWeeklyStats } from "./sessions.js";
@@ -90,7 +92,7 @@ const BODY_FAT_CURVE: ReferenceCurve = {
 };
 
 export function sexOf(profile: any): Sex {
-  return String(profile?.sex || "male").toLowerCase() === "female" ? "female" : "male";
+  return profileSex(profile) ?? "male";
 }
 
 function decade(age: number | null | undefined): number {
@@ -306,7 +308,7 @@ function dexaRegional(markers: any[]) {
       tone: visceral_fat_lbs <= 2 ? "strong" : visceral_fat_lbs <= 4 ? "steady" : "watch",
       text: visceral_fat_lbs <= 2
         ? `Visceral fat is low (${fmt(visceral_fat_lbs)} lb) — the metabolically risky kind is well controlled.`
-        : `Visceral fat ${fmt(visceral_fat_lbs)} lb — the metabolic kind; zone-2 cardio and a modest deficit move it first.`,
+        : `Visceral fat ${fmt(visceral_fat_lbs)} lb — the metabolic kind; zone-2 cardio ${deficitOff() ? "moves" : "and a modest deficit move"} it first.`,
     });
   }
   if (t_score != null) {
@@ -503,7 +505,7 @@ function goalModeOf(stats: any, profile: any): string {
   if (stats?.goal_mode) return String(stats.goal_mode);
   const gw = Number(profile?.goal_weight_lb);
   const w = Number(profile?.weight_lb);
-  if (Number.isFinite(gw) && Number.isFinite(w)) return gw < w - 1 ? "lose" : gw > w + 1 ? "gain" : "maintain";
+  if (Number.isFinite(gw) && Number.isFinite(w)) return gw < w - 1 ? (deficitOff() ? "maintain" : "lose") : gw > w + 1 ? "gain" : "maintain";
   return "maintain";
 }
 
@@ -529,17 +531,19 @@ export function standingMomentum(
   // The canonical current bodyweight (manual + the watch's scale), the one every read uses.
   const currentWeight = currentWeightLb(profile, weights);
   const stats = (opts.weeklyStats ?? (() => { try { return getWeeklyStats(); } catch { return null; } })()) as any;
-  const comp = opts.bodyComp ?? bodyCompositionRead(markers, currentWeight, new Date().toISOString(), profile);
+  const comp = opts.bodyComp ?? bodyCompositionRead(markers, currentWeight, new Date(clockNow()).toISOString(), profile);
   const bp = opts.bp ?? bpRead((() => { try { return bloodPressureHistory(); } catch { return []; } })());
 
   const chips: { kind: string; text: string; dir: string }[] = [];
-  if (comp?.fat_mass?.delta_lbs != null && comp.fat_mass.delta_lbs <= -1) {
+  // Weight coming off is no win while a deficit is off for this person (food-care.ts).
+  const lossIsAWin = !deficitOff();
+  if (lossIsAWin && comp?.fat_mass?.delta_lbs != null && comp.fat_mass.delta_lbs <= -1) {
     chips.push({ kind: "fat", text: `~${Math.abs(Math.round(comp.fat_mass.delta_lbs))} lb of fat off since your ${comp.anchor_label ?? "scan"}`, dir: "good" });
   }
   const trend = stats ? Number(stats.trend_lb_wk) : Number.NaN;
   const goalMode = goalModeOf(stats, profile);
   if (Number.isFinite(trend)) {
-    if (goalMode !== "gain" && trend < -0.2) chips.push({ kind: "weight", text: `down ${Math.abs(Math.round(trend * 10) / 10)} lb/wk`, dir: "good" });
+    if (lossIsAWin && goalMode !== "gain" && trend < -0.2) chips.push({ kind: "weight", text: `down ${Math.abs(Math.round(trend * 10) / 10)} lb/wk`, dir: "good" });
     else if (goalMode === "gain" && trend > 0.1) chips.push({ kind: "weight", text: `building ${Math.round(trend * 10) / 10} lb/wk`, dir: "good" });
   }
   if (bp.trajectory?.dir === "improving") {
@@ -614,7 +618,7 @@ export interface BodyFatReading extends HealthReading {
  * notes; its own projection is one input to the estimate, not the answer.
  */
 export function bodyFatReading(markers: any[], profile: any, _rec: any, opts: { weightLb?: number | null; nowISO?: string; weights?: any[] } = {}): BodyFatReading | null {
-  const nowISO = opts.nowISO ?? new Date().toISOString();
+  const nowISO = opts.nowISO ?? new Date(clockNow()).toISOString();
   const weight = opts.weightLb !== undefined ? opts.weightLb : currentWeightLb(profile, opts.weights);
   const comp = bodyCompositionRead(markers, weight ?? null, nowISO, profile);
   const est = (() => { try { return bodyFatEstimate(profile); } catch { return null; } })();
@@ -674,7 +678,7 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
   const bpInterp = bpRead(bpRows);
   const bpLevel = bpInterp.home ?? bpInterp.clinic_series ?? bpInterp.latest;
   const distUnit = athleteUnits().distance;
-  const nowISO = new Date().toISOString();
+  const nowISO = new Date(clockNow()).toISOString();
   const stats = (() => { try { return getWeeklyStats(); } catch { return null; } })() as any;
   const weights = (() => { try { return listWeight(60); } catch { return []; } })();
   const currentWeight = currentWeightLb(profile, weights);
@@ -857,7 +861,7 @@ export function healthStanding(opts: { referenceAge?: number } = {}) {
   ];
 
   return {
-    generated_at: new Date().toISOString(),
+    generated_at: new Date(clockNow()).toISOString(),
     subject: { age, sex, reference_age: referenceAge, reference_age_band: `${referenceAge}s` },
     headline,
     // The hero leads with DIRECTION in plain language. biological_age is a REAL

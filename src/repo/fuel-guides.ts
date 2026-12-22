@@ -34,6 +34,7 @@ import { dayIntakeCoverage, getDayIntake } from "./nutrition.js";
 import { nutritionRelevantDirectives } from "./nutrition-progress.js";
 import { matchOptimalZone } from "./propagation-data.js";
 import { prioritizeMarkers } from "./propagation.js";
+import { computeGoalCheck } from "./profile.js";
 import { listSupplements } from "./supplements.js";
 import { LB_PER_KG, addDaysISO, localDateISO } from "./shared.js";
 
@@ -678,6 +679,7 @@ export function dayFuelGuides(date?: string, opts: FuelGuidesOpts = {}): FuelGui
       weight_unit: unit,
       kcal,
       protein_g: protein,
+      protein_heading: d === localDateISO() ? ((computeGoalCheck() as any)?.protein?.line ?? null) : null,
       own_target: /accepted|user/.test(String((target as any)?.source ?? "")),
       carbs:
         shape && carbGuide && CARB_BANDS[shape.tier]

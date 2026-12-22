@@ -31,6 +31,7 @@
 // every registered memo — a fresh-floor test never sees a prior test's training reads.
 
 import { db } from "../db.js";
+import { noteMemoryRead, noteMemoryWrite } from "../readTracking.js";
 
 let trainingDataVersion = 0;
 let foodDataVersion = 0;
@@ -42,22 +43,33 @@ const cacheClears: Array<() => void> = [];
 
 export function bumpTrainingDataVersion(): void {
   trainingDataVersion++;
+  noteMemoryWrite("memory:training");
 }
 
 export function currentTrainingDataVersion(): number {
+  noteMemoryRead("memory:training");
   return trainingDataVersion;
 }
 
 export function bumpFoodDataVersion(): void {
   foodDataVersion++;
+  noteMemoryWrite("memory:food");
 }
 
 export function currentFoodDataVersion(): number {
+  noteMemoryRead("memory:food");
   return foodDataVersion;
 }
 
 export function currentCoachContextVersion(): number {
   return coachContextVersion;
+}
+
+// A fact outside the tables below that these reads consult (food-care.ts: is a deficit off),
+// said by its own module. Null while it changes nothing, so an ordinary key never moves.
+const signatureParts: Array<() => string | null> = [];
+export function registerTrainingSignature(part: () => string | null): void {
+  signatureParts.push(part);
 }
 
 export function registerTrainingCacheClear(clear: () => void): void {
@@ -256,6 +268,8 @@ export function resetTrainingDataCache(): void {
   trainingDataVersion = 0;
   foodDataVersion = 0;
   coachContextVersion = 0;
+  noteMemoryWrite("memory:training");
+  noteMemoryWrite("memory:food");
   for (const clear of cacheClears) clear();
 }
 
@@ -312,6 +326,7 @@ export function trainingBackstopSignature(): string {
       p?.weight_lb ?? "", p?.height_cm ?? "", p?.activity_factor ?? "", p?.measured_rmr_kcal ?? "",
       p?.measured_rmr_date ?? "", p?.goal_weight_lb ?? "", p?.goal_date ?? "", p?.goal_mode ?? "",
       p?.sex ?? "", p?.age ?? "",
+      ...signatureParts.map((part) => part()).filter((part) => part != null),
     ].join("|");
   } catch {
     return `nocache:${currentTrainingDataVersion()}:${Math.random()}`;

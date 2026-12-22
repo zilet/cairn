@@ -27,6 +27,7 @@ import { listTrainingSymptoms } from "./training-symptoms.js";
 /** The claims this work rests on (src/coachingEvidence.ts). */
 export const AGE_WORK_EVIDENCE_IDS = [
   "falls-exercise",
+  "falls-balance-before-impact",
   "bone-strength-and-impact",
   "bone-vertebral-fracture-impact",
 ] as const;
@@ -73,6 +74,7 @@ function blockFor(date: string): AgeWorkBlock | null {
         return ageWork({
           age: Number((getProfile() as any)?.age) || null,
           statements: ownStatements(date),
+          today: date,
           active_pain_areas: activePainAreas(date),
         });
       } catch {
