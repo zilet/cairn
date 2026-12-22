@@ -30,6 +30,7 @@ import type { CoachReadToolName } from "../brain/read-tools.js";
 import { foodCareRule, goalForPrompt } from "../repo/food-care-voice.js";
 import { namesACondition } from "../repo/day-read-grammar.js";
 import { foodSwapRule } from "../repo/food-taste.js";
+import { clipProse } from "../repo/shared.js";
 
 export type PromptContextKey = keyof CoachContextEnvelope;
 
@@ -225,7 +226,8 @@ const ALL_KEYS = [
 //                      (compacted kinds per day), the agenda (compacted intents + today's
 //                      adjustment), week_training_load (the Brief's compaction).
 //   action ids       — memory ids, day_intake entry ids, activity ids, context-event ids,
-//                      recent_decisions cut to the ones still pending or undoable.
+//                      recent_decisions cut to the ones still pending or undoable, each
+//                      with the start of its reason.
 const CHAT_CORE_SESSIONS = 2;
 const CHAT_CORE_KEYS = [
   ...PERSON, // carries goal + goal_mode, compacted below
@@ -1541,15 +1543,23 @@ function compactChatAgenda(agenda: unknown): unknown {
 }
 
 // What can still be acted on: a decision waiting on the athlete or announced, and any
-// reversible one (revert_decision names its id from here). The ledger's history is
-// read_decision_history.
+// reversible one (revert_decision names its id from here), with the start of its reason. The
+// whole reason (what it saw, what it expects, when it looks again) and the ledger's history
+// are read_decision_history.
+const CHAT_RATIONALE_CHARS = 300;
 function compactChatDecisions(decisions: unknown): unknown {
   if (!Array.isArray(decisions)) return decisions;
-  return decisions.filter((decision) => {
-    const d = decision as Record<string, unknown> | null;
-    if (!d || typeof d !== "object") return false;
-    return d.reversible === true || ["pending", "announced", "review"].includes(String(d.status));
-  });
+  return decisions
+    .filter((decision) => {
+      const d = decision as Record<string, unknown> | null;
+      if (!d || typeof d !== "object") return false;
+      return d.reversible === true || ["pending", "announced", "review"].includes(String(d.status));
+    })
+    .map((decision) =>
+      typeof decision.rationale === "string"
+        ? { ...decision, rationale: clipProse(decision.rationale, CHAT_RATIONALE_CHARS) }
+        : decision
+    );
 }
 
 // Active directives, as the instruction and the reading behind it. The rationale,

@@ -325,4 +325,4 @@ export function chatBytes(prompt, prefix) {
   return { total: size(prompt), prefix: size(prefix), state: size(state), data: size(data), keys };
 }
 
-export { repo };
+export { db, repo };

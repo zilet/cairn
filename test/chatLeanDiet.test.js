@@ -3,7 +3,7 @@
 // the prompt names, or the same facts in a block of the same prompt.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIFTS, chatBytes, repo, seedRealShapedChat } from "./_chatRealShape.js";
+import { LIFTS, chatBytes, db, repo, seedRealShapedChat } from "./_chatRealShape.js";
 import { buildChatPromptParts } from "../dist/prompt/chat.js";
 import { executeCoachReadTool } from "../dist/brain/read-tool-runtime.js";
 import { normalizeCoachReadToolRequest } from "../dist/brain/read-tools.js";
@@ -74,4 +74,34 @@ test("a session in the prompt is what was done; the card it was built from is on
 
   for (const contract of contracts()) assert.match(contract, /PRESCRIBED[^\n]*read_today_session/);
   assert.ok(bytes.keys.recent_sessions < 8_000, `recent_sessions is ${bytes.keys.recent_sessions} bytes`);
+});
+
+test("a decision keeps its id, its words and its status, and the start of its reason", () => {
+  const { decisions } = seedRealShapedChat();
+  const { data, bytes } = coachPrompt();
+  const shown = new Map(data.recent_decisions.map((row) => [row.id, row]));
+  const stored = repo.getCoachContext().recent_decisions;
+  for (const id of decisions) {
+    const full = stored.find((row) => row.id === id);
+    // Every prompt writes a stamp in local time; the day it names is what matters here.
+    const { rationale, created_at: at, ...rest } = shown.get(id);
+    const { rationale: whole, created_at, ...kept } = full;
+    assert.equal(at.slice(0, 10), created_at.slice(0, 10));
+    assert.deepEqual(rest, JSON.parse(JSON.stringify(kept)), "everything but the reason is whole");
+    assert.ok(whole.length > 1_000);
+    assert.ok(rationale.length <= 300 && rationale.endsWith("…"), rationale);
+    assert.ok(whole.startsWith(rationale.replace(/\s*…$/, "")));
+  }
+  const ledger = read("read_decision_history", { limit: 20 }).decisions;
+  for (const id of decisions)
+    assert.equal(ledger.find((row) => row.id === id).rationale, stored.find((row) => row.id === id).rationale);
+  for (const contract of contracts()) assert.match(contract, /recent_decisions[^\n]*read_decision_history/);
+  assert.ok(bytes.keys.recent_decisions < 4_000, `recent_decisions is ${bytes.keys.recent_decisions} bytes`);
+});
+
+test("a short reason is left alone", () => {
+  seedRealShapedChat();
+  db.prepare("UPDATE brain_decisions SET rationale = 'Two clean weeks in a row.' WHERE status = 'pending'").run();
+  const row = coachPrompt().data.recent_decisions.find((decision) => decision.status === "pending");
+  assert.equal(row.rationale, "Two clean weeks in a row.");
 });

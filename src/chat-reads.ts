@@ -45,6 +45,7 @@ function lookItUpGuidance(where: "above" | "below"): string {
 - ${NEVER_CLAIM_MISSING} without having read for it first.
 - What was said before the messages shown, in this conversation or an older one, is read_chat_history: a few telling words, dates, or a message number. Read it before you say you don't remember; when it finds nothing, say so. It tells what was said then: what is true now is in DATA and the other reads.
 - What a session PRESCRIBED, today's or a past day's (each lift's sets, reps and load, and why one changed), is read_today_session with its date: DATA.recent_sessions holds only what was done. Read it before you say what is left today or whether they hit the plan.
+- A reason in DATA.recent_decisions that ends in "…" is only its start: read_decision_history has all of it, with what the change expects and when it is looked at again.
 - Do not read for what the core or the blocks ${where} already answer — today's activities, today's food, this week's days are already here.`;
 }
 
