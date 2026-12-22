@@ -50,3 +50,11 @@ test("the actions that save an end date tell the model not to state one", async 
   for (const type of ["set_equipment", "set_training_drive"])
     assert.ok(CHAT_ACTION_PROMPT_SPECS[type].guidance.includes(NO_END_DATE_IN_REPLY), type);
 });
+
+// Told as a day tag, an illness eases nothing: the timeline record is what the plan reads.
+test("the coach is told to file an illness on the timeline, and to close it when it is over", () => {
+  const prompt = buildChatPrompt([], "I've caught a cold and feel rough", undefined, { lane: "coach" });
+  assert.match(prompt, /When THEY are ill now \(a cold, flu, fever, a stomach bug\), record it as a "life_event"/);
+  assert.match(prompt, /resolve_context_event closes[^\n]*says an illness is over/);
+  assert.match(prompt, /never use this for an injury, a cold, flu or other illness they name/);
+});
