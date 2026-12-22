@@ -663,3 +663,69 @@ test("a body-weight figure grounds by log_weight only outside a lift sentence", 
   const weighIn = "Your weigh-in has been logged for today.";
   assert.equal(ground(weighIn, [ok("log_weight", { id: 2 })]).reply, weighIn);
 });
+
+// ── the end date in the reply ────────────────────────────────────────────────
+// The action saved an end day; a reply that names one a day or three off says the saved one.
+const endsOn = (reply, { until = "2027-01-04", proposedReply = reply, applied } = {}) =>
+  ground(reply, applied ?? [ok("set_equipment", { ok: true, until })], { today: "2026-12-22", proposedReply }).reply;
+
+test("an end date a few days off the saved one is rewritten in the same style", () => {
+  for (const [said, meant, until] of [
+    ["through January 5", "through January 4"],
+    ["thru Jan 5", "thru Jan 4"],
+    ["until Jan. 5th", "until Jan. 4th"],
+    ["till 1/5", "till 1/4"],
+    ["until 01/05", "until 01/04"],
+    ["through 1/5/27", "through 1/4/27"],
+    ["through January 5, 2027", "through January 4, 2027"],
+    ["until Tuesday, January 5", "until Monday, January 4"],
+    ["until Tue 01/05", "until Mon 01/04"],
+    ["through January 5 (Tuesday)", "through January 4 (Monday)"],
+    ["It ends on January 6", "It ends on January 4"],
+    ["It ends Jan 2", "It ends Jan 4"],
+    ["with the hotel setup ending January 5", "with the hotel setup ending January 4"],
+    ["through **January 5**", "through **January 4**"],
+    ["through January 2", "through December 31", "2026-12-31"],
+    ["through January 1, 2027", "through December 31, 2026", "2026-12-31"],
+    ["until Dec 31", "until Jan 2", "2027-01-02"],
+    ["until May 1", "until April 30", "2027-04-30"],
+  ])
+    assert.equal(endsOn(`Band work ${said}.`, { until }), `Band work ${meant}.`, said);
+});
+
+test("a day that is true, ambiguous or too far off stays as written", () => {
+  for (const reply of [
+    "You're back on January 5.",
+    "Full gym from January 5.",
+    "Normal training resumes after January 5.",
+    "You won't be back to the barbell until January 5.",
+    "No barbell until January 5.",
+    "The race on January 9 still stands.",
+    "Band work through January 9.",
+    "Band work through January 4.",
+    "Band work through January 5 or 6.",
+    "Band work through January 5-7.",
+    "Band work through January 5, Tuesday included.",
+    "Band work until Tuesday.",
+    "You're through 1/5 of the block.",
+    "Band work through January 5, 2028.",
+    "Band work through 13/5.",
+    "Band work through February 30.",
+  ])
+    assert.equal(endsOn(reply), reply, reply);
+});
+
+test("only the model's words, after an action that succeeded and saved an ISO end", () => {
+  const reply = "Band work through January 5.";
+  for (const applied of [
+    [],
+    [{ type: "set_equipment", error: "not saved" }],
+    [ok("set_equipment", { ok: false, until: "2027-01-04" })],
+    [ok("set_equipment", { ok: true, until: null })],
+    [ok("set_equipment", { ok: true, until: "next Monday" })],
+    // Two saved ends near the written day: which one it means is not known.
+    [ok("set_equipment", { until: "2027-01-04" }), ok("set_training_drive", { until: "2027-01-06" })],
+  ])
+    assert.equal(endsOn(reply, { applied }), reply, JSON.stringify(applied));
+  assert.equal(endsOn(reply, { proposedReply: "Band work for now." }), reply);
+});

@@ -30,6 +30,9 @@
 // correction naming what the plan actually has that day. The chat agent once guessed
 // weekdays off the plan's day_numbers and told the athlete Lower was Tuesday when the
 // week had it on Friday (2026-10-19).
+//
+// An end date the model wrote a few days off the day an action saved is rewritten to it
+// (groundEndDates).
 import {
   ACTIVITY_NOT_LOGGED_VARIANTS,
   GOAL_NOT_SAVED_VARIANTS,
@@ -64,7 +67,7 @@ import {
 } from "./chatServerClaims.js";
 import { datedWeek, type DatedWeek, type DatedWeekDay } from "./domain/training/dated-week.js";
 import { foodRowsFromWords } from "./foodCapture.js";
-import { addDaysISO, mondayOf } from "./lib/dates.js";
+import { addDaysISO, daysBetweenISO, isoDate, mondayOf } from "./lib/dates.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import { isPlausibleSourceUrl } from "./evidenceGovernance.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
@@ -107,6 +110,7 @@ export type GroundingNote =
   | { kind: "claim"; class: ClaimClass; sentence: string }
   | { kind: "intake"; sentence: string; server_kcal: number }
   | { kind: "schedule"; sentence: string; date: string; said: string; plan: string }
+  | { kind: "end_date"; sentence: string; said: string; until: string }
   | { kind: "outside_world"; web: OutsideWorldMode; specifics: number };
 
 /**
@@ -2062,6 +2066,108 @@ export function outsideWorldCaveat(
 // ── the pass ─────────────────────────────────────────────────────────────────
 const RECEIPT_JOIN = "\n\n";
 
+// ── the end date in the reply ────────────────────────────────────────────────
+// An action that saved an end day ("until") is the record. The model counts days its own
+// way, so an end date it wrote one to three days off the saved one is rewritten in the same
+// style. Only a date right after an end cue is read: "back on <date>" is the day after and
+// true. Anything ambiguous (a range, two saved ends nearby, a negated "until") stays.
+const END_DAY = String.raw`monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun`;
+const END_MONTH = String.raw`january|february|march|april|may|june|july|august|september|october|november|december|sept|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec`;
+const END_DATE = new RegExp(
+  String.raw`\b(?<cue>through|thru|until|till|['’]til|ends(?:\s+on)?|ending(?:\s+on)?)(?<gap>[\s*_]+)` +
+    String.raw`(?:(?<wd>(?:${END_DAY})\b)(?<wdGap>\.?,?[\s*_]+))?` +
+    String.raw`(?:(?<month>(?:${END_MONTH})\b)(?<monthGap>\.?\s+)(?<day>\d{1,2})(?<ord>st|nd|rd|th)?(?:(?<yearGap>,?\s+)(?<year>\d{4}))?` +
+    String.raw`|(?<m>\d{1,2})\/(?<d>\d{1,2})(?:\/(?<y>\d{4}|\d{2}))?)` +
+    String.raw`(?:(?<asideOpen>\s*\()(?<aside>${END_DAY})\))?`,
+  "gi"
+);
+const END_DATE_RUNS_ON = new RegExp(
+  String.raw`^(?:\w|[\/.]\d|%|\s+of\b|\s*[-–—]\s*(?:\d|(?:${END_MONTH})\b)|\s+(?:or|and|to)\s+(?:the\s+)?(?:\d|(?:${END_MONTH}|${END_DAY})\b)|,?\s*(?:${END_DAY})\b)`,
+  "i"
+);
+const NOT_AN_END = /\b(?:not|never|no|nothing|without|back|return\w*|resum\w*)\b|n['’]t\b/i;
+
+const matchCase = (word: string, like: string) => (like[0] === like[0]?.toLowerCase() ? word.toLowerCase() : word);
+const capital = (word: string) => `${word[0].toUpperCase()}${word.slice(1)}`;
+const weekdayLike = (iso: string, like: string) => {
+  const name = capital(WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()]);
+  return matchCase(/day$/i.test(like) ? name : name.slice(0, 3), like);
+};
+const FULL_MONTHS = "january february march april may june july august september october november december".split(" ");
+const ordinal = (n: number) => (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
+
+// The saved end the written date means, or null when it is right, far off or unclear.
+function meantEnd(g: Record<string, string | undefined>, untils: readonly string[]): string | null {
+  const month = g.month ? MONTHS.indexOf(g.month.slice(0, 3).toLowerCase() as (typeof MONTHS)[number]) + 1 : Number(g.m);
+  const day = Number(g.day ?? g.d);
+  const year = g.year ?? (g.y?.length === 2 ? `20${g.y}` : g.y);
+  const near: string[] = [];
+  for (const until of untils) {
+    const around = Number(until.slice(0, 4));
+    let best = Infinity;
+    for (const y of year ? [Number(year)] : [around - 1, around, around + 1]) {
+      const written = isoDate(`${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+      const off = written ? daysBetweenISO(written, until) : null;
+      if (off != null) best = Math.min(best, Math.abs(off));
+    }
+    if (best === 0) return null;
+    if (best <= 3) near.push(until);
+  }
+  return near.length === 1 ? near[0] : null;
+}
+
+function writtenLike(g: Record<string, string | undefined>, until: string): string {
+  const [y, m, d] = until.split("-").map(Number);
+  let date: string;
+  if (g.month) {
+    const full = FULL_MONTHS[m - 1];
+    const wasShort = g.month.length === 3 ? g.month.toLowerCase() !== "may" : g.month.toLowerCase() === "sept";
+    const name = matchCase(capital(wasShort ? full.slice(0, 3) : full), g.month);
+    const gap = name.toLowerCase() === full ? String(g.monthGap).replace(".", "") : String(g.monthGap);
+    date = `${name}${gap}${d}${g.ord ? ordinal(d) : ""}${g.year ? `${g.yearGap}${y}` : ""}`;
+  } else {
+    const padded = String(g.m).startsWith("0") || String(g.d).startsWith("0");
+    const two = (n: number) => (padded ? String(n).padStart(2, "0") : String(n));
+    date = `${two(m)}/${two(d)}${g.y ? `/${String(y).slice(-g.y.length)}` : ""}`;
+  }
+  const lead = g.wd ? `${weekdayLike(until, g.wd)}${g.wdGap}` : "";
+  const aside = g.aside ? `${g.asideOpen}${weekdayLike(until, g.aside)})` : "";
+  return `${g.cue}${g.gap}${lead}${date}${aside}`;
+}
+
+function groundEndDates(
+  reply: string,
+  applied: readonly AppliedEntry[],
+  modelAuthored: (unit: string) => boolean
+): { reply: string; notes: GroundingNote[] } {
+  const notes: GroundingNote[] = [];
+  const untils = [
+    ...new Set(
+      applied.flatMap((entry) => {
+        const until = landed(entry) ? (entry.result as Record<string, unknown> | undefined)?.until : null;
+        return typeof until === "string" && isoDate(until) === until ? [until] : [];
+      })
+    ),
+  ];
+  if (!untils.length) return { reply, notes };
+  const fix = (unit: string) =>
+    unit.replace(END_DATE, (said: string, ...rest: any[]) => {
+      const g = rest[rest.length - 1] as Record<string, string | undefined>;
+      const at = rest[rest.length - 3] as number;
+      if (END_DATE_RUNS_ON.test(unit.slice(at + said.length))) return said;
+      const clause = unit.slice(0, at).split(/[,;:.!?(—–]/).pop() ?? "";
+      if (/til/i.test(g.cue ?? "") && NOT_AN_END.test(clause)) return said;
+      const until = meantEnd(g, untils);
+      if (!until) return said;
+      notes.push({ kind: "end_date", sentence: unit.trim(), said, until });
+      return writtenLike(g, until);
+    });
+  const lines = reply.split("\n").map((line) =>
+    unitsOf(line).reduce((out, unit) => (modelAuthored(unit) ? out.replace(unit, () => fix(unit)) : out), line)
+  );
+  return { reply: lines.join("\n"), notes };
+}
+
 export function groundReply(input: { reply: string; applied: readonly AppliedEntry[]; ctx?: GroundReplyContext }): {
   reply: string;
   notes: GroundingNote[];
@@ -2395,6 +2501,12 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   if (schedule.notes.length) {
     notes.push(...schedule.notes);
     out = out ? `${out}${RECEIPT_JOIN}${schedule.line}` : schedule.line;
+    changed = true;
+  }
+  const ends = groundEndDates(out, applied, modelAuthored);
+  if (ends.notes.length) {
+    notes.push(...ends.notes);
+    out = ends.reply;
     changed = true;
   }
   // Dated outside-world specifics with no source: one calm line under the prose.
