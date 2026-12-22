@@ -1,7 +1,7 @@
 // Train's landing, This week (train-week-client.ts), and Today's evening "Tomorrow: …"
 // line (train-week-tomorrow-client.ts): the next session opened up, the week a row a day
 // through the ONE shared row component (CairnDayGlanceView.rowHtml, Program's week ahead
-// draws the same), next week behind a fold; every row and the card open their day
+// draws the same), next week open as compact rows; every row and the card open their day
 // through `data-open-day`, and every caller string is escaped. Nothing new is read: the
 // week Today's strip reads, Program's look-ahead, and the next day's detail.
 import { test } from "node:test";
@@ -271,18 +271,68 @@ test("no calendar on the week read falls back to the look-ahead's rows, then its
   assert.match(empty, /Nothing planned yet/);
 });
 
-test("next week rides one fold of the same rows, its marker escaped; none means no fold", () => {
+test("next week is open as compact rows under its stage word, escaped; none means nothing", () => {
   const win = load();
   const W = win.CairnTrainWeek;
   const html = W.nextWeekHtml(lookAhead());
-  const host = renderHtml(`<details>${html}</details>`, { document: win.document });
-  assert.match(host.querySelector(".twk-fold-sum").textContent, /Next week/);
+  const host = renderHtml(`<div>${html}</div>`, { document: win.document });
+  assert.equal(host.querySelector("details"), null, "no fold");
+  assert.equal(host.querySelector(".pahead-group-k").textContent, "Next week");
   assert.equal(host.querySelector(".pahead-mark").textContent, "Race <week>");
   assert.equal(host.querySelectorAll(".pahead-day").length, 1);
   assert.equal(host.querySelector(".pahead-day").getAttribute("data-open-day"), "2026-10-26");
+  assert.match(host.querySelector(".pahead-day").textContent, /Push A/);
+  assert.equal(host.querySelector(".pahead-lifts"), null, "compact: no movement preview");
   assert.doesNotMatch(html, /<week>/);
   assert.equal(W.nextWeekHtml({ ...lookAhead(), weeks: [lookAhead().weeks[0]] }), "");
   assert.equal(W.nextWeekHtml(null), "");
+});
+
+test("movements sit behind one closed row, and only today and tomorrow preview key lifts", () => {
+  const win = load();
+  const W = win.CairnTrainWeek;
+  const card = renderHtml(W.nextHtml(W.nextOf(planWeek(), lookAhead()), detailToday, TODAY, strengthLine), { document: win.document });
+  const moves = card.querySelector("details.twk-moves");
+  assert.equal(moves.hasAttribute("open"), false);
+  assert.equal(moves.querySelector("summary").textContent.replace("›", ""), "2 movements");
+  const later = lookAhead();
+  later.weeks[0].days[2].lift = lookLift("Pull", ["Deadlift"]);
+  const rows = renderHtml(W.daysHtml(planWeek(), later), { document: win.document }).querySelectorAll(".pahead-day");
+  assert.match(rows[3].textContent, /Bench · Overhead Press \+1/, "tomorrow names its key lifts");
+  assert.match(rows[4].textContent, /Pull/);
+  assert.doesNotMatch(rows[4].textContent, /Deadlift/, "a later day keeps the name only");
+});
+
+test("once today is in, the card is one line into History; a runner with no lifting gets no card", async () => {
+  const calls = [];
+  const paint = async (week) => {
+    const win = load({
+      state: { tab: "progress", progressSeg: "week" },
+      PROGRESS_SEG: [],
+      PROGRESS_HANDLERS: { sessions: () => calls.push("sessions") },
+      segBar: () => "",
+      wireSeg: () => {},
+      peekCached: () => null,
+      CairnTrainEmpty: { lineHtml: (cls, lead) => `<p class="${cls}">${lead}</p>` },
+      cachedApi: (path) => Promise.resolve(path === "/plan/week" ? week : path === "/plan/look-ahead" ? lookAhead() : null),
+    });
+    win.view = createHost(win.document);
+    win.headerTitle = createHost(win.document, { tag: "h1" });
+    await win.renderTrainWeek();
+    await flush();
+    return win;
+  };
+  const done = await paint(finishedToday());
+  const slot = done.view.querySelector("[data-twk-next]");
+  assert.equal(slot.querySelector(".twk-next"), null);
+  assert.equal(slot.querySelector(".twk-logged-t").textContent, "Upper back & arms · logged ✓");
+  await slot.querySelector("[data-twk-history]").click();
+  assert.deepEqual(calls, ["sessions"]);
+  const runner = await paint({ ...planWeek(), no_lifting: { lead: "You don't lift." } });
+  const empty = runner.view.querySelector("[data-twk-next]");
+  assert.equal(empty.textContent, "");
+  assert.ok(empty.hasAttribute("hidden"));
+  assert.equal(runner.view.querySelectorAll("[data-twk-days] .pahead-day").length, 7);
 });
 
 test("renderTrainWeek paints from the cache at once, fills the next day's detail, and Start opens Today's session", async () => {
@@ -333,6 +383,7 @@ test("renderTrainWeek paints from the cache at once, fills the next day's detail
   assert.equal(win.view.querySelectorAll(".twk-ex").length, 2, "the next day's detail fills the card");
   const fold = win.view.querySelector("[data-twk-ahead]");
   assert.equal(fold.hasAttribute("hidden"), false);
+  assert.equal(win.view.querySelector("details.twk-moves").hasAttribute("open"), false);
   assert.equal(fold.querySelectorAll(".pahead-day").length, 1);
   await win.view.querySelector("[data-twk-start]").click();
   assert.deepEqual(

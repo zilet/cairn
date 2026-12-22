@@ -369,7 +369,7 @@ button.prow-name:hover{color:var(--accent)}
    opened up as the one card (its movements, sets × reps and load; its
    run's distance, zone or pace and parts), then the week a row a day
    (the .pahead-day rows Program's week ahead draws), then next week
-   behind one quiet fold. Words and prescriptions; no scores.
+   as compact rows. Words and prescriptions; no scores.
    ------------------------------------------------------------------- */
 .twk{display:grid;gap:var(--space-11);min-width:0;margin-bottom:var(--space-11)}
 .twk-next{display:grid;gap:var(--space-5);min-width:0}
@@ -406,10 +406,23 @@ button.prow-name:hover{color:var(--accent)}
 .twk-skel-k{width:30%}
 .twk-skel-t{height:24px;width:58%}
 .twk-skel-l{height:20px}
-.twk-fold{min-width:0;border-top:1px solid var(--line)}
-.twk-fold-sum{display:flex;align-items:center;gap:var(--space-4);min-height:44px;list-style:none;cursor:pointer;
-  color:var(--muted);-webkit-tap-highlight-color:transparent}
-.twk-fold-sum::-webkit-details-marker{display:none}
-.twk-fold-sum:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
-.twk-fold-go{margin-left:auto;color:var(--faint);font-size:var(--text-lead);line-height:var(--leading-none);transition:transform var(--dur-2) var(--ease)}
-.twk-fold[open] .twk-fold-go{transform:rotate(90deg)}
+/* The next session's movements, one row until asked. */
+.twk-moves{min-width:0;border-block:1px solid var(--line)}
+.twk-moves-sum,.twk-lifts{display:flex;align-items:center;gap:var(--space-4);min-height:44px}
+.twk-moves-sum{list-style:none;cursor:pointer;font-size:var(--text-sm);color:var(--ink-2);-webkit-tap-highlight-color:transparent}
+.twk-moves-sum::-webkit-details-marker{display:none}
+.twk-moves-sum:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+.twk-moves-go{margin-left:auto;color:var(--faint);font-size:var(--text-lead);line-height:var(--leading-none);transition:transform var(--dur-2) var(--ease)}
+.twk-moves[open] .twk-moves-go{transform:rotate(90deg)}
+.twk-moves .twk-exs{padding-bottom:var(--space-4)}
+.twk-moves .twk-ex:first-child{border-top:1px solid var(--line);padding-top:var(--space-4)}
+/* Today all in: the card is one line, the way into History. */
+.twk-logged{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-1) var(--space-5);
+  width:100%;min-height:44px;margin:0;padding:var(--space-4) 0;border:0;border-block:1px solid var(--line);background:none;
+  text-align:left;font:inherit;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.twk-logged:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+.twk-logged-t{font-size:var(--text-base);font-weight:var(--weight-semibold);min-width:0;overflow-wrap:anywhere}
+.twk-logged-go{font-size:var(--text-sm);color:var(--muted);margin-left:auto}
+.twk-next-slot[hidden]{display:none}
+/* Next week: the same rows, tighter. */
+[data-twk-ahead] .pahead-day{padding-block:var(--space-4)}

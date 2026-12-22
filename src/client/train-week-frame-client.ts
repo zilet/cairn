@@ -16,11 +16,11 @@
     return `<div class="twk-skel" aria-busy="true" aria-label="This week">${card}<div class="pahead-skel"><div class="hshimmer pahead-skel-k"></div>${rows}</div></div>`;
   }
 
-  /** The landing's three slots: the next session, the week's days, next week's fold. */
+  /** The landing's three slots: the next session, the week's days, next week. */
   function slotsHtml(): string {
     return `<div class="twk-next-slot" data-twk-next></div>
     <div data-twk-days></div>
-    <details class="twk-fold" data-twk-ahead hidden></details>`;
+    <div class="twk-week pahead-group" data-twk-ahead hidden></div>`;
   }
 
   /** The frame: the landing's slots when a read is held, else the skeleton with the deeper rows hidden. */
