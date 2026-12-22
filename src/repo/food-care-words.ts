@@ -954,9 +954,9 @@ const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const JUST_NOW =
   /\b(?:just|finally|today|tonight|this (?:morning|week)|(?:is|are|'s) here|here!|arrived|right now|miscarrying|having a miscarriage|no heartbeat|recently|the other day|(?:one|1) day old|newborn)\b/;
 
-/** "In august": when, and nothing about whether. */
+/** "In august", "on march 3rd", "last may": when, and nothing about whether. */
 export const withoutMonth = (text: string): string =>
-  text.replace(new RegExp(String.raw`\b(?:back )?in (?:early |mid |late )?${MONTH}\b(?: (?:19|20)\d\d)?`, "g"), " ");
+  text.replace(new RegExp(String.raw`\b(?:back )?(?:in|on|last) (?:early |mid |late |the \d{1,2}(?:st|nd|rd|th)? of )?${MONTH}\b(?: \d{1,2}(?:st|nd|rd|th)?\b)?(?:,? (?:19|20)\d\d)?`, "g"), " ");
 /** When a sentence puts an ending, for one that is known to speak of it. */
 export const whenEnded = (sentence: string): CareStatement =>
   dated({ topic: "pregnancy", state: "off", ended_days: null }, sentence);
@@ -983,7 +983,7 @@ function dated(statement: CareStatement, sentence: string): CareStatement {
   if (/\b(?:(?:some|many|a few|a couple of|several) )?years (?:ago|back)\b|\b(?:ages|a long time|long) ago\b|\bwhen i was (?:young|younger|in my|a teen|\d\d)/.test(sentence))
     return { ...statement, ended_days: 1000 };
   const year = /\b(?:19|20)\d\d\b/.exec(sentence)?.[0];
-  const month = new RegExp(String.raw`\b(?:in|last|back in|early|late|mid|since|of) (?:early |late |mid )?(${MONTH})\b`).exec(sentence)?.[1];
+  const month = new RegExp(String.raw`\b(?:in|on|last|back in|early|late|mid|since|of) (?:early |late |mid )?(${MONTH})\b`).exec(sentence)?.[1];
   if (year || month)
     return {
       ...statement,

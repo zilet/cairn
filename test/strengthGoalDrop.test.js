@@ -27,7 +27,7 @@ const drop = (exercise = ROW) => ({ type: "drop_strength_objective", exercise })
 const restore = (exercise = ROW) => ({ type: "restore_strength_objective", exercise });
 
 /** One chat turn, the way chatTurns.ts runs it: apply, reconcile, ground. */
-function turn(message, actions, said = "Okay.", prior = "") {
+function turn(message, actions, said = "Okay.", prior = "", factKept = false) {
   const { applied } = applyChatActions(
     { actions },
     {
@@ -39,7 +39,7 @@ function turn(message, actions, said = "Okay.", prior = "") {
     }
   );
   const reply = reconcileStrengthGoalChangeReply(reconcileStrengthObjectiveReply(said, message, applied), applied);
-  return { applied, reply: groundReply({ reply, applied, ctx: { message, proposedReply: said } }).reply };
+  return { applied, reply: groundReply({ reply, applied, ctx: { message, proposedReply: said, coachSaid: prior, factKept } }).reply };
 }
 
 // ---- the operation ------------------------------------------------------------
@@ -460,6 +460,31 @@ test("a bare 'Dropped.' goes when nothing, or only one of two, was dropped", () 
   // Someone else's "Dropped." is left alone.
   const other = groundReply({ reply: "Dropped.", applied: [], ctx: { message: "drop it", proposedReply: "Dropped." } });
   assert.doesNotMatch(other.reply, /goal/);
+});
+
+test("a bare 'Dropped.' after the coach's own question about a goal is held to what went", () => {
+  goal(ROW);
+  const ask = "Your back has been sore. Want me to drop your row goal?";
+  for (const message of ["no", "no thanks", "nah, keep it", "yes"])
+    for (const said of ["Okay, dropped.", "Done, it's gone.", "Dropped it."]) {
+      const { reply } = turn(message, [], said, ask);
+      assert.match(reply, /yours still stand/i, `${message}: ${said}`);
+      assert.doesNotMatch(reply, /okay, dropped|it's gone|^dropped it/i, `${message}: ${said}`);
+    }
+  assert.match(turn("yes", [drop()], "Okay, dropped.", ask).reply, /^Okay, dropped\./);
+  // Anything else the coach asked or said, and any sentence that says more, is left as it was.
+  for (const [prior, said] of [
+    [ask, "Okay, it stays. Row twice this week."],
+    [ask, "Got it. Your rows dropped in volume last week, so we build from there."],
+    ["Want me to drop two reps for your row goal?", "Okay, dropped."],
+    ["Want me to drop your calorie goal?", "Okay, dropped."],
+    ["Want me to drop your race goal?", "Okay, dropped."],
+    ["Want me to drop the third set today?", "Okay, dropped."],
+    ["Your row goal still stands.", "Okay, dropped."],
+  ])
+    assert.doesNotMatch(turn("no", [], said, prior).reply, /lift goal|still stand/i, `${prior} ${said}`);
+  // Something else they said in the same breath was kept by the server.
+  assert.doesNotMatch(turn("no, and take peanuts off my allergies", [], "Dropped.", ask, true).reply, /lift goal/i);
 });
 
 test("with no goals at all, no line says theirs still stand", () => {

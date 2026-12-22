@@ -1312,7 +1312,8 @@ function parseSelectorList(input) {
           skipWs();
           const q = s[i];
           if (q === '"' || q === "'") {
-            const close = s.indexOf(q, i + 1);
+            let close = s.indexOf(q, i + 1);
+            while (close > 0 && s[close - 1] === "\\") close = s.indexOf(q, close + 1);
             if (close < 0) fail("unclosed quote");
             value = s.slice(i + 1, close).replace(/\\(.)/g, "$1");
             i = close + 1;
@@ -1702,6 +1703,7 @@ export function loadClientModule(names, { globals = {}, document = createDocumen
   const context = {
     ...HOST_GLOBALS,
     ...DOM_GLOBALS,
+    CSS: { escape: cssEscape },
     document,
     localStorage: createStorage(),
     sessionStorage: createStorage(),

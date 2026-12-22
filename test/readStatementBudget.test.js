@@ -48,8 +48,10 @@ test("Horizon's week read prepares a bounded number of statements", (t) => {
   const { value, count } = request(() => weekRead(weekReadStart(undefined)));
   assert.equal(value.this_week, true, "the read is this week's");
   // 497 measured from cold (504 before the run engine stopped reading the whole program
-  // state); about a fifth of headroom.
-  assert.ok(count <= 595, `GET /api/week prepared ${count} statements (budget 595)`);
+  // state), 592 since. 1177 now that it carries next week: that week is read as of its own
+  // Monday (the read Train's "Next week" and the day pages share, so an open of either after
+  // it pays nothing), and a different day's reads cannot be this one's. A tenth of headroom.
+  assert.ok(count <= 1300, `GET /api/week prepared ${count} statements (budget 1300)`);
 });
 
 test("Train › Intake's fan-in prepares a bounded number of statements and answers the ideas the route does", (t) => {

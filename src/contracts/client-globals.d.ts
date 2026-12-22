@@ -2094,6 +2094,14 @@ declare global {
     /** The id the address names as peeked (?peek=), or null. */
     peeked(): string | null;
   };
+  /** LAZY "calendar" bundle (plan-ahead-client.ts): "Plan something ›"; reach only through withBundle("calendar"). */
+  declare const CairnPlanAhead: {
+    openSheet(): Promise<void>;
+    planDay(date: string): Promise<void>;
+    sheetHtml(coach: boolean): string;
+    dayPrompt(date: string): string;
+    ROWS: ReadonlyArray<{ key: string; label: string; hint: string; prompt: string }>;
+  };
   /** LAZY "calendar" bundle (day-record-client.ts): reach only through withBundle("calendar"). */
   declare function renderDay(): Promise<void>;
   declare const CairnDayRecord: {
@@ -2117,6 +2125,8 @@ declare global {
       run: { label: string; kind: string; km: number | null; done: boolean } | null;
       units: unknown;
       swappedFrom?: string;
+      cross?: string;
+      outcome?: { plan_done: boolean; extra: boolean; missed: boolean; activity: ClientDayGlance["activity"] };
     }): ClientDayGlance;
     glanceOfWeekDay(
       day: import("./client-api.js").ClientPlanWeekDay | null | undefined,
@@ -2357,6 +2367,8 @@ declare global {
     newMeal?: boolean;
     meal?: { id: number; meal: string; date: string };
     context?: ChatContextAttachment;
+    /** The sentence is a started one: its first "…" is selected, so typing fills it. */
+    gap?: boolean;
   };
   type ChatMealContextHandle = {
     clear(): void;
@@ -7564,6 +7576,8 @@ declare global {
     detail: string;
     /** The source kind ("bloodwork", "recheck", "goal", ...), a class hook only. */
     kind: string;
+    /** The row's own day, for ordering only; absent when it has none. */
+    date?: string;
     target: ClientHorizonTarget | null;
   };
   /** One closed week of running, for a runner with no race set. */
@@ -7606,7 +7620,7 @@ declare global {
   type ClientHorizonView = "week" | "race" | "season" | "behind";
   // ---- docs/IA.md "Horizon landing": the week page and its shared rows (calendar bundle) ----
   /** A stone whose hue a row's mark or a column's bar wears. */
-  type ClientRowStone = "strength" | "endurance" | "body" | "heart" | "recovery" | "fuel";
+  type ClientRowStone = "strength" | "endurance" | "body" | "heart" | "recovery" | "fuel" | "trip";
   /** One column of the week's shape (week-model.ts): words for the label, a height for drawing. */
   type ClientWeekShapeDay = {
     /** Machine date for the peek; null in template mode (no lifting calendar). */
@@ -7635,12 +7649,38 @@ declare global {
     /** The column's whole label: its day, its words, its dose word. */
     aria: string;
   };
+  /** A trip or an event over a week's columns (0-based, both ends in), named once. */
+  type ClientWeekSpan = {
+    kind: "trip" | "event";
+    label: string;
+    /** Its whole length in words. */
+    when: string;
+    from: number;
+    to: number;
+    /** It began before this row, or runs on past it. */
+    before: boolean;
+    after: boolean;
+  };
+  /** Next week's row: Train's "Next week", drawn like this one. */
+  type ClientNextWeek = {
+    range: string;
+    stage: string;
+    days: ClientWeekShapeDay[];
+    glances: ClientDayGlance[];
+    spans: ClientWeekSpan[];
+  };
   type ClientWeekOpenRow = { kind: string; stone: "strength" | "endurance"; words: string; date: string | null };
   type ClientWeekLanding = {
     frame: import("./week-read.js").WeekReadFrame;
     /** "Oct 6 – Oct 12". */
     range: string;
     days: ClientWeekShapeDay[];
+    /** What is dated over these days; empty on an older read. */
+    spans: ClientWeekSpan[];
+    /** The week after; null when the read has none. */
+    next_week: ClientNextWeek | null;
+    /** Trips that have not begun, soonest first. */
+    trips: ClientAheadMark[];
     /** The week's ONE sentence (Horizon owns it); "" when the server has none. */
     summary: string;
     layout_note: string;
@@ -7911,6 +7951,8 @@ declare global {
     openHref?(href: string): boolean;
     /** The shell's segmented-bar fitter (a bar too wide for its pills scrolls). */
     fitSeg?(el: HTMLElement): void;
+    /** Count a segment as an opened screen ("horizon/season"). */
+    countView?(key: string): void;
   };
   interface Window {
     CairnHorizonModel: {
@@ -7954,7 +7996,7 @@ declare global {
     /** LAZY "calendar" bundle (week-model.ts): GET /api/week shaped for Horizon's Week page. */
     CairnWeekModel: {
       landing(read: unknown): ClientWeekLanding | null;
-      shapeDay(chip: import("./week-read.js").DayChip, index: number): ClientWeekShapeDay;
+      shapeDay(chip: import("./week-read.js").DayChip, index: number, over?: readonly string[]): ClientWeekShapeDay;
       weightGoal(read: unknown): ClientGoalRow | null;
       /** An in-app link ("/app/…") or null. */
       hrefOf(value: unknown): string | null;
@@ -7986,6 +8028,7 @@ declare global {
         days: ReadonlyArray<ClientWeekShapeDay>,
         opts?: { selected?: string | null; controls?: string; label?: string; glances?: ReadonlyArray<ClientDayGlance> }
       ): string;
+      spansHtml(spans: ReadonlyArray<ClientWeekSpan>): string;
     };
     /** LAZY "calendar" bundle (milestone-row-model.ts). */
     CairnMilestoneRowModel: {
@@ -8036,7 +8079,7 @@ declare global {
       ribbonHtml(frame: import("./week-read.js").WeekReadFrame | null | undefined): string;
     };
     /** LAZY "horizon" bundle (horizon-week-client.ts): Horizon's Week landing. */
-    /** LAZY "horizon" bundle (journey-ground-client.ts): what the walked stones say, the card, "Behind you". */
+    /** LAZY "horizon" bundle (journey-ground-client.ts): what the walked stones say, and the card. */
     CairnJourneyGround: {
       walkedOf(
         journey: import("./week-read.js").WeekReadJourney,
@@ -8046,10 +8089,6 @@ declare global {
       hueOf(stone: import("./week-read.js").WeekReadJourneyStone): string;
       cardHtml(hue: string, name: string, when: string, why: string | null | undefined, href: unknown): string;
       stoneDetailHtml(stone: import("./week-read.js").WeekReadJourneyStone | null | undefined): string;
-      behindHtml(
-        journey: import("./week-read.js").WeekReadJourney,
-        stones: import("./week-read.js").WeekReadJourneyStone[]
-      ): string;
     };
     /** LAZY "horizon" bundle (journey-layout-client.ts): the room on the road's plot, measured in pixels. */
     CairnJourneyLayout: {

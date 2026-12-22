@@ -58,8 +58,6 @@ button.wkshape-day:active{transform:var(--press)}
 .wkshape-seg-svg{display:block;width:100%;height:100%}
 .wkshape-seg.is-rest{background:var(--line)}
 .wkshape-day.is-done .wkshape-seg{background:none}
-/* a key session still ahead: hollow, its stone's deep line */
-.wkshape-day.is-key .wkshape-seg{background:transparent}
 /* planned work a past day did not get: dashed, quiet */
 .wkshape-day.is-missed .wkshape-seg{background:transparent}
 .wkshape-num{position:relative;font-family:var(--font-display);font-size:var(--text-lead);line-height:var(--leading-none);color:var(--ink)}
@@ -68,11 +66,43 @@ button.wkshape-day:active{transform:var(--press)}
 .wkshape-tag{max-width:100%;min-height:1lh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   font-size:var(--text-2xs);font-weight:var(--weight-semibold);line-height:var(--leading-snug);color:var(--cd)}
 .hwk.settle-in .wkshape-bar{animation:wkshape-rise var(--dur-3) var(--ease) both}
+.hwk.settle-in .is-next .wkshape-bar{animation-delay:90ms}
 @keyframes wkshape-rise{from{transform:scaleY(0)}}
+/* what is dated over the days: a thin band per trip or event, its name once, in the band or
+   (a short one) beside it. */
+.wkshape-spans{display:grid;gap:var(--space-1);min-width:0}
+.wkshape-span{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:var(--space-2);align-items:center;min-width:0}
+.wkshape-span>*{grid-row:1}
+.wkshape-span-bar{min-height:1.1rem;grid-column:var(--a) / var(--b);align-self:stretch;border-radius:var(--radius-pill);background:var(--surface2);
+  box-shadow:inset 0 0 0 1px var(--line)}
+.wkshape-span.is-from-before .wkshape-span-bar{border-top-left-radius:0;border-bottom-left-radius:0}
+.wkshape-span.is-going-on .wkshape-span-bar{border-top-right-radius:0;border-bottom-right-radius:0}
+.wkshape-span-t{grid-column:var(--a) / var(--b);justify-self:start;max-width:100%;padding:var(--space-1) var(--space-4);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-2xs);font-weight:var(--weight-medium);line-height:var(--leading-snug);color:var(--muted)}
+.wkshape-span.is-name-after .wkshape-span-t{grid-column:var(--b) / -1}
+.wkshape-span.is-name-before .wkshape-span-t{grid-column:1 / var(--a);justify-self:end}
+/* a trip wears no stone: it is where they are, not work */
+.stone-trip{--c:var(--muted);--cd:var(--muted)}
+/* the two weeks: each row under its caption */
+.hwk-weeks{display:grid;gap:var(--space-7);min-width:0}
+.hwk-week{display:grid;gap:var(--space-2);min-width:0}
+.hwk-week-k{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-5);margin:0;font-size:var(--text-xs);
+  line-height:var(--leading-snug);color:var(--ink2)}
+.hwk-week-k>:first-child{font-weight:var(--weight-semibold)}
+.hwk-week-a{color:var(--muted);text-align:right}
+.hwk-trips{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2);font-size:var(--text-sm);color:var(--ink2)}
+.hwk-acts{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;column-gap:var(--space-7);min-width:0}
+.hwk-acts>.hwk-days[open]{flex-basis:100%}
+.hwk-plan{min-height:44px;justify-self:start}
 /* the peek's fold: grid rows 0fr → 1fr, never a hand-animated height */
 .hwk-fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur-2) var(--ease)}
 .hwk-fold.is-open{grid-template-rows:1fr}
 .hwk-fold-in{min-height:0;overflow:hidden}
+/* the room a kind of day takes, held only while its read loads */
+.hwk-fold[data-hwk-room]{--room:11rem}
+.hwk-fold[data-hwk-room="run"]{--room:32rem}
+.hwk-fold[data-hwk-room="lift"]{--room:67rem}
+.hwk-fold.is-open[data-hwk-room] .hwk-fold-in{height:var(--room)}
 .hwk-fold.is-open .hwk-fold-in{padding:var(--space-6) 0 var(--space-2);border-bottom:1px solid var(--line)}
 /* the days as rows, folded: Program's own week rows */
 .hwk-days{min-width:0}

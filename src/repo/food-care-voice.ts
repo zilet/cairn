@@ -399,7 +399,8 @@ export function foodCareLineOwed(message: string | null | undefined): { line: st
     const fresh = keys.filter((key) => !standing.includes(key));
     // Only for a loss that is near: one from years ago is theirs to bring up.
     const facts = foodCareFacts();
-    const answered = (careNews().gone ?? []).some((g) => g.loss);
+    const { gone: off = [], loss } = careNews();
+    const answered = loss || off.some((g) => g.loss);
     if (answered || (heard.some((s) => s.loss) && facts.after_pregnancy)) {
       const owed = fresh.filter((key) => key === "after_pregnancy" || key === "cut_paused");
       return { line: facts.after_pregnancy || facts.cut_paused ? AFTER_A_LOSS : AFTER_AN_EARLIER_LOSS, keys: owed };

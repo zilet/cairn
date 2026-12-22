@@ -113,7 +113,8 @@ declare const CairnTodaySessionFold: SessionFoldApi;
     const unit = root ? unitOf(card, cardsOf(root)) : [card];
     const apart = unit.length > 1 && unit.some((el) => el.classList.contains("ex-folded"));
     for (const el of unit) el.classList.toggle("ex-apart", apart && !el.classList.contains("ex-folded"));
-    const cap = unit.length > 1 ? root?.querySelector(`.ex-group-cap[data-group="${card.dataset.group}"]`) : null;
+    const group = CSS.escape(card.dataset.group ?? "");
+    const cap = unit.length > 1 ? root?.querySelector(`.ex-group-cap[data-group="${group}"]`) : null;
     cap?.classList.toggle("is-folded", apart);
   }
 

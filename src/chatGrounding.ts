@@ -120,6 +120,8 @@ export type OutsideWorldMode = "searched" | "unavailable" | "off";
 export type GroundReplyContext = {
   /** The athlete's message this turn (anchors a goal acknowledgement to their number). */
   message?: string | null;
+  /** The coach's message right before it: "no" to "want me to drop your row goal?". */
+  coachSaid?: string | null;
   /** The model's reply before any reconciler touched it; only its sentences are judged. */
   proposedReply?: string | null;
   drafts?: readonly unknown[];
@@ -2235,7 +2237,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       }
       // "I've dropped your row goal" is judged against the goals on file (chatStrengthGoal.ts);
       // a true one never vouches for what else its sentence claims.
-      const liftGoal = readStrengthGoalClaim(unit, appliedFor(unit), ctx.message);
+      const liftGoal = readStrengthGoalClaim(unit, appliedFor(unit), ctx.message, ctx.factKept ? null : ctx.coachSaid);
       if (liftGoal && !liftGoal.so) {
         notes.push({ kind: "claim", class: "goal", sentence: unit.trim() });
         touched = true;

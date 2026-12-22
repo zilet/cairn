@@ -13,7 +13,13 @@ import { resolveExerciseName } from "./repo/exercise-canon.js";
 import { dateWords, loadWords } from "./repo/display-words.js";
 import { athleteUnits } from "./repo/settings.js";
 import { localDateISO } from "./repo/shared.js";
-import { LIFT_WORD, strengthGoalDropWords, strengthGoalPhrase, type StrengthGoalWords } from "./strengthGoalWords.js";
+import {
+  askedToDropStrengthGoal,
+  LIFT_WORD,
+  strengthGoalDropWords,
+  strengthGoalPhrase,
+  type StrengthGoalWords,
+} from "./strengthGoalWords.js";
 
 type Change = "drop" | "restore";
 type Applied = { type: string; result?: unknown; error?: string };
@@ -288,11 +294,12 @@ function bareDrop(unit: string, applied: readonly Applied[], message: unknown): 
 export function readStrengthGoalClaim(
   unit: string,
   applied: readonly Applied[],
-  message: unknown
+  message: unknown,
+  coachSaid?: unknown
 ): { so: boolean; line: string } | null {
   const spoken = applied.some((entry) => entry.type === TYPE.drop || entry.type === TYPE.restore);
   const inPlay = spoken || /\b(?:lift|strength|goals?)\b/i.test(String(message ?? ""));
-  if (BARE_DROP.test(unit)) return inPlay ? bareDrop(unit, applied, message) : null;
+  if (BARE_DROP.test(unit)) return inPlay || askedToDropStrengthGoal(coachSaid) ? bareDrop(unit, applied, message) : null;
   const claims = strengthGoalClaims(unit);
   if (!claims.length) return null;
   const setNow = new Set(

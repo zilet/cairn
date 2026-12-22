@@ -65,7 +65,7 @@ test("every quiet sentence has words that hold once the work is in", async () =>
     "../dist/repo/day-read-after-work.js"
   );
   const { LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY, afterWorkCauseOf } = await import("../dist/repo/day-read-prose.js");
-  for (const activity of ["run", "ride", "cardio"])
+  for (const activity of ["run", "ride", "skiing", "snowboarding", "paddling", "cardio"])
     for (const render of [...AFTER_WORK_REST.easy, ...AFTER_WORK_REST.rest, ...LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY])
       fits(render(activity), activity);
   for (const text of [...AFTER_WORK_HELD, ...AFTER_WORK_HEADLINE.easy, ...AFTER_WORK_HEADLINE.rest]) fits(text, "fixed");
@@ -87,4 +87,42 @@ test("every quiet sentence has words that hold once the work is in", async () =>
     if (key.startsWith("run_intensity")) continue; // the pattern of recent weeks, not today
     for (const text of variants) if (!afterWorkCauseOf(text)) fits(text, `voice ${key}`);
   }
+});
+
+test("a ski, snow or paddle day is named in the after-work words, off the load family", async () => {
+  const { activityNoun } = await import("../dist/repo/day-read-prose.js");
+  for (const [type, noun] of [
+    ["resort_skiing", "skiing"],
+    ["backcountry_skiing_v2", "skiing"],
+    ["Ski", "skiing"],
+    ["resort_snowboarding_v2", "snowboarding"],
+    ["snowshoeing", "snowshoeing"],
+    ["inline_skating", "skating"],
+    ["skating", "skating"],
+    ["sledding", "sledding"],
+    ["kayaking_v2", "paddling"],
+    ["stand_up_paddleboarding_v2", "paddling"],
+    ["whitewater_rafting", "paddling"],
+    ["run", "run"],
+    ["trail_running", "run"],
+    ["mountain_biking", "ride"],
+    ["walking", "walk"],
+    ["hiking", "hike"],
+    ["golf", "cardio"],
+    ["tennis_v2", "cardio"],
+    ["strength_training", "cardio"],
+    ["fishing_v2", "cardio"],
+    ["", "cardio"],
+    [null, "cardio"],
+  ])
+    assert.equal(activityNoun(type), noun, String(type));
+
+  repo.savePlanDay(1, "Lower", "Lower body", [{ exercise: "Squat", sets: 3, rep_low: 5, rep_high: 8 }]);
+  repo.setProfile({ strength_schedule: { days: [0, 1, 2, 3, 4, 5, 6].map((dow) => ({ dow })) } });
+  const date = localDaysAgo(0);
+  repo.addCheckin(date, { energy: 2 });
+  repo.addActivity({ date, type: "resort_skiing", duration_min: 240, rpe: 7 });
+  const { why } = repo.dayRead(date);
+  assert.match(why, /\bskiing\b/);
+  assert.doesNotMatch(why, /cardio/);
 });
