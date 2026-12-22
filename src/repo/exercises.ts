@@ -35,6 +35,7 @@ import { addDaysISO } from "./shared.js";
 import { withSqliteSavepoint } from "./sqlite-savepoint.js";
 import { bumpTrainingDataVersion } from "./training-cache.js";
 import { copyFlat, memoKey, requestMemo } from "./request-memo.js";
+import { exposureCounts, exposureEasing, fellShortOfStepBack } from "./lift-comparability.js";
 import { sessionWorkingLoad } from "./working-load.js";
 
 // ---------- exercises ----------
@@ -1431,6 +1432,21 @@ export function recentWorkingWeight(
   );
 }
 
+// The last `count` days this lift was really tested on: work we made lighter
+// (lift-comparability.ts) says nothing about what they can lift, so it never fills the
+// window. When all of it was lighter, it is all there is.
+const EASED_LOOKBACK = 40;
+function speakingDates(sessions: Array<{ id: number; d: string }>, name: string, count: number): string[] {
+  const full = new Set<string>();
+  for (const row of sessions) {
+    if (full.size >= count) break;
+    if (!exposureCounts(row.id, name)) continue;
+    full.add(String(row.d));
+    if (fellShortOfStepBack(row.id, name)) break; // the lighter load is where they are now
+  }
+  return full.size ? [...full] : [...new Set(sessions.map((row) => String(row.d)))].slice(0, count);
+}
+
 function recentWorkingWeightRead(
   name: string,
   sessionsBack: number,
@@ -1446,19 +1462,12 @@ function recentWorkingWeightRead(
   const inIds = ids.map(() => "?").join(",");
   const cutoff = String(beforeExclusive ?? "").slice(0, 10);
   const dated = /^\d{4}-\d{2}-\d{2}$/.test(cutoff);
-  const dates = (
-    dated
-      ? (db.prepare(
-          `SELECT DISTINCT s.date AS d FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-            WHERE ls.exercise_id IN (${inIds}) AND ls.weight IS NOT NULL AND ls.weight != 0 AND s.date < ?
-            ORDER BY s.date DESC LIMIT ?`
-        ).all(...ids, cutoff, sessionsBack) as any[])
-      : (db.prepare(
-          `SELECT DISTINCT s.date AS d FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-            WHERE ls.exercise_id IN (${inIds}) AND ls.weight IS NOT NULL AND ls.weight != 0
-            ORDER BY s.date DESC LIMIT ?`
-        ).all(...ids, sessionsBack) as any[])
-  ).map((r) => r.d);
+  const sessions = db.prepare(
+    `SELECT DISTINCT s.id AS id, s.date AS d FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+      WHERE ls.exercise_id IN (${inIds}) AND ls.weight IS NOT NULL AND ls.weight != 0 ${dated ? "AND s.date < ?" : ""}
+      ORDER BY s.date DESC, s.id DESC LIMIT ?`
+  ).all(...ids, ...(dated ? [cutoff] : []), Math.max(sessionsBack, 1) + EASED_LOOKBACK) as Array<{ id: number; d: string }>;
+  const dates = speakingDates(sessions, name, sessionsBack);
   if (!dates.length) return null;
   let best: number | null = null;
   for (const d of dates) {
@@ -1543,14 +1552,18 @@ export function achievableWorkingWeight(name: string, repLow: number, date: stri
   if (ex.exercise_id == null) return null;
   const since = addDaysISO(String(date).slice(0, 10), -weeks * 7);
   if (!since) return null;
-  const row = db
+  // Lighter work we asked for caps the estimate, not the athlete: with nothing else in the
+  // window there is no evidence of a ceiling.
+  const rows = db
     .prepare(
-      `SELECT MAX(ls.weight * (1 + ls.reps / 30.0)) AS e1rm
+      `SELECT s.id AS id, MAX(ls.weight * (1 + ls.reps / 30.0)) AS e1rm
          FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-        WHERE ls.exercise_id = ? AND s.date >= ? AND s.date <= ? AND ls.weight > 0 AND ls.reps > 0`
+        WHERE ls.exercise_id = ? AND s.date >= ? AND s.date <= ? AND ls.weight > 0 AND ls.reps > 0
+        GROUP BY s.id ORDER BY e1rm DESC`
     )
-    .get(ex.exercise_id, since, String(date).slice(0, 10)) as { e1rm: number | null } | undefined;
-  const e1rm = Number(row?.e1rm);
+    .all(ex.exercise_id, since, String(date).slice(0, 10)) as Array<{ id: number; e1rm: number }>;
+  const spoken = rows.some((row) => exposureEasing(row.id, name) !== "eased");
+  const e1rm = spoken ? Number(rows[0]?.e1rm) : 0;
   if (!(e1rm > 0)) return null;
   const load = Math.floor(e1rm / (1 + repLow / 30) / 2.5) * 2.5;
   return load > 0 ? load : null;
@@ -1647,32 +1660,17 @@ function recentWorkingSecondsRead(name: string, sessionsBack: number, beforeExcl
   const exId = ex.exercise_id;
   const cutoff = String(beforeExclusive ?? "").slice(0, 10);
   const dated = /^\d{4}-\d{2}-\d{2}$/.test(cutoff);
-  const row = (
-    dated
-      ? db.prepare(
-          `SELECT MAX(recent.best_seconds) AS best_seconds
-             FROM (
-               SELECT s.date, MAX(ls.duration_sec) AS best_seconds
-                 FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-                WHERE ls.exercise_id = ? AND ls.duration_sec IS NOT NULL AND ls.duration_sec > 0
-                  AND s.date < ?
-                GROUP BY s.date
-                ORDER BY s.date DESC
-                LIMIT ?
-             ) recent`
-        ).get(exId, cutoff, sessionsBack)
-      : db.prepare(
-          `SELECT MAX(recent.best_seconds) AS best_seconds
-             FROM (
-               SELECT s.date, MAX(ls.duration_sec) AS best_seconds
-                 FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-                WHERE ls.exercise_id = ? AND ls.duration_sec IS NOT NULL AND ls.duration_sec > 0
-                GROUP BY s.date
-                ORDER BY s.date DESC
-                LIMIT ?
-             ) recent`
-        ).get(exId, sessionsBack)
-  ) as any;
+  const sessions = db.prepare(
+    `SELECT DISTINCT s.id AS id, s.date AS d FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+      WHERE ls.exercise_id = ? AND ls.duration_sec IS NOT NULL AND ls.duration_sec > 0 ${dated ? "AND s.date < ?" : ""}
+      ORDER BY s.date DESC, s.id DESC LIMIT ?`
+  ).all(exId, ...(dated ? [cutoff] : []), Math.max(sessionsBack, 1) + EASED_LOOKBACK) as Array<{ id: number; d: string }>;
+  const dates = speakingDates(sessions, name, sessionsBack);
+  if (!dates.length) return null;
+  const row = db.prepare(
+    `SELECT MAX(ls.duration_sec) AS best_seconds FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+      WHERE ls.exercise_id = ? AND s.date IN (${dates.map(() => "?").join(",")})`
+  ).get(exId, ...dates) as any;
   const value = Number(row?.best_seconds);
   return Number.isFinite(value) && value > 0 ? value : null;
 }

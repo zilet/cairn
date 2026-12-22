@@ -90,6 +90,7 @@ import { resolvedBlockPhase } from "../../repo/block-phase.js";
 import { cutReaffirmation } from "../../repo/cut-target.js";
 import { normalizedExerciseKey, progressionLineageIds, resolveExerciseName } from "../../repo/exercise-canon.js";
 import { injuryAffectsExercise, listContextEvents } from "../../repo/health.js";
+import { exposureEasing } from "../../repo/lift-comparability.js";
 import { primaryMuscleGroup } from "../../repo/muscle-credit.js";
 import { painBandForMovement } from "../../repo/pain-band.js";
 import { activePlanAdaptations } from "../../repo/plan-adaptations.js";
@@ -118,7 +119,7 @@ import { type ProgramCapability, volumeStepUnitRead } from "../../repo/capabilit
 import { capabilityUnitOf } from "../../repo/strength-capability.js";
 import { otherStructuralChangeOnLift, STRUCTURAL_CHANGE_AGENTS } from "../../repo/lift-structural-change.js";
 import { inRaceRecovery } from "../../repo/race-recovery.js";
-import { recoveryWeekStatus } from "../../repo/recovery-week.js";
+import { recoveryWeekComing } from "../../repo/recovery-week.js";
 import { effectiveVolumeByGroup, type VolumeSet } from "../../repo/exercise-variations.js";
 import { addDaysISO, daysBetweenISO, localDateISO, stampLocalDay } from "../../repo/shared.js";
 import { activeRelevantTrainingSymptoms } from "../../repo/training-symptoms.js";
@@ -362,7 +363,7 @@ function volumeStepWeekHold(today: string, ctx: VolumeFloorContext): CoverageHol
   if (cutReaffirmation(today).source !== "not_a_cut") return "affirmed_cut";
   if (inRaceRecovery(today)) return "post_race";
   if (tripEventOn(today) != null) return "trip";
-  if (recoveryWeekStatus(today) != null) return "recovery_week";
+  if (recoveryWeekComing(today)) return "recovery_week";
   return protectiveHold(today);
 }
 
@@ -569,16 +570,17 @@ function landedSteps(): LandedStep[] | null {
 }
 
 // How many separate sessions of the lift (its whole lineage) were logged on or after `since`.
+// A day we made lighter tests nothing.
 function sessionsSince(lift: string, since: string): number {
   const ids = progressionLineageIds(lift);
   if (!ids.length) return 0;
-  const row = db
+  const rows = db
     .prepare(
-      `SELECT COUNT(DISTINCT s.id) AS n FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+      `SELECT DISTINCT s.id AS id FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
         WHERE ls.exercise_id IN (${ids.map(() => "?").join(",")}) AND ls.reps IS NOT NULL AND ls.reps > 0 AND s.date >= ?`
     )
-    .get(...ids, since) as any;
-  return Number(row?.n ?? 0);
+    .all(...ids, since) as Array<{ id: number }>;
+  return rows.filter((row) => exposureEasing(row.id, lift) !== "eased").length;
 }
 
 // The lift's logged sessions (its whole lineage) as { date, sets, top }: working sets are the
@@ -601,6 +603,7 @@ function liftSessions(
     .all(...ids, arg) as Array<{ session_id: number; weight: number | null }>;
   const bySession = new Map<number, number[]>();
   for (const row of rows) {
+    if (exposureEasing(Number(row.session_id), lift) === "eased") continue;
     const list = bySession.get(Number(row.session_id)) ?? [];
     list.push(row.weight == null ? 0 : Number(row.weight));
     bySession.set(Number(row.session_id), list);

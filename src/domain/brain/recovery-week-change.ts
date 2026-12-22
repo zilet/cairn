@@ -24,7 +24,8 @@
 // Server policy picks the tier from the change's shape (a recovery `training_structure`)
 // and `settings.lead_mode` (decideAutonomyTier, untouched): lead and announce_first
 // announce it, and it lands at the next Monday with the server-owned Undo;
-// review_everything holds exactly one draft for a yes.
+// review_everything holds exactly one draft for a yes. That question never eases a day, and
+// closes by itself after ASK_WAIT_DAYS (repo/recovery-ask.ts).
 //
 // Its premise is its own read, never the generic evidence fingerprint (serverPremise in
 // autonomy-service.ts → recoveryWeekStillEarned): sessions logged before Monday do not
@@ -59,7 +60,8 @@ import {
 import { RECOVERY_WEEK_AGENT, RECOVERY_WEEK_INSTRUCTION } from "../../repo/recovery-week.js";
 import { db } from "../../db.js";
 import { getActiveBlock } from "../../repo/program-blocks.js";
-import { localDateISO } from "../../repo/shared.js";
+import { ASK_WAIT_DAYS } from "../../repo/recovery-ask.js";
+import { daysBetweenISO, localDateISO, stampLocalDay } from "../../repo/shared.js";
 import { withSqliteSavepoint } from "../../repo/sqlite-savepoint.js";
 import { applyProposalWithAutonomy } from "./autonomy-service.js";
 
@@ -174,6 +176,23 @@ function withdraw(id: number, withdrawn: number[]): void {
   withdrawn.push(id);
 }
 
+// The day a week held for their yes was first put to them; null when it is not a question.
+function askedOn(proposal: any): string | null {
+  if (String(proposal?.autonomy?.status ?? "") !== "review") return null;
+  return recoveryWeekMark(proposal?.parsed)?.asked_on ?? stampLocalDay(proposal?.created_at);
+}
+
+// Nobody answered for as long as the week would have lasted: the question closes quietly,
+// and only loaded weeks after this day can ask it again (recovery-ask.ts).
+function lapse(id: number, date: string, withdrawn: number[]): void {
+  withSqliteSavepoint("recovery_ask_lapse", () => {
+    db.prepare(
+      `UPDATE plan_proposals SET parsed_json = json_set(parsed_json, '$.recovery_week.lapsed_on', ?) WHERE id = ?`
+    ).run(date, id);
+    withdraw(id, withdrawn);
+  });
+}
+
 function route(payload: any, withdrawn: number[]): RecoveryWeekOutcome {
   let id = 0;
   try {
@@ -224,8 +243,17 @@ export function settleEarnedRecoveryWeek(
     // 1. Open drafts: the first whose premise stands is kept; every other one is moot. A
     //    premise that cannot be read keeps its draft and changes nothing today.
     let open: number | null = null;
+    let lapsed = false;
+    let firstAsked: string | null = null;
     for (const id of openEarnedDrafts()) {
       const proposal = getProposal(id) as any;
+      const asked = askedOn(proposal);
+      if (asked != null && (daysBetweenISO(date, asked) ?? 0) >= ASK_WAIT_DAYS) {
+        if (dry) withdrawn.push(id);
+        else lapse(id, date, withdrawn);
+        lapsed = true;
+        continue;
+      }
       const live = ["review", "pending", "announced"].includes(String(proposal?.autonomy?.status ?? ""));
       const premise = live ? recoveryWeekStillEarned(proposal?.parsed, date, id) : "gone";
       if (premise === "unknown") return outcome("unavailable", withdrawn, { lands_on: landsOn });
@@ -233,9 +261,13 @@ export function settleEarnedRecoveryWeek(
         open = id;
         continue;
       }
+      // Its Monday came before the question ran out: the next one carries it on.
+      if (asked != null && date > (recoveryWeekMark(proposal?.parsed)?.lands_on ?? date)) firstAsked = asked;
       retire(id);
     }
     if (open != null) return draftOutcome("standing", open, withdrawn);
+
+    if (lapsed) return outcome("none", withdrawn, { lands_on: landsOn });
 
     // 2. Earned?
     const earned = earnedRecoveryWeek(date, landsOn);
@@ -273,6 +305,7 @@ export function settleEarnedRecoveryWeek(
       lands_on: landsOn,
       plan,
       signature: `${earned.arm}:${blockId ?? "no-block"}:${landsOn}`,
+      ...(firstAsked ? { asked_on: firstAsked } : {}),
     });
     if (!payload) return outcome("none", withdrawn, basis);
     if (dry) {

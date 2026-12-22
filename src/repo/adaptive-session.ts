@@ -396,6 +396,12 @@ function decisionBoundMetadata(
   };
 }
 
+// The lifts the day made lighter, on the card's provenance (lift-comparability.ts).
+function easedStamp(eased: unknown, envelope: DailyDecisionEnvelope): { eased_lifts?: unknown[] } {
+  if (Array.isArray(eased)) return { eased_lifts: eased };
+  return envelope.caps.intensity === "easy" || envelope.caps.intensity === "deload" ? { eased_lifts: [] } : {};
+}
+
 function withoutServerDecisionFields(
   value: unknown,
   keys: string[]
@@ -421,7 +427,7 @@ function exactPlanRetry(existing: any, input: PrepareDailySessionInput, source: 
   return (
     stableJson(withoutServerDecisionFields(constraints, ["train_anyway", "daily_decision"])) ===
       stableJson(normalizedRecord(input.constraints)) &&
-    stableJson(withoutServerDecisionFields(provenance, ["label", "choice", "daily_decision"])) ===
+    stableJson(withoutServerDecisionFields(provenance, ["label", "choice", "daily_decision", "eased_lifts"])) ===
       stableJson(normalizedRecord(input.provenance))
   );
 }
@@ -942,6 +948,7 @@ function adaptiveSnapshotFromDecision(envelope: DailyDecisionEnvelope) {
     // The plan-day lifts the day's budget deferred off this card, for the provenance below
     // (daily-composition.ts ComposedSession.deferred; second review, item 9).
     deferred: Array.isArray(session.deferred) ? session.deferred : [],
+    eased: session.eased,
     // A true rest decision intentionally severs the weekly-template link: the
     // accepted prescription is the deterministic recovery composition, not a
     // relabeled full lifting day. Train-anyway returns kind=train and keeps it.
@@ -1025,6 +1032,7 @@ export function buildAdaptiveDailySessionCandidate(
     // Omit-when-empty: a card that left plan lifts behind never vouches for the plan's
     // volume (session-dose-log.ts sessionCarriedPlannedVolume).
     ...(prepared.deferred.length ? { plan_day_deferred: prepared.deferred } : {}),
+    ...easedStamp(prepared.eased, decision.envelope),
   });
   const requestFingerprintValue = requestFingerprint({
     date,
@@ -1640,6 +1648,7 @@ export function prepareDailySession(input: PrepareDailySessionInput = {}) {
             ...bound.provenance,
             ...(canonicalAgent?.provenance ?? {}),
             daily_decision: dailyDecisionContext(decision!.envelope),
+            ...easedStamp((boundedManual ?? boundedAgent)?.eased, decision!.envelope),
           }
         : canonicalAgent?.provenance ?? input.provenance
     );
@@ -1952,7 +1961,7 @@ export function refreshPreparedDayForPlanChange(input: RefreshPreparedDayInput =
     force_recompose: true,
     train_anyway: constraints.train_anyway === true,
     constraints: withoutServerDecisionFields(constraints, ["train_anyway", "daily_decision"]),
-    provenance: withoutServerDecisionFields(provenance, ["label", "choice", "daily_decision"]),
+    provenance: withoutServerDecisionFields(provenance, ["label", "choice", "daily_decision", "eased_lifts"]),
   });
   const compositionId = boundedNumber((prepared.daily_session as any)?.id, 1, Number.MAX_SAFE_INTEGER, true);
   return {

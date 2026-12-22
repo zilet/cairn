@@ -188,10 +188,11 @@ test("a recovery week under a limit: eased on their weights, and the full loads 
   say("dumbbells of 10, 15, 20 and 25 lb");
   repo.replacePlan([{ day_number: 1, name: "A", items: [item("Dumbbell Bench Press", 25), item("Dumbbell Row", 20)] }]);
   settled();
-  for (let w = 8; w >= 1; w--) {
-    log("Dumbbell Bench Press", 25, [11, 11, 10], ago(w * 7 - 2));
-    log("Dumbbell Row", 20, [11, 11, 10], ago(w * 7 - 2));
-  }
+  for (let w = 8; w >= 1; w--)
+    for (const d of [2, 4]) {
+      log("Dumbbell Bench Press", 25, [11, 11, 11, 10, 10], ago(w * 7 - d));
+      log("Dumbbell Row", 20, [11, 11, 11, 10, 10], ago(w * 7 - d));
+    }
   const week = settleEarnedRecoveryWeek({ date: TODAY });
   assert.equal(week.status, "changed", JSON.stringify(week));
   applyDueAnnouncedDecisions(week.lands_on);

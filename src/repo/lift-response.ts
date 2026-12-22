@@ -6,6 +6,7 @@
 //
 // Consumed by progression.ts. Must never: write to the plan itself, change what counts
 // as a stall, or move a barbell compound off its deload ladder.
+import { exposureEasing } from "./lift-comparability.js";
 import { db } from "../db.js";
 import { USER_VETO_SQL } from "./brain-decisions.js";
 import {
@@ -263,12 +264,12 @@ export function bouncedOffLoadStep(name: string, load: number, repLow: number, l
   if (!Number.isFinite(w) || w <= 0 || !Number.isFinite(floor)) return false;
   const ids = progressionLineageIds(name);
   if (!ids.length) return false;
-  let rows: Array<{ date: string; top: number | null; reps: number | null }> = [];
+  let rows: Array<{ id: number; date: string; top: number | null; reps: number | null }> = [];
   try {
     const inIds = ids.map(() => "?").join(",");
     rows = db
       .prepare(
-        `SELECT s.date AS date, MAX(ls.weight) AS top,
+        `SELECT s.id AS id, s.date AS date, MAX(ls.weight) AS top,
                 (SELECT MAX(l2.reps) FROM logged_sets l2
                   WHERE l2.session_id = s.id AND l2.exercise_id IN (${inIds})
                     AND l2.weight = (SELECT MAX(l3.weight) FROM logged_sets l3
@@ -278,6 +279,8 @@ export function bouncedOffLoadStep(name: string, load: number, repLow: number, l
           GROUP BY s.id ORDER BY s.date DESC, s.id DESC LIMIT ?`
       )
       .all(...ids, ...ids, ...ids, Math.max(3, Math.trunc(lookbackSessions))) as typeof rows;
+    // A day we made lighter is no return from the heavier weight.
+    rows = rows.filter((row) => exposureEasing(Number(row.id), name) !== "eased");
   } catch {
     return false;
   }

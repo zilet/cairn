@@ -7311,6 +7311,11 @@ you and your doctor"), the person's own lock or review posture, the protective-f
 
 ## Autonomous deload and overload (2026-11-25)
 
+Lighter work we asked for is never decline, and an open question is never a brake: `exposureEasing`
+(`src/repo/lift-comparability.ts`) is the one answer to "was this lift eased by us" (an eased card's
+`eased_lifts` stamp, an easy read, a recovery dose, or the lift's own step back when finished; a short one is
+the new level), and `src/repo/recovery-ask.ts` lapses an unanswered recovery ask after seven days, until fresh loaded weeks.
+
 Three server-written changes, each routed through `applyProposalWithAutonomy` with its own premise
 (`SERVER_PREMISES` in `autonomy-service.ts`, or `registerServerPremise` for a module that itself
 routes through the service). A premise that fits stands in for the evidence fingerprint at routing

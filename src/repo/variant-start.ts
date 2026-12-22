@@ -33,7 +33,7 @@
 import { db } from "../db.js";
 import { isKnownBodyweightMovement, progressionLineageIds, resolveExerciseName } from "./exercise-canon.js";
 import { recentWorkingWeight } from "./exercises.js";
-import { sessionCountsTowardLiftTrajectory } from "./lift-comparability.js";
+import { exposureCounts } from "./lift-comparability.js";
 import { loadIncrement } from "./load-grid.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { capabilityUnitOf } from "./strength-capability.js";
@@ -85,7 +85,7 @@ function exposuresOf(name: string, date: string): StrengthExposure[] {
       best.set(sessionId, { date: String(row.date).slice(0, 10), top_weight: load, top_reps: reps, est_1rm: est });
   }
   return [...best.entries()]
-    .filter(([sessionId]) => sessionCountsTowardLiftTrajectory(sessionId))
+    .filter(([sessionId]) => exposureCounts(sessionId, name))
     .map(([, exposure]) => exposure)
     .sort((a, b) => a.date.localeCompare(b.date));
 }

@@ -65,20 +65,27 @@ function latestUndoOrSetAsideOn(): string | null {
 }
 
 /**
+ * The day of the athlete's newest refusal of a recovery week, however old: an announced
+ * week held before it landed (a `canceled` row the athlete marked), a landed week undone
+ * (`reverted`), or a week held for their yes that they set aside (`rejected`).
+ */
+export function latestRecoveryRefusalOn(): string | null {
+  return (
+    [latestUserVetoAt("training_structure", "recovery"), latestUndoOrSetAsideOn()]
+      .map((at) => String(at ?? "").slice(0, 10))
+      .filter(isDate)
+      .sort()
+      .at(-1) ?? null
+  );
+}
+
+/**
  * The date of the athlete's own refusal of a recovery week, when one stands
  * inside the current block. `null` means nothing is on record to respect.
  */
 export function recoveryWeekRefusedOn(today = localDateISO()): string | null {
   try {
-    // Three shapes of the same "no": an announced week held before it landed (a
-    // `canceled` row the athlete marked), a landed week undone (`reverted`), and a week
-    // held for their yes that they set aside (`rejected` from their discard). The newest
-    // one is the refusal on record.
-    const refusedOn = [latestUserVetoAt("training_structure", "recovery"), latestUndoOrSetAsideOn()]
-      .map((at) => String(at ?? "").slice(0, 10))
-      .filter(isDate)
-      .sort()
-      .at(-1);
+    const refusedOn = latestRecoveryRefusalOn();
     if (!refusedOn || !isDate(refusedOn)) return null;
     const startedAt = stampLocalDay(getActiveBlock()?.started_at);
     const floor = isDate(startedAt) ? startedAt : (addDaysISO(today, -RECOVERY_REFUSAL_FALLBACK_DAYS) ?? today);

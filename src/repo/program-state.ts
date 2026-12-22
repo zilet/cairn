@@ -17,7 +17,7 @@ import { keptRead, type KeptRead } from "./kept-read.js";
 import { noteUnwatchedRead, offTheRecord, recordReads } from "../readTracking.js";
 import { db } from "../db.js";
 import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
-import { latestWorkingSets, newestSlotByExercise, testedSlotAuthorship } from "./prescription-authorship.js";
+import { latestLiftExposure, latestWorkingSets, newestSlotByExercise, testedSlotAuthorship } from "./prescription-authorship.js";
 import { withoutShadowActivities } from "./activity-shadow.js";
 import { getRecoverySummary } from "./coach.js";
 import { currentTrainingDataVersion, registerTrainingCacheClear, trainingBackstopSignature } from "./training-cache.js";
@@ -78,7 +78,8 @@ function completedOverlayWeek(date: string): CompletedRecoveryWeekLedger | null 
   };
 }
 import { getProgress } from "./sessions.js";
-import { comparableLiftDates, sessionCountsTowardLiftTrajectory } from "./lift-comparability.js";
+import { comparableLiftDates, exposureCounts, steppedBackOn } from "./lift-comparability.js";
+import { nobodyAsks, recoveryAskState, weeksSinceAskClosed } from "./recovery-ask.js";
 import {
   activitySportWhere,
   canonicalEnduranceSport,
@@ -179,6 +180,8 @@ export interface LiftState {
   // movement key (a gym-floor swap of implement keeps the family on the plan). False when
   // the plan could not be read.
   in_plan: boolean;
+  // Its last step back has too little work behind it to ask for another. Omit when idle.
+  just_stepped_back?: true;
   // Out of the rotation: not on the plan AND not trained inside LIFT_CURRENT_WINDOW_DAYS.
   // A resting lift keeps its row (history is history) but makes no claim: status "new",
   // a hold, no stall tells. Nothing that counts lifts as evidence counts it.
@@ -243,6 +246,12 @@ export interface MesocycleState {
    * in words. Omit-when-false, like `deload_evidence`.
    */
   deload_basis?: { arm: "streak" | "fatigue"; loaded_weeks: number };
+  /**
+   * A lighter week is earned, but the question of having it is not a brake: it waits for
+   * their yes, they said no, or it went unasked past its own week (recovery-ask.ts).
+   * `phase` then reads as it would without the question. Omit otherwise.
+   */
+  deload_question?: "waiting" | "declined" | "aged";
 }
 
 export interface EnduranceState {
@@ -511,6 +520,24 @@ const REPS_RECENT = 8; // analyze the most recent N sessions (state, not ancient
 // the plain static-load count, and the grinding read's "the load isn't moving" half.
 const STATIC_STALL_SESSIONS = 3;
 
+// The trend is read on the work since the lift last stepped back. Until there is enough of it
+// the earlier sessions still say what they said, but never ask for another step back.
+const TREND_MIN_SESSIONS = 4;
+const TREND_MIN_DAYS = 14;
+function sinceStepBack<P extends { date: string }>(
+  points: P[],
+  name: string,
+  through: string
+): { recent: P[]; justSteppedBack: boolean } {
+  const on = points.length ? steppedBackOn(name, through) : null;
+  if (on == null || on < String(points[0].date)) return { recent: points, justSteppedBack: false };
+  const since = points.filter((p) => String(p.date) >= on);
+  const enough =
+    since.length >= TREND_MIN_SESSIONS &&
+    dayIndex(String(since[since.length - 1].date), String(since[0].date)) >= TREND_MIN_DAYS;
+  return enough ? { recent: since, justSteppedBack: false } : { recent: points, justSteppedBack: true };
+}
+
 // The comparable-exposure counter and its recovery-week eligibility rule live in
 // the leaf module `lift-comparability.ts` — see the header there for why. Kept
 // re-exported from here, where every caller and test has always found it.
@@ -555,7 +582,7 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
         }
       : null;
   }
-  const recent = points.slice(-REPS_RECENT);
+  const { recent, justSteppedBack } = sinceStepBack(points.slice(-REPS_RECENT), name, through);
   const base = recent[0].date;
   // At the heaviest weight they have (load-ceiling.ts) the load CANNOT move, so a flat one
   // says nothing about them: the reps carry the lift. An easier day in between was a lighter
@@ -603,7 +630,7 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
       .all(ex.exercise_id) as any[];
     const comparableRirRows = rirRows
       .filter((row) => staticDates.has(String(row.date)))
-      .filter((row) => sessionCountsTowardLiftTrajectory(Number(row.session_id)))
+      .filter((row) => exposureCounts(Number(row.session_id), name))
       .slice(0, 6);
     const lowRir = comparableRirRows.filter((r) => Number(r.rir) <= 1).length;
     grinding = comparableRirRows.length >= 3 && lowRir >= 2;
@@ -612,7 +639,7 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   // Status — judged on the recent trend, with enough history to be fair. A lift
   // still building its baseline makes NO stall claims (a "grinding" flag on
   // two weeks of data would be a false alarm).
-  const enough = recent.length >= 4 && spanDays >= 14;
+  const enough = recent.length >= TREND_MIN_SESSIONS && spanDays >= TREND_MIN_DAYS;
   const stall_signals: string[] = [];
   if (enough && staticCount >= STATIC_STALL_SESSIONS) stall_signals.push(`same top load ${staticCount} sessions running`);
   if (enough && grinding) stall_signals.push("top sets grinding (RIR 0–1) without the load moving");
@@ -665,6 +692,7 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   }
 
   return {
+    ...(justSteppedBack ? { just_stepped_back: true as const } : {}),
     exercise: name,
     muscle_group: mg,
     mode: "reps",
@@ -693,7 +721,7 @@ function gradeTimedLift(name: string, mg: string | null, through: string): Grade
      GROUP BY s.id, s.date ORDER BY s.date, s.id`
     )
     .all(ex.exercise_id, through) as any[];
-  const comparableRows = rows.filter((row) => sessionCountsTowardLiftTrajectory(Number(row.session_id)));
+  const comparableRows = rows.filter((row) => exposureCounts(Number(row.session_id), name));
   const byDate = new Map<string, number>();
   for (const row of comparableRows) {
     const date = String(row.date);
@@ -701,13 +729,13 @@ function gradeTimedLift(name: string, mg: string | null, through: string): Grade
   }
   const points = [...byDate.entries()].map(([date, best]) => ({ date, best }));
   if (!points.length) return null;
-  const recent = points.slice(-REPS_RECENT);
+  const { recent, justSteppedBack } = sinceStepBack(points.slice(-REPS_RECENT), name, through);
   const base = recent[0].date;
   const slopeDay = lsqSlopePerDay(recent.map((p) => ({ x: dayIndex(p.date, base), y: Number(p.best) })));
   const trendWk = slopeDay == null ? null : Math.round(slopeDay * 7);
   const latest = recent[recent.length - 1];
   const spanDays = dayIndex(latest.date, base);
-  const enough = recent.length >= 4 && spanDays >= 14;
+  const enough = recent.length >= TREND_MIN_SESSIONS && spanDays >= TREND_MIN_DAYS;
   // A flat-but-established hold reads as 'maintaining' (keep extending), NOT a
   // plateau — for a timed lift the first lever is more seconds, not "rotate to a
   // harder variation". Only a clear decline is 'regressing'. (Was a dead branch
@@ -734,6 +762,7 @@ function gradeTimedLift(name: string, mg: string | null, through: string): Grade
           ? "Holds shortening — reset and rebuild."
           : "Building a baseline on this hold.";
   return {
+    ...(justSteppedBack ? { just_stepped_back: true as const } : {}),
     exercise: name,
     muscle_group: mg,
     mode: "timed",
@@ -887,7 +916,10 @@ function liftStates(date: string): LiftState[] {
     const slot = slots.get(Number(e.id)) ?? null;
     const authorship = testedSlotAuthorship(
       slot?.prescribed_at ?? null,
-      last_trained,
+      // A day we made lighter tested nothing.
+      last_trained && !comparableLiftDates(name, date).has(last_trained)
+        ? (latestLiftExposure(name) ?? last_trained)
+        : last_trained,
       { weight: slot?.weight, rep_low: slot?.rep_low, sets: slot?.sets },
       () => latestWorkingSets(name, slot?.rep_low),
       date
@@ -1467,16 +1499,22 @@ function mesocycleMeasure(
     return snap;
   };
   // Oldest→newest, with extra history so week 12 still has loaded peers behind it.
-  const classifyThrough = 12;
-  const oldestBack = classifyThrough + LOADED_WEEK_LOOKBACK;
-  const oldestFirst: WeekLoadSnapshot[] = [];
-  for (let w = oldestBack; w >= 1; w--) oldestFirst.push(weekLoadAt(w));
-  const kindsOldestFirst = classifyLoadedWeeks(oldestFirst);
-  const classified: { weekBack: number; load: WeekLoadSnapshot; kind: "loaded" | "light" }[] = [];
-  for (let w = 1; w <= classifyThrough; w++) {
-    const idx = oldestBack - w;
-    classified.push({ weekBack: w, load: oldestFirst[idx]!, kind: kindsOldestFirst[idx]! });
-  }
+  // A streak still unbroken there is counted on, up to a year.
+  const classifyWeeks = (through: number) => {
+    const oldestBack = through + LOADED_WEEK_LOOKBACK;
+    const oldestFirst: WeekLoadSnapshot[] = [];
+    for (let w = oldestBack; w >= 1; w--) oldestFirst.push(weekLoadAt(w));
+    const kindsOldestFirst = classifyLoadedWeeks(oldestFirst);
+    const weeks: { weekBack: number; load: WeekLoadSnapshot; kind: "loaded" | "light" }[] = [];
+    for (let w = 1; w <= through; w++) {
+      const idx = oldestBack - w;
+      weeks.push({ weekBack: w, load: oldestFirst[idx]!, kind: kindsOldestFirst[idx]! });
+    }
+    return weeks;
+  };
+  let classified = classifyWeeks(12);
+  while (classified.length < 48 && classified.every((week) => week.kind === "loaded"))
+    classified = classifyWeeks(classified.length + 12);
   let weeksSince: number | null = null;
   for (const week of classified) {
     if (week.weekBack > 8) break;
@@ -1593,9 +1631,13 @@ function mesocycleDecide(
   const logFatigue = fatigueFromEvidence(fatigueEvidence, m.shortfallSessions);
   // deload-due may come ONLY from a long loaded streak, or from a 4-week loaded
   // streak plus log-confirmed fatigue plus physiology. Felt ratings never trigger.
-  const deloadDueByStreak = loadedStreak >= DELOAD_DUE_CONSECUTIVE_WEEKS;
+  // An ask that was closed, unanswered or refused, spent the weeks behind it (recovery-ask.ts).
+  const sinceClosed = loadedStreak >= FATIGUE_DELOAD_MIN_WEEKS ? weeksSinceAskClosed(date) : null;
+  const freshStreak = sinceClosed == null ? loadedStreak : Math.min(loadedStreak, sinceClosed);
+  const deloadDueByStreak = freshStreak >= DELOAD_DUE_CONSECUTIVE_WEEKS;
   const fatigueDeload =
-    loadedStreak >= FATIGUE_DELOAD_MIN_WEEKS && logFatigue.high && (m.recoveryDrifting || recentHybridHeavy);
+    freshStreak >= FATIGUE_DELOAD_MIN_WEEKS && logFatigue.high && (m.recoveryDrifting || recentHybridHeavy);
+  let question: MesocycleState["deload_question"];
 
   let phase: MesoPhase;
   let note: string;
@@ -1604,7 +1646,13 @@ function mesocycleDecide(
     note = pickDayVariant(RECOVERY_WEEK_ACTIVE_NOTE_VARIANTS, date, "meso-recovery-active")(recoveryWeek.until);
     weeksSince = 0;
   } else {
-    const due = !blockSuppressesDeloadDue && (fatigueDeload || deloadDueByStreak);
+    const earned = !blockSuppressesDeloadDue && (fatigueDeload || (deloadDueByStreak && !buildingBase));
+    if (earned) {
+      const ask = recoveryAskState(date);
+      if (ask === "waiting" || ask === "declined") question = ask;
+      else if (ask === "open" && freshStreak % DELOAD_DUE_CONSECUTIVE_WEEKS !== 0 && nobodyAsks()) question = "aged";
+    }
+    const due = earned && question == null;
     if (due && fatigueDeload) {
       phase = "deload-due";
       const fatigue = logFatigue.reasons.join(" and ");
@@ -1665,6 +1713,7 @@ function mesocycleDecide(
           deload_basis: { arm: fatigueDeload ? ("fatigue" as const) : ("streak" as const), loaded_weeks: loadedStreak },
         }
       : {}),
+    ...(question ? { deload_question: question } : {}),
   };
 }
 

@@ -7,7 +7,7 @@ import { copyDeep, requestMemo } from "./request-memo.js";
 import { withSymptomClosures } from "./injury-symptom-link.js";
 import { getMarkerHistory, lsqSlopePerDay } from "./health.js";
 import { completedIntakeRange } from "./intake-window.js";
-import { comparableLiftDates } from "./lift-comparability.js";
+import { comparableLiftDates, exposureEasing } from "./lift-comparability.js";
 import { latestNutritionTargetRaise, nutritionTargetKcalByDay } from "./nutrition.js";
 import { painAreaLoadsExercise } from "./pain-relevance.js";
 // Straight from the leaf that DECLARES them (propagation.ts only re-exports these).
@@ -730,8 +730,17 @@ export function lighterOnPurposeReader(
       }
       if (recovery) return true;
     }
-    return lighterByCard(doses.get(id) ?? [], exercise, identity);
+    return lighterByCard(doses.get(id) ?? [], exercise, identity) || easedByUs(id, exercise);
   };
+}
+
+// The day itself made it lighter (lift-comparability.ts, the one answer).
+function easedByUs(sessionId: number, exercise: string): boolean {
+  try {
+    return exposureEasing(sessionId, exercise) === "eased";
+  } catch {
+    return false;
+  }
 }
 
 function cardAskedForLess(dose: StoredDose): boolean {
@@ -770,7 +779,7 @@ export function exposureLighterOnPurpose(
       // an unreadable session dose is no evidence of a lighter prescription
     }
   }
-  return lighterByCard(storedDosesForSession(sessionId), exercise, safeIdentity);
+  return lighterByCard(storedDosesForSession(sessionId), exercise, safeIdentity) || easedByUs(sessionId, exercise);
 }
 
 function strengthRead(start: string, end: string, parked: boolean): WholePersonDomainRead {
@@ -813,6 +822,7 @@ function strengthRead(start: string, end: string, parked: boolean): WholePersonD
   const sessionDoses = new Map<number, StoredDose[]>();
   const cardBounded = (row: any): boolean => {
     const sessionId = Number(row.session_id);
+    if (easedByUs(sessionId, String(row.exercise))) return true;
     let doses = sessionDoses.get(sessionId);
     if (!doses) {
       doses = storedDosesForSession(sessionId);

@@ -155,7 +155,7 @@ import {
 import { type LiftState, getProgramState, LIFT_CURRENT_WINDOW_DAYS } from "./program-state.js";
 import { coachContextBackstopSignature, registerTrainingCacheClear } from "./training-cache.js";
 import { addDaysISO, daysBetweenISO, localDateISO, localDayOfStamp, round2_5 } from "./shared.js";
-import { sessionCountsTowardLiftTrajectory } from "./lift-comparability.js";
+import { exposureCounts, latestSpeakingSession, shortStepBackSince, SPEAKING_LOOKBACK, trainsFromCard } from "./lift-comparability.js";
 // The plateau ladder (a cycle: unit-plateau reads nextPrescription), read at call time only.
 import {
   ladderRungForLift,
@@ -980,14 +980,16 @@ function latestTopSet(
   // worked at, never a lighter set taken for more reps or an under-floor feeler. Anything
   // else (assisted, bodyweight, timed): the long-standing pick, by est-1RM (reps) or by
   // duration (timed). RIR comes off that top set when present.
-  const latestSession = (
+  // Work we made lighter is stepped over (lift-comparability.ts): the last full test stands.
+  const latestSession = latestSpeakingSession(
     db
       .prepare(
-        `SELECT s.id, s.date FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+        `SELECT DISTINCT s.id AS id, s.date AS date FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
          WHERE ls.exercise_id IN (${inIds}) AND (ls.reps IS NOT NULL OR ls.duration_sec IS NOT NULL)
-         ORDER BY s.date DESC, s.id DESC LIMIT 1`
+         ORDER BY s.date DESC, s.id DESC LIMIT ?`
       )
-      .get(...ids) as any
+      .all(...ids, SPEAKING_LOOKBACK) as Array<{ id: number; date: string }>,
+    name
   );
   if (!latestSession?.date || latestSession?.id == null) return null;
   const sets = db
@@ -1533,7 +1535,7 @@ function repeatedTopSetEvidence(args: {
   for (const session of liftSessionsUnderPrescription(args.name, args.authorship, REPEATED_TOP_SET_LOOKBACK_SESSIONS)) {
     let counts = true;
     try {
-      counts = sessionCountsTowardLiftTrajectory(session.id);
+      counts = exposureCounts(session.id, args.name);
     } catch {
       counts = true;
     }
@@ -2317,14 +2319,19 @@ export function workingWeightUnderPrescription(
   const inIds = ids.map(() => "?").join(",");
   const since = sinceClause(authorship);
   const before = opts.before ? String(opts.before).slice(0, 10) : null;
-  const row = db
+  const rows = db
     .prepare(
-      `SELECT COUNT(DISTINCT s.date) AS n FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+      `SELECT DISTINCT s.id AS id, s.date AS date FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
         WHERE ls.exercise_id IN (${inIds}) AND ls.weight IS NOT NULL AND ls.weight != 0 AND ${since.sql}
-          ${before ? "AND s.date < ?" : ""}`
+          ${before ? "AND s.date < ?" : ""} ORDER BY s.date DESC`
     )
-    .get(...ids, ...since.args, ...(before ? [before] : [])) as { n?: number } | undefined;
-  const count = Number(row?.n ?? 0);
+    .all(...ids, ...since.args, ...(before ? [before] : [])) as Array<{ id: number; date: string }>;
+  const tested = new Set<string>();
+  for (const row of rows) {
+    if (tested.size >= sessionsBack) break;
+    if (exposureCounts(row.id, name)) tested.add(row.date);
+  }
+  const count = tested.size;
   if (!(count > 0)) return null;
   return recentWorkingWeight(name, Math.min(sessionsBack, count), opts.before, opts.repLow);
 }
@@ -2474,9 +2481,19 @@ function repsPrescription(
   // the reps done, not the ones left, so 35 × 10 at RIR 4 made a written 40 look out of
   // reach and every card served the older, under-loaded 35. That target is the plan
   // stepping up on purpose, and the reps fill in at it.
+  // …or a lighter load the lift stepped back to and could not finish: that is where they are
+  // now, until the work climbs back or someone writes the slot again.
+  const steppedDown =
+    !untested &&
+    planWeight != null &&
+    recentWorking != null &&
+    recentWorking > 0 &&
+    recentWorking < planWeight - 0.1 &&
+    shortStepBackSince(name, authorship.since, date);
   const planAhead =
-    !untested && !planBehind && unreachable(planWeight) && !steppedUpFromReserve(name, group, planWeight, repLow);
-  if (planAhead) baseWeight = achievable;
+    steppedDown ||
+    (!untested && !planBehind && unreachable(planWeight) && !steppedUpFromReserve(name, group, planWeight, repLow));
+  if (planAhead) baseWeight = steppedDown ? recentWorking : achievable;
 
   const sets = plan?.sets || 3;
 
@@ -2511,7 +2528,7 @@ function repsPrescription(
   const relatedWeight = relatedIdea ? holdToLimit(limit, relatedIdea.weight) : null;
   const relatedStart = relatedIdea && relatedWeight != null ? { ...relatedIdea, weight: relatedWeight } : null;
 
-  const status = state?.status ?? "new";
+  const status = statusToActOn(state);
   const lastRir = last?.rir ?? null;
   // PERIODIZATION. The active block's phase changes what a MAIN lift is asked for;
   // isolation/accessory work keeps plain double progression, and with no block
@@ -2591,14 +2608,14 @@ function repsPrescription(
   const recencyRef = latestLoggedSessionDate(date) ?? date;
   const lastAge = last?.date ? daysBetweenISO(recencyRef, last.date) : null;
   const current = lastAge == null || lastAge <= LIFT_CURRENT_WINDOW_DAYS;
-  // A compliant RECOVERY-WEEK session is not a test of this load (lift-comparability.ts:
+  // A compliant RECOVERY-WEEK session (or, with nothing fuller logged, an eased one) is not a test of this load (lift-comparability.ts:
   // deliberately reduced work that stayed inside its reduced prescription, kept out of
   // the lift's trajectory). Nothing is earned from it — a lighter card capped is not the
   // base load capped — and nothing is cut off it: the card stays where the work was.
   let recoveryExposure = false;
   if (last) {
     try {
-      recoveryExposure = !sessionCountsTowardLiftTrajectory(last.session_id);
+      recoveryExposure = !exposureCounts(last.session_id, name);
     } catch {
       recoveryExposure = false;
     }
@@ -3869,7 +3886,7 @@ function timedPrescription(
   let why: string;
   let nextSeconds: number | null = baseSeconds;
 
-  const status = state?.status ?? "new";
+  const status = statusToActOn(state);
   const doseEligibility = linkedDoseEligibility(last?.session_id, name);
   const lastSets = last ? latestTimedSets(name, last.session_id) : [];
   const timedLoad = timedWorkingLoad(plan, lastSets);
@@ -4088,6 +4105,13 @@ function secondsDeltaText(current: number | null, next: number | null): string {
 // the athlete's shorthand still names the catalog's row.
 function ex_name(name: string): string {
   return resolveExerciseName(name).exercise_id != null ? resolveExerciseName(name).canonical : name;
+}
+
+// A step back answers the stall or the slide that asked for it: the lift is read as it is,
+// and works on as an ordinary one until there is enough new work to ask again.
+function statusToActOn(state: LiftState | null): LiftState["status"] {
+  if (!state) return "new";
+  return state.just_stepped_back && (state.status === "plateaued" || state.status === "regressing") ? "new" : state.status;
 }
 
 // ---- a whole plan day's progression -----------------------------------------
@@ -4817,6 +4841,20 @@ export function buildProgressionProposal(
     // is measured from, long after the peak week is over — the result reaches the
     // models through the logged set instead (detectStrengthCalibration).
     if (p.top_set) continue;
+    // A step back is for one session, and their card carries it: written into the plan, the
+    // lighter load would become the level. One they cannot finish re-grounds the plan above.
+    if (
+      p.action === "deload" &&
+      !p.escalated &&
+      !p.fuel_protected &&
+      !p.pain_protected &&
+      !p.reground &&
+      p.mode === "reps" &&
+      Number(p.suggested?.weight) > 0 &&
+      p.suggested?.sets === p.current?.sets &&
+      trainsFromCard(p.exercise)
+    )
+      continue;
     // A vary/introduce → a first-class swap (rotate the lift out for the lead option).
     if (p.action === "vary" || p.action === "introduce") {
       const to = p.vary_to ?? p.vary_options?.[0]?.name ?? null;
