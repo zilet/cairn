@@ -563,7 +563,8 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   const limit = standingLoadLimit(name, through);
   const full = limit ? recent.filter((p) => p.topWeight > 0 && !heavierThan(limit, p.topWeight)) : [];
   const topWeight = full.length > 0 && recent.slice(-2).some((p) => full.includes(p));
-  const judged = topWeight ? full : recent;
+  // …and never against what they lifted with heavier weights than they have now.
+  const judged = topWeight && limit ? full.filter((p) => p.topWeight <= limit.max + 0.5) : recent;
   const slopeDay = lsqSlopePerDay(judged.map((p) => ({ x: dayIndex(p.date, base), y: p.best1rm })));
   const trendWk = slopeDay == null ? null : Math.round(slopeDay * 7 * 10) / 10;
   const latest = recent[recent.length - 1];

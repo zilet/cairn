@@ -103,6 +103,7 @@ import {
   coarseLoadStep,
   isIsolationLift,
   movedRepRange,
+  rangeRaisedAtTopWeight,
   repRangeAtTopWeight,
   repRangeMoveRefused,
   repRangeMoveSpent,
@@ -232,8 +233,8 @@ const LOADED_HOLD_CEILING_SEC = 60;
 const TOP_WEIGHT_HOLD_SEC = 120;
 // Between fixed weights: the fewest reps the next one up has to hold before it is taken.
 const JUMP_MIN_REPS = 6;
-// A floor past this came from having no more weight, not from the plan.
-const HIGH_REP_FLOOR = 12;
+// …and once the range is as high as it goes, on a lift with a big muscle behind it.
+const JUMP_OWNED_REPS = 3;
 const LOADED_HOLD_RESET_FRAC = 2 / 3; // 60s → 40s after a load step
 const DELOAD_FRAC = 0.1; // a deload backs the load off ~10%
 // Reps genuinely in hand. At RIR ≥ 2 the set was finished with room to spare; at
@@ -367,6 +368,8 @@ export interface Prescription {
   // (repeatedTopSetEvidence). Carried onto the proposal change as its audit trail.
   // Reps path only; omit-when-absent.
   earned_by?: "repeated_top_set";
+  /** This `rep_range` move is the reps climbing at the heaviest weight there is (load-ceiling.ts). */
+  range_at_top_weight?: true;
   // A HOLD that is a load step the log earned, held only by the cut's veto (`sliding`, or
   // `reduce` away from goal — cutVetoesPromotion). The load stays; the work was there, so
   // a push athlete's fuel `reduce` keeps the full set count on it exactly as it would on
@@ -2686,7 +2689,7 @@ function repsPrescription(
   // …and once the range is as high as it goes, a bigger jump at fewer reps, when there is one.
   const bigJump =
     limit?.loads && baseWeight != null && heavierThan(limit, baseWeight)
-      ? (limit.loads.find((load) => load > (baseWeight as number) + 0.5 && repsAt(load) >= JUMP_MIN_REPS) ?? null)
+      ? (limit.loads.find((load) => load > (baseWeight as number) + 0.5 && repsAt(load) >= (isIsolationLift(name, group) ? JUMP_MIN_REPS : JUMP_OWNED_REPS)) ?? null)
       : null;
   let jumpRange: { rep_low: number; rep_high: number } | null = null;
   // How much this lift's estimated single deserves to be trusted, and whether an
@@ -2751,6 +2754,7 @@ function repsPrescription(
   };
   // Whether the move stands in for an earned step (braked like one) or for a grind's deload.
   let rangeMoveEarned = false;
+  let rangeAtTopWeight = false;
 
   if (loadConstrained) {
     action = "hold";
@@ -2934,6 +2938,7 @@ function repsPrescription(
       waveRepHigh = higher.rep_high;
       escalated = "rep_range";
       rangeMoveEarned = true;
+      rangeAtTopWeight = true;
       why = say(voice.TOP_WEIGHT_REP_RANGE, "top_weight_rep_range");
     } else if (bigJump != null) {
       action = "overload";
@@ -3490,13 +3495,14 @@ function repsPrescription(
       earnedBy = undefined;
       why = regroundHoldWhy() ?? say(voice.TOP_WEIGHT_HOLD, "top_weight_hold");
     } else {
+      // A jump past the lift's own step, or a range that climbed because there was no more
+      // weight, brings the reps down with it. An ordinary step keeps the range as written.
+      const jumps = there > loadStepFrom(baseWeight) + 0.5;
       nextWeight = there;
-      // A jump between fixed weights, or a range that climbed because there was no more
-      // weight, brings the reps down with it. An ordinary step keeps its range.
       const reps = Math.floor(repsAt(there));
-      if (hasRange && reps < (repLow as number) && (limit.loads || (repLow as number) > HIGH_REP_FLOOR)) {
+      if (hasRange && reps < (repLow as number) && (jumps || rangeRaisedAtTopWeight(name, repLow, repHigh, date))) {
         const high = Math.max(JUMP_MIN_REPS + 2, reps);
-        jumpRange = { rep_low: Math.max(JUMP_MIN_REPS - 1, high - 5), rep_high: high };
+        jumpRange = { rep_low: Math.max(Math.min(JUMP_MIN_REPS - 1, reps), high - 5), rep_high: high };
       }
     }
   }
@@ -3680,9 +3686,11 @@ function repsPrescription(
   // The last word on what they have to load it with, after every brake. An ease lands on a
   // lighter weight they own; with none, the weight stays and the card says how to go easier.
   if (limit && nextWeight != null && nextWeight > 0) {
-    if (action === "deload" && baseWeight != null && nextWeight < baseWeight) {
-      const eased = easeWithin(limit, baseWeight, nextWeight);
-      if (eased == null) {
+    if (action === "deload" && baseWeight != null && escalated !== "rep_wave") {
+      // Under up to 25 lb a tenth off rounds back to 25: the ease is then the next 5 down.
+      const lower = nextWeight < baseWeight ? nextWeight : baseWeight - 5 >= baseWeight * 0.7 ? baseWeight - 5 : null;
+      const eased = lower == null ? null : easeWithin(limit, baseWeight, lower);
+      if (eased == null || eased > baseWeight - 0.5) {
         action = "hold";
         nextWeight = baseWeight;
         waveRepLow = undefined;
@@ -3698,6 +3706,7 @@ function repsPrescription(
   if (jumpRange && action === "overload" && nextWeight != null && baseWeight != null && nextWeight > baseWeight) {
     waveRepLow = jumpRange.rep_low;
     waveRepHigh = jumpRange.rep_high;
+    why = say(voice.TOP_WEIGHT_NEXT_ONE, "top_weight_next_one");
   }
 
   // Assisted load (negative weight) never crosses sign in one step —
@@ -3800,6 +3809,7 @@ function repsPrescription(
     // Only while the step it names still stands (a brake or the lighter-load guard
     // that turned it back into a hold took the claim with it).
     ...(earnedBy && action === "overload" ? { earned_by: earnedBy } : {}),
+    ...(escalated === "rep_range" && rangeAtTopWeight ? { range_at_top_weight: true as const } : {}),
     // Only while the cut's hold is still the card (a brake that reshaped it owns it).
     ...(cutHeld && action === "hold" && !autoregulated && nextWeight === baseWeight ? { cut_held: true as const } : {}),
   };
@@ -4848,6 +4858,8 @@ export function buildProgressionProposal(
       // …and the step that came from two near-capped exposures rather than one fully
       // capped one: history, like the markers above — nothing on the apply path reads it.
       ...(p.earned_by === "repeated_top_set" ? { progression_rule: "repeated_top_set" } : {}),
+      // …and a range that climbed for want of a heavier weight: it comes back down with one.
+      ...(rangeMove && p.range_at_top_weight ? { progression_rule: "top_weight" } : {}),
     };
     if (p.mode === "timed") {
       if (p.suggested.seconds != null) c.target_seconds = p.suggested.seconds;

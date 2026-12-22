@@ -120,6 +120,17 @@ export function repRangeAtTopWeight(repLow: number, repHigh: number): { rep_low:
   return high > repHigh ? { rep_low: Math.max(Math.trunc(repLow), high - TOP_WEIGHT_RANGE), rep_high: high } : null;
 }
 
+/** Is this the range the lift climbed to because it had no heavier weight to go to? */
+export function rangeRaisedAtTopWeight(
+  exerciseName: string,
+  repLow: number | null,
+  repHigh: number | null,
+  asOf: string = localDateISO()
+): boolean {
+  const last = lastAppliedRepRangeMove(exerciseName, asOf);
+  return last != null && last.top_weight && !last.vetoed && last.rep_low === repLow && last.rep_high === repHigh;
+}
+
 /** They undid or refused the last range move on this lift: it is not offered again. */
 export function repRangeMoveRefused(exerciseName: string, asOf: string = localDateISO()): boolean {
   try {
@@ -192,7 +203,7 @@ function localDayOf(stamp: unknown): string | null {
 export function lastAppliedRepRangeMove(
   exerciseName: string,
   asOf: string = localDateISO()
-): { day: string; rep_low: number | null; rep_high: number | null; vetoed: boolean } | null {
+): { day: string; rep_low: number | null; rep_high: number | null; vetoed: boolean; top_weight: boolean } | null {
   const key = normalizedExerciseKey(String(exerciseName ?? ""));
   if (!key) return null;
   const until = String(asOf ?? "").slice(0, 10);
@@ -229,7 +240,13 @@ export function lastAppliedRepRangeMove(
     );
     if (!hit) continue;
     const num = (v: unknown): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
-    return { day, rep_low: num(hit.rep_low), rep_high: num(hit.rep_high), vetoed: Number(row?.vetoed) === 1 };
+    return {
+      day,
+      rep_low: num(hit.rep_low),
+      rep_high: num(hit.rep_high),
+      vetoed: Number(row?.vetoed) === 1,
+      top_weight: hit.progression_rule === "top_weight",
+    };
   }
   return null;
 }
