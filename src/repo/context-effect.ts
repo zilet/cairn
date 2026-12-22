@@ -286,6 +286,18 @@ export function activeContextEffect(date?: string, events?: any[]): ContextEffec
   return eff;
 }
 
+/**
+ * Is an illness (a stated run-down stretch included) active on `date`? Signal-state's own
+ * definition: an active item that is not an injury and reduces load. The hold on the
+ * server's own added work (volume step, coverage, the plateau ladder's harder levers). A read
+ * that fails THROWS, so a caller deciding whether to add work fails closed
+ * (activeContextEffect alone would answer "nothing active").
+ */
+export function illnessActiveOn(date: string): boolean {
+  const events = listContextEvents({ activeOnly: true, on: date }) as any[];
+  return activeContextEffect(date, events).active.some((item) => item.kind !== "injury" && item.reduce_load);
+}
+
 // True when an acute inflammation marker drawn on `readingDate` falls inside an
 // active transient-inflammation window — so the connected brain can read that
 // reading as INFORMATIONAL ("likely the concert / hard week / cold talking"),

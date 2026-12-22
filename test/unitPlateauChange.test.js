@@ -18,7 +18,7 @@ import {
   UNIT_PLATEAU_INSTRUCTION,
   unitPlateauChangeStillFits,
 } from "../dist/domain/brain/unit-plateau-change.js";
-import { revertDecision } from "../dist/domain/brain/autonomy-service.js";
+import { applyDueAnnouncedDecisions, revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { lastAppliedRepRangeMove } from "../dist/repo/lift-response.js";
 import { UNIT_PLATEAU_AGENT, unitPlateauLadder } from "../dist/repo/unit-plateau.js";
 import { createBlock } from "../dist/repo/program-blocks.js";
@@ -255,4 +255,27 @@ test("a compound anchor is never rotated by the server, even at a block boundary
   assert.notEqual(out.status, "routed");
   assert.ok(out.blocked.some((b) => b.code === "anchor"));
   assert.equal(snapshot(), before);
+});
+
+test("an illness holds the higher rep range, new or announced, and it comes by itself, once, when it ends", () => {
+  base({ leadMode: "announce_first" });
+  const announced = settleUnitPlateau({ act: true });
+  assert.equal(announced.status, "routed", JSON.stringify(announced));
+  const ill = repo.addContextEvent({ kind: "life_event", title: "Head cold", start_date: today() });
+  assert.equal(unitPlateauChangeStillFits(repo.getProposal(announced.proposal_id).parsed), "held");
+  assert.deepEqual(applyDueAnnouncedDecisions(day(7)).applied, []);
+  assert.equal(item("Rope Pushdown").rep_low, 10, "nothing landed");
+  const before = snapshot();
+  const held = settleUnitPlateau({ act: true });
+  assert.notEqual(held.status, "routed");
+  assert.ok(
+    held.blocked.some((b) => b.lever === "rep_scheme" && b.code === "illness"),
+    JSON.stringify(held)
+  );
+  assert.equal(snapshot(), before);
+  repo.resolveContextEvent(ill.id);
+  repo.setSettings({ lead_mode: "lead" });
+  assert.equal(settleUnitPlateau({ act: true }).tier, "quiet_apply");
+  assert.ok(item("Rope Pushdown").rep_low > 10);
+  assert.notEqual(settleUnitPlateau({ act: true }).status, "routed", "once");
 });
