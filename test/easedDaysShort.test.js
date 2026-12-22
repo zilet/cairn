@@ -1,5 +1,5 @@
-// Lighter work we asked for is never decline, but falling short of the lighter ask is, and so
-// are easy days that keep getting lighter. Doing the card as asked costs nothing. Invented numbers.
+// Lighter work we asked for is never decline; missing its rep floor again and again is. A choice
+// to go lighter, one bad day, or a floor reached since costs nothing. Invented numbers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exposureEasing } from "../dist/repo/lift-comparability.js";
@@ -12,6 +12,12 @@ import { db, isoDaysAgo, repo } from "./_seed.js";
 const LIFT = "Incline Press";
 const FULL = 100;
 let version = 0;
+
+function clear() {
+  for (const table of ["logged_sets", "daily_session_compositions", "sessions", "brain_decisions"])
+    db.exec(`DELETE FROM ${table}`);
+  bumpTrainingDataVersion();
+}
 
 // Three full days at 100x9, then what the test logs.
 function setUp() {
@@ -69,6 +75,7 @@ function seen(why) {
 }
 // What the full days alone would have asked for still stands.
 function costsNothing(logs) {
+  clear();
   setUp();
   const before = next();
   const read = status();
@@ -86,7 +93,7 @@ test("three eased cards missed at the eased weight are a decline", () => {
     [5, 3],
     [2, 2],
   ])
-    assert.equal(log(ago, three(90, reps), { asked: 90 }), null);
+    log(ago, three(90, reps), { asked: 90 });
   seen("90 for 3, 3, 2 on a card asking 90 for 6");
 });
 
@@ -97,7 +104,7 @@ test("the full load tried and missed on eased cards is a decline", () => {
     [10, 2],
     [4, 2],
   ])
-    assert.equal(log(ago, three(100, reps), { asked: 90 }), null);
+    log(ago, three(100, reps), { asked: 90 });
   seen("100 for 3, 2, 2 on a card asking 90 for 6");
 });
 
@@ -110,7 +117,7 @@ test("uncarded easy days that keep getting lighter are a decline", () => {
     [8, 75, 3],
     [4, 70, 3],
   ].map(([ago, weight, reps]) => log(ago, three(weight, reps), { read: "easy" }));
-  assert.deepEqual(answers, ["eased", "eased", null, null, null], "the second straight drop is the first evidence");
+  assert.deepEqual(answers, ["eased", "eased", null, null, null], "one drop says nothing yet");
   seen("90x5 down to 70x3");
 });
 
@@ -172,3 +179,66 @@ test("a full day between easy ones breaks the slide", () => {
   log(12, three(100, 9), { read: "train" });
   assert.equal(log(8, three(80, 6), { read: "easy" }), "eased");
 });
+
+test("one missed eased card says nothing yet; missed again, it does", () => {
+  setUp();
+  assert.equal(log(10, three(90, 3), { asked: 90 }), "eased");
+  assert.equal(next().suggested.weight, FULL);
+  assert.equal(log(6, three(60, 12), { asked: 90 }), "eased", "a light day by choice between them");
+  assert.equal(log(2, three(90, 3), { asked: 90 }), null);
+});
+
+for (const [weight, reps] of [
+  [85, 8],
+  [75, 10],
+  [60, 12],
+])
+  test(`${weight}x${reps} on a card asking 90 is a choice, once or three times`, () => {
+    for (const days of [[6], [14, 10, 6]])
+      costsNothing(() => {
+        for (const ago of days) assert.equal(log(ago, three(weight, reps), { asked: 90 }), "eased");
+      });
+  });
+
+test("lighter and lighter easy days with the floor met are a choice, before and after full days", () => {
+  costsNothing(() => {
+    for (const [ago, weight] of [
+      [20, 85],
+      [16, 80],
+      [12, 75],
+    ])
+      assert.equal(log(ago, three(weight, 8), { read: "easy" }), "eased");
+  });
+  for (const ago of [7, 3]) {
+    log(ago, three(100, 9));
+    assert.ok(next().suggested.weight >= FULL, next().why);
+  }
+});
+
+test("a full day done in full clears the misses before it", () => {
+  setUp();
+  for (const ago of [14, 11, 8]) log(ago, three(90, 3), { asked: 90 });
+  seen("three misses");
+  log(3, three(100, 9));
+  assert.ok(next().suggested.weight >= FULL, next().why);
+});
+
+// Every eased day there is, then a full one done in full: never less than the full load.
+for (const kind of ["asked", "read"])
+  for (const share of [60, 70, 80, 90, 95, 100])
+    test(`full work after eased days at ${share}% (${kind === "asked" ? "card" : "easy read"}) is never followed by less`, () => {
+      for (const reps of [2, 5, 6, 9, 12])
+        for (const days of [[12], [18, 15, 12]]) {
+          clear();
+          setUp();
+          for (const ago of days) log(ago, three(share, reps), kind === "asked" ? { asked: 90 } : { read: "easy" });
+          for (const ago of [7, 3]) {
+            log(ago, three(FULL, 9));
+            const rx = next();
+            assert.ok(
+              rx.suggested.weight >= FULL,
+              `${share}x${reps}, ${days.length} eased: ${rx.suggested.weight}, ${rx.why}`
+            );
+          }
+        }
+    });
