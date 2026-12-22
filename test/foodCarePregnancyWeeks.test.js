@@ -650,3 +650,71 @@ test("a loss with any older date gets the loss reply, and what is filed is only 
     assert.equal(state(), "off", words);
   }
 });
+
+test("a birth further back takes the pregnancy off with the ordinary reply, and an older child does not", () => {
+  const monthName = (back) => {
+    const day = new Date();
+    day.setDate(15);
+    day.setMonth(day.getMonth() - back);
+    return day.toLocaleDateString("en-US", { month: "long" }).toLowerCase();
+  };
+  for (const words of [
+    "no, I gave birth 3 months ago",
+    "no, I had him 3 months ago",
+    "no, I had my son 3 months ago",
+    `no, he was born in ${monthName(4)}`,
+    `no, I gave birth in ${monthName(4)}`,
+    "no, she's 3 months old now",
+    "no, she's 3 months old now and doing great",
+    "no, my son is four months",
+    "no, our baby is ten weeks old",
+    "no, I have a 4 month old",
+    "no, she's 3 months old and I'm breastfeeding",
+  ]) {
+    for (const numbered of [true, false]) {
+      const said = sixWeeks(words, numbered);
+      assert.match(said, /taken the pregnancy off your record/, words);
+      assert.doesNotMatch(said, /sorry|six weeks/, words);
+      assert.deepEqual([state(), asked()], ["off", []], words);
+      assert.equal(foodCareFacts().breastfeeding, /breastfeeding/.test(words), words);
+    }
+  }
+  sixWeeks("no");
+  nobody();
+  learnFoodCare("I'm breastfeeding my 3 month old", { own: "chat" });
+  const before = foodCareFacts();
+  learnFoodCare("I'm 14 weeks pregnant", { own: "chat" });
+  reply(
+    "Did it end in the last six weeks?",
+    { topic: "pregnancy", state: "off", weeks: 14, ended_days: 0 },
+    "no, she's 3 months old now",
+    { no: { topic: "pregnancy", state: "off" } }
+  );
+  assert.deepEqual(
+    [state(), foodCareFacts().breastfeeding, foodCareFacts().child_days],
+    ["off", true, before.child_days]
+  );
+
+  for (const words of [
+    "no, my son is 3 years old",
+    "no, she's 2 years old",
+    "no, he was born 3 years ago",
+    "no, I gave birth 3 years ago",
+    "no, my son is 18 months old",
+    "no, my sister's son is four months",
+    "no, my son is four months and I'm pregnant again",
+    "no, my son is four months, 15 weeks along with this one",
+    "no, she's 22 weeks",
+    "no, she's five months",
+    `no, he's born in ${monthName(-4)}`,
+    "no, he's not born yet",
+  ]) {
+    sixWeeks(words);
+    assert.notEqual(state(), "off", words);
+    assert.notEqual(state(), "after", words);
+  }
+  for (const words of ["no, I gave birth 2 weeks ago", "no, I gave birth"]) {
+    sixWeeks(words);
+    assert.equal(state(), "after", words);
+  }
+});

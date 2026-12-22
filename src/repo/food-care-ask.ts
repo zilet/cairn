@@ -17,7 +17,7 @@
 // says them. Nothing here is logged.
 
 import { getAppState, setAppState } from "./app-state.js";
-import { type CareStatement, withoutMonth } from "./food-care-words.js";
+import { type CareStatement, childDaysIn, withoutMonth } from "./food-care-words.js";
 import { daysBetweenISO, localDateISO } from "./shared.js";
 
 export const CARE_QUESTION_KEY = "food_care_question";
@@ -594,6 +594,28 @@ export function noToEndedLately(said: string): { says: "off" | "over" | "stands"
   if (parts.some((part) => LONGER_AGO.test(part) && !/^(?:about |over )*(?!last )\S+ (?:weeks?|months?)(?: now)?$/.test(part))) return says("over");
   const never = parts.some((part) => (NEVER_SO.test(part) && !WRONG.test(part)) || NEVER_IT_WAS.test(part)) || NOT_PREGNANT_AT_ALL.test(rest);
   return says(never ? "off" : "stands");
+}
+const BORN = /\b(?:(?:was|were) born|gave birth|had (?:him|her|them|the baby|the twins|my baby|our baby)|delivered|arrived)\b/;
+/** A pregnancy that is on now, whatever child they speak of. */
+const PREGNANT_NOW = /\b(?:pregnan\w*|expecting|again|along|trimester|due|yet|hopefully|keep|this one|another|\d{1,2} ?(?:weeks?|w)(?! (?:ago|old)))\b/;
+
+/**
+ * The clause that dates a birth in an answer to "did it end in the last six weeks?", with the days
+ * where it is a child's age. Null when it speaks of none, of somebody else's, or of a loss.
+ */
+export function birthIn(said: string): { clause: string; days: number | null } | null {
+  const own = afterNo(said);
+  const text = own.replace(/\b(?:my|our) (?:son|daughter)\b/g, "the baby");
+  if (ANOTHERS.test(text) || LOST.test(own) || PREGNANT_NOW.test(own)) return null;
+  for (const part of own.split(/[.,;:!?\n]+|\s[-\u2013\u2014]\s|\b(?:and|but)\b/).map((p) => p.trim())) {
+    const days = childDaysIn(part);
+    if (days != null) return { clause: part, days };
+    const birth = withoutMonth(part.replace(/\b(?:my|our) (?:son|daughter)\b/g, "the baby"));
+    if (!BORN.test(birth)) continue;
+    const end = endRead(birth);
+    if (end?.is === "over" || end?.is === "earlier") return { clause: part, days: null };
+  }
+  return null;
 }
 /** Whether a yes with the weeks in it goes on to take it back, or to speak of somebody else. */
 export const undoesIt = (rest: string): boolean => YES_BUT.test(rest) || aboutAnother(rest);

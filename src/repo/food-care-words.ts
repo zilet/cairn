@@ -960,6 +960,15 @@ export const withoutMonth = (text: string): string =>
 /** When a sentence puts an ending, for one that is known to speak of it. */
 export const whenEnded = (sentence: string): CareStatement =>
   dated({ topic: "pregnancy", state: "off", ended_days: null }, sentence);
+const A_CHILD = new RegExp(
+  String.raw`^(?:(?:(?:he|she|they|(?:the|my|our) (?:baby|babies|twins|little one|boy|girl))(?:'s| is|'re| are)|i have|i've got|with)(?: (?:now|already|about|almost|over|just|nearly|a|an))* (?<n>${NUM})[ -](?<unit>day|week|month)s?[ -]old|(?:my|our) (?:son|daughter)(?:'s| is)(?: (?:now|already|about|almost|over|just|nearly))* (?<own>${NUM})[ -](?<ownUnit>day|week|month)s?(?:[ -]old)?)(?: (?:now|already|today))*$`
+);
+/** "She's 3 months old", "my son is four months": days since a birth. "She's five months" may be a bump. */
+export function childDaysIn(clause: string): number | null {
+  const child = A_CHILD.exec(clause)?.groups;
+  const n = numberOf((child?.n ?? child?.own)?.replace(/\s+/g, " "));
+  return n == null ? null : n * ({ day: 1, week: 7, month: 30 }[child!.unit ?? child!.ownUnit] ?? 30);
+}
 /** What an answer says after its "yes"; null when it does not open with one. */
 export const afterYes = (said: string): string | null => {
   const lead = YES_LEAD.exec(said)?.[0];

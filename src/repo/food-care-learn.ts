@@ -28,6 +28,7 @@ import {
   answerToNotedByMistake,
   aboutAnother,
   afterNo,
+  birthIn,
   askCare,
   askCareAgain,
   askedBesides,
@@ -462,6 +463,15 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
       along = right.along;
       answer = "yes";
     } else if (saidNo && ending) {
+      // "He was born in september", "she's 3 months old": over, and longer ago than the rest lasts.
+      const birth = birthIn(said);
+      const since = birth && (birth.days ?? endedDays(whenEnded(birth.clause), date));
+      if (since != null && since > AFTER_PREGNANCY_DAYS) {
+        if (since <= LAST_CHILD_DAYS) return overBefore(question, false, date);
+        // An older child says nothing about this pregnancy.
+        askCareAgain(question.key);
+        return [];
+      }
       const { says, end } = noToEndedLately(said);
       const ago = daysAgo(said);
       const when = says === "over" && end?.loss ? whenEnded(said) : null;
@@ -471,12 +481,7 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
       if (says === "over" && (ago == null ? end != null : ago <= AFTER_PREGNANCY_DAYS))
         return endedOn(question, ago ?? 0, question.yes.loss === true || end?.loss === true, date);
       // "We lost her two months ago": over, with nothing left to rest from.
-      if (says !== "stands" && end?.loss && question.no) {
-        closeCareQuestions((q) => q.key === question.key, true, date);
-        if (!learnOne(question.no, date, true, true)) return [];
-        settledAs = { topic: "pregnancy", mistake: false, loss: true };
-        return [{ topic: "pregnancy", state: "off" }];
-      }
+      if (says !== "stands" && end?.loss && question.no) return overBefore(question, true, date);
       if (says === "stands" && question.no) answer = "aside";
     } else if (!saidNo && lostLately != null) return endedOn(question, lostLately, true, date);
     else if (!saidNo && !ending) {
@@ -580,6 +585,16 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
 function endedOn(question: CareQuestion, days: number, loss: boolean, date: string): LearnedCare[] {
   closeCareQuestions((q) => q.key === question.key, false, date);
   if (!learnOne({ topic: "pregnancy", state: "off", ended_days: days }, date, true, true)) return [];
+  settledAs = { topic: "pregnancy", mistake: false, loss };
+  return [{ topic: "pregnancy", state: "off" }];
+}
+
+/** A child past a year is not the one this pregnancy was about. */
+const LAST_CHILD_DAYS = 365;
+/** Over, and longer ago than the rest lasts: it only comes off the record. */
+function overBefore(question: CareQuestion, loss: boolean, date: string): LearnedCare[] {
+  closeCareQuestions((q) => q.key === question.key, true, date);
+  if (!foodCareFacts(date).pregnancy || !learnOne(question.no ?? { topic: "pregnancy", state: "off" }, date, true, true)) return [];
   settledAs = { topic: "pregnancy", mistake: false, loss };
   return [{ topic: "pregnancy", state: "off" }];
 }
