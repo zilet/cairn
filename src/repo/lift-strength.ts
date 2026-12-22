@@ -12,6 +12,8 @@
 //   - WHAT COUNTS: not a warm-up, not work we made lighter or a recovery week's
 //     (`exposureEasing`), not an all-easy day, not a session on borrowed equipment, and only
 //     ONE way of doing the lift (lift-variant.ts): a deliberate change is not a loss.
+//   - LIGHT WORK NEVER LOWERS IT, BUT PROOF STILL COUNTS: a light or eased day whose reps as done,
+//     with no reserve credited, reach where the lift stands counts at that reps-done figure.
 //
 // It is an ESTIMATE of strength. What a load step is judged at is a different question with
 // its own owner (`sessionWorkingLoad`, working-load.ts); nothing here prescribes a weight.
@@ -114,6 +116,8 @@ export interface LiftStrengthPoint {
   counts: boolean;
   excluded: StrengthExcluded;
   variant_key: string;
+  /** A light or eased day that counts on its reps as done: `est` credits none of `rir`. */
+  proven?: true;
 }
 
 export interface StrengthChange {
@@ -172,6 +176,16 @@ const effectiveReps = (reps: number, rir: number | null | undefined): number =>
 export function estimateMax(load: number, reps: number, rir?: number | null): number {
   return epleyLoad(load, Math.min(effectiveReps(reps, rir), REP_CAP));
 }
+
+/** Kept light on purpose or by the week: the exclusions that only ever stop a number falling. */
+const isLightness = (excluded: StrengthExcluded | undefined): boolean =>
+  excluded === "eased" || excluded === "recovery_week";
+/** The reserve a point's `est` rests on: none once it counts on its reps as done. */
+const creditedRir = (point: Pick<LiftStrengthPoint, "rir" | "proven">): number | null =>
+  point.proven && point.rir != null ? 0 : point.rir;
+/** Sets this far from the limit all day: practice. */
+const allLight = (work: ReadonlyArray<{ rir: number | null }>): boolean =>
+  work.every((set) => set.rir != null && set.rir >= LIGHT_RIR);
 
 /** How far off that estimate may be, as a share of it. */
 export function estimateBand(reps: number, rir?: number | null): number {
@@ -315,13 +329,13 @@ export function perWeek(change: StrengthChange | null): number | null {
 export function countedEstimates(read: LiftStrength, opts: { eased?: boolean } = {}): EstimatePoint[] {
   return read.points.flatMap((point) =>
     (point.counts || (opts.eased && point.excluded === "eased")) && point.est != null
-      ? [{ date: point.date, load: loadOf(point), reps: point.reps, rir: point.rir, est: point.est }]
+      ? [{ date: point.date, load: loadOf(point), reps: point.reps, rir: creditedRir(point), est: point.est }]
       : []
   );
 }
 /** What the estimate was made from: the plates, or the body with its help taken off. */
-const loadOf = (point: Pick<LiftStrengthPoint, "est" | "reps" | "rir" | "weight">): number =>
-  point.weight > 0 ? point.weight : point.est! / estimateMax(1, point.reps, point.rir);
+const loadOf = (point: Pick<LiftStrengthPoint, "est" | "reps" | "rir" | "weight" | "proven">): number =>
+  point.weight > 0 ? point.weight : point.est! / estimateMax(1, point.reps, creditedRir(point));
 
 // ---------- the log ----------
 
@@ -555,6 +569,34 @@ function awayReader(lift: Lift, rows: readonly SetRow[], asOf: string): (work: r
 /** A day's best set, with what the comparison needs. */
 type Day = LiftStrengthPoint & { load: number; tested: boolean; way: string; scale: "load" | "bodyweight" };
 
+/** A session's sets without its warm-ups. */
+function workingSets(sets: readonly SetRow[]): SetRow[] {
+  const working = sessionWorkingLoad(sets);
+  return sets.filter(
+    (set) => !(Number(set.weight) > 0 && working != null && Number(set.weight) < working * WARMUP_LOAD_FRACTION)
+  );
+}
+
+// Light work is left out so it cannot read as a slide. Weight and reps actually done are no
+// guess, so a day of it that reaches the standing number with no reserve credited counts, at that
+// figure. In date order, so each day is asked of the number shown on it.
+function countProven(days: Map<string, Day>, done: ReadonlyMap<string, Day>): void {
+  const inOrder = [...done.entries()].sort((a, b) => a[1].date.localeCompare(b[1].date));
+  for (const [key, day] of inOrder) {
+    const held = days.get(key)!;
+    if (held.counts && !(day.est! > held.est!)) continue;
+    const counted = [...days.values()]
+      .filter((one) => one.counts && one.date < day.date && sameVariant(one, day))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const newest = counted.at(-1);
+    // With nothing counted to stand on, the light days already speak for themselves (`onlyLight`).
+    if (!newest || newest.date < back(day.date, LONG_WINDOW_DAYS)) continue;
+    const stood = newest.date >= back(day.date, FRESH_DAYS) ? day.date : newest.date;
+    if (day.est! < round1(standingEstimate(estimates(counted), stood)!)) continue;
+    days.set(key, { ...day, tested: held.tested, counts: true, excluded: null, proven: true });
+  }
+}
+
 const variantKey = (lift: Lift, day: { way: string }): string => `${normalizedExerciseKey(lift.name)}|${day.way}`;
 
 function seriesOf(lift: Lift, asOf: string, loadedOnly: boolean): Day[] {
@@ -569,18 +611,17 @@ function seriesOf(lift: Lift, asOf: string, loadedOnly: boolean): Day[] {
   const away = awayReader(lift, rows, asOf);
   const notes = wayNotes();
   const days = new Map<string, Day>();
+  // Each light or eased day's best set by its reps as done.
+  const done = new Map<string, Day>();
   for (let i = 0; i < rows.length; ) {
     let end = i;
     while (end < rows.length && rows[end].session_id === rows[i].session_id) end++;
     const sets = rows.slice(i, end);
     i = end;
     const { session_id, date } = sets[0];
-    const working = sessionWorkingLoad(sets);
-    const work = sets.filter(
-      (set) => !(Number(set.weight) > 0 && working != null && Number(set.weight) < working * WARMUP_LOAD_FRACTION)
-    );
+    const work = workingSets(sets);
     const easing = exposureEasing(session_id, lift.name);
-    const light = work.every((set) => set.rir != null && set.rir >= LIGHT_RIR);
+    const light = allLight(work);
     const awaySession = away(work);
     const said = notes.has(session_id) ? sessionNoteTokens(lift.name, notes.get(session_id)) : [];
     for (const set of work) {
@@ -619,12 +660,22 @@ function seriesOf(lift: Lift, asOf: string, loadedOnly: boolean): Day[] {
         way,
         scale,
       };
+      if (load != null && isLightness(excluded) && !awaySession) {
+        const asDone = round1(estimateMax(load, set.reps));
+        if (!(done.get(key)?.est! >= asDone))
+          done.set(key, {
+            ...day,
+            est: asDone,
+            band: round1(asDone * estimateBand(set.reps, set.rir == null ? null : 0)),
+          });
+      }
       const better =
         !held || (day.counts !== held.counts ? day.counts : est != null && (held.est == null || est > held.est));
       if (better) days.set(key, day);
       else held.tested ||= tested;
     }
   }
+  countProven(days, done);
   return [...days.values()];
 }
 
@@ -720,7 +771,7 @@ function read(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
   let now: LiftStrength["now"] = null;
   if (standing.length) {
     const est = round1(median(standing.map((day) => day.est!))!);
-    const spread = Math.max(...standing.map((day) => estimateBand(day.reps, day.rir))) * est;
+    const spread = Math.max(...standing.map((day) => estimateBand(day.reps, creditedRir(day)))) * est;
     const recent = counted.filter((day) => day.date >= fresh);
     const confidence: StrengthConfidence = stale
       ? "stale"
@@ -728,7 +779,7 @@ function read(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
         ? "rough"
         : standing.some((day) => day.tested || day.reps <= 3)
           ? "measured"
-          : recent.filter((day) => effectiveReps(day.reps, day.rir) <= 10).length >= 2
+          : recent.filter((day) => effectiveReps(day.reps, creditedRir(day)) <= 10).length >= 2
             ? "good"
             : "rough";
     now = {
@@ -806,7 +857,7 @@ function read(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
   };
 }
 
-const pointOf = ({ date, weight, reps, rir, est, band, counts, excluded, variant_key }: Day): LiftStrengthPoint => ({
+const pointOf = ({
   date,
   weight,
   reps,
@@ -816,6 +867,18 @@ const pointOf = ({ date, weight, reps, rir, est, band, counts, excluded, variant
   counts,
   excluded,
   variant_key,
+  proven,
+}: Day): LiftStrengthPoint => ({
+  date,
+  weight,
+  reps,
+  rir,
+  est,
+  band,
+  counts,
+  excluded,
+  variant_key,
+  ...(proven ? { proven } : {}),
 });
 
 const dayOf = (asOf?: string): string => {
@@ -958,16 +1021,20 @@ function liftGoal(lift: LiftStrength, asOf: string): StrengthGoalRead | null {
 /**
  * Does this day prove the goal? The weight itself was lifted, or the estimate clears it with
  * room to spare. A return to their own best is matched by doing it again: that target was an
- * estimate to begin with.
+ * estimate to begin with. A light or eased day proves only by its reps as done.
  */
 export function provesTarget(
-  point: Pick<LiftStrengthPoint, "weight" | "est" | "band">,
+  point: Pick<LiftStrengthPoint, "weight" | "est" | "band"> & Partial<Pick<LiftStrengthPoint, "reps" | "excluded">>,
   objective: Pick<GoalObjective, "target_est_1rm" | "target_kind">
 ): boolean {
   const target = Number(objective.target_est_1rm);
   if (point.weight >= target) return true;
   const room = objective.target_kind === "return_to_personal_best" ? 0 : (point.band ?? 0);
-  return point.est != null && point.est - room >= target;
+  const est =
+    isLightness(point.excluded) && point.weight > 0 && point.reps != null
+      ? round1(estimateMax(point.weight, point.reps))
+      : point.est;
+  return est != null && est - room >= target;
 }
 
 // ---------- a new best ----------
@@ -977,6 +1044,7 @@ export function provesTarget(
  * has to clear the best before it by more than half its own band, or simply be more: as heavy
  * for more reps, or heavier for as many. `against` keeps it to earlier days (a session read);
  * by default every set logged before it does. Null when the lift has nothing before it at all.
+ * A set of a light or eased session stands on its reps as done, on both sides of the question.
  */
 export function isNewBest(setId: number, opts: { against?: "earlier_days" | "earlier_sets" } = {}): boolean | null {
   const mine = db
@@ -1004,7 +1072,19 @@ export function isNewBest(setId: number, opts: { against?: "earlier_days" | "ear
   if (!others.length) return null;
   const before = others.filter((row) => wayOf(row) === way);
   if (!before.length) return false;
-  return beats(own, before);
+  const easy = new Map<number, boolean>();
+  const isEasy = (session: number): boolean => {
+    let known = easy.get(session);
+    if (known == null) {
+      known =
+        exposureEasing(session, lift.name) != null ||
+        allLight(workingSets(rows.filter((row) => row.session_id === session)));
+      easy.set(session, known);
+    }
+    return known;
+  };
+  const asCounted = (row: SetRow): Effort => (row.rir && isEasy(row.session_id) ? { ...row, rir: 0 } : row);
+  return beats(asCounted(own), before.map(asCounted));
 }
 
 type Effort = { weight: number | null; reps: number; rir: number | null };
@@ -1021,7 +1101,11 @@ function beats(own: Effort, before: readonly Effort[]): boolean {
 
 /** The days a loaded lift set a new best by that rule, oldest first; its first day is none. */
 export function newBestDays(read: LiftStrength): string[] {
-  const loaded = read.points.filter((point) => point.weight > 0 && point.est != null);
+  const loaded = read.points.flatMap((point) => {
+    if (!(point.weight > 0) || point.est == null) return [];
+    if (!point.proven && !isLightness(point.excluded)) return [point];
+    return [{ ...point, rir: point.rir == null ? null : 0 }];
+  });
   return loaded
     .filter((point, i) => {
       const before = loaded.slice(0, i).filter((one) => one.variant_key === point.variant_key && one.date < point.date);
