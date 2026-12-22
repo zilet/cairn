@@ -223,6 +223,24 @@ test("a full day done in full clears the misses before it", () => {
   assert.ok(next().suggested.weight >= FULL, next().why);
 });
 
+test("a lift back at its best is not told to back off while its card keeps the load", () => {
+  setUp();
+  for (const [ago, reps] of [
+    [20, 7],
+    [14, 6],
+    [8, 5],
+  ])
+    log(ago, three(100, reps));
+  const read = () => getProgramState(localDateISO()).lifts.find((lift) => lift.exercise === LIFT);
+  assert.equal(read().suggested_action, "deload", "a real slide is still called");
+  log(2, three(100, 9));
+  assert.ok(next().suggested.weight >= FULL, next().why);
+  assert.equal(read().back_at_best, true);
+  assert.equal(read().suggested_action, "hold");
+  assert.doesNotMatch(read().why, /back the load off/i);
+  assert.ok(!getProgramState(localDateISO()).adaptations_due.some((line) => /^Back off/.test(String(line))));
+});
+
 // Every eased day there is, then a full one done in full: never less than the full load.
 for (const kind of ["asked", "read"])
   for (const share of [60, 70, 80, 90, 95, 100])

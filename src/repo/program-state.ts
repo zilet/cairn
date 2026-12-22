@@ -675,8 +675,10 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
             : `Climbing ~${trendWk} lb/wk — keep the progression going.`;
       break;
     case "regressing":
-      suggested_action = "deload";
-      why = "Drifting down — back the load off a touch and let it rebuild.";
+      suggested_action = backAtBest ? "hold" : "deload";
+      why = backAtBest
+        ? "The trend dipped, but your last session matched your recent best — see if it holds."
+        : "Drifting down — back the load off a touch and let it rebuild.";
       break;
     case "plateaued":
       suggested_action = grinding ? "deload" : weeksStatic && weeksStatic >= 3 ? "vary" : "technique";
@@ -2537,7 +2539,7 @@ function liftByLiftCalls(lifts: LiftState[]): { lines: string[]; push: string[] 
           : `Unstick ${l.exercise}: tighten technique / add a rep before chasing load.`
     );
   }
-  for (const l of active.filter((x) => x.status === "regressing")) lines.push(`Back off ${l.exercise} and let it rebuild.`);
+  for (const l of active.filter((x) => x.status === "regressing" && !x.back_at_best)) lines.push(`Back off ${l.exercise} and let it rebuild.`);
   return { lines, push: active.filter((l) => l.status === "progressing").map((l) => l.exercise) };
 }
 
