@@ -1,3 +1,4 @@
+import { notePersonPlanEdit } from "./person-plan-edits.js";
 import { db } from "../db.js";
 import { installingCounters } from "../readTracking.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
@@ -1121,6 +1122,12 @@ export function updateTarget(
     .run(...vals);
   // A new target is a new prescription (prescription-authorship.ts).
   if (info.changes) restampSlot(Number(cur.id), cur, opts.by ?? "brain");
+  if (
+    opts.by === "person" &&
+    ((target_weight !== undefined && target_weight !== cur.target_weight) ||
+      (target_seconds !== undefined && target_seconds !== cur.target_seconds))
+  )
+    notePersonPlanEdit();
   if (info.changes && opts.bump_cache !== false) afterSqliteCommit(bumpTrainingDataVersion);
   if (info.changes && opts.invalidate_day_read !== false) invalidateDayRead();
   return {

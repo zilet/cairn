@@ -1,5 +1,6 @@
 import type { BrainDecision } from "../../brain/decision-contract.js";
 import { getBrainDecision, patchBrainDecision } from "../../repo/brain-decisions.js";
+import { proposalPremise } from "../../repo/proposal-premise.js";
 import { addChatMessage } from "../../repo/chat.js";
 import { recordAsyncFailure } from "../../diagnostics.js";
 import { parseDbTime } from "../../repo/shared.js";
@@ -84,16 +85,22 @@ export function agedRequestReason(ceilingDays: number): string {
 // ---- HOW LONG A HELD DRAFT STAYS CURRENT ------------------------------------------
 
 /** The age past which a held draft no longer describes the athlete's week: a
- * restructure gets two weeks, every other change one. */
-export function draftAgeCeilingDays(shape: { kind: string }): number {
-  return shape.kind === "training_structure" ? 14 : 7;
+ * restructure gets two weeks, every other change one. A draft that carries its own premise is
+ * read against it at every gate, so age is only its backstop: two weeks, or a weekly review's
+ * own idea would age out in the hour before the next review says it again. */
+export function draftAgeCeilingDays(shape: { kind: string }, proposal?: { parsed?: any } | null): number {
+  return shape.kind === "training_structure" || proposalPremise(proposal?.parsed) ? 14 : 7;
 }
 
-/** Days since a proposal was drafted; NaN when its stamp is unreadable, so every
+/** Days since a proposal was drafted, or last said again by the team (`reaffirmed_at`); NaN when its stamp is unreadable, so every
  * comparison against a ceiling is false (neither aged nor current). */
-export function draftAgeDays(proposal: { created_at?: unknown } | null | undefined, now = Date.now()): number {
+export function draftAgeDays(
+  proposal: { created_at?: unknown; parsed?: any } | null | undefined,
+  now = Date.now()
+): number {
   const createdAt = parseDbTime(proposal?.created_at)?.getTime() ?? Number.NaN;
-  return (now - createdAt) / DAY_MS;
+  const reaffirmed = Date.parse(String(proposal?.parsed?.proposal_truth?.reaffirmed_at ?? ""));
+  return (now - (reaffirmed > createdAt ? reaffirmed : createdAt)) / DAY_MS;
 }
 
 // ---- A SWEEP ANSWERS WHAT IS STILL CURRENT, AND NEVER IN A BURST -----------------

@@ -62,12 +62,14 @@ import { afterSqliteCommit, withSqliteSavepoint } from "./sqlite-savepoint.js";
 // Call-time only (a cycle through progression.ts is harmless): a person's own direct
 // edit records any coverage gap it makes as theirs.
 import { withPersonAuthoredCoverage } from "./plan-coverage.js";
+import { notePersonPlanEdit } from "./person-plan-edits.js";
 import {
   normalizeStoredProposalPayload,
   prepareProposalPayload,
   proposalEvidenceSnapshot,
   verifyProposalEvidenceFreshness,
 } from "./proposal-truth.js";
+import { trainingAsksOverlap } from "./proposal-overlap.js";
 import {
   adaptationDecisionWords,
   adaptationUntil,
@@ -81,7 +83,7 @@ import {
 
 // ---------- proposals ----------
 export function createProposal(agent: string, instruction: string, raw: string, parsed: any) {
-  const storedParsed = parsed ? prepareProposalPayload(parsed) : null;
+  const storedParsed = parsed ? prepareProposalPayload(parsed, instruction) : null;
   const info = db
     .prepare(`INSERT INTO plan_proposals (agent, instruction, raw_output, parsed_json) VALUES (?, ?, ?, ?)`)
     .run(agent, instruction || "", raw || "", storedParsed ? JSON.stringify(storedParsed) : null);
@@ -393,14 +395,28 @@ function supersedeMatchingOrphanDrafts(
 // continuous cadence never PILES UP unreviewed drafts: a fresh weekly draft retires the
 // prior auto-evolution one (system 'superseded', not a user 'discarded'). Manual
 // "Evolve my plan" drafts use a different instruction and are never touched here.
+// Only a draft about the SAME lifts is replaced: an earlier idea about something else still
+// stands on its own premise (proposal-premise.ts), so the newer one says nothing about it.
+function storedPayload(json: unknown): any {
+  try {
+    return JSON.parse(String(json ?? "null"));
+  } catch {
+    return null;
+  }
+}
+
 export const AUTO_EVOLUTION_INSTRUCTION = "weekly auto-evolution";
 export function supersedeAutoEvolutionDrafts(exceptId?: number) {
   const drafts = db
-    .prepare(`SELECT id FROM plan_proposals WHERE status = 'draft' AND instruction = ?`)
+    .prepare(`SELECT id, parsed_json FROM plan_proposals WHERE status = 'draft' AND instruction = ?`)
     .all(AUTO_EVOLUTION_INSTRUCTION) as any[];
+  const newest = exceptId == null ? null : (getProposal(Number(exceptId)) as any)?.parsed;
   let retired = 0;
   for (const d of drafts) {
     if (exceptId != null && Number(d.id) === Number(exceptId)) continue;
+    // The fresh one said what an open one already says and was folded into it: that one stands.
+    if (Number(newest?.proposal_truth?.folded_into) === Number(d.id)) continue;
+    if (newest && !trainingAsksOverlap(newest, storedPayload(d.parsed_json))) continue;
     // Through setProposalStatus so a standing announced/pending decision is canceled too.
     setProposalStatus(Number(d.id), "superseded");
     retired++;
@@ -1737,7 +1753,13 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
 export function applyProposal(id: number, opts: ProposalApplyOptions = {}) {
   return withSqliteSavepoint(`apply_proposal_${Math.trunc(Number(id))}`, () =>
     personDirectEdit(id, opts)
-      ? withPersonAuthoredCoverage(() => applyProposalUnit(id, opts)).result
+      ? withPersonAuthoredCoverage(() => {
+          const result = applyProposalUnit(id, opts);
+          // Words of theirs in chat are their own edit; a yes to a change the team drafted is
+          // not, and must not set the team's other drafts aside.
+          if ((result as any)?.ok !== false && chatOrphanIntent(getProposal(id))) notePersonPlanEdit();
+          return result;
+        }).result
       : applyProposalUnit(id, opts)
   );
 }

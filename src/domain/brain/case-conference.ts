@@ -1600,6 +1600,27 @@ export async function runCaseConference(
     });
     const execution = executionSummary(autonomy);
     assertActive();
+    // The team said again what an open ask already says: that ask stands exactly as the
+    // person has been reading it (its words, its context, its predictions), and this
+    // conference adds no second record of it.
+    if (autonomy?.kept_standing) {
+      recordClinicianNotes(Number(autonomy.decision.id) || null);
+      decision.autonomy_tier = autonomy.decision.autonomy_tier;
+      return {
+        ok: true,
+        snapshot_id: snapshot.id,
+        opinions,
+        unavailable,
+        ...outcomeReport,
+        conflicts: enforcedConflicts,
+        unresolved_conflicts: unresolvedConflicts,
+        decision,
+        recorded_decision_id: autonomy.decision.id,
+        proposal_id: Number(autonomy.proposal.id),
+        execution,
+        ...(degraded ? { degraded: true } : {}),
+      };
+    }
     // Predictions ride the CHANGE, not the record of it. Autonomy either landed
     // or scheduled this revision — in which case its expectations are live and
     // will mature against work that actually happened — or it clamped the tier and

@@ -21,6 +21,7 @@ import {
 import { latestBrainEvaluation } from "../../repo/brain-evaluations.js";
 import { getAppState, setAppState } from "../../repo/app-state.js";
 import { getProposal } from "../../repo/proposals.js";
+import { premiseSetAsideWords } from "./premise-words.js";
 import { planAdaptationTitle } from "../../repo/plan-adaptations.js";
 import { athleteLine } from "../../repo/brain/clinician-ask.js";
 import { plainInline } from "../../lib/plain-text.js";
@@ -944,6 +945,11 @@ function setAsideLine(decision: BrainDecision): string {
   const action = (decision.action ?? {}) as Record<string, any>;
   const context = (decision.context ?? {}) as Record<string, unknown>;
   const reason =
+    premiseSetAsideWords(
+      String(action.outcome ?? ""),
+      localDayOfStamp(decision.created_at) ?? localDateISO(),
+      decision.source_ref_key ?? decision.id ?? ""
+    ) ??
     SET_ASIDE_REASON[String(action.outcome ?? "")] ??
     SET_ASIDE_REASON_BY_CODE[String(context.review_reason_code ?? "")] ??
     SET_ASIDE_FALLBACK_REASON;

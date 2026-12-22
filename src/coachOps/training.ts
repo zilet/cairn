@@ -759,7 +759,8 @@ export async function evolveProgram(
     }
   }
   return {
-    proposal,
+    // The same idea as one already waiting was folded into it: hand back the one that stands.
+    proposal: autonomy?.kept_standing ? autonomy.proposal : proposal,
     state,
     autonomy,
     ...(verified ? { verified } : {}),

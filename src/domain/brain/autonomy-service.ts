@@ -177,6 +177,14 @@ import {
   verifyProposalEvidenceSnapshot,
   verifyProposalEvidenceFreshness,
 } from "../../repo/proposal-truth.js";
+import {
+  proposalPremise,
+  rebaseProposalPremise,
+  recheckPremiseOnce,
+  stampProposalTruth,
+} from "../../repo/proposal-premise.js";
+import { sameTrainingAsk, trainingAsksOverlap } from "../../repo/proposal-overlap.js";
+import { PREMISE_OUTCOME, premiseSetAsideWords } from "./premise-words.js";
 import { log } from "../../log.js";
 
 // Moved to focused siblings; re-exported so callers keep importing them from here.
@@ -1521,6 +1529,172 @@ function holdTodayScopedProposal(proposal: any, shape: ProposalShape, wouldHaveL
   };
 }
 
+// ---- A DRAFT IS READ BY ITS OWN PREMISE (repo/proposal-premise.ts) -----------------
+//
+// The one read every gate uses. When the plan took one ordinary load step under the draft,
+// the draft follows it here (same change, from the new load; the apply clamps still decide)
+// and every open decision that quotes it follows in words, so a gate never sees "stale" for
+// the engine's own progress.
+function readDraftOnPremise(proposal: any, asOf: string): { proposal: any; freshness: ProposalFreshness } {
+  const freshness = verifyProposalEvidenceFreshness(proposal.parsed, asOf);
+  if (freshness.premise?.status !== "rebase") return { proposal, freshness };
+  const id = Number(proposal.id);
+  withSqliteSavepoint(`rebase_draft_${id}`, () => {
+    const requote = rebaseProposalPremise(id, freshness.premise!);
+    if (!requote) return;
+    for (const decision of openDecisionsForProposal(id))
+      patchBrainDecision(Number(decision.id), {
+        summary: requote(decision.summary) as string,
+        rationale: requote(decision.rationale) as string | null,
+        context: { ...((decision.context ?? {}) as Record<string, any>), rebased: true },
+      });
+  });
+  return { proposal: getProposal(id) ?? proposal, freshness };
+}
+
+function openDecisionsForProposal(proposalId: number): ParkedDecision[] {
+  return (
+    db
+      .prepare(
+        `SELECT id FROM brain_decisions
+          WHERE source_ref_type = 'plan_proposal' AND source_ref_key = ? AND status IN ('review','announced','pending')
+          ORDER BY id`
+      )
+      .all(String(proposalId)) as any[]
+  )
+    .map((row) => getBrainDecision(Number(row.id)))
+    .filter((decision): decision is ParkedDecision => decision != null);
+}
+
+function keptAsk(proposal: any, decision: ParkedDecision): any {
+  return {
+    ok: true,
+    applied: false,
+    tier: decision.autonomy_tier,
+    proposal,
+    decision,
+    ...(decision.status === "review"
+      ? { review_required: true, review_reason_code: (decision.context as any)?.review_reason_code ?? null }
+      : { announced: decision.status === "announced", pending: decision.status === "pending", effective_date: decision.effective_date }),
+  };
+}
+
+const TIER_LOUDNESS: Record<string, number> = { quiet_apply: 0, observe: 0, announce: 1, ask: 2, clinician: 3 };
+
+// THE SAME IDEA TWICE IS ONE ASK. The team keeps reading the same person, so it keeps having
+// the same good idea; each new copy used to replace the one the person was looking at. A new
+// draft that says what an open one already says (same lifts, same direction, within a step) is
+// folded into it: the standing ask keeps its place, its words and its answer, and its age
+// starts again from today. Never when the new copy must be held harder than the old one (a
+// clinical or safety floor, a louder tier): then the new one stands and the old one retires.
+function foldIntoStandingAsk(proposal: any, tier: AutonomyTier, input: { floor: boolean }): any | null {
+  const id = Number(proposal.id);
+  // Only a draft the team wrote unasked: a week they asked to have evolved is answered with its own.
+  if (!isConferenceDraft(proposal) && !automaticOrphanIntent(proposal)) return null;
+  if (!foldableDraft(proposal) || openDecisionsForProposal(id).length) return null;
+  const seen = new Set<number>([id]);
+  for (const listed of [...(listProposals(50) as any[]), ...(listReviewHeldProposals(50) as any[])]) {
+    if (listed?.status !== "draft" || seen.has(Number(listed.id))) continue;
+    seen.add(Number(listed.id));
+    if (Number(listed.id) > id || !foldableDraft(listed)) continue;
+    const decision = openDecisionsForProposal(Number(listed.id))[0];
+    if (!decision) continue;
+    const { proposal: standing, freshness } = readDraftOnPremise(listed, localDateISO());
+    const change = freshness.premise?.change ?? null;
+    if (freshness.status !== "current" && !(change === "person_edit" && decision.status === "review")) continue;
+    if (draftAgeDays(standing) > draftAgeCeilingDays(proposalShape(standing), standing)) continue;
+    if (!sameTrainingAsk(proposal.parsed, standing.parsed)) continue;
+    const held = holdOnFloor(decision, standing);
+    const harder =
+      (input.floor && !held) || (!held && TIER_LOUDNESS[tier] > (TIER_LOUDNESS[String(decision.autonomy_tier)] ?? 0));
+    if (harder) {
+      if (!decisionWasTheAthletesRequest(decision)) retireDraftWithDeadPremise(standing, replacedByNewer(id));
+      continue;
+    }
+    const at = new Date().toISOString();
+    return withSqliteSavepoint(`fold_draft_${id}`, () => {
+      stampProposalTruth(id, { folded_into: Number(standing.id) });
+      setProposalStatus(id, "superseded", { recordDecision: false });
+      stampProposalTruth(Number(standing.id), { reaffirmed_at: at });
+      const kept = patchBrainDecision(Number(decision.id), {
+        context: { ...((getBrainDecision(Number(decision.id))?.context ?? {}) as Record<string, any>), reaffirmed_at: at },
+      });
+      return {
+        ...keptAsk(getProposal(Number(standing.id)), (kept as ParkedDecision) ?? decision),
+        kept_standing: true,
+        folded_proposal_id: id,
+      };
+    });
+  }
+  return null;
+}
+
+// Only the team's own agent drafts: a server-computed change keeps its own lifecycle, and
+// words of theirs are never folded into something else.
+function foldableDraft(proposal: any): boolean {
+  return (
+    !!proposalPremise(proposal?.parsed) &&
+    !ROUTINE_CHANGE_SOURCES.has(String(proposal?.agent ?? "")) &&
+    !chatOrphanIntent(proposal) &&
+    !registeredOwner(proposal) &&
+    !SERVER_PREMISES.some((entry) => entry.owns(proposal))
+  );
+}
+
+function replacedByNewer(newerId: number): DraftRetirement {
+  return {
+    outcome: "source_superseded",
+    why: "A newer team review replaced this one.",
+    action_outcome: "superseded_by_newer_review",
+    hold_context: { superseded_by_proposal_id: newerId },
+    action: { newer_proposal_id: newerId },
+  };
+}
+
+/** The retirement of a draft whose own premise stopped holding, or null when it still holds. */
+function premiseRetirement(proposal: any, freshness: ProposalFreshness | null, asOf: string): DraftRetirement | null {
+  const change = freshness?.status === "changed" ? freshness.premise?.change : null;
+  if (!change) return null;
+  const outcome = PREMISE_OUTCOME[change];
+  return {
+    outcome: "premise_gone",
+    why: `This was set aside: ${premiseSetAsideWords(outcome, asOf, Number(proposal.id))}`,
+    action_outcome: outcome,
+    hold_context: { premise_change: change },
+    action: { premise_change: change },
+  };
+}
+
+/**
+ * Every ask still waiting on the person, read against its own premise. One that holds is left
+ * exactly as it is; one ordinary load step is followed in place; a flipped fact is weighed
+ * again once, in place, so the question they are looking at stays the same row. A real change
+ * (its slot moved, a new pain, an illness, a second flip) retires it with its reason. Nothing
+ * on a floor is retired here, nor anything under review_everything, nor their own request.
+ */
+function recheckStandingAsks(leadMode: CairnLeadModeValue): number {
+  let retired = 0;
+  const today = localDateISO();
+  for (const listed of listReviewHeldProposals(50) as any[]) {
+    try {
+      const premise = proposalPremise(listed.parsed);
+      const decision = liveReviewHoldsForProposal(Number(listed.id))[0];
+      if (!premise || !decision || decisionWasTheAthletesRequest(decision)) continue;
+      if (serverPremise(listed, today) != null) continue;
+      const { proposal, freshness } = readDraftOnPremise(listed, today);
+      const change = freshness.status === "changed" ? freshness.premise?.change : null;
+      if (!change || change === "person_edit") continue;
+      if (change === "fact" && recheckPremiseOnce(Number(proposal.id), proposalPremise(proposal.parsed)!, today)) continue;
+      if (leadMode === "review_everything" || holdOnFloor(decision, proposal)) continue;
+      retireDraftWithDeadPremise(proposal, premiseRetirement(proposal, freshness, today)!);
+      retired += 1;
+    } catch (err) {
+      recordAsyncFailure("apply", "recheck_standing_ask", err);
+    }
+  }
+  return retired;
+}
+
 export function applyProposalWithAutonomy(
   proposalId: number,
   input: {
@@ -1564,7 +1738,7 @@ export function applyProposalWithAutonomy(
     tapped_yes?: boolean;
   } = {}
 ): any {
-  const proposal = getProposal(proposalId);
+  let proposal = getProposal(proposalId);
   if (!proposal) return { ok: false, error: "proposal not found" };
   if (waitsForTheirYes(proposal, input.explicit_user_request === true, input)) input = { ...input, clamp_refused: true };
   // A volume cut is structural for the coach's own initiative (proposalShape). Two
@@ -1579,9 +1753,12 @@ export function applyProposalWithAutonomy(
     serverClinicalProvenance(input.clinical_provenance) ??
     serverClinicalProvenance(proposal.parsed?.clinical_provenance);
   const clinical = input.clinical === true || clinicalProvenance !== null;
-  const proposalFreshness = proposalNeedsEvidenceFreshness(shape)
-    ? verifyProposalEvidenceFreshness(proposal.parsed, localDateISO())
-    : null;
+  let proposalFreshness: ProposalFreshness | null = null;
+  if (proposalNeedsEvidenceFreshness(shape)) {
+    // A number the person named is theirs: only the team's own draft follows the plan's step.
+    if (input.explicit_user_request) proposalFreshness = verifyProposalEvidenceFreshness(proposal.parsed, localDateISO());
+    else ({ proposal, freshness: proposalFreshness } = readDraftOnPremise(proposal, localDateISO()));
+  }
   // A coverage change or a trip version is held to its own premise (serverPremise above).
   // Anything but `fits` — the gap closed, a held week, a trip day gone, or a read failed —
   // withdraws it quietly: never a question, and the pass that wrote it reads afresh.
@@ -1623,6 +1800,10 @@ export function applyProposalWithAutonomy(
     coveragePremise !== "fits" &&
     (proposalFreshness.status === "changed" || proposalFreshness.status === "unverified")
   ) {
+    // An ask already in front of them stays there when they edited something else on the plan:
+    // it can no longer land by itself, but it is still theirs to answer.
+    const waiting = proposalFreshness.premise?.change === "person_edit" ? liveReviewHoldsForProposal(proposalId)[0] : null;
+    if (waiting) return keptAsk(proposal, waiting);
     // Regenerate rather than ask: the athlete cannot adjudicate a fingerprint diff, and
     // the producer can simply read the question again from where they are now.
     if (!input.skip_regeneration) {
@@ -1653,9 +1834,9 @@ export function applyProposalWithAutonomy(
       policy_inputs: staleRoutingInputs,
     });
   }
-  const createdAt = Date.parse(String(proposal.created_at ?? ""));
-  const ageDays = Number.isFinite(createdAt) ? Math.max(0, (Date.now() - createdAt) / 86_400_000) : Infinity;
-  const freshnessDays = draftAgeCeilingDays(shape);
+  const drafted = draftAgeDays(proposal);
+  const ageDays = Number.isFinite(drafted) ? Math.max(0, drafted) : Infinity;
+  const freshnessDays = draftAgeCeilingDays(shape, proposal);
   if (ageDays > freshnessDays) {
     // Same ruling as the compare-and-set gate above: "this waited too long" is the
     // system's own observation about its own draft, so the answer is a fresh read, not
@@ -1724,6 +1905,12 @@ export function applyProposalWithAutonomy(
     explicit_user_request: explicitRequest,
     clinical,
   });
+  if (!explicitRequest) {
+    const kept = foldIntoStandingAsk(proposal, policy.tier, {
+      floor: clinical || !!input.clamp_refused || !!input.user_locked,
+    });
+    if (kept) return kept;
+  }
   if (policy.tier === "ask" || policy.tier === "clinician" || policy.tier === "observe") {
     const code: ProposalReviewReasonCode = clinical
       ? "clinical_ceiling"
@@ -2346,8 +2533,10 @@ function supersedeStaleDraftOnThaw(
 ): void {
   const shape = proposalShape(proposal);
   const changed = freshness.changed_components.join(" and ");
-  const why =
-    freshness.status === "changed"
+  const premise = premiseRetirement(proposal, freshness, localDateISO());
+  const why = premise
+    ? premise.why
+    : freshness.status === "changed"
       ? `The ${changed || "training"} picture moved after this was drafted, so it no longer describes where you are.`
       : "This draft carries no record of what it was written against, so there is no way to tell whether it still fits.";
   recordDecision({
@@ -2369,10 +2558,11 @@ function supersedeStaleDraftOnThaw(
       review_reason_code: "stale_snapshot",
       proposal_freshness: freshness,
       superseded_review_decision_id: decision.id ?? null,
+      ...(premise ? { retire_reason: premise.outcome, ...premise.hold_context } : {}),
     },
     action: {
       proposal_id: proposal.id,
-      outcome: "superseded_stale_evidence",
+      outcome: premise?.action_outcome ?? "superseded_stale_evidence",
       reason_provenance: proposalReasonProvenance(proposal),
     },
     specialist: null,
@@ -2387,7 +2577,7 @@ function supersedeStaleDraftOnThaw(
   tellAthleteFromSweep(
     decision,
     proposal,
-    draftAgeCeilingDays(shape),
+    draftAgeCeilingDays(shape, proposal),
     tells,
     freshness.status === "changed"
       ? `Your ${changed || "training"} picture moved after you asked, so it no longer fit the plan as it stands.`
@@ -2569,8 +2759,10 @@ function receiptDay(iso: string): string {
   return `${RECEIPT_MONTHS[Number(match[2]) - 1] ?? match[2]} ${Number(match[3])}`;
 }
 
-/** A newer conference draft over the same scope, or null. Any status: a later review
- * that landed, was set aside, or still waits has equally replaced this one's opinion. */
+/** A newer conference draft that replaced this one's opinion, or null. Any status: a later
+ * review that landed, was set aside, or still waits has equally replaced it. A training draft
+ * is replaced only by one about the same lifts (or a whole restructure), and never by a copy
+ * of itself that was folded into it: silence about an idea is not a change of mind. */
 function newerConferenceReview(proposal: any): { id: number } | null {
   if (!isConferenceDraft(proposal)) return null;
   const scope = conferenceScope(proposal.parsed);
@@ -2589,7 +2781,9 @@ function newerConferenceReview(proposal: any): { id: number } | null {
     } catch {
       continue;
     }
-    if (conferenceScope(parsed) === scope) return { id: Number(row.id) };
+    if (conferenceScope(parsed) !== scope || parsed?.proposal_truth?.folded_into) continue;
+    if (scope === "training" && !trainingAsksOverlap(parsed, proposal.parsed)) continue;
+    return { id: Number(row.id) };
   }
   return null;
 }
@@ -2663,16 +2857,7 @@ function draftRetirement(
     }
   }
   const newer = newerConferenceReview(proposal);
-  if (newer) {
-    return {
-      outcome: "source_superseded",
-      why: "A newer team review replaced this one.",
-      action_outcome: "superseded_by_newer_review",
-      hold_context: { superseded_by_proposal_id: newer.id },
-      action: { newer_proposal_id: newer.id },
-    };
-  }
-  return null;
+  return newer ? replacedByNewer(newer.id) : null;
 }
 
 /**
@@ -2962,9 +3147,18 @@ function resolveStaleSnapshotHold(
   const shape = proposalShape(proposal);
   // Read against the plan as it is NOW, never the freshness saved when the hold was
   // written: a plan that moved since is plan drift, which no rebase may paper over.
-  const freshness = verifyProposalEvidenceFreshness(proposal.parsed, today);
-  const ceiling = draftAgeCeilingDays(shape);
+  const read = readDraftOnPremise(proposal, today);
+  const { freshness } = read;
+  proposal = read.proposal;
+  const ceiling = draftAgeCeilingDays(shape, proposal);
   const aged = draftAgeDays(proposal) > ceiling;
+  // Held to its own premise and that premise holds (again): it is an ordinary draft, routed
+  // by today's policy at the tier it was first asked at.
+  if (freshness.premise && freshness.status === "current" && !aged) {
+    const tier = thawRequestedTier(context, leadMode);
+    applyProposalWithAutonomy(Number(proposal.id), tier ? { requested_tier: tier } : {});
+    return "rerouted";
+  }
   const regenerated = attemptStaleDraftRegeneration(proposal, shape, {
     freshness,
     aged,
@@ -2976,6 +3170,11 @@ function resolveStaleSnapshotHold(
     requested_tier: thawRequestedTier(context, leadMode),
   });
   if (regenerated.regenerated) return "rerouted";
+  const gone = aged ? null : premiseRetirement(proposal, freshness, today);
+  if (gone) {
+    retireDraftWithDeadPremise(proposal, gone);
+    return "retired";
+  }
   retireStaleHold(
     proposal,
     aged
@@ -3252,7 +3451,12 @@ export function thawParkedReviewDecisions(
         else skipped += 1;
         continue;
       }
-      const freshness = verifyProposalEvidenceFreshness(proposal.parsed, localDateISO());
+      const { freshness } = readDraftOnPremise(proposal, localDateISO());
+      // Their own edit elsewhere on the plan: still their question, never landed for them.
+      if (freshness.premise?.change === "person_edit") {
+        skipped += 1;
+        continue;
+      }
       if (freshness.status === "changed" || freshness.status === "unverified") {
         // A producer that can read it again (or a bounded draft only training/context
         // drift made stale) is regenerated once rather than set aside.
@@ -3278,7 +3482,7 @@ export function thawParkedReviewDecisions(
       // question about a draft too old to apply. A producer that can read it again is
       // regenerated once; anything else is set aside with the receipt.
       const shape = proposalShape(proposal);
-      const ceilingDays = draftAgeCeilingDays(shape);
+      const ceilingDays = draftAgeCeilingDays(shape, proposal);
       if (draftAgeDays(proposal) > ceilingDays) {
         const regenerated = attemptStaleDraftRegeneration(proposal, shape, {
           freshness,
@@ -3348,12 +3552,14 @@ export function adoptOrphanedDrafts(opts: { tells?: RequestTellBudget } = {}): {
   // evidence capture to reach the same answer, and the loop would record the ask again.
   // Retiring it here leaves its proposal 'superseded' and its holds already closed, so
   // neither pass can see it.
-  const retired = retireDraftsWithDeadPremise();
+  let retired = retireDraftsWithDeadPremise();
   // SECOND, and before the thaw for the same reason: a hold whose draft has already ended
   // must not be re-offered or re-derived. This one also reaches rows the thaw deliberately
   // leaves alone — a parked apply_error carries a pending change, so the thaw never touches
   // it, and nothing else ever asked whether the change it carries still exists.
   const closed = retireHoldsWithEndedSource();
+  // Then every ask still waiting, read by its own premise: kept as it is, or retired with why.
+  retired += recheckStandingAsks(leadMode);
   // THIRD, still ahead of the thaw: a hold that exists only because the system could not
   // make up its mind (a stale snapshot, a caller's requested review) is re-decided by
   // today's policy once, or retired — never left parked as the athlete's question.
@@ -4053,7 +4259,8 @@ export function applyDueAnnouncedDecisions(
       /* the pass must survive even when the delay write fails */
     }
   };
-  for (const announced of due) {
+  for (const listed of due) {
+    let announced = listed;
     try {
       const goalDate = goalDateAdaptationAction(announced.action);
       if (goalDate) {
@@ -4182,7 +4389,7 @@ export function applyDueAnnouncedDecisions(
         continue;
       }
       const proposalId = Number((announced.action as any)?.proposal_id);
-      const proposal = getProposal(proposalId);
+      let proposal = getProposal(proposalId);
       if (!proposal) {
         parkForReview(announced, "the linked proposal no longer exists", "missing_proposal");
         continue;
@@ -4254,8 +4461,22 @@ export function applyDueAnnouncedDecisions(
         delayed.push(announced.id!);
         continue;
       }
-      const boundaryFreshness =
-        proposalNeedsEvidenceFreshness(shape) && coveragePremise !== "fits"
+      // A draft with its own premise is read by it, never by the snapshot of the whole picture
+      // the decision carries. A normalized legacy payload is not the stored draft: old gate.
+      const onPremise =
+        proposalNeedsEvidenceFreshness(shape) &&
+        coveragePremise !== "fits" &&
+        !!proposalPremise(proposal.parsed) &&
+        !(announced.context as any)?.normalized_apply_payload;
+      let premiseFreshness: ProposalFreshness | null = null;
+      if (onPremise && athleteRequest) premiseFreshness = verifyProposalEvidenceFreshness(proposal.parsed, asOf);
+      else if (onPremise) {
+        ({ proposal, freshness: premiseFreshness } = readDraftOnPremise(proposal, asOf));
+        announced = getBrainDecision(announced.id!) ?? announced;
+      }
+      const boundaryFreshness = premiseFreshness
+        ? premiseFreshness
+        : proposalNeedsEvidenceFreshness(shape) && coveragePremise !== "fits"
           ? decisionEvidence
             ? verifyProposalEvidenceSnapshot(decisionEvidence as any, asOf)
             : verifyProposalEvidenceFreshness(proposal.parsed, asOf)
@@ -4366,6 +4587,32 @@ export function applyDueAnnouncedDecisions(
           regeneratedIds.push(announced.id!);
           continue;
         }
+        // Its own premise is gone and nothing could read it again: it ends here, with its
+        // reason on a line they can read, never as a question about a week that has moved.
+        const gone = premiseRetirement(proposal, boundaryFreshness, asOf);
+        const theirs = decisionIsTheAthletes(announced);
+        if (
+          gone &&
+          !athleteAsked &&
+          !athleteRequest &&
+          !theirs.clinical &&
+          !theirs.user_locked &&
+          getSettings().lead_mode !== "review_everything"
+        ) {
+          retireDraftWithDeadPremise(proposal, gone);
+          patchBrainDecision(announced.id!, {
+            context: {
+              ...(announced.context ?? {}),
+              retire_reason: gone.outcome,
+              ...gone.hold_context,
+              retired_explanation: gone.why,
+              proposal_freshness: boundaryFreshness as any,
+              boundary_outcome: "stale_snapshot",
+            },
+          });
+          setAside.push(announced.id!);
+          continue;
+        }
         const changed = boundaryFreshness.changed_components.join(" and ");
         patchBrainDecision(announced.id!, {
           status: "review",
@@ -4400,9 +4647,9 @@ export function applyDueAnnouncedDecisions(
       // than parks, so age is what terminates a change that keeps waiting. Checking the
       // budget first would let a full domain-week push a decision forward day after day
       // and never let it reach the ceiling that should retire it.
-      const createdAt = Date.parse(String(proposal.created_at ?? ""));
-      const freshnessDays = draftAgeCeilingDays(shape);
-      const ageDays = Number.isFinite(createdAt) ? Math.max(0, (Date.now() - createdAt) / 86_400_000) : Infinity;
+      const drafted = draftAgeDays(proposal);
+      const freshnessDays = draftAgeCeilingDays(shape, proposal);
+      const ageDays = Number.isFinite(drafted) ? Math.max(0, drafted) : Infinity;
       if (ageDays > freshnessDays) {
         const regenerated = attemptStaleDraftRegeneration(proposal, shape, {
           freshness: boundaryFreshness,

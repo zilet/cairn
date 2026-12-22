@@ -19,6 +19,7 @@
 // (coverage-change.ts). Any other gap is the daily pass's to close. A failed coverage
 // read only skips it; the write is untouched.
 import { recordAsyncFailure } from "../../diagnostics.js";
+import { notePersonPlanEdit } from "../../repo/person-plan-edits.js";
 import { type CoverageChangeOutcome, settlePlanCoverageAfterSave } from "../brain/coverage-change.js";
 import { withPersonAuthoredCoverage } from "../../repo/plan-coverage.js";
 import { applySwapSmart } from "../../repo/plan-swap.js";
@@ -149,7 +150,9 @@ export function savePlanDayByPerson(
         // (prescription-authorship.ts), so the catch-up never walks their cut back.
         const saved = savePlanDayChecked(day_number, name, focus, items, { ...checkedOpts, by: "person" });
         releasePlanAnnotationsForPersonSave(changedPrescriptionKeys(before, planPrescriptionSnapshot()));
-        return { result: saved, changed: changedItemDays(itemsBefore, dayItemSignatures()) };
+        const changed = changedItemDays(itemsBefore, dayItemSignatures());
+        if (changed.length) notePersonPlanEdit();
+        return { result: saved, changed };
       }),
     date
   );
@@ -176,7 +179,9 @@ export function replacePlanByPerson(
         releasePlanAnnotationsForPersonSave(changedPrescriptionKeys(before, planPrescriptionSnapshot()), {
           retireUndoWhenFullyReleased: true,
         });
-        return { result: saved, changed: changedItemDays(itemsBefore, dayItemSignatures()) };
+        const changed = changedItemDays(itemsBefore, dayItemSignatures());
+        if (changed.length) notePersonPlanEdit();
+        return { result: saved, changed };
       }),
     date
   );
@@ -189,7 +194,10 @@ export function replacePlanByPerson(
 // leaves is theirs, exactly as a save's is.
 export function deletePlanDayByPerson(day_number: number, opts: { date?: string } = {}) {
   const date = opts.date ?? localDateISO();
-  const { result, kept_by_person } = withPersonAuthoredCoverage(() => deletePlanDay(day_number), date);
+  const { result, kept_by_person } = withPersonAuthoredCoverage(() => {
+    notePersonPlanEdit();
+    return deletePlanDay(day_number);
+  }, date);
   return { ...result, coverage: coverageAfterSave(date, kept_by_person) };
 }
 
@@ -197,6 +205,10 @@ export function deletePlanDayByPerson(day_number: number, opts: { date?: string 
 // direct edit of a named slot, so a gap it leaves is theirs too.
 export function applySwapByPerson(from: string, to: string, day: number | null, opts: { date?: string } = {}) {
   const date = opts.date ?? localDateISO();
-  const { result, kept_by_person } = withPersonAuthoredCoverage(() => applySwapSmart(from, to, day), date);
+  const { result, kept_by_person } = withPersonAuthoredCoverage(() => {
+    const swapped = applySwapSmart(from, to, day);
+    if (swapped.ok) notePersonPlanEdit();
+    return swapped;
+  }, date);
   return result.ok ? { ...result, coverage: coverageAfterSave(date, kept_by_person) } : result;
 }

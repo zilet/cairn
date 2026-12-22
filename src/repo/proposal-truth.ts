@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { truncateAtWord } from "../brain/contract-utils.js";
 import { db } from "../db.js";
+import { recordAsyncFailure } from "../diagnostics.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { clampEvidenceDate, clampProposalProvenanceDates } from "./proposal-provenance-clamp.js";
 import { addDaysISO, localDateISO, stampLocalDay } from "./shared.js";
 import { withSymptomClosures } from "./injury-symptom-link.js";
+import { captureProposalPremise, proposalPremise, readProposalPremise, type PremiseRead } from "./proposal-premise.js";
 import { stableJson } from "../lib/numbers.js";
 import { isoDate } from "../lib/dates.js";
 
@@ -40,6 +42,8 @@ export interface ProposalFreshness {
   changed_components: Array<"plan" | "training" | "context" | "nutrition">;
   as_of_date: string | null;
   checked_at: string;
+  /** Present when the draft carries its own premise (proposal-premise.ts) and was read by it. */
+  premise?: PremiseRead;
 }
 
 const MONTH_DATE =
@@ -829,7 +833,7 @@ function nutritionTargetProposal(payload: Record<string, any>): boolean {
   return payload.kind === "nutrition_target";
 }
 
-export function prepareProposalPayload(parsed: unknown): unknown {
+export function prepareProposalPayload(parsed: unknown, instruction = ""): unknown {
   const source = object(parsed);
   if (!source) return parsed;
   const payload = clone(source);
@@ -850,6 +854,13 @@ export function prepareProposalPayload(parsed: unknown): unknown {
   const evidence = captureProposalEvidence(asOf);
   payload.as_of_date = asOf;
   payload.proposal_truth = { version: 1, evidence };
+  // A premise that cannot be read is no premise: the draft keeps the whole fingerprint.
+  try {
+    const premise = captureProposalPremise(payload, instruction, asOf);
+    if (premise) payload.proposal_truth.premise = premise;
+  } catch (err) {
+    recordAsyncFailure("proposal", "capture_premise", err);
+  }
   normalizePayloadReasons(payload, asOf, evidence, "write");
   return payload;
 }
@@ -909,8 +920,27 @@ export function proposalEvidenceSnapshot(parsed: unknown): ProposalEvidenceSnaps
   return evidence as ProposalEvidenceSnapshot;
 }
 
+// Which component of the old fingerprint a premise change belongs to, for every reader that
+// already speaks in components: what the plan holds is `plan`, what is known of them `context`.
+const PREMISE_COMPONENT = { item: "plan", person_edit: "plan", fact: "context", pain: "context", illness: "context" } as const;
+
+/** Is this draft still about something true? Its own premise answers when it has one; a draft
+ * stored without one is held to the whole fingerprint, as before. */
 export function verifyProposalEvidenceFreshness(parsed: unknown, checkedAt = localDateISO()): ProposalFreshness {
   const expected = proposalEvidenceSnapshot(parsed);
+  const premise = proposalPremise(parsed);
+  if (premise) {
+    const read = readProposalPremise(premise, checkedAt);
+    return {
+      status: read.status === "changed" ? "changed" : "current",
+      expected_fingerprint: expected?.fingerprint ?? null,
+      actual_fingerprint: null,
+      changed_components: read.change ? [PREMISE_COMPONENT[read.change]] : [],
+      as_of_date: premise.as_of_date,
+      checked_at: checkedAt,
+      premise: read,
+    };
+  }
   if (!expected) {
     return {
       status: "unverified",
