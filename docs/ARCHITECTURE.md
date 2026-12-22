@@ -8926,7 +8926,11 @@ age, and for stated falls or low bone density. The `unsteady` rungs (head-down, 
 then never offered: the way up ends at the last steady rung, which goes on with reps, tempo and
 pauses. It is about the rung only; no dose reads it. `steadinessFlags` matches the person's own
 sentences through `statedFooting` (`age-work.ts`); a vertebral or fragility fracture counts as low
-bone density, and unknown flags change nothing.
+bone density, and unknown flags change nothing. From 65 any fall in the last year counts. Under 65
+one counts only when the words make it about footing (`fallsRead`: repeated, unexplained, dizzy or
+faint, unsteady, raised by a clinician), so coming off a bike or slipping on ice costs nobody a rung.
+While falls are a reason the balance block holds no impact work: balance and strength come first
+(`falls-balance-before-impact`).
 
 **Whose words.** `ownStatements` (`src/repo/own-words.ts`) is the one assembler: about me, notes,
 movement considerations, injury and life events, and memory the person stated (`user`, `chat`,

@@ -1,5 +1,5 @@
-// A SHORT SUPPORT BLOCK for someone 65 or over, or who has stated low bone density or a
-// fall: balance, one lower-body lift done with quick intent, and moderate impacts.
+// A SHORT SUPPORT BLOCK for someone 65 or over, or who has stated low bone density or
+// falls that speak for their footing: balance, one lower-body lift done with quick intent, and moderate impacts, which wait while falls are the reason.
 //
 // Pure and deterministic: plain values in, a block or null out. No DB, clock or agent.
 // It only ever ADDS. Age is never a brake, so nothing here carries, lowers or caps a
@@ -18,10 +18,18 @@ import { symptomAreaVocabularyLabels } from "./symptom-area.js";
 
 export const AGE_WORK_MIN_AGE = 65;
 
+export interface Statement {
+  text: string;
+  /** The day it was said, or the event it describes began. Unknown when absent. */
+  on?: string | null;
+}
+
 export interface AgeWorkInput {
   age: number | null | undefined;
   /** The athlete's own sentences: profile notes, context events, remembered facts. */
-  statements?: ReadonlyArray<string | null | undefined>;
+  statements?: ReadonlyArray<Statement | string | null | undefined>;
+  /** The day being read, YYYY-MM-DD: what makes a fall recent. */
+  today?: string;
   /** Areas with ACTIVE pain, as labels or words; the caller owns what "active" means. */
   active_pain_areas?: ReadonlyArray<string | null | undefined>;
   /** Structured pregnancy or early post-partum state, when the caller holds one. */
@@ -66,18 +74,45 @@ const NOT_HELD =
 const BONE =
   /\b(?:osteoporosis|osteoporotic|osteopenia|osteopenic|low bone (?:density|mass)|bone (?:density|mass) (?:is )?(?:low|below \w+)|thin(?:ning)? bones)\b/i;
 const FALL_IDIOM = String.raw`(?!\s+(?:asleep|behind|off the wagon|in love|short|ill|sick|into))`;
+const UNSTEADY = String.raw`\b(?:unsteady|wobbly) on my feet\b`;
 const FALLS = new RegExp(
   [
     String.raw`\bhistory of (?:\w+ )?fall(?:s|ing)\b`,
     String.raw`\bi(?:'ve| have| had)?\s+(?:(?:not|never|haven't|hadn't|recently|actually|also)\s+)*(?:fell|fallen)\b${FALL_IDIOM}`,
-    String.raw`\b(?:had|have had|having|recent)\s+(?:(?:a|an|any|two|three|several|some|a few|a couple of|\d+|another|bad|recent)\s+)*falls?\b(?!\s+(?:race|marathon|half|season|semester|block|goal))`,
+    String.raw`\b(?:had|have had|having|recent|took|taken|repeated|frequent)\s+(?:(?:a|an|any|two|three|several|some|a few|a couple of|\d+|another|bad|recent)\s+)*falls?\b(?!\s+(?:race|marathon|half|season|semester|block|goal))`,
     String.raw`\bkeep (?:on )?falling\b${FALL_IDIOM}`,
     String.raw`^\s*(?:recent )?falls\b(?!\s+(?:asleep|behind))`,
     String.raw`\b(?:no|two|three|several|\d+) falls\b`,
-    String.raw`\bunsteady on my feet\b`,
+    String.raw`(?:\bi(?: \w+){1,5}|^\s*(?:got |felt )?(?:dizzy|faint\w*|light-?headed)) and (?:then )?fell\b(?! to\b)${FALL_IDIOM}`,
+    String.raw`\bi (?:\w+ )?fall (?:over |down )?(?:a lot|often|all the time|every \w+)\b`,
+    String.raw`\b(?:my|repeated|frequent|multiple) falls\b`,
+    // An event's own title: "Fall on the stairs", "Fell in the kitchen".
+    String.raw`^\s*(?:(?:a|bad|recent) )*(?:fall|(?:(?:slipped|tripped) and )?fell) (?:on|down|off|over|from|at|in|twice|again|while)\b(?! love)`,
+    UNSTEADY,
   ].join("|"),
   "i"
 );
+// Under 65 a fall says something about footing only when the words do. Coming off a bike does not.
+const OUTSIDE_CAUSE =
+  /\b(?:bik(?:e|es|ing)|bicycle|cycling|mtb|rid(?:e|ing)|horse|ski|skis|skiing|snowboard\w*|skat(?:e|es|ing|eboard\w*)|scooter|surf\w*|climb\w*|boulder\w*|football|soccer|rugby|basketball|volleyball|hockey|tennis|padel|judo|bjj|jiu|wrestling|sparring|gymnastics|parkour|trails?|hik(?:e|ing)|run|running|race|game|match|practice|training|playing|sports?|ice|icy|snow\w*|wet|slipp(?:ed|ery|ing)|slip|trip(?:ped|ping)? (?:on|over)|ladder|roof|tree|pushed|knocked|tackled)\b/i;
+const REPEATED =
+  /\bfalls\b|\bhistory of (?:\w+ )?falling\b|\bkeep (?:on )?falling\b|\b(?:fell|fall|fallen)\b.*\b(?:twice|again|often|a lot|repeatedly|all the time|every \w+|(?:two|three|four|five|several|many|a few|\d+) times)\b/i;
+const UNEXPLAINED =
+  /\b(?:for no (?:\w+ )?reason|out of nowhere|out of the blue|(?:don't|do not|not sure|no idea|can't say) (?:know )?why|without (?:any )?warning|just walking|just standing)\b/i;
+const UNWELL_OR_UNSTEADY =
+  /\b(?:dizz\w*|light[- ]?headed\w*|faint\w*|black(?:ed|ing)? ?out|blackouts?|passed out|vertigo|unsteady|wobbly|los(?:t|e|ing) my balance|(?:bad|poor|terrible|worse) balance|balance (?:is |has been |was )?(?:bad|poor|off|worse|terrible)|(?:legs?|knees?) (?:gave|give|gives|giving) (?:way|out))\b/i;
+const CLINICIAN = String.raw`(?:doctor|dr|gp|physio\w*|physical therapist|nurse|specialist|geriatrician|neurologist|clinician|consultant)`;
+/** A clinician raising it, with or without a fall of their own yet. */
+const CLINICIAN_RAISED = new RegExp(
+  String.raw`\b${CLINICIAN}\b.*\b(?:falls|falling|falls? risk|my balance|unsteady)\b|\b(?:falls clinic|falls prevention)\b`,
+  "i"
+);
+/** Words that say how they are, not what once happened: these do not go out of date. */
+const ONGOING = new RegExp(String.raw`${UNSTEADY}|\bkeep (?:on )?falling\b|\bhistory of (?:\w+ )?fall`, "i");
+const LONG_PAST =
+  /\b(?:years ago|decades ago|as a (?:kid|child|teen\w*)|in my (?:teens|twenties|thirties|forties|fifties)|when i was (?:a |an )?(?:kid|child|teen\w*|younger|little|\d+)|in (?:school|college|childhood))\b/i;
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
 const VERTEBRAL =
   /\b(?:vertebra\w*\s+(?:(?:compression|wedge|crush)\s+)?fractures?|(?:compression|wedge|crush|spinal|spine)\s+fractures?|fractured?\s+(?:a |my |one of my )?(?:vertebra\w*|spine|back|[tl]\d{1,2})|(?:broke|broken|crushed|cracked|collapsed)\s+(?:a |my |one of my )?(?:vertebra\w*|spine|back)|(?:cracked|crushed|collapsed)\s+vertebra\w*|fractures?\s+(?:in|of)\s+(?:a |my |the )?(?:spine|vertebra\w*|[tl]\d{1,2}))\b/i;
 const FRAGILITY =
@@ -121,19 +156,64 @@ function negated(clause: string, start: number, end: number): boolean {
 
 /** The first clause in which the athlete says this of themselves. */
 function mention(statements: string[], pattern: RegExp, opts: { adds: boolean }): Mention {
-  for (const statement of statements) {
-    for (const clause of statement.split(CLAUSE_SPLIT)) {
-      const match = pattern.exec(clause);
-      if (!match) continue;
-      const start = match.index;
-      const end = start + match[0].length;
-      if (aboutSomeoneElse(clause, start)) continue;
-      if (!UNCERTAIN.test(clause) && negated(clause, start, end)) continue;
-      if (opts.adds && NOT_HELD.test(clause.slice(0, start))) continue;
-      return { found: true, clause };
+  for (const statement of statements)
+    for (const clause of statement.split(CLAUSE_SPLIT)) if (says(clause, pattern, opts)) return { found: true, clause };
+  return { found: false, clause: "" };
+}
+
+function says(clause: string, pattern: RegExp, opts: { adds: boolean }): boolean {
+  const match = pattern.exec(clause);
+  if (!match) return false;
+  const start = match.index;
+  const end = start + match[0].length;
+  if (aboutSomeoneElse(clause, start)) return false;
+  if (!UNCERTAIN.test(clause) && negated(clause, start, end)) return false;
+  return !(opts.adds && NOT_HELD.test(clause.slice(0, start)));
+}
+
+// ---------- falls ----------
+
+/** Did the fall this clause tells of happen in the last year? Undated words are taken as recent. */
+function lastYear(clause: string, on: string | null, today: string | null): boolean {
+  if (ONGOING.test(clause)) return true;
+  if (LONG_PAST.test(clause)) return false;
+  if (!today) return true;
+  const yearAgo = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
+  const year = /\b(?:19|20)\d{2}\b/.exec(clause);
+  if (year) {
+    // The latest day the words allow: the end of the month they name, else of the year.
+    const month = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,? (?:of )?(?:19|20)\d{2}\b/i.exec(
+      clause
+    );
+    const mm = month ? String(MONTHS.indexOf(month[1].toLowerCase()) + 1).padStart(2, "0") : "12";
+    return `${year[0]}-${mm}-31` >= yearAgo;
+  }
+  return !on || on >= yearAgo;
+}
+
+/**
+ * Does a fall they told of say something about their footing? From 65 any fall in the last
+ * year does. Under 65 the words must make it so: repeated, unexplained, dizzy or faint,
+ * unsteady, or raised by a clinician. Sport, ice, a bike or a trip over the dog is not that,
+ * and neither is a single fall with nothing said about why.
+ */
+function fallsRead(statements: Statement[], age: number | null, today: string | null): boolean {
+  const adds = { adds: true };
+  for (const { text, on } of statements) {
+    const clauses = text.split(CLAUSE_SPLIT);
+    const unwell = clauses.some((c) => says(c, UNWELL_OR_UNSTEADY, { adds: false }));
+    for (const [i, clause] of clauses.entries()) {
+      const raised = says(clause, CLINICIAN_RAISED, { adds: false });
+      if (!raised && !says(clause, FALLS, adds)) continue;
+      if (!lastYear(clause, on ?? null, today)) continue;
+      if (age == null || age >= AGE_WORK_MIN_AGE || unwell) return true;
+      const next = clauses[i + 1] ?? "";
+      const told = /^\s*(?:it|that|both|all|they|one)\b/i.test(next) ? `${clause} ${next}` : clause;
+      if (OUTSIDE_CAUSE.test(told)) continue;
+      if (raised || REPEATED.test(clause) || UNEXPLAINED.test(text)) return true;
     }
   }
-  return { found: false, clause: "" };
+  return false;
 }
 
 function pregnancyStated(statements: string[]): boolean {
@@ -225,24 +305,33 @@ const LOW_HOPS: AgeWorkItem = {
   detail: "Small two-foot hops beside a support, landing softly. A few short sets, if they feel good.",
 };
 
-const clean = (statements: AgeWorkInput["statements"]): string[] =>
+const clean = (statements: AgeWorkInput["statements"]): Statement[] =>
   (statements ?? [])
-    .map((s) =>
-      String(s ?? "")
+    .map((s) => (s && typeof s === "object" ? s : { text: String(s ?? "") }))
+    .map(({ text, on }) => ({
+      text: String(text ?? "")
         .replace(/[’‘]/g, "'")
-        .trim()
-    )
-    .filter(Boolean);
+        .trim(),
+      on: on ?? null,
+    }))
+    .filter((s) => s.text);
+
+const knownAge = (age: unknown): number | null =>
+  typeof age === "number" && Number.isFinite(age) && age > 0 ? age : null;
 
 /**
- * What the athlete's own sentences say about their footing and their bones, at any age. A
+ * What the athlete's own sentences say about their footing (fallsRead) and their bones. A
  * cracked vertebra or a fragility fracture speaks for the bones as plainly as the word
  * osteoporosis does. False means nothing said, never a clean bill.
  */
-export function statedFooting(statements: AgeWorkInput["statements"]): { falls: boolean; low_bone_density: boolean } {
-  const said = clean(statements);
+export function statedFooting(input: Pick<AgeWorkInput, "age" | "statements" | "today">): {
+  falls: boolean;
+  low_bone_density: boolean;
+} {
+  const statements = clean(input.statements);
+  const said = statements.map((s) => s.text);
   return {
-    falls: mention(said, FALLS, { adds: true }).found,
+    falls: fallsRead(statements, knownAge(input.age), input.today ?? null),
     low_bone_density:
       mention(said, BONE, { adds: true }).found ||
       mention(said, VERTEBRAL, { adds: false }).found ||
@@ -251,12 +340,13 @@ export function statedFooting(statements: AgeWorkInput["statements"]): { falls: 
 }
 
 export function ageWork(input: AgeWorkInput): AgeWorkBlock | null {
-  const age = typeof input.age === "number" && Number.isFinite(input.age) && input.age > 0 ? input.age : null;
+  const age = knownAge(input.age);
   if (age == null) return null;
 
-  const statements = clean(input.statements);
+  const said = clean(input.statements);
+  const statements = said.map((s) => s.text);
   const bone = mention(statements, BONE, { adds: true }).found;
-  const falls = mention(statements, FALLS, { adds: true }).found;
+  const falls = fallsRead(said, age, input.today ?? null);
   const reasons: AgeWorkReason[] = [];
   if (age >= AGE_WORK_MIN_AGE) reasons.push("age");
   if (bone) reasons.push("bone");
@@ -267,9 +357,11 @@ export function ageWork(input: AgeWorkInput): AgeWorkBlock | null {
   const has = (pattern: RegExp) => mention(statements, pattern, { adds: false }).found;
   const pregnancy = input.pregnant_or_postpartum === true || pregnancyStated(statements);
   const fracture = has(ANY_FRACTURE);
-  const noImpact = pregnancy || pain.lowerOrSpine || has(VERTEBRAL) || has(FRAGILITY) || (fracture && has(BONE));
+  // Balance and strength come first for someone at risk of falling (falls-balance-before-impact).
+  const noImpact =
+    falls || pregnancy || pain.lowerOrSpine || has(VERTEBRAL) || has(FRAGILITY) || (fracture && has(BONE));
   // Anything that raises a question about hopping leaves the heel drops alone.
-  const unsure = bone || falls || fracture || has(JOINT_REPLACEMENT) || pain.unplaced;
+  const unsure = bone || fracture || has(JOINT_REPLACEMENT) || pain.unplaced;
   const impact: AgeWorkImpact = noImpact ? "none" : unsure ? "heel_drops" : "heel_drops_and_hops";
 
   const items = [...BALANCE];
