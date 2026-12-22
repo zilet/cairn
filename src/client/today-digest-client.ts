@@ -1,88 +1,39 @@
 // @ts-check
-// The overnight digest (docs/DESIGN.md "Today"): what the team changed lately, kept to
-// a glance — at most MAX_ROWS lift rows on Today, each ONE line (an arrow, the lift,
-// the prescription before → after in its own units) with the decision's one-tap Undo,
-// and the explanation under the FIRST row only; everything past the cap is counted in
-// the "All changes" link ("+2 more in Changes"), where every row is told in full. At
-// most ONE plain question card for a change that genuinely waits on the athlete (a goal
-// or clinical draft), answered inline. A held draft the team set aside is not news for
-// the day and is not here (Ask › Changes carries it). Pure string builders over
+// What the team changed lately, on Today (docs/DESIGN.md "Today"): ONE line — how many
+// changes, one of them named — into Ask › Changes, where each row has its reason and its
+// Undo. Three things never fold into that line: a change that genuinely waits on the
+// athlete (a goal or clinical draft: the one question card, answered inline), a change about
+// health, recovery or food (its own row with its Undo), and today's own session (the move
+// notice by the lift card, today-move-notice-client.ts). Pure string builders over
 // GET /api/today-digest (src/domain/today/today-digest.ts) and the agenda's
 // `draft-proposals` candidate; every server string is escaped. Lives in the lazy
 // today-ahead bundle (CairnTodayAhead mounts it).
 
 type TodayDigestRead = import("../contracts/today-digest.js").TodayDigest;
 type TodayDigestChangeRow = import("../contracts/today-digest.js").TodayDigestChange;
-type TodayDigestMoveRow = import("../contracts/today-digest.js").TodayDigestMove;
 type TodayDigestAsk = import("../contracts/client.js").ClientTodayAgendaCandidate;
 
 (() => {
-  const ARROW: Record<string, { glyph: string; cls: string; word: string }> = {
-    up: { glyph: "↑", cls: "is-up", word: "up" },
-    down: { glyph: "↓", cls: "is-down", word: "down" },
-    same: { glyph: "=", cls: "is-same", word: "holds" },
-    range: { glyph: "↔", cls: "is-range", word: "new rep range" },
-    added: { glyph: "+", cls: "is-added", word: "added" },
-  };
-
-  function undoButton(change: TodayDigestChangeRow, short: boolean): string {
+  function undoButton(change: TodayDigestChangeRow): string {
     if (!change.undo?.available) return "";
-    const held = change.state === "announced";
-    const label = short ? (held ? "Hold" : "Undo") : change.undo.label || (held ? "Hold" : "Undo");
-    const button = CairnDecisionUndo.buttonHtml({ id: change.id, label, attr: "tdg-undo", className: "tdg-undo" });
+    const fallback = change.state === "announced" ? "Hold" : "Undo";
+    const button = CairnDecisionUndo.buttonHtml({ id: change.id, label: fallback, attr: "tdg-undo", className: "tdg-undo" });
     // The server's own words name the concrete effect even when the tap says "Undo".
-    return short && change.undo.label
-      ? button.replace("<button ", `<button title="${escAttr(change.undo.label)}" `)
-      : button;
+    return change.undo.label ? button.replace("<button ", `<button title="${escAttr(change.undo.label)}" `) : button;
   }
 
-  // At most this many lift rows on Today; the rest wait in Changes, counted on its link.
-  const MAX_ROWS = 3;
-
-  // `explain` is true for the digest's first row only: its reason (and an announced
-  // change's timing) under the lift. Every other row is the one line.
-  function moveRowHtml(move: TodayDigestMoveRow, change: TodayDigestChangeRow, undo: string, explain: boolean): string {
-    const arrow = ARROW[move.direction] || ARROW.same;
-    const note = explain
-      ? [move.reason || "", change.state === "announced" ? change.status_line : ""].filter(Boolean).join(" · ")
-      : "";
-    return `<div class="tdg-row" data-tdg-row="${escAttr(change.id)}">
-      <span class="tdg-arrow ${arrow.cls}" aria-hidden="true">${arrow.glyph}</span>
-      <div class="tdg-what"><span class="tdg-ex">${escHtml(move.exercise)}</span><span class="sr-only"> ${escHtml(arrow.word)}</span>${note ? `<small>${escHtml(note)}</small>` : ""}</div>
-      <div class="tdg-val">${move.from_text ? `<span class="tdg-from">${escHtml(move.from_text)}</span> ` : ""}<span class="tdg-to num">${escHtml(move.to_text)}</span>${undo}</div>
-    </div>`;
-  }
-
-  // A change that is not about lifts (a calorie target, a recovery week): its title.
-  function changeRowHtml(change: TodayDigestChangeRow, explain: boolean): string {
-    return `<div class="tdg-row" data-tdg-row="${escAttr(change.id)}">
+  // A change that stands on its own (a calorie target, a recovery week, a health hold): its title.
+  function changeRowHtml(change: TodayDigestChangeRow): string {
+    return `<div class="tdg-row is-titled" data-tdg-row="${escAttr(change.id)}">
       <span class="tdg-arrow is-same" aria-hidden="true">•</span>
-      <div class="tdg-what"><span class="tdg-ex">${escHtml(change.title)}</span>${explain && change.status_line ? `<small>${escHtml(change.status_line)}</small>` : ""}</div>
-      <div class="tdg-val">${undoButton(change, true)}</div>
+      <div class="tdg-what"><span class="tdg-ex">${escHtml(change.title)}</span>${change.status_line ? `<small>${escHtml(change.status_line)}</small>` : ""}</div>
+      <div class="tdg-val">${undoButton(change)}</div>
     </div>`;
   }
 
   /** How many rows a change takes in full: one per lift, or one for a change about no lift. */
   function rowCount(change: TodayDigestChangeRow): number {
     return Array.isArray(change.moves) && change.moves.length ? change.moves.length : 1;
-  }
-
-  /**
-   * One change's rows. `limit` caps how many of its lifts show (the rest are counted on
-   * the "All changes" link); `explain` puts the explanation under its first row.
-   */
-  function changeHtml(change: TodayDigestChangeRow, opts: { limit?: number; explain?: boolean } = {}): string {
-    const moves = Array.isArray(change.moves) ? change.moves : [];
-    const explain = opts.explain !== false;
-    if (!moves.length) return changeRowHtml(change, explain);
-    const shown = moves.slice(0, Math.max(1, opts.limit ?? moves.length));
-    // One lift: its Undo rides its row. Several: one Undo for the whole change, named
-    // by the server ("Restore previous targets"), so a tap never looks like it touches
-    // only one of them — kept even when some of its lifts wait in Changes.
-    if (moves.length === 1) return moveRowHtml(moves[0], change, undoButton(change, true), explain);
-    const rows = shown.map((move, i) => moveRowHtml(move, change, "", explain && i === 0)).join("");
-    const undo = undoButton(change, false);
-    return `${rows}${undo ? `<div class="tdg-undo-row">${undo}</div>` : ""}`;
   }
 
   function askHtml(ask: TodayDigestAsk | null | undefined): string {
@@ -107,38 +58,82 @@ type TodayDigestAsk = import("../contracts/client.js").ClientTodayAgendaCandidat
     </div>`;
   }
 
-  /** The whole digest; "" when the team changed nothing and asks nothing. */
-  function digestHtml(digest: TodayDigestRead | null | undefined, ask?: TodayDigestAsk | null): string {
+  // The Changes feed says what a row is about (`domain`) and why. The plan's ordinary moves
+  // fold into the one line. Anything about health, recovery or food, any change made to
+  // protect the body, and any row the feed cannot speak for keeps its own row.
+  const FOLDS = new Set(["training", "lifestyle"]);
+  const PROTECTIVE =
+    /\b(pain\w*|injur\w*|symptom\w*|hurt\w*|ach(e|es|ing)|sore(ness)?|flare\w*|protect\w*|medic\w*|clinic\w*|doctor|illness|sick|blood pressure|deload|recovery week)\b/i;
+  type FeedRow = import("../contracts/brain-changes.js").ClientBrainChange;
+
+  const foldsRow = (row: FeedRow): boolean => FOLDS.has(row.domain) && !PROTECTIVE.test(`${row.title} ${row.why || ""}`);
+
+  // The digest carries a capped list; a change that must stand on its own is looked for in
+  // the feed as well, by the digest's own window, so the cap can never fold one away.
+  function missedRows(digest: TodayDigestRead, feed: readonly FeedRow[]): TodayDigestChangeRow[] {
+    const has = new Set(digest.changes.map((change) => change.id));
+    const back = (days: number): string => {
+      const d = new Date(`${digest.as_of}T12:00:00`);
+      d.setDate(d.getDate() - days);
+      return localISO(d);
+    };
+    return feed
+      .filter(
+        (row) =>
+          !has.has(row.id) &&
+          (row.state === "announced" || (row.state === "applied" && row.day >= back(row.new ? 2 : 1))) &&
+          !foldsRow(row)
+      )
+      .map((row) => ({ id: row.id, state: row.state as "applied" | "announced", title: row.title, status_line: row.status_line, moves: [], undo: row.undo, new: row.new }));
+  }
+
+  const WHEN: Record<string, string> = { Overnight: "since last night", "Since you last looked": "since you last looked" };
+
+  /** The one move the line names: a load that came down first, else the newest. */
+  function leadText(changes: TodayDigestChangeRow[]): string {
+    const moves = changes.flatMap((change) => (Array.isArray(change.moves) ? change.moves : []));
+    const lead = moves.find((move) => move.direction === "down") || moves[0];
+    if (!lead) return changes[0]?.title || "";
+    const unit = /\s\S+$/.exec(lead.to_text)?.[0] ?? "";
+    const from = lead.from_text && unit && lead.from_text.endsWith(unit) ? lead.from_text.slice(0, -unit.length) : lead.from_text;
+    return `${lead.exercise} ${from ? `${from} → ` : ""}${lead.to_text}`;
+  }
+
+  /**
+   * Today's part of the digest: the one question, any change that must stand on its own,
+   * then ONE line for the rest into Ask › Changes, where every row is told in full with
+   * its Undo. "" when the team changed nothing and asks nothing.
+   */
+  function digestHtml(digest: TodayDigestRead | null | undefined, ask?: TodayDigestAsk | null, feed: readonly FeedRow[] = []): string {
     const changes = Array.isArray(digest?.changes) ? digest!.changes : [];
     const question = askHtml(ask);
     if (!changes.length && !question) return "";
-    const head = digest?.headline ? `${digest.when || "Lately"} · ${digest.headline}` : "From the team";
-    let room = MAX_ROWS;
-    let carried = 0;
-    let shownRows = 0;
-    const rows: string[] = [];
-    for (const change of changes) {
-      const count = rowCount(change);
-      carried += count;
-      if (room <= 0) continue;
-      const shown = Math.min(count, room);
-      rows.push(changeHtml(change, { limit: shown, explain: rows.length === 0 }));
-      shownRows += shown;
-      room -= shown;
-    }
-    // The payload carries a capped list of changes; the server's own total counts the
-    // ones past that cap too, so "+N more" never undercounts what Changes holds.
+    const rows = new Map(feed.map((row) => [row.id, row]));
+    const folds = (change: TodayDigestChangeRow): boolean => {
+      const row = rows.get(change.id);
+      return row ? foldsRow(row) : !!change.moves?.length;
+    };
+    const folded = changes.filter(folds);
+    const apart = changes.length ? [...changes.filter((change) => !folds(change)), ...missedRows(digest!, feed)] : [];
+    // The server's own total also counts the changes past its capped list.
+    const carried = changes.reduce((n, change) => n + rowCount(change), 0);
     const total = Math.max(carried, Number(digest?.total_rows) || 0);
-    const hidden = Math.max(0, total - shownRows);
-    const all = hidden > 0 ? `+${hidden} more in Changes` : "All changes";
+    const count = Math.max(0, total - apart.reduce((n, change) => n + rowCount(change), 0));
+    const words = `${count} ${apart.length ? "more " : ""}change${count === 1 ? "" : "s"}`;
+    const lead = leadText(folded);
+    const line = !changes.length
+      ? ""
+      : `<button class="tdg-line" type="button" data-tdg-all><span class="tdg-line-t"><span class="tdg-line-n">${
+          count > 0 ? `<b>${words}</b> ${WHEN[digest?.when || ""] || "lately"}` : "What the team changed"
+        }</span>${count > 0 && lead ? `<span class="tdg-line-lead">${escHtml(lead)}</span>` : ""}</span><span class="tdg-line-go">See all ›</span></button>`;
     return `<section class="tdg" aria-label="What the team did">
-      <div class="tdg-head"><span class="lbl">${escHtml(head)}</span><button class="linkbtn-quiet tdg-all" type="button" data-tdg-all>${escHtml(all)}</button></div>
       ${question}
-      ${rows.length ? `<div class="tdg-moves">${rows.join("")}</div>` : ""}
+      ${apart.length ? `<div class="tdg-moves">${apart.map(changeRowHtml).join("")}</div>` : ""}
+      ${line}
     </section>`;
   }
 
-  const CAIRN_TODAY_DIGEST = { html: digestHtml, askHtml, changeHtml, ARROW, MAX_ROWS };
+  const CAIRN_TODAY_DIGEST = { html: digestHtml, askHtml };
 
   Object.assign(globalThis, { CairnTodayDigest: CAIRN_TODAY_DIGEST });
 })();

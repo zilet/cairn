@@ -132,6 +132,9 @@ function loadPath() {
 function loadAhead(globals = {}) {
   return loadClientModule(
     [
+      "date-utils",
+      "changes-line-client",
+      "changes-line-controller",
       "html-utils",
       "ui-format",
       "ui-actions-client",
@@ -217,148 +220,144 @@ function digestMove(exercise, from, to, reason = null) {
   return { exercise, direction: "up", from_text: from, to_text: to, reason };
 }
 
-test("the digest: one line per lift with before → after, an Undo per single-lift change, and the one question", () => {
+const change = (id, moves, over = {}) => ({
+  id,
+  state: "applied",
+  title: `Change ${id}`,
+  status_line: "Landed today",
+  new: true,
+  undo: { available: true, label: `Restore ${id}` },
+  moves,
+  ...over,
+});
+const feedRow = (id, domain, over = {}) => ({
+  id,
+  day: TODAY,
+  state: "applied",
+  domain,
+  title: `Change ${id}`,
+  why: null,
+  status_line: "Landed today",
+  undo: { available: true, label: `Restore ${id}` },
+  new: true,
+  ...over,
+});
+
+test("the changes line: one line, the server's own count, one move named, and one door into Changes", () => {
   const { CairnTodayDigest } = loadAhead();
   const digest = {
     as_of: TODAY,
     when: "Overnight",
-    headline: "3 lifts moved",
+    headline: "11 lifts moved",
+    total_rows: 11,
     changes: [
-      {
-        id: 41,
-        state: "applied",
-        title: "Raised your targets on 2 lifts",
-        status_line: "Landed today",
-        new: true,
-        undo: { available: true, label: "Restore previous targets" },
-        moves: [
-          digestMove("Romanian <Deadlift>", "205 lb", "210 lb", "205 × 10 earned it"),
-          digestMove("Barbell Curl", "80 lb", "82.5 lb", "Capped the range twice"),
-        ],
-      },
-      {
-        id: 42,
-        state: "applied",
-        title: "Held your Back Squat target",
-        status_line: "Landed today",
-        new: true,
-        undo: { available: true, label: "Restore previous Back Squat target" },
-        moves: [{ exercise: "Back Squat", direction: "same", from_text: null, to_text: "185 lb", reason: "Bar speed held" }],
-      },
+      change(71, [digestMove("Bench <Press>", "185 lb", "190 lb")]),
+      change(72, [{ exercise: "Back Squat", direction: "down", from_text: "178 lb", to_text: "155 lb", reason: null }]),
+      change(73, []),
     ],
   };
+  const feed = [feedRow(71, "training"), feedRow(72, "training"), feedRow(73, "training")];
+  const host = renderHtml(CairnTodayDigest.html(digest, null, feed));
+  assert.equal(host.querySelectorAll(".tdg-row").length, 0, "no list on Today");
+  const line = host.querySelectorAll("button.tdg-line[data-tdg-all]");
+  assert.equal(line.length, 1);
+  assert.equal(line[0].querySelector(".tdg-line-n").textContent, "11 changes since last night");
+  assert.equal(line[0].querySelector(".tdg-line-lead").textContent, "Back Squat 178 → 155 lb", "a load that came down is named first");
+  assert.match(line[0].textContent, /See all ›/);
+  // An older server with no total counts what it sent.
+  const { total_rows: _omit, ...legacy } = digest;
+  assert.match(renderHtml(CairnTodayDigest.html(legacy, null, feed)).textContent, /3 changes since last night/);
+  const one = { ...digest, when: "Since you last looked", total_rows: 1, changes: [digest.changes[0]] };
+  const html = CairnTodayDigest.html(one, null, feed);
+  assert.match(renderHtml(html).textContent, /1 change since you last looked/);
+  assert.match(html, /Bench &lt;Press&gt; 185 → 190 lb/);
+});
+
+test("health, recovery, food and protective changes never fold into the line; a row nobody can place stands alone", () => {
+  const { CairnTodayDigest } = loadAhead();
+  const digest = {
+    as_of: TODAY,
+    when: "Lately",
+    headline: "9 changes",
+    total_rows: 9,
+    changes: [
+      change(1, [digestMove("Bench Press", "185 lb", "190 lb")]),
+      change(2, [], { title: "Held heavy pressing" }),
+      change(3, [], { title: "Eased your deficit" }),
+      change(4, [digestMove("Overhead Press", "90 lb", "80 lb")], { title: "Eased your Overhead Press" }),
+      change(5, [], { title: "Not in the feed" }),
+    ],
+  };
+  const feed = [
+    feedRow(1, "training"),
+    feedRow(2, "health"),
+    feedRow(3, "nutrition"),
+    feedRow(4, "training", { why: "Your shoulder pain is still open." }),
+    // Past the digest's cap: found in the feed all the same.
+    feedRow(6, "recovery", { title: "A recovery week starts Monday", state: "announced" }),
+    feedRow(7, "health", { title: "Too old", day: "2026-09-20", new: false }),
+    feedRow(8, "health", { title: "Taken back", state: "reverted" }),
+  ];
+  const host = renderHtml(CairnTodayDigest.html(digest, null, feed));
+  assert.deepEqual(
+    host.querySelectorAll(".tdg-row .tdg-ex").map((el) => el.textContent),
+    ["Held heavy pressing", "Eased your deficit", "Eased your Overhead Press", "Not in the feed", "A recovery week starts Monday"]
+  );
+  assert.equal(host.querySelectorAll("[data-tdg-undo]").length, 5, "each with its own Undo");
+  assert.equal(host.querySelector('[data-tdg-undo="2"]').getAttribute("title"), "Restore 2");
+  assert.match(host.querySelector(".tdg-line").textContent, /4 more changes lately/);
+  // The feed failed: a change with no lift in it is not assumed harmless.
+  assert.equal(renderHtml(CairnTodayDigest.html(digest, null, [])).querySelectorAll(".tdg-row").length, 3);
+});
+
+test("a change that waits on the athlete keeps its own card above the line", () => {
+  const { CairnTodayDigest } = loadAhead();
   const ask = {
     id: "draft-proposals",
     title: "A plan change is waiting",
     body: "Push the goal date to Dec 12?",
     action: { label: "Review", kind: "plan-coach", payload: { proposal_id: 77, count: 1 } },
   };
-  const host = renderHtml(CairnTodayDigest.html(digest, ask));
-  assert.equal(host.querySelector(".tdg-head .lbl").textContent, "Overnight · 3 lifts moved");
-  const rows = host.querySelectorAll(".tdg-row");
-  assert.equal(rows.length, 3);
-  assert.equal(rows[0].querySelector(".tdg-ex").textContent, "Romanian <Deadlift>");
-  assert.equal(rows[0].querySelector(".tdg-from").textContent, "205 lb");
-  assert.equal(rows[0].querySelector(".tdg-to").textContent, "210 lb");
-  assert.equal(rows[0].querySelector(".tdg-arrow").textContent, "↑");
-  // The explanation rides the FIRST row only; every other row is the one line.
-  assert.equal(rows[0].querySelector("small").textContent, "205 × 10 earned it");
-  assert.equal(rows[1].querySelector("small"), null);
-  assert.equal(rows[2].querySelector("small"), null);
-  // A two-lift change has ONE Undo, named by the server; a one-lift change keeps its own.
-  assert.equal(rows[0].querySelector("[data-tdg-undo]"), null);
-  assert.equal(host.querySelector(".tdg-undo-row [data-tdg-undo]").textContent, "Restore previous targets");
-  const single = rows[2].querySelector("[data-tdg-undo]");
-  assert.equal(single.textContent, "Undo");
-  assert.equal(single.getAttribute("data-tdg-undo"), "42");
-  assert.equal(single.getAttribute("title"), "Restore previous Back Squat target");
-  // Nothing set aside is printed on Today; that housekeeping lives in Changes.
-  assert.equal(host.querySelector(".tdg-retired"), null);
-  assert.doesNotMatch(host.textContent, /Set aside/);
-  // The one genuine ask, answered inline.
+  const digest = { as_of: TODAY, when: "Overnight", headline: null, changes: [change(1, [digestMove("Curl", "20 lb", "25 lb")])] };
+  const html = CairnTodayDigest.html(digest, ask, [feedRow(1, "training")]);
+  const host = renderHtml(html);
   assert.equal(host.querySelector(".tdg-ask-q").textContent, "Push the goal date to Dec 12?");
   assert.equal(host.querySelector("[data-tdg-apply]").getAttribute("data-tdg-apply"), "77");
   assert.equal(host.querySelector("[data-tdg-keep]").getAttribute("data-tdg-keep"), "77");
   assert.ok(host.querySelector("[data-tdg-talk]"));
-  assert.equal(host.querySelector("[data-tdg-all]").textContent, "All changes", "nothing held back: the plain link");
+  assert.ok(html.indexOf("tdg-ask") < html.indexOf("tdg-line"));
+  assert.match(host.querySelector(".tdg-line").textContent, /1 change since last night/);
 });
 
-test("the digest shows at most three lifts; the rest are counted on the Changes link, and every shown Undo stays", () => {
-  const { CairnTodayDigest } = loadAhead();
-  assert.equal(CairnTodayDigest.MAX_ROWS, 3);
-  const digest = {
-    as_of: TODAY,
-    when: "Overnight",
-    headline: "5 lifts moved",
-    changes: [
-      {
-        id: 61,
-        state: "applied",
-        title: "Raised your targets on 4 lifts",
-        status_line: "Landed today",
-        new: true,
-        undo: { available: true, label: "Restore previous targets" },
-        moves: [
-          digestMove("Bench Press", "185 lb", "190 lb", "Capped 8 reps on every set"),
-          digestMove("Barbell Row", "135 lb", "140 lb", "Earned it"),
-          digestMove("Lat Pulldown", "120 lb", "125 lb", "Earned it"),
-          digestMove("Barbell Curl", "60 lb", "65 lb", "Earned it"),
-        ],
-      },
-      {
-        id: 62,
-        state: "applied",
-        title: "Raised your Back Squat target",
-        status_line: "Landed today",
-        new: true,
-        undo: { available: true, label: "Restore previous Back Squat target" },
-        moves: [digestMove("Back Squat", "185 lb", "190 lb", "Earned it")],
-      },
-    ],
+test("the race countdown waits on Horizon until eight weeks out", () => {
+  const CairnTodayPath = loadPath();
+  const at = (days) => {
+    const p = path();
+    return { ...p, race: { ...p.race, days_to_race: days }, frame: { ...p.frame, glance: { line: `${days} days to Coastal half · Base week`, href: "/app/horizon" } } };
   };
-  const host = renderHtml(CairnTodayDigest.html(digest, null));
-  const rows = host.querySelectorAll(".tdg-row");
-  assert.equal(rows.length, 3, "three lines, never the whole night");
-  assert.deepEqual(
-    rows.map((row) => row.querySelector(".tdg-ex").textContent),
-    ["Bench Press", "Barbell Row", "Lat Pulldown"]
-  );
-  assert.equal(rows[0].querySelector("small").textContent, "Capped 8 reps on every set");
-  assert.equal(host.querySelectorAll(".tdg-row small").length, 1, "one explanation, on the first row");
-  // The partly shown change keeps its one whole-change restore; the change past the cap
-  // waits in Changes with its own Undo.
-  const undos = host.querySelectorAll("[data-tdg-undo]");
-  assert.equal(undos.length, 1);
-  assert.equal(undos[0].getAttribute("data-tdg-undo"), "61");
-  assert.equal(undos[0].textContent, "Restore previous targets");
-  assert.equal(host.querySelector("[data-tdg-all]").textContent, "+2 more in Changes");
+  assert.match(CairnTodayPath.glanceHtml(at(56)), /56 days to Coastal half/);
+  assert.equal(CairnTodayPath.glanceHtml(at(57)), "");
+  const recovering = { ...at(200), frame: { glance: { line: "Recovery week · easy days", href: "/app/horizon" } } };
+  assert.match(CairnTodayPath.glanceHtml(recovering), /Recovery week/, "a line that counts nothing down stays");
 });
 
-test("the digest's \"+N more\" counts the server's total, not just the capped list it was sent", () => {
-  const { CairnTodayDigest } = loadAhead();
-  const change = (id, name) => ({
-    id,
-    state: "applied",
-    title: `Raised your ${name} target`,
-    status_line: "Landed today",
-    new: true,
-    undo: { available: true, label: `Restore previous ${name} target` },
-    moves: [digestMove(name, "100 lb", "105 lb", "Earned it")],
+test("recovery is one row of three; last night is said once, an older reading names its own night", () => {
+  const { CairnTodayWeek } = loadAhead();
+  const band = (key, over = {}) => ({
+    key, label: null, p25: 48, p75: 52, range_start: 0.3, range_end: 0.6, position: 0.4, current: 50, last_reading_date: TODAY, phrase: "", hot: false, ...over,
   });
-  const digest = {
-    as_of: TODAY,
-    when: "Overnight",
-    headline: "11 lifts moved",
-    total_rows: 11,
-    changes: [change(71, "Bench Press"), change(72, "Barbell Row"), change(73, "Back Squat"), change(74, "Curl")],
-  };
-  const host = renderHtml(CairnTodayDigest.html(digest, null));
-  assert.equal(host.querySelectorAll(".tdg-row").length, 3);
-  assert.equal(host.querySelector("[data-tdg-all]").textContent, "+8 more in Changes");
-  // An older server with no total still counts what it sent.
-  const { total_rows: _omit, ...legacy } = digest;
-  const legacyHost = renderHtml(CairnTodayDigest.html(legacy, null));
-  assert.equal(legacyHost.querySelector("[data-tdg-all]").textContent, "+1 more in Changes");
+  const html = CairnTodayWeek.gaugesHtml({ dimensions: [band("rhr"), band("hrv", { last_reading_date: "2026-09-30" })] }, TODAY);
+  const host = renderHtml(html);
+  const cols = host.querySelectorAll(".tgauge");
+  assert.equal(cols.length, 3);
+  assert.equal(host.querySelector(".tgauges-k").textContent.match(/Last night/g).length, 1);
+  assert.equal(cols[0].querySelector(".tgauge-night"), null);
+  assert.ok(cols[1].querySelector(".tgauge-night").textContent, "its own date word");
+  assert.doesNotMatch(cols[1].querySelector(".tgauge-night").textContent, /last night/i);
+  assert.match(cols[2].textContent, /Sleep\s*no reading/);
+  assert.equal(cols[2].querySelector(".tgauge-bar"), null, "no track without a reading");
+  assert.equal(CairnTodayWeek.gaugesHtml({ dimensions: [] }, TODAY), "", "no wearable: no row");
+  assert.equal(CairnTodayWeek.gaugesHtml({ dimensions: [band("rhr", { current: null })] }, TODAY), "");
 });
 
 test("the digest is omitted when the team changed nothing and asks nothing", () => {
@@ -463,6 +462,7 @@ test("the today-ahead controller fills each slot from its read and answers an as
       progress: { lift_days_done: 2, lift_days_planned: 4, runs_done: 1, run_km: 22.3, longest_run_km: 11.8, runs_open: [], prs: 0, line: null },
     },
     "/recovery/baseline": { dimensions: [] },
+    "/brain/changes": { days: [] },
     "/insights": [{ id: 3, kind: "connection", status: "new", text: "Long runs follow good sleep." }],
   };
   const ask = {

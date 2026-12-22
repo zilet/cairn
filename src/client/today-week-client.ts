@@ -36,8 +36,9 @@ type TodayWeekBand = import("../contracts/client.js").ClientRecoveryBaselineDime
   }
 
   function bandEdges(band: TodayWeekBand): string {
-    if (band.key === "sleep") return `usual ${sleepText(band.p25)}–${sleepText(band.p75)}`;
-    return `usual ${Math.round(band.p25)}–${Math.round(band.p75)}`;
+    return band.key === "sleep"
+      ? `${sleepText(band.p25)}–${sleepText(band.p75)}`
+      : `${Math.round(band.p25)}–${Math.round(band.p75)}`;
   }
 
   // Which night a reading belongs to, in words. Rows are dated by the WAKE day, so the
@@ -50,38 +51,48 @@ type TodayWeekBand = import("../contracts/client.js").ClientRecoveryBaselineDime
     return `${DOW_SHORT[dowOf(addDays(date, -1))] || ""} night`;
   }
 
-  function gaugeHtml(band: TodayWeekBand, today: string): string {
+  const NAMES: Record<string, string> = { rhr: "Resting HR", hrv: "HRV", sleep: "Sleep" };
+
+  function reading(band: TodayWeekBand | undefined): number | null {
+    return band?.current != null && Number.isFinite(Number(band.current)) ? Number(band.current) : null;
+  }
+
+  // One column: the reading over its usual-range track. Last night is said once for the
+  // row; an older reading names its own night here instead.
+  function gaugeHtml(key: string, band: TodayWeekBand | undefined, today: string): string {
     const pct = (n: number) => `${Math.round(Math.max(0, Math.min(1, n)) * 1000) / 10}%`;
-    const current = band.current != null && Number.isFinite(Number(band.current)) ? Number(band.current) : null;
+    const current = reading(band);
+    const name = band?.label || NAMES[key];
+    if (!band || current == null)
+      return `<div class="tgauge" role="img" aria-label="${escAttr(`${name}: no reading`)}"><span class="tgauge-l">${escHtml(name)}</span><span class="tgauge-none">no reading</span></div>`;
     const left = Math.min(band.range_start, band.range_end);
     const width = Math.abs(band.range_end - band.range_start);
-    const night = current != null ? nightWord(band, today) : "";
-    const sub = [current == null ? "no recent night" : night, bandEdges(band)]
-      .filter(Boolean)
-      .join(" · ");
+    const night = nightWord(band, today);
     const pin =
-      current != null && band.position != null
+      band.position != null
         ? `<span class="tgauge-pin${band.hot ? " is-hot" : ""}" style="left:${pct(band.position)}"></span>`
         : "";
-    const aria = `${band.label}: ${current != null ? `${valueText(band, current)}${night ? `, ${night}` : ""}` : "no recent reading"}; ${bandEdges(band)}. ${band.phrase || ""}`;
+    const aria = `${name}: ${valueText(band, current)}${night ? `, ${night}` : ""}; usual ${bandEdges(band)}. ${band.phrase || ""}`;
     return `<div class="tgauge" role="img" aria-label="${escAttr(aria)}">
-      <span class="tgauge-l">${escHtml(band.label)}</span>
+      <span class="tgauge-l">${escHtml(name)}</span>
+      <span class="tgauge-v num">${escHtml(valueText(band, current))}</span>
       <span class="tgauge-bar" aria-hidden="true"><span class="tgauge-band" style="left:${pct(left)};width:${pct(width)}"></span>${pin}</span>
-      <span class="tgauge-v num">${current != null ? escHtml(valueText(band, current)) : "—"}</span>
-      <small class="tgauge-sub">${escHtml(sub)}</small>
+      <small class="tgauge-sub num">${escHtml(bandEdges(band))}</small>${night !== "last night" ? `<small class="tgauge-night">${escHtml(night || "night not known")}</small>` : ""}
     </div>`;
   }
 
-  /** Resting HR, HRV and sleep, in that order; "" when no band has enough readings. */
+  /** Resting HR, HRV and sleep as three columns; "" when the person has no such reading. */
   function gaugesHtml(baseline: TodayWeekBaseline | null | undefined, today: string): string {
     const dims = Array.isArray(baseline?.dimensions) ? baseline!.dimensions : [];
-    const order = ["rhr", "hrv", "sleep"];
-    const rows = order
-      .map((key) => dims.find((d) => d && d.key === key))
-      .filter((d): d is TodayWeekBand => !!d && Number.isFinite(Number(d.p25)) && Number.isFinite(Number(d.p75)))
-      .map((d) => gaugeHtml(d, today))
-      .join("");
-    return rows ? `<div class="tgauges">${rows}</div>` : "";
+    const bands = ["rhr", "hrv", "sleep"].map((key) => ({
+      key,
+      band: dims.find((d) => d && d.key === key && Number.isFinite(Number(d.p25)) && Number.isFinite(Number(d.p75))),
+    }));
+    if (!bands.some(({ band }) => reading(band) != null)) return "";
+    const lastNight = bands.some(({ band }) => band && reading(band) != null && nightWord(band, today) === "last night");
+    return `<div class="tgauges"><p class="tgauges-k"><span>${lastNight ? "Last night" : "Latest readings"}</span><span>your usual range below</span></p>${bands
+      .map(({ key, band }) => gaugeHtml(key, band, today))
+      .join("")}</div>`;
   }
 
   // ---------- the bodyweight sparkline ----------

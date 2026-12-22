@@ -192,8 +192,9 @@ test("the Today lead reserves the promotion container without disturbing the she
   );
 
   assert.match(html, /id="attentionLead"/);
-  // It sits under the coach's voice and above the capture row.
-  assert.ok(html.indexOf(`id="cfocusSlot"`) < html.indexOf(`id="attentionLead"`));
+  // It sits under the coach's voice, above the week ahead and the capture row.
+  assert.ok(html.indexOf(`id="brief"`) < html.indexOf(`id="attentionLead"`));
+  assert.ok(html.indexOf(`id="attentionLead"`) < html.indexOf(`id="todayStripSlot"`));
   assert.ok(html.indexOf(`id="attentionLead"`) < html.indexOf(`id="tagsSlot"`));
   // Everything that was reachable before still is (the weigh-in rides the week row).
   assert.match(html, /id="ctxBanner"/);

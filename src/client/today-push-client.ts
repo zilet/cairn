@@ -156,6 +156,8 @@
         ? "why not more today:"
         : "";
     const said = [until ? `until ${until}` : "", tail].filter(Boolean).join(" — ");
+    // A push stance with nothing to say about today says nothing: never a bare label.
+    if (!said && !chips.length) return "";
     const line = `<p class="tpush-line"><span class="lbl tpush-k">Push</span>${said ? ` <span class="tpush-t">${escHtml(said)}</span>` : ""}</p>`;
     const chipRow = chips.length
       ? `<div class="tpush-chips" role="group" aria-label="Why not more today">${chips

@@ -102,9 +102,16 @@ test("TodayDebrief client renders calm debrief inside activities and opens Ask w
     units: { distance: "mi", weight: "lb" },
     headline: "Morning run debrief",
     lines: ["5.0 mi · 45 min · 9:00/mi · avg HR 142 bpm", "HR +4 bpm vs typical easy runs (138 bpm) · 5.0 of 10.0 mi this week"],
-    run: { activity_id: 1 },
+    run: {
+      activity_id: 1,
+      sport: "run",
+      title: "Morning run",
+      distance: "5.0 mi",
+      summary_line: "5.0 mi · 45 min · 9:00/mi",
+      comparison_line: "5.0 of 10.0 mi this week",
+    },
     strength: null,
-    remaining_planned: "Upper still open today.",
+    remaining_planned: null,
     ask_prompt: "How did my run go today?",
     ask_context: { kind: "today", label: "Morning run debrief", promptContext: "5.0 mi · 45 min" },
   };
@@ -120,9 +127,9 @@ test("TodayDebrief client renders calm debrief inside activities and opens Ask w
 
   const card = view.querySelector("[data-today-debrief]");
   assert.ok(card, "debrief card rendered");
-  assert.match(card.textContent, /Morning run debrief/);
-  assert.match(card.textContent, /5\.0 mi/);
-  assert.match(card.textContent, /Upper still open today/);
+  assert.match(card.textContent, /Morning run/);
+  assert.match(card.textContent, /5\.0 mi · 45 min · 9:00\/mi/);
+  assert.equal(card.querySelectorAll("[data-debrief-week]").length, 1, "one door to the week in Endurance");
   await view.querySelector("[data-debrief-ask]").click();
   assert.equal(askCalls.length, 1);
   assert.equal(askCalls[0].text, "How did my run go today?");

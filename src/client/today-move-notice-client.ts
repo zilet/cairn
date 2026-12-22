@@ -25,8 +25,8 @@
   }
 
   /** All coach moves/changes affecting today or tomorrow, deduped by id. */
-  function matchingChanges(read: ChangesRead | null | undefined, today: string): ChangeRow[] {
-    const next = tomorrowIso(today);
+  function matchingChanges(read: ChangesRead | null | undefined, today: string, todayOnly = false): ChangeRow[] {
+    const next = todayOnly ? today : tomorrowIso(today);
     const out: ChangeRow[] = [];
     const seen = new Set<number>();
     for (const day of read?.days || []) {
@@ -41,6 +41,26 @@
       }
     }
     return out;
+  }
+
+  /** At most this many notices by the lift; the changes line counts them all. */
+  const MAX_TODAY = 2;
+
+  /**
+   * What the team changed about TODAY's session, by the lift card, with its Undo. Every
+   * other change waits in the changes line. Reads the feed the line reads.
+   */
+  function mountToday(root: ParentNode, deps: MoveNoticeDeps): void {
+    const { key, path } = CairnChangesLineController;
+    const day = deps.state.logDate;
+    const paint = (read: ChangesRead | null | undefined): void => {
+      if (deps.state.logDate === day) syncMoveNotices(root, read, deps, true);
+    };
+    const warm = peekCached<ChangesRead>(key);
+    if (warm) paint(warm.data);
+    cachedApi(path, { key })
+      .then((read) => paint(read as ChangesRead))
+      .catch(() => {});
   }
 
   function removeDuplicateStripNotes(group: Element, dates: Set<string>): void {
@@ -98,11 +118,11 @@
   }
 
   /** Dynamically locates `[data-brief-activities]` so Brief swaps never drop move notices. */
-  function syncMoveNotices(root: ParentNode, read: ChangesRead | null | undefined, deps: MoveNoticeDeps): void {
+  function syncMoveNotices(root: ParentNode, read: ChangesRead | null | undefined, deps: MoveNoticeDeps, todayOnly = false): void {
     const group = root.querySelector("[data-brief-activities]");
     if (!group || !group.isConnected) return;
     const today = deps.state.logDate;
-    const changes = matchingChanges(read, today);
+    const changes = matchingChanges(read, today, todayOnly).slice(0, todayOnly ? MAX_TODAY : undefined);
 
     const busyIds = new Set<string>();
     for (const prev of Array.from(group.querySelectorAll<HTMLElement>("[data-session-change]"))) {
@@ -224,6 +244,7 @@
   const CAIRN_TODAY_MOVE_NOTICE = {
     matchingChanges,
     syncMoveNotices,
+    mountToday,
     mountChangesLine,
     wireAdjustTrigger,
     wireTodayAdjust,

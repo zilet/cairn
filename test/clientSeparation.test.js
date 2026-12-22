@@ -248,10 +248,11 @@ test("today's run is one line from the agenda, outside the lift card, and only f
   // plan surface and before the week fold, fed by /training-agenda for the date.
   const today = read("src/client/today-screen.ts");
   assert.match(today, /\/training-agenda\?date=\$\{encodeURIComponent\(todayState\.logDate\)\}/);
-  const slot = today.indexOf('id="todayRunSlot"');
+  const slot = today.indexOf("runLineHtml: todayRunLineCache");
   const launch = today.indexOf("sessionLaunchCardHtml({");
   const fold = today.indexOf("todayMainShell.weekFoldHtml(todayCompass");
   assert.ok(slot > launch && slot < fold, "the run slot sits after the lift card and before the week fold");
+  assert.match(read("src/client/today-debrief-client.ts"), /input\.liftHtml[^\n]*id="todayDebriefSlot"[^\n]*id="todayRunSlot"/);
   assert.match(today, /todayState\.planJump = "endurance";[\s\S]{0,40}activateTab\("plan"\)/);
 });
 

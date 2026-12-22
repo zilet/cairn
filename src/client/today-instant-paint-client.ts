@@ -51,7 +51,10 @@ declare const CairnTodayInstantPaint: TodayInstantPaintApi;
   const START = '[data-redirect="start-session"], #sessLaunch';
   const TAP_MAX_MS = 10000;
   // The Brief's own children the disk may hold; its sentences are emptied first.
-  const KEPT = ".brief-kicker, .brief-headline, .brief-why, .brief-now, .brief-strength";
+  const KEPT = ".brief-kicker, .brief-headline, .brief-why, .brief-now, .brief-strength, [data-brief-activities]";
+  // The words in the "How it went" block about how the body felt: their lines keep their
+  // height on disk, never their text.
+  const FELT = ".tdone-feel .feedback-done, .tdone-watch-t";
   type Frame = { date: string; kind: string; offer: string; html: string };
   let last: TodayInstantPaint | null = null;
   let watching = false;
@@ -86,6 +89,15 @@ declare const CairnTodayInstantPaint: TodayInstantPaintApi;
     if (CairnSessionSetLedger.undeliveredSets(paint.date).length) return null;
     for (const part of [...brief.children]) if (!part.matches(KEPT)) part.remove();
     for (const words of brief.querySelectorAll(".brief-headline, .brief-why")) words.textContent = "";
+    // Of the activities only the finished block stays, for its shape: nothing on it answers yet.
+    const activities = brief.querySelector("[data-brief-activities]");
+    const done = activities?.querySelector("[data-done-lift]")?.closest("#todayDebriefSlot") ?? null;
+    if (activities) {
+      for (const part of [...activities.children]) if (part !== done) part.remove();
+      if (!done) activities.remove();
+      for (const words of activities.querySelectorAll(FELT)) words.textContent = "\u00a0";
+      done?.querySelector("[data-today-debrief]")?.setAttribute("inert", "");
+    }
     return {
       date: paint.date,
       kind: kindOf(paint.read),

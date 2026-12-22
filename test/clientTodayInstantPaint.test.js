@@ -191,3 +191,16 @@ test("ten seconds of silence gives the tap back", (t) => {
   t.mock.timers.tick(10000);
   assert.equal(held.root.querySelector("button").getAttribute("aria-busy"), null);
 });
+
+test("a finished day's frame keeps the done block's shape, with nothing felt or sore on the disk", () => {
+  const { paint, swr } = load({ read: { ...READ, kind: "done" } });
+  const done = `<div data-brief-activities><div class="old">run line</div><div id="todayDebriefSlot"><section data-today-debrief data-done-lift>
+    <p class="tdone-facts">12 sets · 4 lifts</p><div class="tdone-feel"><div class="feedback-done">barely sore</div></div>
+    <button class="tdone-watch"><span class="tdone-watch-t">left shoulder pain</span></button></section></div></div>`;
+  paint.painted(BRIEF.replace("</section>\n  <div id", `${done}</section>\n  <div id`), painted({ read: { kind: "done" }, session: null, open: null }));
+  const stored = JSON.stringify(swr.get("today:frame"));
+  assert.match(stored, /12 sets · 4 lifts/);
+  assert.match(stored, /tdone-watch/, "the line keeps its height");
+  assert.match(stored, /inert/);
+  assert.doesNotMatch(stored, /sore|shoulder|pain|run line/);
+});
