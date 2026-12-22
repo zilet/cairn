@@ -152,7 +152,8 @@ everywhere. Details: `docs/ARCHITECTURE.md`'s "Enforced structured output" secti
 dedupes pure reads inside one request (and, under 5 s old with no write, across back-to-back requests),
 invalidated by SQLite's `total_changes()` and any ROLLBACK (so every rollback must go through `db.exec`); `memoNeutralWrite`
 exempts two bookkeeping writes (a memory stamp, a queued week-ahead job). Never route a write a memoized read can see through it, and key a read
-that consults a re-entrancy guard by that guard. Details: `docs/ARCHITECTURE.md` "HTTP caching".
+that consults a re-entrancy guard by that guard. Only a read listed in `OUTLIVES_WRITES` survives a write to
+tables it did not read (`src/readTracking.ts`); list one only if it is a function of its key, the DB and a declared clock. Details: `docs/ARCHITECTURE.md` "HTTP caching".
 
 **Tests wipe the DB before every single test.** `test/run.mjs` runs files off one longest-first queue
 across workers (each with its own throwaway temp `DATA_DIR`/`DB_PATH`) and injects `test/_isolate.mjs` via `--import` — a root
