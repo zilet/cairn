@@ -242,6 +242,10 @@ export const UNDO_CLAIM_UNGROUNDED_VARIANTS = [
   "Nothing has been undone yet. Say which change you mean and I'll take it back.",
   "That change still stands. Tell me which one to undo and I will.",
 ] as const;
+export const RECORD_CLAIM_UNGROUNDED_VARIANTS = [
+  "I haven't changed your record from this. Tell me what's different now and I'll put it down.",
+  "Your record is as it was. Say what has changed and I'll update it.",
+] as const;
 export const TARGET_CLAIM_UNGROUNDED_VARIANTS = [
   "Your food targets haven't changed yet. Tell me what you'd like them to be and I'll set them.",
   "I haven't changed your food targets yet. Say what you want and I'll do it.",
@@ -1012,7 +1016,22 @@ const FACT_NOTED =
 const CARE_FACT = /\b(?:pregnan\w*|birth|deliver(?:y|ed)|postpartum|breastfeeding|nursing|baby|allerg\w*|kidneys?|dialysis)\b/i;
 const TRAINING_WORK =
   /\b(?:sessions?|workouts?|split|calendar|schedule|deload|runs?|rides?|lift(?:s|ing)?|exercises?|sets?|reps?|push|pull|legs|squats?|deadlifts?|bench|press(?:es)?|rows?|training|load|weights?)\b/i;
-const notesKeptFact = (text: string) => FACT_NOTED.test(text) && CARE_FACT.test(text) && !TRAINING_WORK.test(text);
+// Anything a fact alone does not change: a number, a day, food or its targets.
+const FOOD_WORK =
+  /\d|\b(?:calori\w*|kcal|protein|carbs?|fats?|macros?|targets?|goals?|numbers?|deficit|cut|maintenance|meals?|menu|recipes?|breakfasts?|lunch(?:es)?|dinners?|snacks?|rest days?|easy days?|days? a week|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|tomorrow|(?:one|two|three|four|five|six|seven) (?:days?|times|weeks?))\b/i;
+/** The day something happened, which is part of the fact: "ended last Tuesday". */
+const WHEN_IT_WAS =
+  /\b(?:ended|born|arrived|delivered|birth|here)\s+(?:on\s+|last\s+|this\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/gi;
+/** A second thing said to be done beside the note: "…and lowered", "…so it is rebuilt". */
+const ALSO_DONE =
+  /(?:[,;:]|\b(?:and|so|then|plus|also|which)\b)[^.!?]*\b(?:lowered|raised|dropped|moved|shifted|swapped|rebuilt|reworked|redone|replaced|removed|added|set|cut|trimmed|bumped|increased|reduced|lightened|eased|cancell?ed|scheduled|switched|changed|adjusted|updated|built|made|(?:is|are)\s+now|now\s+(?:is|are|at|an?))\b/i;
+const oneClaim = (text: string) => !ALSO_DONE.test(text.replace(FACT_NOTED, " "));
+const notesKeptFact = (text: string) =>
+  FACT_NOTED.test(text) &&
+  CARE_FACT.test(text) &&
+  !TRAINING_WORK.test(text) &&
+  !FOOD_WORK.test(text.replace(WHEN_IT_WAS, " ")) &&
+  oneClaim(text);
 
 // What a sentence NAMES decides which capture grounds it, whatever verb it uses: "Added
 // your 4th set of squats at 225" is a set log, "Updated that run's effort to hard" a felt
@@ -1279,6 +1298,7 @@ const SERVER_CLAIM_CLASS: Readonly<Record<ServerClaimKind, ClaimClass>> = {
   move: "plan",
   exercise: "plan",
   food_gone: "food",
+  care: "memory",
 };
 // The readings a true server claim also settles: "I've taken Nordic curls out of your plan"
 // reads as a plan change, and is so when their own no took them out.
@@ -2098,9 +2118,9 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   const otherClaimGrounded = (c: StateClaim, text: string) =>
     liftingTrue(text) ||
     (ctx.factKept === true &&
-      (c.classes.includes("memory") ||
+      ((c.classes.includes("memory") && oneClaim(text)) ||
         (c.classes.includes("plan") && notesKeptFact(text)) ||
-        (c.classes.includes("log") && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
+        (c.classes.includes("log") && oneClaim(text) && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
     c.classes.some((cls) => classGrounded(cls, appliedFor(text), ctx, text, todayState)) ||
     subjectGrounded(text, applied) ||
     soOnTheServer(c, text);
@@ -2109,7 +2129,9 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   let changed = false;
   let topic: ServerClaimKind | null = null;
   const untrueLine = (one: ServerClaim, cls: ClaimClass, sentence: string): string =>
-    one.kind === "recovery" && one.off
+    one.kind === "care"
+      ? pickDayVariant(RECORD_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-record")
+      : one.kind === "recovery" && one.off
       ? pickDayVariant(RECOVERY_WEEK_STANDS_VARIANTS, today, "chat-ground-recovery-stands")
       : honestSentence(cls, { sentence, classes: [cls], goal: null }, today, applied, todayState, ctx.message);
   const lines = reply.split("\n").map((line) => {

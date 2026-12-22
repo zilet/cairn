@@ -114,3 +114,47 @@ test("the 150 replies: every false claim goes, every true or harmless line is un
     console.log(`MISSED ${missed.length}/75\n  ${missed.join("\n  ")}\nREWRITTEN ${rewritten.length}/75\n  ${rewritten.join("\n  ")}`);
   assert.deepEqual({ missed, rewritten }, { missed: [], rewritten: [] });
 });
+
+test("a fact kept this turn grounds only the sentence about that fact", () => {
+  const kept = { ground: { factKept: true } };
+  const state = { kept: true };
+  const gone = (out, line) => assert.ok(!out.includes(line), out);
+  gone(chain({ message: "ok", reply: "That makes sense. Your calories are now 1,500." }), "1,500");
+  gone(chain({ message: "my kidneys", reply: "I've changed your record: your kidney limit is lifted." }), "lifted");
+  gone(chain({ message: "baby", reply: "I've adjusted your notes about the baby and dropped heavy squats." }), "squats");
+  const both = chain({
+    message: "I'm pregnant",
+    reply: "I've updated your plan for the pregnancy. Your target is now 1,400 kcal.",
+    state,
+    ...kept,
+  });
+  gone(both, "1,400");
+  // The target the server moved by itself, with no action of the model's, is said truly.
+  for (const reply of [
+    "I've changed your record for the pregnancy. Your target is now 2,400 kcal.",
+    "Congratulations! Your cut is paused, and food now rests at maintenance.",
+  ]) {
+    const out = chain({ message: "I'm pregnant", reply, state: { kept: true, kcal: 2400, changed: ["target"], deficit_off: true }, ...kept });
+    assert.equal(out, reply);
+  }
+});
+
+test("what the server or the turn before did is never corrected", () => {
+  const moved = [{ type: "move_training", result: { ok: true } }];
+  const undone = [{ type: "revert_decision", result: { ok: true } }];
+  const said = (message, reply, ground, state) => assert.equal(chain({ message, reply, state, ground }), reply, message);
+  said("did you move it?", "Yes, I've moved your leg day to Saturday.", { earlier: moved });
+  said("thanks!", "Any time. Wednesday and Friday are swapped, so rest up.", { earlier: moved });
+  said("did the undo work?", "It did, that change is undone.", { earlier: undone });
+  // A run write moves runs; it never vouches for a lift.
+  const run = [{ type: "set_endurance_schedule", result: { ok: true } }];
+  assert.notEqual(chain({ message: "x", reply: "The leg day has moved to Saturday.", applied: run }), "The leg day has moved to Saturday.");
+});
+
+test("a change that was asked for and did not happen is owned, whatever the words", () => {
+  const out = chain({ message: "cut my calories to 1900", reply: "Easy, that takes care of it. Keep the protein where it is." });
+  assert.match(out, /Easy, that takes care of it/);
+  assert.match(out, /food targets/);
+  for (const reply of ["Which day should it go to?", "I can do that, want me to go ahead?", "I'd leave it where it is."])
+    assert.equal(chain({ message: "move my long run to friday", reply }), reply);
+});

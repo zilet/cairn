@@ -21,8 +21,11 @@ test("long prose ends at a sentence or a word, never inside one", () => {
   assert.equal(clipProse("x".repeat(100), 60).length, 60);
   const cut = PROSE.slice(0, 80);
   const read = mendClippedProse(cut, 80);
-  assert.ok(read.endsWith("…") || read.endsWith("."), read);
-  assert.ok(PROSE.startsWith(read.replace(/…$/, "")));
+  assert.equal(read, `${cut}…`, "what was stored is kept, and says that it was cut");
+  assert.equal(mendClippedProse("Walk daily. See your doctor.", 28), "Walk daily. See your doctor.");
+  const warned = "Creatine is safe here, e.g. 3 g a day, but Dr. Example said approx. 0.8 g/kg protein and do not go over it.";
+  for (const cap of [40, 60, 80, 100]) assert.match(clipProse(warned, cap), /…$/);
+  assert.match(clipProse("Eat well. Sleep well. Do not stop your statin without asking first.", 40), /…$/);
   assert.equal(mendClippedProse("Short and unpunctuated", 80), "Short and unpunctuated");
 });
 
@@ -30,7 +33,7 @@ test("a synthesis stored cut mid-word reads cleanly", () => {
   const why = "Nudging these up also raises ".repeat(12).slice(0, 220);
   const mended = mendHealthSynthesis({ headline: "Fine.", priorities: [{ why_it_matters: why, the_move: "Walk." }] });
   assert.match(mended.priorities[0].why_it_matters, /…$/);
-  assert.ok(mended.priorities[0].why_it_matters.length <= 220);
+  assert.ok(mended.priorities[0].why_it_matters.length <= 221);
   const fresh = normalizeHealthSynthesis(
     { headline: "Fine.", priorities: [{ label: "Lipids", why_it_matters: "word ".repeat(80) }] },
     { generated_at: TODAY }

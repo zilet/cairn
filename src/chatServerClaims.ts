@@ -15,13 +15,13 @@ import { concreteFoodWords, namesConcreteFood } from "./chatRouting.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
 import { nextWeekScheduledDeloadRuns, resolvedBlockPhase } from "./repo/block-phase.js";
 import { classifyMuscleGroup, normalizedExerciseKey } from "./repo/exercise-canon.js";
-import { deficitOff, noFoodNumbers } from "./repo/food-care.js";
+import { deficitOff, foodCareFacts, noFoodNumbers } from "./repo/food-care.js";
 import { getActiveNutritionTarget } from "./repo/nutrition.js";
 import { planForReading } from "./repo/plan.js";
 import { recoveryWeekStatus } from "./repo/recovery-week.js";
 import { localDateISO } from "./repo/shared.js";
 
-export type ServerClaimKind = "undo" | "target" | "recovery" | "move" | "exercise" | "food_gone";
+export type ServerClaimKind = "undo" | "target" | "recovery" | "move" | "exercise" | "food_gone" | "care";
 
 type AppliedEntry = { type: string; result?: unknown; error?: string };
 
@@ -44,6 +44,8 @@ export interface ServerState {
   target_changed: boolean;
   recovery: { state: "drafted" | "upcoming" | "applied"; starts_on: string | null } | null;
   recovery_changed: boolean;
+  /** A limit on their protein for their kidneys, or one somebody medical gave, still stands. */
+  protein_limited?: boolean;
   /** The training block's own deload week is running or next. */
   deload_ahead: boolean;
   /** The lifts in the plan, by name. */
@@ -132,6 +134,10 @@ export function readServerState(
           }
         : null,
       recovery_changed: !!before && !!now && before.recovery !== now.recovery,
+      protein_limited: (() => {
+        const care = foodCareFacts();
+        return care.ckd || care.dialysis || care.clinician_protein != null || care.kidney_labs != null;
+      })(),
       deload_ahead: resolvedBlockPhase(today) === "deload" || nextWeekScheduledDeloadRuns(today),
       plan: planForReading().flatMap((day: any) =>
         (Array.isArray(day?.items) ? day.items : []).map((item: any) => String(item?.exercise ?? item?.name ?? "")).filter(Boolean)
@@ -159,7 +165,7 @@ const HISTORY =
 const ADVICE_AFTER = /\b(?:would|could|can|might|may|should|helps?|means|makes?|takes?|gives?|often|usually|typically|is\s+(?:a|an|the|one|fine|ok|good|usually))\b/i;
 
 const QUOTED = /["“][^"”\n]{1,200}["”]/g;
-const CLAUSE = /(?:(?<=\w{2}[.!])\s+|\s*\p{Extended_Pictographic}[\ufe0f\u200d]*\s*|,\s+|;\s*|:\s+|\s*[—–]\s*|\s+-\s+)(?:and\s+|so\s+|but\s+)?|\s+(?:and|but|so)\s+(?=(?:i|i['’]ve|i['’]m|your|the|it|it['’]s|that|you['’]re|you|we)\b)/giu;
+const CLAUSE = /(?:(?<=\w{2}[.!])\s+|\s*\p{Extended_Pictographic}[\ufe0f\u200d]*\s*|,\s+|;\s*|:\s+|\s*[—–]\s*|\s+-\s+)(?:and\s+|so\s+|but\s+)?|\s+and\s+(?=(?:raised|lowered|dropped|moved|shifted|swapped|removed|added|cut|bumped|scheduled|cancell?ed|reduced|lightened|replaced|undid|undone)\b)|\s+(?:and|but|so)\s+(?=(?:i|i['’]ve|i['’]m|your|the|it|it['’]s|that|you['’]re|you|we)\b)/giu;
 
 interface Clause {
   text: string;
@@ -183,7 +189,10 @@ function clausesOf(unit: string): Clause[] {
     if (!raw.trim()) return;
     const said = unit.slice(start, end).trim();
     const plain = (v: string) => v.replace(/\u200b/g, "").replace(KIND_NO, (no) => " ".repeat(no.length));
-    const body = raw.replace(/\u200b/g, "").trim().replace(ACK_HEAD, "").replace(HEAD_PUNCT, "");
+    const own = raw.replace(/\u200b/g, "").trim().replace(ACK_HEAD, "").replace(HEAD_PUNCT, "");
+    // "I've adjusted your notes and dropped heavy squats": the same "I" did both.
+    const shared = /^(?:raised|lowered|dropped|moved|shifted|swapped|removed|added|cut|bumped|scheduled|cancell?ed|reduced|lightened|replaced|undid|undone)\b/i;
+    const body = out.length && shared.test(own) && /^\s*i\b/i.test(out[out.length - 1].body) && /\band\s+$/i.test(text.slice(0, start)) ? `I ${own}` : own;
     const after = plain(text.slice(end)).split(/(?<=\w{2}[.!])\s/)[0];
     out.push({ text: said, after, before: plain(text.slice(sentence, start)), body, done: DONE_HEAD.test(plain(text.slice(sentence, end))) });
   };
@@ -567,6 +576,7 @@ const CHANGES_LIFTS: ReadonlySet<string> = new Set([
   "set_training_drive",
 ]);
 
+const SIZE = /^(?:(?:heavy|heavier|light|hard|any|more|extra|both)\s+)+/i;
 const isLift = (name: string): boolean =>
   !/^(?:it|that|this|they|these|those|everything|pull|push|legs?|lower|upper|core|we|you)$/i.test(name.trim()) &&
   !namesConcreteFood(name) &&
@@ -588,7 +598,8 @@ function exerciseClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | n
   if (HISTORY.test(text.replace(/\b(?:was|were)\b/gi, "")) || NOT_PLAN_TALK.test(text)) return null;
   // Today's card is composed fresh and may leave a lift out by itself.
   if (/\b(?:today(?:['’]s)?|tonight)\b/i.test(text.replace(/\b(?:starting|from|as\s+of)\s+today\b/gi, ""))) return null;
-  const judge = (name: string, wanted: "in" | "out"): ServerClaim | null => {
+  const judge = (said: string, wanted: "in" | "out"): ServerClaim | null => {
+    const name = said.replace(SIZE, "");
     if (!isLift(name)) return null;
     const claim = (so: boolean): ServerClaim => ({ kind: "exercise", text: clause.text, so });
     if (ctx.applied.some((e) => CHANGES_LIFTS.has(e.type) && ctx.landed(e))) return { ...claim(true), by_write: true };
@@ -659,6 +670,23 @@ function foodGoneClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | n
   if (!concreteFoodWords(m[1]).length) return claim(false);
   const holds = ctx.logHolds(m[1]);
   return holds == null ? null : claim(!holds);
+}
+
+// ── their record, and a limit held for their health ──────────────────────────
+const RECORD_CHANGED = /^i(?:['’]ve|\s+have)?\s+(?:now\s+|just\s+|also\s+)*(?:updated|changed|adjusted|edited|corrected|amended|fixed)\s+(?:your|the)\s+(?:\w+\s+)?(?:record|profile|file|details|notes?)\b/i;
+const LIMIT_LIFTED =
+  /\b(?:kidney|protein|clinician['’]?s?|doctor['’]?s?|dietitian['’]?s?)\s+(?:protein\s+)?(?:limit|cap|ceiling|number|restriction)(?:\s+(?:is|has\s+been)|['’]s)\s+(?:now\s+)?(?:lifted|off|gone|removed|cleared|dropped)\b|\bi(?:['’]ve|\s+have)?\s+(?:lifted|removed|cleared|dropped)\s+(?:your|the)\s+(?:kidney|protein|doctor['’]?s?|clinician['’]?s?)\s+(?:protein\s+)?(?:limit|cap|ceiling|restriction)\b/i;
+
+function careClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  if (HISTORY.test(clause.body)) return null;
+  const claim = (so: boolean): ServerClaim => ({ kind: "care", text: clause.text, so });
+  const lifted = asserted(clause, LIMIT_LIFTED);
+  if (!lifted && !asserted(clause, RECORD_CHANGED)) return null;
+  const state = ctx.state();
+  if (!state) return null;
+  const heard = state.server_heard === true || state.target_changed;
+  if (lifted) return claim(heard && !state.protein_limited);
+  return claim(heard || ctx.applied.some((e) => ctx.landed(e)));
 }
 
 // ── "Removed." ───────────────────────────────────────────────────────────────
@@ -748,6 +776,7 @@ export function readServerClaims(
   const claims: ServerClaim[] = [];
   for (const clause of clauses) {
     const found =
+      careClaim(clause, ctx) ??
       foodGoneClaim(clause, ctx) ??
       recoveryClaim(clause, ctx, topic) ??
       undoClaim(clause, ctx) ??

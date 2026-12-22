@@ -706,7 +706,9 @@ function mayHold(texts: readonly unknown[], rules: readonly AllergenRule[]): { d
     if (new RegExp(`\\b${rule.free} free\\b`).test(said)) continue;
     const text = rule.safe ? said.replace(rule.safe, " | ") : said;
     // The longest name wins: "granola bar", not "granola".
-    const dish = rule.may.filter((food) => hasPhrase(text, food)).sort((a, b) => b.length - a.length)[0];
+    const dish = rule.may
+      .filter((food) => hasPhrase(text, food) || hasPhrase(text, `${food}s`))
+      .sort((a, b) => b.length - a.length)[0];
     if (dish) out.push({ dish, free: rule.free });
   }
   return out;

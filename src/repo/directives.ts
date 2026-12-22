@@ -14,7 +14,7 @@ import { cancelDirectiveRecheck, scheduleDirectiveRecheck } from "./doctor-loop.
 import { discardDayRead } from "./intelligence.js";
 import { markerSide, matchOptimalZone, prioritizeMarkers } from "./propagation.js";
 import { classifyDirectiveIntent } from "./propagation-data.js";
-import { clipProse } from "./shared.js";
+import { clipProse, DIRECTIVE_MAX_CHARS } from "./shared.js";
 
 // ---------- health directives (the connected brain — Phase 4C / T4) ----------
 // A flagged/sub-optimal finding (a lab marker, a pattern) propagated into every
@@ -92,7 +92,7 @@ export function addDirective(fields: DirectiveInput = {}) {
   const domain = DIRECTIVE_DOMAINS.has(String(fields.domain)) ? String(fields.domain) : "watch";
   const status = DIRECTIVE_STATUSES.has(String(fields.status)) ? String(fields.status) : "active";
   const marker = fields.marker == null ? null : String(fields.marker).trim().slice(0, 60) || null;
-  const directive = fields.directive == null ? null : clipProse(fields.directive, 600) || null;
+  const directive = fields.directive == null ? null : clipProse(fields.directive, DIRECTIVE_MAX_CHARS) || null;
   const directive_key =
     fields.directive_key == null
       ? defaultDirectiveKey(marker, domain, directive)
@@ -120,7 +120,7 @@ export function addDirective(fields: DirectiveInput = {}) {
       directive_key,
       intent_key,
       directive,
-      fields.rationale == null ? null : clipProse(fields.rationale, 600) || null,
+      fields.rationale == null ? null : clipProse(fields.rationale, DIRECTIVE_MAX_CHARS) || null,
       fields.citation == null || String(fields.citation).trim() === ""
         ? null
         : String(fields.citation).trim().slice(0, 600),
@@ -224,11 +224,11 @@ export function updateDirective(id: number, fields: DirectiveInput) {
   }
   if (fields.directive !== undefined) {
     sets.push("directive = ?");
-    vals.push(fields.directive == null ? null : clipProse(fields.directive, 600) || null);
+    vals.push(fields.directive == null ? null : clipProse(fields.directive, DIRECTIVE_MAX_CHARS) || null);
   }
   if (fields.rationale !== undefined) {
     sets.push("rationale = ?");
-    vals.push(fields.rationale == null ? null : clipProse(fields.rationale, 600) || null);
+    vals.push(fields.rationale == null ? null : clipProse(fields.rationale, DIRECTIVE_MAX_CHARS) || null);
   }
   if (fields.citation !== undefined) {
     sets.push("citation = ?");
@@ -362,7 +362,7 @@ export function updateDirective(id: number, fields: DirectiveInput) {
 // aging directive (its text + trigger snapshot stay identical); without them here that
 // staleness clause would be silently dropped as an "unchanged" row.
 function directiveContentUnchanged(cur: any, d: DirectiveInput): boolean {
-  const normText = (v: any) => (v == null ? null : clipProse(v, 600) || null);
+  const normText = (v: any) => (v == null ? null : clipProse(v, DIRECTIVE_MAX_CHARS) || null);
   const normDate = (v: any) => (v == null ? null : String(v).trim().slice(0, 20) || null);
   const numEq = (a: any, b: any) => {
     const an = a == null || !Number.isFinite(Number(a)) ? null : Number(a);

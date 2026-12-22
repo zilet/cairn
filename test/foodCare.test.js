@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { completeMealWeek, db, localDaysAgo, repo, seedHealthDoc } from "./_seed.js";
 import { foodIdeaGuard, dislikedFoods, namesDisliked } from "../dist/repo/food-guard.js";
 import { deficitCare, foodCareFacts, proteinCare, statedOwnProtein } from "../dist/repo/food-care.js";
-import { markCareAsked } from "../dist/repo/food-care-ask.js";
+import { careQuestions, markCareAsked } from "../dist/repo/food-care-ask.js";
 import { allergiesWith, learnFoodCare } from "../dist/repo/food-care-learn.js";
 import {
   foodCareLineOwed,
@@ -251,6 +251,10 @@ test("an eating disorder: no food numbers, unless they say they want them", () =
   assert.equal(userSetNutritionTarget({ target_kcal: 1500, protein_g: 100 }), null);
   assert.equal(repo.setNutritionTarget({ target_kcal: 2200, protein_g: 100, source: "checkin" }), null);
   say("I'm fine with food numbers.");
+  assert.equal(goal().ok, false, "confirmed first");
+  const [question] = careQuestions();
+  markCareAsked(question.key);
+  learnFoodCare("yes", { own: "chat", reply_to: question.line });
   const after = goal();
   assert.equal(after.ok, true);
   assert.equal(after.recommended.target_intake_kcal, after.tdee + 340, "still no deficit");

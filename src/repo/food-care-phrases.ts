@@ -13,7 +13,7 @@ import type { CareStatement, KcalNumber, ProteinBound, ProteinNumber } from "./f
 import { mayRuleOut, type StemPattern, stemPattern } from "./stem-pattern.js";
 
 const PEOPLE =
-  /\b(?:wife|husband|partner|spouse|girlfriend|boyfriend|gf|fianc\w*|sisters?|brothers?|mother|mom|mum|father|dad|parents|aunt|uncle|cousins?|niece|nephew|grandma|grandpa|grandson|granddaughter|friends?|buddy(?:'?s)?|buddies|bestie|roommate|flatmate|neighbou?r|colleague|cowork(?:er)?|boss|clients?|patients?|coach|trainer|teacher|students?|someone|somebody|everyone|people|women|men|girls|guys|influencer|podcast|video|article|documentary|movie|show|dog|cat|puppy|cow|mare)(?:'?s)?\b/;
+  /\b(?:step ?-?(?:mom|mum|mother|dad|father|son|daughter|sister|brother|kids?|child)|half ?-?(?:sister|brother)|(?:mother|father|sister|brother|daughter|son|in)[ -]in[ -]law|in-?laws?|god(?:son|daughter|child|mother|father)|team ?mates?|class ?mates?|house ?mates?|room ?mates?|mates?|pals?|babysitter|nanny|landlord|landlady|mentor|assistant|pastor|wife|husband|partner|spouse|girlfriend|boyfriend|gf|fianc\w*|sisters?|brothers?|mother|mom|mum|father|dad|parents|aunt|uncle|cousins?|niece|nephew|grandma|grandpa|grandson|granddaughter|friends?|buddy(?:'?s)?|buddies|bestie|roommate|flatmate|neighbou?r|colleague|cowork(?:er)?|boss|clients?|patients?|coach|trainer|teacher|students?|someone|somebody|everyone|people|women|men|girls|guys|influencer|podcast|video|article|documentary|movie|show|dog|cat|puppy|cow|mare)(?:'?s)?\b/;
 /** Who a parent speaks of. */
 const CHILD = String.raw`(?:baby(?: girl| boy)?|newborn|infant|toddler|little (?:one|man|guy|girl)|lil (?:one|man|guy|girl)|son|daughter|kiddo|kid|twins|bub|child)`;
 const NUM = String.raw`(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)`;
@@ -288,16 +288,32 @@ function feeding(s: string): CareStatement | null {
 const SOMEBODY = new RegExp(
   String.raw`${PEOPLE.source}|\b(?:she|he|her|hers|him|his|they|their|them|famil(?:y|ies)|kids?|child(?:ren)?|${CHILD}|my (?:teen(?:ager)?|girl|boy|ex)|relatives?|loved one)(?:'?s)?\b`
 );
-const ED_WORD = new RegExp(String.raw`\b(?:${ED}|anorexic|bulimic|purg\w+|bing(?:e|ing|eing)\w*|starv\w+|laxatives?)\b`);
+const ED_WORD = new RegExp(
+  String.raw`\b(?:${ED}|${ED_SHORT}|disordered eating|anorexic|bulimic|purg\w+|bing(?:e|ing|eing)\w*|starv\w+|laxatives?)\b`
+);
 /** "I had anorexia" and nothing between: theirs, whoever else the message names. */
 const OWN_ED = new RegExp(
   String.raw`\b(?:i(?:'ve| have)?(?: also| both| too)? (?:had|have|got|was (?:treated for|diagnosed with|hospitali[sz]ed (?:for|with)))|i'm (?:recovering|recovered) from|i was (?:sick|ill) with|i'm|i was|i used to be|my own|my)(?: an?| severe| past| old)? (?:${ED}|anorexic|bulimic)\b`
 );
+/** "My lab partner's cousin is in treatment": whoever it is, the sentence is about them. */
+const OF_THEM =
+  /\b(?:my|our) (?!(?:\w+ )?(?:own|past|old|eating|ed|anorexia|bulimia|binge|history|recovery|relationship|body|weight|life|teens|twenties|childhood|struggles?|battles?|problems?|issues?|diagnosis|secret|disorder|brain|mind|head|thing|condition|story)\b)(?:[\w'-]+ ){1,3}?(?:has|had|have|is|was|got|gets|been|struggles?|struggled|struggling|battles?|battled|suffers?|suffered|deals?|dealt|relapsed|in (?:treatment|recovery)|with)\b/;
+/** "Jenna is in treatment for anorexia": a name, then what is so of them. */
+const SOMEONE_NAMED =
+  /^\W*(?!(?:i|it|this|that|there|here|ed|eds|eating|anorexia|bulimia|binge|recovery|food|life|college|currently|still|now)\b)[a-z][a-z'-]+ (?:is|was|has|had|got) (?:in (?:treatment|recovery|hospital)|(?:being|been|getting|now)\b|recovering|treated|diagnosed|hospitali[sz]ed|(?:an? )?(?:eating|ed\b|anorexi|bulimi|binge|arfid|orthorexi))/;
+const SPEAKER = /\b(?:i|i'm|i've|i'd|me|myself|mine)\b/;
 /** An eating disorder told of a daughter, a son or anyone else. It is never put on the speaker. */
 export const eatingOfAnother = (sentence: string, previous = ""): boolean =>
   ED_WORD.test(sentence) &&
   !OWN_ED.test(sentence) &&
-  (SOMEBODY.test(sentence.replace(/\b(?:as an?|when i was an?|since i was an?) (?:\w+ )?(?:kid|child|teen(?:ager)?|girl|boy|student)\b/g, " ")) || (SOMEBODY.test(previous) && !/\b(?:i|i'm|i've|my own|myself)\b/.test(sentence)));
+  (((OF_THEM.test(sentence) || SOMEONE_NAMED.test(sentence)) && !SPEAKER.test(sentence)) ||
+    SOMEBODY.test(
+      sentence.replace(
+        /\b(?:as an?|when i was an?|since i was an?) (?:\w+ )?(?:kid|child|teen(?:ager)?|girl|boy|student)\b/g,
+        " "
+      )
+    ) ||
+    (SOMEBODY.test(previous) && !/\b(?:i|i'm|i've|my own|myself)\b/.test(sentence)));
 /** "Starved myself today, forgot lunch" is a busy day. */
 export const skippedAMeal = (sentence: string): boolean =>
   /\bstarv\w+/.test(sentence) &&
