@@ -72,7 +72,7 @@ export function namesDisliked(texts: readonly unknown[], disliked: readonly stri
     if (said.some((text) => text.includes(` ${food} `))) return true;
     if (!FISH_WORDS.test(food)) return false;
     try {
-      assertMealAllergenSafe({ name: texts.join(", ") }, food === "seafood" ? "fish, shellfish" : food, "");
+      assertMealAllergenSafe({ name: texts.join(", ") }, food, "", { byName: true });
       return false;
     } catch {
       return true;
