@@ -133,7 +133,6 @@ function loadAhead(globals = {}) {
   return loadClientModule(
     [
       "date-utils",
-      "changes-line-client",
       "changes-line-controller",
       "html-utils",
       "ui-format",

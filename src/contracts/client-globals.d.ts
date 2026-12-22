@@ -4900,7 +4900,6 @@ declare global {
       ): void;
       runFallbackRail(isToday: boolean, deps: ClientTodayRailControllerDeps): void;
       promoteAttentionLead(root: ParentNode, attention: ClientTodayAttention | null | undefined): void;
-      mountChangesLine(root: ParentNode, deps: ClientTodayRailControllerDeps): () => void;
       loadFuelToday(date: string, deps: ClientTodayRailControllerDeps): Promise<void>;
       loadWeekAhead(deps: ClientTodayRailControllerDeps): Promise<void>;
       loadProgramAdjustmentsBanner(deps: ClientTodayRailControllerDeps): Promise<void>;
@@ -4948,15 +4947,9 @@ declare global {
       open(deps: Record<string, unknown>): void;
     };
 
-    CairnChangesLine: {
-      model(read: Partial<import("./brain-changes.js").ClientBrainChanges> | null | undefined): ClientChangesLineModel | null;
-      html(model: ClientChangesLineModel | null, opts?: { enter?: boolean }): string;
-    };
-
     CairnChangesLineController: {
       key: string;
       path: "/brain/changes";
-      mount(host: Element, deps: ClientChangesLineDeps): () => void;
     };
 
     CairnTodaySideLoaders: ClientTodaySideLoaders;
@@ -6380,8 +6373,7 @@ declare global {
   declare const CairnTodayMoveNotice: {
     matchingChanges(
       read: import("./brain-changes.js").ClientBrainChanges | null | undefined,
-      today: string,
-      todayOnly?: boolean
+      today: string
     ): import("./brain-changes.js").ClientBrainChange[];
     syncMoveNotices(
       root: ParentNode,
@@ -6393,22 +6385,10 @@ declare global {
         toast(message: string): void;
         invalidate(key: string): void;
         refreshToday(options: { soft: boolean }): unknown;
-      },
-      todayOnly?: boolean
+      }
     ): void;
     todayNotices(read: import("./brain-changes.js").ClientBrainChanges | null | undefined, today: string): import("./brain-changes.js").ClientBrainChange[];
     mountToday(root: ParentNode, deps: Parameters<typeof CairnTodayMoveNotice.syncMoveNotices>[2]): void;
-    mountChangesLine(
-      root: ParentNode,
-      deps: {
-        state: { logDate: string; planJump?: string | null };
-        api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
-        activateTab(tab: string): unknown;
-        toast(message: string): void;
-        invalidate(key: string): void;
-        refreshToday(options: { soft: boolean }): unknown;
-      }
-    ): () => void;
     wireAdjustTrigger(
       root: Element,
       getCtx: () => {
@@ -6450,7 +6430,6 @@ declare global {
     runIn?: { km: number | null } | null;
   };
   declare const CairnTodayDebrief: {
-    debriefHtml(debrief: import("./client-api.js").ClientActivityDebrief | null | undefined): string;
     debriefKey(date: string): string;
     debriefPath(date: string): `/sessions/debrief?${string}`;
     doneBlockHtml(input: ClientTodayDoneInput): string;
@@ -6488,16 +6467,7 @@ declare global {
     loadSnapshot(key: string, date: string): string | null;
   };
   declare const CairnTodayRailLoaders: Window["CairnTodayRailLoaders"];
-  declare const CairnChangesLine: Window["CairnChangesLine"];
   declare const CairnChangesLineController: Window["CairnChangesLineController"];
-  type ClientChangesLineModel = { count: number; line: string; ids: number[] };
-  type ClientChangesLineDeps = {
-    onRead?(read: import("./brain-changes.js").ClientBrainChanges): void;
-    peek(key: string): { data: import("./brain-changes.js").ClientBrainChanges; fresh: boolean } | null;
-    load(path: "/brain/changes", options: { key: string }): Promise<import("./brain-changes.js").ClientBrainChanges>;
-    open(): void;
-    reducedMotion(): boolean;
-  };
   declare const CairnTodaySideLoaders: Window["CairnTodaySideLoaders"];
   declare const CairnTodayPlanSelection: Window["CairnTodayPlanSelection"];
   declare const CairnTodayPlanSessionModel: Window["CairnTodayPlanSessionModel"];

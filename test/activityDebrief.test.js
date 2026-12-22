@@ -136,14 +136,13 @@ test("TodayDebrief client renders calm debrief inside activities and opens Ask w
   assert.equal(askCalls[0].opts.context.kind, "today");
 });
 
-test("TodayMoveNotice shows ALL moves for today/tomorrow, deduplicates strip notes, and survives Brief swaps", async () => {
+test("TodayMoveNotice shows today's moves, leaves tomorrow's to the changes line, and deduplicates strip notes", async () => {
   const reverted = [];
   const win = loadClientModule(
     [
       "html-utils",
       "ui-actions-client",
       "ui-sheet",
-      "changes-line-client",
       "changes-line-controller",
       "today-move-notice-client", "today-adjust-sheet-client",
     ],
@@ -214,7 +213,7 @@ test("TodayMoveNotice shows ALL moves for today/tomorrow, deduplicates strip not
     </div>`,
   });
 
-  win.CairnTodayMoveNotice.mountChangesLine(view, {
+  win.CairnTodayMoveNotice.mountToday(view, {
     state: { logDate: "2026-12-17", planJump: null },
     api: async () => ({}),
     activateTab: () => {},
@@ -225,12 +224,10 @@ test("TodayMoveNotice shows ALL moves for today/tomorrow, deduplicates strip not
   await flush();
 
   const cards = view.querySelectorAll("[data-session-change]");
-  assert.equal(cards.length, 2, "renders ALL coach moves affecting today or tomorrow");
+  assert.equal(cards.length, 1, "only what lands on today's session");
   assert.match(cards[0].textContent, /Today · Lower B moved here from Thursday/);
-  assert.match(cards[1].textContent, /Tomorrow · Easy run shifted to Friday/);
-  const remainingStripNotes = view.querySelectorAll(".tstrip-now");
-  assert.equal(remainingStripNotes.length, 1, "deduplicates today & tomorrow strip notes covered by move notices");
-  assert.equal(remainingStripNotes[0].getAttribute("data-tstrip-date"), "2026-12-19");
+  const remainingStripNotes = view.querySelectorAll(".tstrip-now").map((el) => el.getAttribute("data-tstrip-date"));
+  assert.deepEqual(remainingStripNotes, ["2026-12-18", "2026-12-19"], "only a strip note a move notice covers goes");
 
   await cards[0].querySelector("button").click();
   assert.deepEqual(reverted, [101]);

@@ -105,7 +105,7 @@
   function watchHtml(watching: readonly string[] | null | undefined): string {
     const areas = (watching ?? []).map(line).filter(Boolean);
     return areas.length
-      ? `<button type="button" class="tdone-watch" data-done-open aria-label="${escAttr(`Watching ${areas.join(", ")}, open the finished session`)}"><span class="lbl">Watching</span><span class="tdone-watch-t">${escHtml(areas.join(", "))}</span><span aria-hidden="true">›</span></button>`
+      ? `<button type="button" class="tdone-watch" data-done-open><span class="lbl">Watching</span><span class="tdone-watch-t">${escHtml(areas.join(", "))}</span><span aria-hidden="true">›</span></button>`
       : "";
   }
 
@@ -160,10 +160,6 @@
     </section>`;
   }
   const LIFECYCLE_HOST = "<div data-symptom-lifecycle></div>";
-
-  function debriefHtml(debrief: Debrief | null | undefined): string {
-    return doneBlockHtml({ date: line(debrief?.date), debrief });
-  }
 
   /** The run line under the lift, less a "Run · logged" the block already carries. */
   function runLineOnce(html: string, debrief: unknown, runIn?: RunIn): string {
@@ -366,7 +362,6 @@
 
   const CAIRN_TODAY_DEBRIEF = {
     activitiesHtml,
-    debriefHtml,
     debriefKey,
     debriefPath,
     doneBlockHtml,
