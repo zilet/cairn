@@ -20,6 +20,9 @@
 // standing reading of a profile (`standingCapability`) lifts that for a gym list.
 // ============================================================================
 
+import { loadWords, type WeightUnit } from "./display-words.js";
+import { type LimitedImplement, type LoadLimit, type LoadLimits, loadLimitsIn } from "./load-limit-words.js";
+
 export type SessionEquipment =
   | "barbell"
   | "dumbbell"
@@ -43,6 +46,8 @@ export interface EquipmentCapability {
   strict: boolean;
   /** The implements the text itself names, in vocabulary order (bodyweight only when said). */
   named: SessionEquipment[];
+  /** How heavy an implement goes, when they said so (load-limit-words.ts). Absent: nobody said. */
+  limits?: LoadLimits;
 }
 
 const ALL: readonly SessionEquipment[] = [
@@ -101,12 +106,25 @@ const UNSTATED: Readonly<EquipmentCapability> = Object.freeze({
   named: [],
 });
 
-export function parseEquipmentCapability(value: unknown): EquipmentCapability {
+/** `unit`: what a weight said without one is in. */
+export function parseEquipmentCapability(value: unknown, unit: WeightUnit = "lb"): EquipmentCapability {
   const text = String(value ?? "")
     .trim()
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'")
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " ")
+    // "no dumbbells over 30 lb" has dumbbells.
+    .replace(/\bno (dumb?bells?|kettlebells?) (?:over|above|heavier than|bigger than|past) (?=\d)/g, "$1 up to ");
+  const capability = readCapability(text);
+  const limits = capability.recognized ? loadLimitsIn(text, unit) : null;
+  if (!limits) return capability;
+  const held = Object.entries(limits).filter(
+    ([implement]) => !capability.prohibited.includes(implement as SessionEquipment)
+  );
+  return held.length ? { ...capability, limits: Object.fromEntries(held) } : capability;
+}
+
+function readCapability(text: string): EquipmentCapability {
   if (!text) return { ...UNSTATED, allowed: [], prohibited: [], named: [] };
 
   const nothing = NOTHING_WORDS.test(text);
@@ -116,7 +134,8 @@ export function parseEquipmentCapability(value: unknown): EquipmentCapability {
   const prohibited = unique(refused.flatMap(wordsIn).filter((e) => e !== "bodyweight"));
   const said = text.replace(REFUSAL, " ");
   const named = unique(wordsIn(said).filter((e) => !prohibited.includes(e)));
-  const only = ONLY_WORDS.test(text);
+  // "My dumbbells only go up to 40" says how heavy they go, not that there is nothing else.
+  const only = ONLY_WORDS.test(text.replace(/\bonly (?:go(?:es)?|reach(?:es)?|have (?:them|one|it))(?: up)? to (?=\d)/g, " "));
 
   if (!nothing && GYM_WORDS.test(said.replace(LOST_GYM, " "))) {
     return {
@@ -384,6 +403,35 @@ export function equipmentWords(equipment: readonly SessionEquipment[]): string {
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? "");
 }
 
+/** "up to 25 lb" / "10 lb, 15 lb and 25 lb": how heavy one implement goes, as they would say it. */
+export function limitWords(limit: LoadLimit, unit: WeightUnit = "lb"): string {
+  if (!limit.loads) return `up to ${loadWords(limit.max, unit)}`;
+  const each = limit.loads.map((load) => loadWords(load, unit));
+  return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : `of ${each[0]}`;
+}
+
+/** What they have, with how heavy it goes where they said: "dumbbells up to 25 lb and bands". */
+export function equipmentWithLimits(capability: EquipmentCapability, unit: WeightUnit = "lb"): string {
+  const words = capability.allowed.map((implement) => {
+    const limit = capability.limits?.[implement as LimitedImplement];
+    return limit ? `${PLAIN[implement]} ${limitWords(limit, unit)}` : PLAIN[implement];
+  });
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? "");
+}
+
+// What every prompt that writes a load is told. Pounds, as stored.
+function limitsPrompt(capability: EquipmentCapability): string {
+  const limits = Object.entries(capability.limits ?? {}) as Array<[LimitedImplement, LoadLimit]>;
+  if (!limits.length) return "";
+  const each = limits.map(([implement, limit]) => {
+    const what = limit.loads
+      ? `${PLAIN[implement]}: only ${limit.loads.join(", ")} lb`
+      : `${PLAIN[implement]}: nothing over ${limit.max} lb`;
+    return implement === "barbell" ? `${what} in all, bar included` : implement === "dumbbell" ? `${what} in each hand` : what;
+  });
+  return ` HOW HEAVY THEIR WEIGHTS GO (${each.join("; ")}). Never write a target_weight past that or between two weights they have: at the top, progress by reps (up to about 25), then a slow lowering or a pause, then a harder variation.`;
+}
+
 /** What a coach prompt is told about the equipment. One paragraph, no data dump. */
 export function equipmentPromptBlock(
   capability: EquipmentCapability,
@@ -403,11 +451,11 @@ export function equipmentPromptBlock(
   if (capability.statement === "none")
     return "EQUIPMENT: NONE, by their own word. Every movement must need nothing but bodyweight and the floor (a sturdy step or a loaded backpack is fine). Never program a barbell, dumbbell, cable, machine, band or bar, and never pulling on a table, a door or other furniture. Progress by reps, then a harder variation."  + rungs;
   if (capability.statement === "gym")
-    return `AVAILABLE EQUIPMENT: a gym (${equipmentWords(capability.named)}).${lacks} Bias the main lifts toward heavier compound options they can progress on.`;
+    return `AVAILABLE EQUIPMENT: a gym (${equipmentWords(capability.named)}).${lacks} Bias the main lifts toward heavier compound options they can progress on.${limitsPrompt(capability)}`;
   const list = capability.allowed.length ? ` ${equipmentWords(capability.allowed)}, and nothing else.` : "";
   return `AVAILABLE EQUIPMENT:${list}${lacks} Every movement must be one they can do with this.${
     load
       ? " Bias the main lifts toward heavier compound options they can progress on."
       : " There is no real weight to add, so progress by reps, then a harder variation, and never by pulling on a table, a door or other furniture." + rungs
-  }`;
+  }${limitsPrompt(capability)}`;
 }
