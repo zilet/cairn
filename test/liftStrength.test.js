@@ -388,3 +388,27 @@ test("v140 puts a goal's own numbers on the new scale, once, and leaves a named 
   assert.deepEqual(rows(), want);
   old.close();
 });
+
+test("reps lost at about the same load are lost, never a change of rep range", () => {
+  weekly(70, 49, () => [140, 9, { rir: 1 }]);
+  for (const [day, reps] of [
+    [21, 6],
+    [14, 5],
+    [7, 5],
+  ])
+    log(day, 145, reps, { rir: 1 });
+  const read = liftStrength(LIFT);
+  assert.equal(read.direction, "falling", JSON.stringify(read.change));
+});
+
+test("a rep more at a load that sat still earns its step, and the stall is counted from there", () => {
+  plan([{ exercise: LIFT, sets: 3, rep_low: 6, rep_high: 10, target_weight: 135 }]);
+  db.prepare(`UPDATE plan_items SET prescribed_at = ?`).run(isoDaysAgo(120));
+  const grade = () => repo.getProgramState().lifts.find((lift) => lift.exercise === LIFT);
+  weekly(42, 14, () => [135, 9, { rir: 1 }]);
+  assert.equal(grade().status, "plateaued");
+  log(7, 135, 10, { rir: 1 });
+  assert.equal(grade().reps_climbing, true);
+  assert.deepEqual(grade().stall_signals, []);
+  assert.notEqual(grade().suggested_action, "deload");
+});

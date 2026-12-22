@@ -73,6 +73,10 @@ const SAME_LOAD = 0.025;
 const SAME_LOAD_ERROR = 0.05;
 /** Estimates made this many reps apart are compared no finer than their own band. */
 const REP_RANGE_APART = 4;
+/** ...when the load moved this much with them. Reps lost at about the same load are just lost. */
+const RANGE_LOAD_APART = 0.08;
+/** A lighter set rated this near the limit is still a test of where the lift stands. */
+const HARD_RIR = 2;
 /** Loaded sessions it takes before a lift's zero-load sets stop carrying a bodyweight read. */
 export const LOADED_HISTORY_MIN_SESSIONS = 2;
 const AMRAP_NOTE = /\bamrap\b|\bto failure\b|\bmax reps\b/i;
@@ -224,13 +228,14 @@ export function compareStandings(then: readonly EstimatePoint[], now: readonly E
   const reps = (point: EstimatePoint) => (rated ? effectiveReps(point.reps, point.rir) : point.reps);
   const mid = (points: readonly EstimatePoint[], of: (point: EstimatePoint) => number) => median(points.map(of))!;
   const load = mid(then, (point) => point.load);
-  const sameLoad = load > 0 && Math.abs(mid(now, (point) => point.load) / load - 1) <= SAME_LOAD;
+  const loadMove = load > 0 ? Math.abs(mid(now, (point) => point.load) / load - 1) : 1;
+  const sameLoad = loadMove <= SAME_LOAD;
   const value = (point: EstimatePoint) => epleyLoad(point.load, sameLoad ? reps(point) : Math.min(reps(point), REP_CAP));
   const from = mid(then, value);
   const to = mid(now, value);
   if (!(from > 0)) return null;
   const share = to / from - 1;
-  const apart = !sameLoad && Math.abs(mid(now, reps) - mid(then, reps)) >= REP_RANGE_APART;
+  const apart = loadMove >= RANGE_LOAD_APART && Math.abs(mid(now, reps) - mid(then, reps)) >= REP_RANGE_APART;
   const noise = apart ? Math.max(...[...then, ...now].map((point) => estimateBand(point.reps, point.rir))) : 0;
   const under = now.filter((point) => value(point) < from).length;
   return {
@@ -722,7 +727,8 @@ function read(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
   const readable = !stale && !onlyLight;
   let change = readable ? changeOver(comparable, asOf, NOW_WINDOW_DAYS, { shortHistory: true }) : null;
   // A step back we asked for answered the work before it: lighter work since is not a slide,
-  // so a fall is only one when the work SINCE says so.
+  // so a fall is only one when the work SINCE says so: against its own start, or, taken near
+  // the limit and no better than what led to the step back, against where the lift had been.
   let steppedBack = false;
   if (change?.direction === "falling") {
     const on = steppedBackOn(lift.name, asOf);
@@ -733,8 +739,11 @@ function read(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
         NOW_WINDOW_DAYS,
         { shortHistory: true }
       );
-      steppedBack = since == null;
-      change = since;
+      const hard = standing.every((day) => day.date >= on && day.rir != null && day.rir <= HARD_RIR);
+      const led = standingEstimate(comparable, back(on, 1));
+      const stillFalling = standing.length >= NOW_EXPOSURES && hard && led != null && now != null && now.est <= led;
+      steppedBack = since == null && !stillFalling;
+      if (since || !stillFalling) change = since;
     }
   }
   const direction: StrengthDirection = change?.direction ?? "unknown";

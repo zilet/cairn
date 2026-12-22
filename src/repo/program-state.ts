@@ -184,6 +184,8 @@ export interface LiftState {
   just_stepped_back?: true;
   /** Read as sliding, but the latest session matched the best of the run (reps lifts). */
   back_at_best?: true;
+  /** More reps at the same load lately than ever before at it: a step can be earned on them. */
+  reps_climbing?: true;
   // Out of the rotation: not on the plan AND not trained inside LIFT_CURRENT_WINDOW_DAYS.
   // A resting lift keeps its row (history is history) but makes no claim: status "new",
   // a hold, no stall tells. Nothing that counts lifts as evidence counts it.
@@ -649,19 +651,29 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   const stall_signals: string[] = [];
   if (enough && staticCount >= STATIC_STALL_SESSIONS) stall_signals.push(`same top load ${staticCount} sessions running`);
   if (enough && grinding) stall_signals.push("top sets grinding (RIR 0–1) without the load moving");
-  // Back up to this load only just, from sessions lighter than it: a rebuild, not a stall,
-  // whatever the lift stood at six weeks ago.
+  // Up to this load only just, from lighter sessions, with no strength lost on the way: a step
+  // being worked in (or a rebuild), not a stall.
   const counted = countedEstimates(read);
+  const before = counted.slice(0, -staticCount).slice(-staticCount);
   const newAtThisLoad =
     staticCount < 2 * STATIC_STALL_SESSIONS &&
-    compareStandings(counted.slice(0, -staticCount).slice(-staticCount), counted.slice(-staticCount))?.direction ===
-      "rising";
-  if (topWeight || newAtThisLoad) stall_signals.length = 0;
+    before.length > 0 &&
+    before.at(-1)!.load < counted.at(-1)!.load &&
+    compareStandings(before, counted.slice(-staticCount))?.direction !== "falling";
+  // More reps at this load than ever before, inside the last few sessions: it is moving,
+  // however long the load has sat, and a stall is counted from that gain. The estimate may be
+  // too young to call it a direction.
+  const run = counted.slice(-staticCount);
+  // A day whose best set was a lighter opener says nothing about reps at this load.
+  const done = run.filter((point) => point.load >= Math.max(...run.map((one) => one.load))).map((point) => point.reps);
+  const tail = Math.min(STATIC_STALL_SESSIONS, done.length - 1);
+  const movedLast = done.length > 1 && Math.max(...done.slice(-tail)) > Math.max(...done.slice(0, -tail));
+  if (topWeight || newAtThisLoad || movedLast) stall_signals.length = 0;
   let status: LiftStatus;
   if (!enough) status = "new";
   else if (direction === "rising") status = "progressing";
   else if (direction === "falling") status = "regressing";
-  else if (!topWeight && !newAtThisLoad && (staticCount >= STATIC_STALL_SESSIONS || grinding)) status = "plateaued";
+  else if (!topWeight && !newAtThisLoad && !movedLast && (staticCount >= STATIC_STALL_SESSIONS || grinding)) status = "plateaued";
   // Too little to know which way it goes is said as that, never as holding.
   else status = direction === "unknown" ? "new" : "maintaining";
 
@@ -714,6 +726,7 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   return {
     ...(justSteppedBack ? { just_stepped_back: true as const } : {}),
     ...(backAtBest ? { back_at_best: true as const } : {}),
+    ...(movedLast && direction !== "falling" ? { reps_climbing: true as const } : {}),
     exercise: name,
     muscle_group: mg,
     mode: "reps",

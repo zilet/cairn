@@ -4146,6 +4146,7 @@ function cardDoneInFull(done: ReadonlyArray<{ reps: number | null }>, sets: numb
 // and works on as an ordinary one until there is enough new work to ask again.
 function statusToActOn(state: LiftState | null): LiftState["status"] {
   if (!state) return "new";
+  if (state.reps_climbing) return "progressing";
   return state.just_stepped_back && (state.status === "plateaued" || state.status === "regressing") ? "new" : state.status;
 }
 
