@@ -2275,7 +2275,7 @@ function morningReadinessUncached(morning: string): number | null {
 // a brake), and a morning that has not happened yet simply has no row. The HRV and
 // resting-HR arms read the wearable row directly and always have: both are OVERNIGHT
 // measurements, so unlike readiness they do not drift with the next day's training.
-function nextMorningPhysiologyBrake(date: string): HarmEvidence | null {
+export function nextMorningPhysiologyBrake(date: string): HarmEvidence | null {
   const morning = addDaysISO(date, 1);
   if (!morning) return null;
   // Keyed by the MORNING, which is what the answer is about — `date` only names the
