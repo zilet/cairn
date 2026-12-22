@@ -12,6 +12,10 @@ export const SPECIALIST_DOMAINS = [
   "endurance",
 ] as SpecialistDomain[];
 
+/** What a seat may do with the opinion it gave last time. */
+export const PRIOR_STANCES = ["hold", "change", "withdraw"] as const;
+export type PriorStance = (typeof PRIOR_STANCES)[number];
+
 export interface SpecialistOpinion {
   domain: SpecialistDomain;
   recommendation: string;
@@ -22,6 +26,8 @@ export interface SpecialistOpinion {
   uncertainties: string[];
   expected_outcomes: ProposedExpectation[];
   autonomy_ceiling: AutonomyTier;
+  /** This seat on its own last opinion. Absent when it had none, or did not say. */
+  on_prior?: { stance: PriorStance; reason: string };
 }
 
 export function normalizeSpecialistOpinion(value: unknown): SpecialistOpinion | null {
@@ -36,11 +42,15 @@ export function normalizeSpecialistOpinion(value: unknown): SpecialistOpinion | 
 
   const rawOutcomes = Array.isArray(input.expected_outcomes) ? input.expected_outcomes.slice(0, 10) : [];
   const expectedOutcomes: ProposedExpectation[] = [];
+  // An unreadable prediction costs that prediction, never the opinion it came with.
   for (const outcome of rawOutcomes) {
     const normalized = normalizeProposedExpectation(outcome);
-    if (!normalized) return null;
-    expectedOutcomes.push(normalized);
+    if (normalized) expectedOutcomes.push(normalized);
   }
+
+  const prior = asRecord(input.on_prior);
+  const stance = enumValue(prior?.stance, PRIOR_STANCES);
+  const reason = cleanText(prior?.reason, 300);
 
   return {
     domain,
@@ -52,6 +62,7 @@ export function normalizeSpecialistOpinion(value: unknown): SpecialistOpinion | 
     uncertainties: normalizeStringList(input.uncertainties, { maxItems: 20, maxLength: 300 }),
     expected_outcomes: expectedOutcomes,
     autonomy_ceiling: autonomyCeiling,
+    ...(stance && reason ? { on_prior: { stance, reason } } : {}),
   };
 }
 

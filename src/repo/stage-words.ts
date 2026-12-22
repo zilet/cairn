@@ -35,6 +35,9 @@ export const STAGE_WEEK_WORD: Readonly<Record<WeekStageKey, string>> = {
   race: "Race week",
 };
 
+/** A running recovery week's name, on every surface (week-stage.ts asLivedStage). */
+export const RECOVERY_WEEK_WORD = "Recovery week";
+
 /** The stage inside a sentence: "a sharpen week" — lower case, with its article. */
 export const STAGE_PHRASE: Readonly<Record<WeekStageKey, string>> = {
   base: "a base week",

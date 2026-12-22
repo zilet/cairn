@@ -220,13 +220,27 @@ function overlappingDecisionConfounders(expectation: BrainExpectation): string[]
   return rows.map((row) => `Decision ${row.decision_id} also targeted this outcome during the evaluation window.`);
 }
 
-interface MaterialContextEvent {
+export interface MaterialContextEvent {
   label: string;
   start: string;
   end: string;
 }
 
-function materialContextEvents(expectation: BrainExpectation): MaterialContextEvent[] {
+/**
+ * The material context events (a trip, an injury, a tag) still running on `asOf`. A
+ * whole-window metric opened under one is confounded from its first day, so a writer asks
+ * here before it opens a question nobody will be able to answer.
+ */
+export function openWindowConfounders(asOf: string): MaterialContextEvent[] {
+  return materialContextEvents({ confounder_policy: "standard", window_start: asOf, window_end: asOf }).filter(
+    // A tag speaks for its own day; it never says the days ahead are disrupted.
+    (event) => event.end > asOf
+  );
+}
+
+function materialContextEvents(
+  expectation: Pick<BrainExpectation, "confounder_policy" | "window_start" | "window_end">
+): MaterialContextEvent[] {
   if (expectation.confounder_policy === "none") return [];
   const rows = db
     .prepare(

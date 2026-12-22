@@ -142,6 +142,39 @@ test("the sampler reports a blank Session once, with metadata only, and writes n
   assert.equal(reports.length, 1, "the same code is not reported again inside a minute");
 });
 
+test("a rest bar placed by the screen's true height is not adrift under a stale iOS viewport", () => {
+  // Back from the background with nothing focused: iOS still reports the keyboard-sized
+  // viewport. The guards lay the bar out by the full screen, so only the viewport is news.
+  const timers = createFakeTimers();
+  const document = createDocument();
+  const host = createHost(document, { html: '<div class="rest show"></div>' });
+  const reports = [];
+  host.querySelector(".rest").getBoundingClientRect = () => ({ top: 700, bottom: 747, left: 0, right: 390, width: 390, height: 47 });
+  document.visibilityState = "visible";
+  const vv = { width: 390, height: 793, offsetTop: 0, pageTop: 0, scale: 1, addEventListener() {} };
+  const win = loadClientModule(["app-viewport-probe", "app-mobile-viewport"], {
+    document,
+    globals: {
+      ...timers,
+      innerHeight: 793,
+      scrollY: 0,
+      navigator: {},
+      matchMedia: () => ({ matches: false }),
+      getComputedStyle: () => ({ display: "block", visibility: "visible", position: "static", overflowY: "visible" }),
+      visualViewport: vv,
+      state: { tab: "today" },
+      CairnClientDiagnostics: { report: (r) => (reports.push(r), true) },
+    },
+  });
+  win.installMobileViewportGuards();
+  vv.height = 491;
+  fire(win, "focus");
+  fire(document, "visibilitychange");
+  timers.tick(1100);
+  assert.equal(document.documentElement.style.getPropertyValue("--vvb"), "0px", "the bar sits at the true bottom");
+  assert.doesNotMatch(reports.map((r) => r.viewport.codes).join(" "), /rest_bar_adrift/);
+});
+
 test("the probe's sampler reads only: no class, style, scroll or focus write", () => {
   const src = readFileSync(new URL("../src/client/app/viewport-probe.ts", import.meta.url), "utf8");
   const start = src.indexOf("function installViewportProbe");

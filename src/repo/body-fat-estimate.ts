@@ -36,7 +36,7 @@ import { canonicalBodyweightSeries, resolvedCurrentBodyweight } from "./bodyweig
 import { dailySiteSeries } from "./measurement-series.js";
 import { matchOptimalZone } from "./propagation-data.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
-import { LB_PER_KG, localDateISO } from "./shared.js";
+import { LB_PER_KG, localDateISO, stampLocalDay } from "./shared.js";
 import { round1 } from "../lib/numbers.js";
 import { profileSex } from "./profile-sex.js";
 
@@ -313,7 +313,7 @@ function documentReadings(): DocReading[] {
       parsed = null;
     }
     const markers = Array.isArray(parsed?.markers) ? parsed.markers : [];
-    const date = String(row.doc_date ?? row.created_at ?? "").slice(0, 10);
+    const date = stampLocalDay(row.doc_date || row.created_at);
     if (!isDay(date)) continue;
     const totals = markers.filter((m: any) => isTotalBodyFat(String(m?.name ?? ""), m?.unit));
     // A row that says "%" outranks one with no unit.

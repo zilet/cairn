@@ -5,6 +5,7 @@ import { telemetryErrorName } from "../telemetry-privacy.js";
 import { isAgentJobKind, type AgentJobKind } from "../agentJobKinds.js";
 import { addMemory } from "./memory.js";
 import { activeTimeZone } from "../tz.js";
+import { recordedClientTimeZone } from "./client-tz.js";
 import {
   escalateChatRouting,
   normalizeChatRoutingDecision,
@@ -322,7 +323,9 @@ export function createChatTurn(t: {
   // Capture the device timezone NOW, while we're still inside the request (the
   // X-Cairn-TZ middleware set it). The worker drains later, with no request in
   // scope, so it re-establishes this zone from the row to frame "now"/day-keys.
-  const tz = activeTimeZone() ?? null;
+  // A turn sent with no zone (another client) uses the device's last known one: the person's
+  // clock, never the server's, which is UTC in a container.
+  const tz = activeTimeZone() ?? recordedClientTimeZone() ?? null;
   const routing = t.routing === undefined ? null : normalizeChatRoutingDecision(t.routing);
   if (t.routing !== undefined && !routing) throw new Error("invalid chat routing decision");
   const captureFoodNoteId = normalizeCaptureFoodNoteId(t.capture_food_note_id);

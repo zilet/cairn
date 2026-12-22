@@ -22,6 +22,7 @@ import {
   spokenLoopReason,
   type DoctorLoopItem,
 } from "./doctor-loop.js";
+import { awaitedBloodResults, coveredByAwaitedDraw } from "./blood-draw.js";
 import { followThroughQuestion, recheckQuestion, spokenMarkerName, workupQuestion } from "./loop-speech.js";
 import { getLatestHealthReview, getMarkerHistory } from "./health.js";
 import { listDirectives } from "./directives.js";
@@ -118,6 +119,8 @@ export interface NextCheckupRead {
   prep: CheckupPrep;
   // The one visit the rechecks fold into; null when nothing is due or opening soon.
   visit: CheckupVisit | null;
+  // A draw the athlete said happened whose results are not in: nothing it covers is offered again.
+  awaiting: { drawn_on: string; line: string } | null;
   has_content: boolean;
   frame: string;
 }
@@ -867,7 +870,10 @@ export function nextCheckupRead(opts: { refresh?: boolean; asOf?: string } = {})
 
   // The doctor loop, one item per real follow-up: a panel's cadence, directive and
   // review rows are already folded into one item carrying the earliest open due date.
-  const loop = doctorLoopItems({ asOf, markers: markers as any[] });
+  const awaited = awaitedBloodResults(asOf);
+  const loop = doctorLoopItems({ asOf, markers: markers as any[] }).filter(
+    (item) => !awaited || !coveredByAwaitedDraw(item, asOf)
+  );
   const dueNow: CheckupItem[] = loop
     .filter((item) => item.due)
     .map((item) => toCheckupItem(item, asOf, dexaWhenText, markers as MarkerLike[]));
@@ -909,10 +915,12 @@ export function nextCheckupRead(opts: { refresh?: boolean; asOf?: string } = {})
     ...addOns.slice(0, 6).map(({ warranted: _warranted, ...item }) => item),
   ];
 
-  const followThrough = composeFollowThrough(markerByKey, attentionBySignal, asOf);
-  const orderedLabs = scanOrderedLabs();
+  const followThrough = composeFollowThrough(markerByKey, attentionBySignal, asOf).map((item) =>
+    awaited && item.recheck === "due" ? { ...item, recheck: "upcoming" as const, recheck_text: "results awaited" } : item
+  );
+  const orderedLabs = awaited ? [] : scanOrderedLabs();
   const prep = composePrep(dueNow, addOns, followThrough, orderedLabs);
-  const lede = composeLede(dueNow, upcomingDated, orderedLabs, followThrough, warrantedAddOns, asOf);
+  const lede = awaited?.line ?? composeLede(dueNow, upcomingDated, orderedLabs, followThrough, warrantedAddOns, asOf);
   const visit = composeVisit({
     loop,
     asOf,
@@ -926,7 +934,7 @@ export function nextCheckupRead(opts: { refresh?: boolean; asOf?: string } = {})
     const d = daysBetweenISO(e.next_due || "", asOf);
     return d != null && d <= SOON_DAYS;
   });
-  const has_content = dueNow.length > 0 || upcomingSoon || orderedLabs.length > 0 || warrantedAddOns.length > 0;
+  const has_content = !!awaited || dueNow.length > 0 || upcomingSoon || orderedLabs.length > 0 || warrantedAddOns.length > 0;
 
-  return { lede, due_now: dueNow, upcoming, follow_through: followThrough, prep, visit, has_content, frame: FRAME };
+  return { lede, due_now: dueNow, upcoming, follow_through: followThrough, prep, visit, awaiting: awaited ? { drawn_on: awaited.drawn_on, line: awaited.line } : null, has_content, frame: FRAME };
 }

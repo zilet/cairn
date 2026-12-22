@@ -139,6 +139,12 @@ type TodayPlanSurfaceRendererApi = {
     return "";
   }
 
+  function recoveryEasedLine(options: TodayPlanSurfaceRendererOptions): string {
+    const daily = options.session && typeof options.session === "object" ? options.session.daily_session : null;
+    const line = daily && typeof daily === "object" ? (daily as Record<string, unknown>).eased_line : null;
+    return typeof line === "string" ? line.trim() : "";
+  }
+
   function easedNote(item: TodayPlanSurfaceRendererItem): boolean {
     return EASED_PREFIX.test(String(item.note ?? "").trim());
   }
@@ -284,7 +290,10 @@ type TodayPlanSurfaceRendererApi = {
       surfaceDeps,
       options.planDayRecovery ?? null, (options.day as { pick?: unknown } | null)?.pick === true,
     );
-    html += deps.planSurface.rxBannerHtml(options.rxByEx, options.activeDay, surfaceDeps);
+    // A recovery week eases the whole session: the server's one line says so, and no
+    // banner of new targets contradicts it.
+    const recoveryLine = recoveryEasedLine(options);
+    if (!recoveryLine) html += deps.planSurface.rxBannerHtml(options.rxByEx, options.activeDay, surfaceDeps);
 
     const garmin = options.session && typeof options.session === "object" ? options.session.garmin : null;
     if (options.hasGarmin) html += deps.garminSessionCard(garmin);
@@ -293,8 +302,8 @@ type TodayPlanSurfaceRendererApi = {
     // One card saying it is eased is its own fact; every card saying it is the
     // session's fact, and belongs above them once.
     const easedSession = surfaceItems.length > 1 && surfaceItems.every(easedNote);
-    if (easedSession) {
-      html += `<div class="session-eased sess-line">${surfaceDeps.escapeHtml(sessionEasedLine(options.logDate))}</div>`;
+    if (recoveryLine || easedSession) {
+      html += `<div class="session-eased sess-line">${surfaceDeps.escapeHtml(recoveryLine || sessionEasedLine(options.logDate))}</div>`;
     }
 
     // Same rule for the brain's own narration. `brain_change_summary` describes the

@@ -33,6 +33,28 @@ export const BRAIN_METRIC_KEYS = [
 ] as const;
 export type BrainMetricKey = (typeof BRAIN_METRIC_KEYS)[number];
 
+/**
+ * The metrics an AGENT may predict. The other four are claims only the server can finish:
+ * each needs something stored beside the change that carries it (a prescription to complete,
+ * the week's expected km, the meal plan it assumes, the morning's read). An agent's version
+ * of those never reached a verdict. The rules per metric, and the evidence each needs, are
+ * src/domain/brain/measurable-predictions.ts.
+ */
+export const AGENT_PREDICTION_METRICS = [
+  "weight_trend_lb_wk",
+  "exercise_est_1rm_trend",
+  "session_performance_feedback",
+  "joint_pain_or_soreness",
+  "plan_day_adherence",
+  "vo2max_trend",
+  "recovery_hrv_delta",
+  "recovery_rhr_delta",
+  "sleep_duration_delta",
+  "marker_direction",
+  "body_measurement_direction",
+] as const satisfies readonly BrainMetricKey[];
+export type AgentPredictionMetric = (typeof AGENT_PREDICTION_METRICS)[number];
+
 export const EXPECTATION_DIRECTIONS = [
   "increase",
   "decrease",
@@ -303,7 +325,8 @@ export const METRIC_MIN_WINDOW_DAYS: Readonly<Record<BrainMetricKey, number>> = 
   plan_day_adherence: 7,
   day_read_adherence: 1,
   run_volume_adherence: 7,
-  vo2max_trend: 21,
+  // Four readings SPANNING three weeks: a window of exactly 21 days needs one on each end.
+  vo2max_trend: 28,
   recovery_hrv_delta: 7,
   recovery_rhr_delta: 7,
   sleep_duration_delta: 7,

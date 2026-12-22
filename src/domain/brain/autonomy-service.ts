@@ -31,6 +31,7 @@ import {
   athleteRestructureLandingDate,
   enqueueStructureRebuild,
   isAthleteRequestedRestructure,
+  requestFromInstruction,
   liveStructureBuild,
   retireAnsweredStructureRequests,
 } from "./structure-request.js";
@@ -80,6 +81,8 @@ import { RECOVERY_WEEK_INSTRUCTION_PREFIX, revertRecoveryWeekIfOwned } from "../
 import { MEAL_REFRESH_REQUEST_KEY } from "../../repo/meal-refresh-retry.js";
 import { mealPlanAutoDraftEnabled } from "../../repo/meal-plan-auto-draft.js";
 import { automaticOrphanIntent, chatOrphanIntent } from "../../repo/proposal-intent.js";
+import { rungsAskedFor } from "../../repo/rung-words.js";
+import { riskyRungsBrought } from "../../repo/bodyweight-progress.js";
 import { buildProgressionProposal } from "../../repo/progression.js";
 import { changesReduceSets } from "../../repo/volume-guard.js";
 import {
@@ -156,6 +159,7 @@ import {
 } from "../../repo/plan-annotation-release.js";
 import { revertGarminReconcile } from "../../repo/activities.js";
 import { revertTrainingStance } from "../training/training-drive.js";
+import { revertFoodRemoval } from "../nutrition/food-removal.js";
 import { revertStatedRunWeek } from "../training/stated-input.js";
 import { revertChatTodaySession } from "../training/chat-today-session.js";
 import { revertBuildLevers } from "../../repo/build-levers.js";
@@ -406,7 +410,10 @@ function volumeFloorHoldReason(proposal: any): string | null {
   const unresolved = Array.isArray(proposal?.parsed?.volume_floor_unresolved)
     ? proposal.parsed.volume_floor_unresolved.map(String)
     : [];
-  if (!unresolved.length) return null;
+  if (!unresolved.length) {
+    const rungs = registeredOwner(proposal) ? [] : riskyRungsBrought(proposal?.parsed);
+    return rungs.length ? `This brings in ${rungs.join(" and ")}, a bigger step that is yours to say yes to.` : null;
+  }
   const groups = [
     ...new Set(
       unresolved
@@ -872,10 +879,26 @@ const SERVER_PREMISES: ReadonlyArray<{
 // A server-written change whose module itself routes through this service (the volume
 // step) registers its entry at load instead of being imported here, which would close an
 // import cycle. Unregistered, its drafts keep the ordinary evidence gates: stricter, safe.
-type RegisteredPremise = (typeof SERVER_PREMISES)[number] & { waits_for_composed_day?: boolean; explanation?: (proposal: any) => unknown };
+type RegisteredPremise = (typeof SERVER_PREMISES)[number] & { waits_for_composed_day?: boolean; needs_yes?: (proposal: any) => boolean; explanation?: (proposal: any) => unknown };
 const REGISTERED_PREMISES: RegisteredPremise[] = [];
 export function registerServerPremise(entry: RegisteredPremise): void {
   if (!REGISTERED_PREMISES.includes(entry)) REGISTERED_PREMISES.push(entry);
+}
+// A change only the person's own yes may land, in every lead mode: a server draft that says
+// so (a riskier bodyweight rung), or an agent's draft that brings such a rung to someone who
+// climbs by rungs. Their own request is that yes only for a rung it clearly asks for
+// (rung-words.ts over `asked_in` and the words kept on the draft); a tap on the change as
+// shown is a yes to all of it. It travels as a refused clamp, the existing hold no sweep
+// re-offers and no silence lands.
+function waitsForTheirYes(proposal: any, explicitUserRequest: boolean, said: { asked_in?: string; tapped_yes?: boolean }): boolean {
+  const owner = registeredOwner(proposal);
+  if (owner) return owner.needs_yes?.(proposal) === true;
+  const theirs = explicitUserRequest || isAthleteRequestedRestructure(proposal);
+  if (theirs && said.tapped_yes === true) return false;
+  const asked = theirs
+    ? new Set([...rungsAskedFor(said.asked_in), ...rungsAskedFor(requestFromInstruction(proposal?.instruction))])
+    : new Set<string>();
+  return riskyRungsBrought(proposal?.parsed, asked).length > 0;
 }
 const registeredOwner = (proposal: any): RegisteredPremise | null =>
   REGISTERED_PREMISES.find((entry) => {
@@ -1527,10 +1550,15 @@ export function applyProposalWithAutonomy(
     // the premise that produced it ("my legs are saturated from this morning's run")
     // no longer holds. Set by the chat plan_update path; no public surface passes it.
     today_scoped?: boolean;
+    // What the athlete said, and whether they tapped yes on this very change. Read only to
+    // tell a riskier rung they asked for from one the coach picked (waitsForTheirYes).
+    asked_in?: string;
+    tapped_yes?: boolean;
   } = {}
 ): any {
   const proposal = getProposal(proposalId);
   if (!proposal) return { ok: false, error: "proposal not found" };
+  if (waitsForTheirYes(proposal, input.explicit_user_request === true, input)) input = { ...input, clamp_refused: true };
   // A volume cut is structural for the coach's own initiative (proposalShape). Two
   // routings keep the bounded tier as well: the athlete's own words (their decision — a
   // cut is no floor), and a protective safety response, which rides the changes[] apply
@@ -4740,6 +4768,9 @@ export function revertDecision(
         // The session the athlete asked chat for today. Ownership-guarded inside: a newer
         // session or a started one stands, and the Undo refuses.
         revertChatTodaySession(rollback.payload);
+      } else if (rollback?.kind === "food_note" && rollback.payload?.version === 1) {
+        // A food entry the athlete took off the log: the row goes back exactly as it was.
+        revertFoodRemoval(rollback.payload);
       } else if (rollback?.kind === "build_levers" && rollback.payload?.version === 1) {
         // A finished race's lessons for the next build. Ownership-guarded inside: only
         // the levers this decision still holds go back, and what they replaced returns.

@@ -107,7 +107,7 @@ function settingsArtSpendCardHtml(stats: unknown): string {
   };
   const recent = settingsSurfaceRecord(artStats.since_enabled);
   const all = settingsSurfaceRecord(artStats.all_time);
-  const since = artStats.enabled_at ? `since ${escHtml(CairnFmt.date(String(artStats.enabled_at).slice(0, 10)))}` : "all-time";
+  const since = artStats.enabled_at ? `since ${escHtml(CairnFmt.date(stampLocalDay(artStats.enabled_at)))}` : "all-time";
   return `
     <div class="sess" style="margin-top:10px">
       <div class="sess-line"><b>${money(recent.est_cost_usd)}</b> est. spend ${since} · ${recent.images_generated} image${recent.images_generated === 1 ? "" : "s"} generated · ${recent.reused} reused (~${money(recent.est_saved_usd)} saved)</div>
@@ -129,7 +129,7 @@ function settingsArtHealthLineHtml(health: unknown): string {
   if (!health) return "";
   const row = settingsSurfaceRecord(health);
   const circuit = settingsSurfaceRecord(row.circuit);
-  const lastSuccess = row.last_success_at ? String(row.last_success_at).slice(0, 10) : "";
+  const lastSuccess = stampLocalDay(row.last_success_at);
   const failures = Number(row.failures_7d) || 0;
   const parts: string[] = [
     lastSuccess ? `Last new image ${escHtml(lastSuccess)}` : "No image has rendered yet",
@@ -147,7 +147,7 @@ function settingsArtHealthLineHtml(health: unknown): string {
 function settingsGarminExportStateHtml(options: SettingsSourcesSliceOptions): string {
   const at = String(options.lastExportAt ?? "").trim();
   const rel = at ? (options.dates?.relTime ? options.dates.relTime(at) : at) : "";
-  const title = at && options.dates?.absDate ? ` title="${escAttr(options.dates.absDate(at.slice(0, 10)))}"` : "";
+  const title = at && options.dates?.absDate ? ` title="${escAttr(options.dates.absDate(stampLocalDay(at)))}"` : "";
   const text = rel ? `Last sent ${escHtml(rel)}` : "Nothing sent yet";
   // "Last sent" only ever moves on a write that LANDED, so on its own it cannot tell a
   // feature nobody uses from one that has been failing for two days. The attempt line
@@ -221,7 +221,7 @@ function appleHealthConnectionRowHtml(
     if (!raw) return { text: "", title: "" };
     return {
       text: dates.relTime ? dates.relTime(raw) : raw,
-      title: dates.absDate ? dates.absDate(raw.slice(0, 10)) : raw.slice(0, 10),
+      title: dates.absDate ? dates.absDate(stampLocalDay(raw)) : stampLocalDay(raw),
     };
   };
   const paired = stamp(connection.created_at);

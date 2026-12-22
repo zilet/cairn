@@ -21,8 +21,10 @@
 // writes. Sibling imports (not the ../repo.js barrel) to avoid the cycle, exactly
 // like today-agenda.ts.
 // ============================================================================
+import type { OptionalBalanceWork } from "../contracts/brief-asks.js";
 import { db } from "../db.js";
 import { getActiveDailySession } from "./adaptive-session.js";
+import { activeRecoveryWeek } from "./recovery-week.js";
 import { getCachedDayRead } from "./day-read-cache.js";
 import { exerciseInputFor } from "./exercise-input.js";
 import { dayRead } from "./day-read.js";
@@ -79,6 +81,8 @@ export interface SessionPrimer {
   decision_kind_label: "Training session" | "Easy session" | "Rest-day movement" | null;
   decision_bounds: string[];
   provenance_label: "Adapted for today" | "Training by choice" | null;
+  /** Optional work beside the card, added after this read (domain/training/balance-work-card.ts). */
+  balance_work?: OptionalBalanceWork;
 }
 
 const MAX_CHANGED = 4;
@@ -202,7 +206,7 @@ function changedFromAcceptedItems(items: unknown): SessionPrimerChange[] {
             ? "recovery_cap"
             : "target";
       out.push({ exercise, kind, text: joined });
-    } else if (/\b(?:recovery overlay|eased for today|holding the current target today)\b/i.test(note)) {
+    } else if (/\b(?:eased for today|holding the current target today)\b/i.test(note)) {
       out.push({
         exercise,
         kind: "recovery_cap",
@@ -646,7 +650,12 @@ export function sessionPrimer(
       ? appliedRotationsForDay(dayNumber, movements, lastComparableSessionDate(d))
       : [];
   const changed = [
-    ...(accepted ? changedFromAcceptedItems(accepted.items) : changedFromPrescriptions(prescriptions)),
+    ...(accepted
+      ? changedFromAcceptedItems(accepted.items)
+      : // A recovery week eases every lift: the next step's numbers are not today's news.
+        activeRecoveryWeek(d)
+        ? []
+        : changedFromPrescriptions(prescriptions)),
     ...rotations.map((r) => r.change),
   ].slice(0, MAX_CHANGED);
   const watch = buildWatch(movements, read, d);

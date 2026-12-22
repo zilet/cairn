@@ -1,3 +1,4 @@
+import { noteWeekLaidDown } from "./age-work-today.js";
 import { db } from "../db.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import {
@@ -1514,6 +1515,8 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
     const prescriptionsBefore = planPrescriptionSnapshot();
     // A drafted week authors its set counts on purpose (prescription-authorship.ts).
     replacePlan(orderedDays, { by: "restructure" });
+    // A new week carries the optional balance and bone block by itself, for whom it is for.
+    if (!String(p?.instruction ?? "").startsWith(RECOVERY_WEEK_INSTRUCTION_PREFIX)) noteWeekLaidDown();
     const itemChanges = planPrescriptionDiff(
       prescriptionsBefore,
       planPrescriptionSnapshot(),

@@ -15,6 +15,7 @@
 // and what this read changes is gentle (a known ride stops vetoing the long run the day
 // after; it never adds work). This is a READ: nothing here writes a schedule.
 import { mondayOf } from "../lib/dates.js";
+import { activityLoadFamily, walkOrHikeWord } from "./endurance-sports.js";
 import { recentEnduranceImpacts, type EnduranceImpact } from "./hybrid-load.js";
 import {
   dowToDayNumber,
@@ -23,7 +24,7 @@ import {
   isoDow,
   WEEKDAY_NAMES,
 } from "./profile.js";
-import { addDaysISO, localDateISO } from "./shared.js";
+import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 
 export const CROSS_TRAINING_WEEKS_WINDOW = 6;
@@ -73,6 +74,34 @@ const FAMILY_NOUN: Record<string, string> = {
 export function crossTrainingNoun(family: string, label?: string | null): string {
   if (family === "walk" && label) return label;
   return FAMILY_NOUN[family] ?? "session";
+}
+
+/** How a week surface names a day that holds a cross-training slot: the one label. */
+export interface CrossTrainingLabel {
+  /** "Ride", "Ski", "Climb"; "Cross-training" when no sport is known. */
+  label: string;
+  /** The column-width form ("Ride", "Cross"). */
+  short: string;
+}
+
+const FAMILY_LABEL: Record<string, string> = {
+  ride: "Ride",
+  swim: "Swim",
+  walk: "Walk",
+  row: "Row",
+  paddle: "Paddle",
+  ski: "Ski",
+  snow: "Snow",
+  climb: "Climb",
+  court: "Game",
+  combat: "Combat",
+};
+
+export function crossTrainingLabel(day: { sport_family: string; label?: string | null }): CrossTrainingLabel {
+  // The walk family speaks as its own log does (a hike, golf).
+  const own = day.sport_family === "walk" ? /\b(hike|golf)/i.exec(String(day.label ?? ""))?.[1] : null;
+  const label = own ? own[0].toUpperCase() + own.slice(1).toLowerCase() : FAMILY_LABEL[day.sport_family];
+  return label ? { label, short: label } : { label: "Cross-training", short: "Cross" };
 }
 
 // Families whose usual outing loads the run's prime movers. Upper-body days
@@ -202,6 +231,10 @@ function crossTrainingDaysRead(asOf: string): CrossTrainingDay[] {
       return dayFrom(entry.dow, match && entry.sport === "other" ? match.family : entry.sport, "stated", true, match);
     });
   }
+  return observedDaysFrom(groups);
+}
+
+function observedDaysFrom(groups: DowFamilyGroup[]): CrossTrainingDay[] {
   const ranked = groups
     .filter((g) => g.weeks.size >= CROSS_TRAINING_WEEKS_TO_COUNT)
     .sort((a, b) => b.weeks.size - a.weeks.size || heaviest(b) - heaviest(a) || a.dow - b.dow);
@@ -214,6 +247,109 @@ function crossTrainingDaysRead(asOf: string): CrossTrainingDay[] {
     if (out.length >= MAX_DAYS) break;
   }
   return out;
+}
+
+// ---------- the days the LIFTING week plans around ----------
+//
+// A hard ride, hike or ski day asks of the legs what a long run asks, so the leg day keeps
+// off its eve the way it keeps off a key run's (plan-selection.ts); a climbing or paddling
+// day asks it of the pulling muscles. Which days those are is decided here, once:
+//
+//   • the sport must load the region (LEG_LOAD_FAMILIES / PULL_LOAD_FAMILIES). A day
+//     stated as "other" takes its sport from the schedule note when the note names
+//     exactly one ("skiing most weekends");
+//   • it must be hard work, not a stroll: a walk counts only as a hike or when the log
+//     shows it at moderate load, and a sport the log shows only as light never counts;
+//   • it must be IN SEASON. A stated day is live while the log has shown it in the last
+//     six weeks, or for CROSS_TRAINING_SEASON_WEEKS after it was said. Skiing stated in
+//     December says nothing about July, and it is live again with the first logged day of
+//     the next winter. An observed pattern expires by itself.
+export const CROSS_TRAINING_SEASON_WEEKS = 12;
+const PULL_LOAD_FAMILIES = new Set(["climb", "paddle", "row"]);
+
+export type CrossTrainingRegion = "legs" | "pull";
+
+export interface HardCrossTrainingDay {
+  dow: CrossTrainingDay["dow"];
+  region: CrossTrainingRegion;
+  sport_family: string;
+  /** How a sentence names the day: "ride", "ski day", "hike". */
+  noun: string;
+  source: CrossTrainingDay["source"];
+  /** The day a stated one was last said; null for an observed pattern. */
+  since: string | null;
+}
+
+// The one non-run sport a schedule note names, or null for none or several. "row" alone is
+// left out: "two days in a row" is not a sport.
+function sportFromNote(note: string | null | undefined): { family: string; hike: boolean } | null {
+  const families = new Set<string>();
+  for (const word of String(note ?? "").toLowerCase().match(/[a-z]+/g) ?? []) {
+    if (word === "row") continue;
+    const read = activityLoadFamily(word);
+    if (read.known && read.family !== "run") families.add(read.family);
+  }
+  const [family] = families;
+  return families.size === 1 ? { family, hike: walkOrHikeWord("", note) === "hike" } : null;
+}
+
+const regionOf = (family: string): CrossTrainingRegion | null =>
+  crossTrainingLoadsLegs(family) ? "legs" : PULL_LOAD_FAMILIES.has(family) ? "pull" : null;
+
+const dayNoun = (day: CrossTrainingDay, family: string): string =>
+  family === "ski" ? "ski day" : family === "walk" ? "hike" : crossTrainingNoun(family, day.label);
+
+/**
+ * The recurring non-run days that load the legs or the pulling muscles hard and are in
+ * season as of `asOf`, stated and observed together, one per weekday. A date ahead of
+ * today reads the log as it stands today: weeks not yet lived are not weeks without it.
+ */
+export function hardCrossTrainingDays(asOf?: string): HardCrossTrainingDay[] {
+  const date = String(asOf || localDateISO()).slice(0, 10);
+  return requestMemo(`hard_cross_training_days:${date}`, () => hardCrossTrainingDaysRead(date), copyDeep);
+}
+
+function hardCrossTrainingDaysRead(asOf: string): HardCrossTrainingDay[] {
+  const today = localDateISO();
+  const read = asOf < today ? asOf : today;
+  const schedule = (() => {
+    try {
+      return getStandingEnduranceSchedule();
+    } catch {
+      return null;
+    }
+  })();
+  const saidOn = schedule?.cross_training_stated_on ?? String(schedule?.updated_at ?? "").slice(0, 10);
+  const recentlySaid = (daysBetweenISO(asOf, saidOn) ?? Number.POSITIVE_INFINITY) <= CROSS_TRAINING_SEASON_WEEKS * 7;
+  const out: HardCrossTrainingDay[] = [];
+  const add = (day: CrossTrainingDay, family: string) => {
+    const region = regionOf(family);
+    if (!region || out.some((d) => d.dow === day.dow)) return;
+    out.push({ dow: day.dow, region, sport_family: family, noun: dayNoun(day, family), source: day.source, since: day.source === "stated" ? saidOn : null });
+  };
+  for (const day of crossTrainingDays(read)) {
+    if (day.source !== "stated") continue;
+    const seen = (day.weeks_seen ?? 0) > 0;
+    if (!seen && !recentlySaid) continue;
+    const noted = day.sport_family === "other" ? sportFromNote(schedule?.note) : null;
+    const family = noted?.family ?? day.sport_family;
+    if (!seen && family === "walk" && !noted?.hike && walkOrHikeWord("", schedule?.note) !== "hike") continue;
+    if (!seen && loggedLightOn(read, day.dow, family)) continue;
+    add(day, family);
+  }
+  for (const day of observedDaysFrom(observedGroups(read))) add(day, day.sport_family);
+  return out;
+}
+
+// The log shows this sport on this weekday, and only ever as a light outing.
+function loggedLightOn(asOf: string, dow: number, family: string): boolean {
+  try {
+    return recentEnduranceImpacts(CROSS_TRAINING_WEEKS_WINDOW * 7, asOf).some(
+      (impact) => impact.load === "light" && isoDow(impact.date) === dow && impactFamily(impact) === family
+    );
+  } catch {
+    return false;
+  }
 }
 
 // ---------- was THIS outing the habit, or more than it? ----------

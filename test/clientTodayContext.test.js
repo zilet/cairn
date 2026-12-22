@@ -96,21 +96,6 @@ test("an injury the Brief's NOW card already names is not said again in the cont
   assert.match(todayContext.contextBannerHtml([knee], "2026-07-01", "Push · not started"), /Right knee/);
 });
 
-test("Today goal line stays calm and mode-aware", () => {
-  const todayContext = loadTodayContext();
-
-  assert.equal(todayContext.goalLineHtml({ goal_mode: "maintain", goal_weight_lb: 180, goal_date: "2026-08-01" }, 181, true, "2026-07-01"), "");
-  assert.equal(todayContext.goalLineHtml({ goal_mode: "lose", goal_weight_lb: 180, goal_date: "2026-06-01" }, 181, true, "2026-07-01"), "");
-  assert.equal(todayContext.goalLineHtml({ goal_mode: "lose", goal_weight_lb: 180, goal_date: "2026-08-01" }, 181, false, "2026-07-01"), "");
-
-  const html = todayContext.goalLineHtml({ goal_mode: "gain", goal_weight_lb: 185, goal_date: "2026-07-08" }, "180 <now>", true, "2026-07-01");
-  assert.match(html, /Building toward/);
-  assert.match(html, /185 lb/);
-  assert.match(html, /this week/);
-  assert.match(html, /from 180 &lt;now&gt;/);
-  assert.doesNotMatch(html, /180 <now>/);
-});
-
 test("Today health-focus banner prefers synthesis then lead moves", () => {
   const todayContext = loadTodayContext();
 

@@ -13,9 +13,11 @@
   type BriefAskAnswerResult = import("../contracts/brief-asks.js").BriefAskAnswerResult;
 
   const BRIEF_ASKS_FRESH_MS = 60_000;
-  let briefAsksCache: { date: string; at: number; asks: BriefAskRead[] } | null = null;
+  type BalanceWorkRead = import("../contracts/brief-asks.js").OptionalBalanceWork;
+  let briefAsksCache: { date: string; at: number; asks: BriefAskRead[]; balance: unknown } | null = null;
   let briefAsksLoading = "";
   const briefAsksAnswered = new Set<string>();
+  let balanceLeftOut = false;
 
   function briefAskValid(ask: unknown): ask is BriefAskRead {
     const a = ask as BriefAskRead | null;
@@ -49,17 +51,49 @@ function todayBriefAsksHtml(asks: unknown): string {
     .join("");
 }
 
+/**
+ * The optional balance and bone block, closed until opened: beside a session's card, or on
+ * the Brief for someone with no card. "Leave it out" is the same answer as a no to the ask.
+ */
+function balanceWorkHtml(value: unknown): string {
+  const work = value as BalanceWorkRead | null | undefined;
+  const items = Array.isArray(work?.items) ? work.items.filter((i) => i && i.title) : [];
+  if (!work || !items.length || balanceLeftOut) return "";
+  const rows = items
+    .map(
+      (i) =>
+        `<li><b>${escHtml(i.title)}</b><span>${escHtml(i.detail)}</span></li>`
+    )
+    .join("");
+  return `<details class="balance-work brief-ask" data-brief-ask="age_work">
+    <summary><span class="lbl">${escHtml(work.title)} · optional</span><span class="balance-work-chev" aria-hidden="true">▾</span></summary>
+    <p class="tpush-offer-until">${escHtml(work.note)}</p>
+    <ul>${rows}</ul>
+    <div class="tpush-offer-btns"><button class="btn" type="button" data-brief-ask-answer="no">Leave it out</button></div>
+  </details>`;
+}
+
+/** The same block in a slot of its own, where the Brief's questions never paint. */
+function balanceWorkSlotHtml(value: unknown, date: string): string {
+  const html = balanceWorkHtml(value);
+  return html ? `<div data-brief-asks="${escAttr(date)}" data-balance-only>${html}</div>` : "";
+}
+
+function briefAsksCacheHtml(): string {
+  return briefAsksCache ? todayBriefAsksHtml(briefAsksCache.asks) + balanceWorkHtml(briefAsksCache.balance) : "";
+}
+
 function todayBriefAsksSlotHtml(date: string): string {
-  const cached = briefAsksCache && briefAsksCache.date === date ? todayBriefAsksHtml(briefAsksCache.asks) : "";
+  const cached = briefAsksCache && briefAsksCache.date === date ? briefAsksCacheHtml() : "";
   return `<div class="brief-asks-slot" data-brief-asks="${escAttr(date)}" aria-live="off">${cached}</div>`;
 }
 
 function paintBriefAsks(): void {
   if (typeof document === "undefined" || !briefAsksCache) return;
   const cache = briefAsksCache;
-  document.querySelectorAll<HTMLElement>("[data-brief-asks]").forEach((slot) => {
+  document.querySelectorAll<HTMLElement>("[data-brief-asks]:not([data-balance-only])").forEach((slot) => {
     if (slot.getAttribute("data-brief-asks") !== cache.date || slot.getAttribute("data-busy") === "1") return;
-    const html = todayBriefAsksHtml(cache.asks);
+    const html = briefAsksCacheHtml();
     if (slot.innerHTML !== html) slot.innerHTML = html;
   });
 }
@@ -76,7 +110,7 @@ function loadBriefAsks(date: string, force = false): void {
   Promise.resolve(api(`/today-asks?date=${encodeURIComponent(date)}` as "/today-asks"))
     .then((value) => {
       const asks = (value as { asks?: unknown } | null)?.asks;
-      briefAsksCache = { date, at: Date.now(), asks: (Array.isArray(asks) ? asks : []).filter(briefAskValid) };
+      briefAsksCache = { date, at: Date.now(), asks: (Array.isArray(asks) ? asks : []).filter(briefAskValid), balance: (value as { balance_work?: unknown } | null)?.balance_work };
       paintBriefAsks();
     })
     .catch(() => {
@@ -112,9 +146,11 @@ function answerBriefAskTap(button: HTMLElement): void {
       const result = (value ?? {}) as BriefAskAnswerResult;
       if (result.ok) {
         briefAsksAnswered.add(key);
+        if (key === "age_work") balanceLeftOut = answer === "no";
         card.remove();
         say(result.message);
         if (typeof apiInvalidate === "function") apiInvalidate();
+        if (key === "age_work" && answer === "yes") loadBriefAsks(date, true);
       } else {
         card.outerHTML = before;
         say(result.error || "That couldn't be answered just now.");
@@ -152,7 +188,7 @@ function todayBriefAsksDate(read: { date?: unknown } | null | undefined): string
     return todayBriefAsksSlotHtml(date);
   }
 
-  const CAIRN_TODAY_BRIEF_ASKS = { html: todayBriefAsksHtml, slotHtml: todayBriefAsksSlotHtml, load: loadBriefAsks, slotFor };
+  const CAIRN_TODAY_BRIEF_ASKS = { html: todayBriefAsksHtml, slotHtml: todayBriefAsksSlotHtml, load: loadBriefAsks, slotFor, balanceSlotHtml: balanceWorkSlotHtml };
 
   Object.assign(globalThis, { CairnTodayBriefAsks: CAIRN_TODAY_BRIEF_ASKS });
 }

@@ -1,4 +1,6 @@
+import { noteAboutMeWritten } from "./about-me-voice.js";
 import { db } from "../db.js";
+import { activityLoadFamily } from "./endurance-sports.js";
 import { emitBrainEvent } from "../brainEvents.js";
 import { estimateExpenditure, measuredRmrWeightAdjustment, type ExpenditureEstimate } from "./expenditure.js";
 import { lsqSlopePerDay } from "./health.js";
@@ -89,7 +91,7 @@ function carryFollowingPhaseTargets(cur: any, merged: any, goalChanges: string[]
   }
 }
 
-export function setProfile(p: any) {
+export function setProfile(p: any, opts: { about_me_by?: "person" | "agent" } = {}) {
   const cur = getProfile() || {};
   // Height in inches (v59) — mirrors the app's lb/in convention. Same nullable
   // contract as the other optional fields: '' / null clears, undefined leaves
@@ -280,6 +282,7 @@ export function setProfile(p: any) {
     merged.bp_treated,
     merged.statin
   );
+  if (p.about_me !== undefined) noteAboutMeWritten(merged.about_me, cur.about_me ?? null, opts.about_me_by ?? "person");
   // Profile is UPDATEd in place (single row), so the SQL backstop's count/max can't
   // see a sex/age/goal/weight change — bump so program/weekly/expenditure reads refresh.
   bumpTrainingDataVersion();
@@ -584,7 +587,19 @@ export type EnduranceScheduleDay = {
  * in its own field so no run-day consumer (isStatedRunDay, the run engine's slots, the
  * agenda's scheduled weekdays) can ever read it as a run. `sport` is a family key.
  */
-export const CROSS_TRAINING_SPORTS = ["ride", "swim", "walk", "row", "paddle", "other"] as const;
+export const CROSS_TRAINING_SPORTS = [
+  "ride",
+  "swim",
+  "walk",
+  "row",
+  "paddle",
+  "ski",
+  "snow",
+  "climb",
+  "court",
+  "combat",
+  "other",
+] as const;
 export type CrossTrainingSport = (typeof CROSS_TRAINING_SPORTS)[number];
 export type EnduranceScheduleCrossTraining = {
   dow: 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sunday
@@ -615,6 +630,7 @@ export type EnduranceScheduleQuality = {
 };
 export const STATED_QUALITY_WORK_KM = { min: 1, max: 15 } as const;
 export const STATED_QUALITY_WARM_COOL_KM = { min: 0, max: 5 } as const;
+export const STATED_EASY_RUN_KM = { min: 2, max: 30 } as const;
 /**
  * A ONE-WEEK run move ("skip tomorrow's run, move the quality run to Friday"): the run
  * days of the Monday-first week starting `week_start`, as they should now be. Moves live
@@ -645,6 +661,17 @@ export type EnduranceSchedule = {
   cross_training?: EnduranceScheduleCrossTraining[];
   /** The stated quality session (type + optional work / warm-up / cool-down km). */
   quality?: EnduranceScheduleQuality;
+  /**
+   * How long the athlete said an easy run should be, km. The run engine aims every easy
+   * run at it, inside the same ramp and harm limits as its own number.
+   */
+  easy_km?: number;
+  /**
+   * The day `cross_training` was last stated. A sport can be a season (skiing, a summer
+   * of rides), so a day nobody has logged or restated for a while stops shaping the
+   * lifting week (cross-training-day.ts `hardCrossTrainingDays`).
+   */
+  cross_training_stated_on?: string;
   note?: string;
   source: EnduranceScheduleSource;
   updated_at: string;
@@ -695,7 +722,10 @@ function crossTrainingSportKey(raw: unknown): CrossTrainingSport | null {
   if (/\b(?:walk\w*|hik\w*|trek\w*)\b/.test(word)) return "walk";
   if (/\b(?:row\w*|erg)\b/.test(word)) return "row";
   if (/\b(?:paddl\w*|kayak\w*|canoe\w*|sup|stand[\s_-]*up)\b/.test(word)) return "paddle";
-  return null;
+  // Skiing, climbing, court and snow sports: the load table's own families, so the
+  // sport the athlete named is stored rather than folded into "other".
+  const family = activityLoadFamily(word).family;
+  return (CROSS_TRAINING_SPORTS as readonly string[]).includes(family) ? (family as CrossTrainingSport) : null;
 }
 
 // One stated cross-training entry, or null. `kind` is accepted beside `sport` so the
@@ -836,16 +866,32 @@ export function normalizeEnduranceSchedule(
   const updated_at = updatedRaw || new Date().toISOString();
   const quality = normalizeStatedQuality(raw.quality);
   const week_moves = normalizeWeekMoves(raw.week_moves);
+  const easy_km = normalizeEasyRunKm(raw.easy_km);
+  const crossStatedOn = cross.length ? isoDayOrNull(raw.cross_training_stated_on) : null;
   return {
     days,
     ...(raw.optional_long_run === true && !days.some((day) => day.kind === "long") && days.length ? { optional_long_run: true as const } : {}),
     ...(cross.length ? { cross_training: cross } : {}),
+    ...(crossStatedOn ? { cross_training_stated_on: crossStatedOn } : {}),
     ...(quality ? { quality } : {}),
+    ...(easy_km != null ? { easy_km } : {}),
     ...(note ? { note } : {}),
     source,
     updated_at,
     ...(week_moves.length ? { week_moves } : {}),
   };
+}
+
+/** A stated easy-run length: 2–30 km to 0.1, or undefined for nothing readable. */
+export function normalizeEasyRunKm(raw: unknown): number | undefined {
+  return statedKm(raw, STATED_EASY_RUN_KM, true);
+}
+
+// Did this input SAY something usable about the easy-run length? A readable distance, or
+// an explicit null (back to the engine's own); nothing else touches the stored one.
+function statesEasyRunKm(raw: any): boolean {
+  if (!raw || !Object.hasOwn(raw, "easy_km")) return false;
+  return raw.easy_km === null || normalizeEasyRunKm(raw.easy_km) != null;
 }
 
 // The stored move list: one per week (the later entry wins), oldest week first, bounded.
@@ -1091,6 +1137,16 @@ function serializeEnduranceSchedule(
     if (!moves) return null;
     return JSON.stringify({ ...withWeekMoves(base, moves), updated_at: new Date().toISOString() });
   }
+  // An easy-run-length-only update ({easy_km: 7} or {easy_km: null}) changes that length
+  // and nothing else, the same way.
+  if (raw && !Array.isArray(raw.days) && !Object.hasOwn(raw, "quality") && !statesCrossTraining(raw)) {
+    if (!statesEasyRunKm(raw)) return null;
+    const base: any = storedNow ? { ...storedNow } : { days: [], source: raw.source ?? sourceDefault };
+    delete base.easy_km;
+    if (raw.easy_km !== null) base.easy_km = raw.easy_km;
+    const patched = normalizeEnduranceSchedule(base, { source: sourceDefault });
+    return patched ? JSON.stringify({ ...patched, updated_at: new Date().toISOString() }) : null;
+  }
   // A quality-only update ({quality: {...}} or {quality: null}, no days[]) changes the
   // stated session and nothing else: the run week, the cross-training days and the note
   // stand. Unreadable quality with no days is no update at all (null → stored kept).
@@ -1100,6 +1156,7 @@ function serializeEnduranceSchedule(
     const base: any = stored ? { ...stored } : { days: [] };
     delete base.quality;
     if (raw.quality !== null) base.quality = raw.quality;
+    if (statesEasyRunKm(raw)) base.easy_km = raw.easy_km;
     base.source = raw.source ?? stored?.source ?? sourceDefault;
     const patched = normalizeEnduranceSchedule(base, { source: sourceDefault });
     const moves = patched ? weekMovesAfter(moveWrite, storedNow?.week_moves ?? [], patched.days) : null;
@@ -1124,6 +1181,8 @@ function serializeEnduranceSchedule(
   // `standing_exact` (Undo's own restore) writes the standing week exactly as given: none
   // of the keep rules below apply, only the one-week moves above are kept.
   if (raw?.standing_exact === true) return JSON.stringify({ ...g, updated_at: new Date().toISOString() });
+  // The stated easy-run length stays unless this update says one (null clears it).
+  if (!statesEasyRunKm(raw) && storedNow?.easy_km != null) g.easy_km = storedNow.easy_km;
   if (!statesQuality(input)) {
     const kept = normalizeEnduranceSchedule(current)?.quality;
     if (kept) g.quality = kept;
@@ -1134,7 +1193,14 @@ function serializeEnduranceSchedule(
   // run week must not silently erase "Saturday is my optional MTB".
   if (!statesCrossTraining(input)) {
     const kept = normalizeEnduranceSchedule(current)?.cross_training;
-    if (kept?.length) g.cross_training = kept;
+    if (kept?.length) {
+      g.cross_training = kept;
+      // Kept, not restated: the day it was said stands (a schedule stored before that day
+      // was recorded dates it by its last write).
+      g.cross_training_stated_on = storedNow?.cross_training_stated_on ?? isoDayOrNull(storedNow?.updated_at) ?? undefined;
+    }
+  } else if (g.cross_training?.length && !g.cross_training_stated_on) {
+    g.cross_training_stated_on = localDateISO();
   }
   // The mirror. A cross-training update that names no run day keeps the stored run
   // week: chat and MCP both send a ride-only days[] (or days:[] plus cross_training),
@@ -1835,7 +1901,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
         };
   const effectiveMessage =
     accepted && accepted.target_kcal != null && !accepted.review_due
-      ? `Active target: ~${effective_target.target_kcal} kcal${effective_target.protein_g != null ? ` with ${care.protein.bound === "limit" ? "up to " : ""}~${effective_target.protein_g} g protein` : ""}${effective_target.carbs_g != null ? `, ${effective_target.carbs_g} g carbs` : ""}${effective_target.fat_g != null ? `, and ${effective_target.fat_g} g fat` : ""}. Cairn will recheck it against your weight trend and training performance.`
+      ? `Active target: ~${effective_target.target_kcal} kcal a day on average${effective_target.protein_g != null ? ` with ${care.protein.bound === "limit" ? "up to " : ""}~${effective_target.protein_g} g protein` : ""}${effective_target.carbs_g != null ? `, ${effective_target.carbs_g} g carbs` : ""}${effective_target.fat_g != null ? `, and ${effective_target.fat_g} g fat` : ""}. Cairn will recheck it against your weight trend and training performance.`
       : accepted?.review_due
         ? `${message} The prior adaptive target is review-due, so it remains visible in history but no longer overrides this current read.`
         : message;

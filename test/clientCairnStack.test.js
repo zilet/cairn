@@ -152,13 +152,7 @@ test("the stack: a six-stone pile the base widest, and one row per stone with it
   assert.equal(rows[0].getAttribute("aria-label"), "Strength: planned. Upper day is on the plan.");
   assert.equal(rows[3].getAttribute("aria-label"), "Recovery: quiet");
   assert.equal(host.querySelectorAll(".cairn-stack-line").length, 2, "a line only where the server wrote one");
-  assert.deepEqual(
-    pile.querySelectorAll(".stack-pile-word").map((el) => el.textContent),
-    ["planned", "building", "in progress", "quiet", "on course", "worth noting"],
-    "the pile names each stone beside it, in the server's words"
-  );
-  assert.equal(pile.querySelectorAll(".stack-pile-leader").length, 6);
-  assert.equal(pile.querySelectorAll(".stack-pile-flag").length, 1, "only the watch stone carries the dawn mark");
+  assert.equal(pile.textContent.trim(), "", "the pile names nothing: each stone is said once, by its row");
 });
 
 test("the stack never reads as a score, and hostile server text stays text", () => {

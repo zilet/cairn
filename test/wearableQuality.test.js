@@ -5,6 +5,7 @@ import { emitMaterialGarminRecoveryTransition, materialGarminRecoveryTransition 
 import { flushBrainEventsForTest, resetBrainEventsForTest } from "../dist/brainEvents.js";
 import { registerPersonTools } from "../dist/surfaces/mcp/person.js";
 import { ingestHealthMetrics } from "../dist/routes/health-metrics.js";
+import { runWithTimeZone } from "../dist/tz.js";
 
 test("Garmin current signals use the latest dated non-null row while averages stay separate", () => {
   repo.upsertGarminDailyMetric({
@@ -185,7 +186,7 @@ test("generic daily metrics validate boundaries and accept extended Apple fields
   assert.equal(saved.vo2max, 49.2);
   assert.throws(() => repo.recordDailyMetrics("apple", "2026-02-30", { steps: 1 }), /real YYYY-MM-DD/);
   assert.throws(() => repo.recordDailyMetrics("x".repeat(65), date, { steps: 1 }), /64 characters/);
-  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  const tomorrow = localDaysAgo(-1);
   assert.throws(() => repo.recordDailyMetrics("apple", tomorrow, { steps: 1 }), /future/);
 
   db.prepare(`INSERT INTO daily_metrics (source, date, steps) VALUES ('manual', ?, 12345)`).run(tomorrow);
@@ -367,4 +368,20 @@ test("getRecoverySummary readiness_band is null when there is no reading (absenc
   assert.equal(rec.training_readiness, null);
   assert.equal(rec.readiness_band, null);
   assert.equal(rec.training_status, null);
+});
+
+// "Future" is judged on the athlete's LOCAL day, at any hour and in any zone.
+test("the future-date guard follows the local day across the UTC date line", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-30T23:30:00Z") });
+  for (const [zone, today, tomorrow] of [
+    ["UTC", "2026-06-30", "2026-07-01"],
+    ["America/New_York", "2026-06-30", "2026-07-01"],
+    ["Europe/Belgrade", "2026-07-01", "2026-07-02"],
+    ["Pacific/Auckland", "2026-07-01", "2026-07-02"],
+  ]) {
+    runWithTimeZone(zone, () => {
+      assert.equal(repo.recordDailyMetrics("apple", today, { steps: 1 }).date, today, zone);
+      assert.throws(() => repo.recordDailyMetrics("apple", tomorrow, { steps: 1 }), /future/, zone);
+    });
+  }
 });

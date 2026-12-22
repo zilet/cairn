@@ -365,7 +365,7 @@ a.proof-link,a.goalrow-link,.hwk-link-chip{transition:none}
 .hjour-cairn{display:block;width:100%;height:100%;overflow:visible}
 .hjour-cairn ellipse{fill:var(--c);stroke:var(--cd);stroke-width:1.2}
 .hjour-now{width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--dawn);box-shadow:0 0 0 3px var(--surface)}
-.hjour-dawn{position:absolute;left:var(--x);top:var(--y);width:120px;height:120px;margin:-74px 0 0 -60px;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--dawn) 26%,transparent),transparent)}
+.hjour-dawn{position:absolute;left:0;right:0;top:var(--y);height:120px;margin-top:-74px;pointer-events:none;background:radial-gradient(60px 60px at var(--x) 60px,color-mix(in srgb,var(--dawn) 26%,transparent),transparent)}
 .hjour-step{position:absolute;left:var(--x);top:var(--y);width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--dawn);pointer-events:none}
 .hjour-node[data-hjour-mark]{cursor:pointer}
 .hjour-node[data-hjour-mark]::after{content:"";position:absolute;inset:-17px}

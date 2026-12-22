@@ -114,7 +114,7 @@
      Every font-size in the partials is one of these (em sizes, relative to their
      parent, and SVG text geometry in px are the only literals). */
   --text-body: 15px;   /* body copy size (px, so it never compounds) */
-  --text-2xs: .62rem;  /* mono eyebrows, tracked labels (.lbl, .eyebrow) */
+  --text-2xs: .6875rem;  /* mono eyebrows, tracked labels (.lbl, .eyebrow) */
   --text-xs:  .74rem;  /* meta lines, chips, footnotes */
   --text-sm:  .8rem;   /* secondary UI copy, small buttons */
   --text-md:  .88rem;  /* list titles, card body copy */

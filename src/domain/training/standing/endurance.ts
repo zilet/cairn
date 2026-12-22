@@ -21,10 +21,11 @@ import {
   type AthleteUnits,
 } from "../../../repo/display-words.js";
 import { RUN_SPORT_PATTERNS } from "../../../repo/endurance-sports.js";
-import { getEnduranceGoal } from "../../../repo/profile.js";
+import { getEnduranceGoal, getStandingEnduranceSchedule } from "../../../repo/profile.js";
 import { weeklyKm } from "../../../repo/program-state.js";
 import { watchPrediction, type RaceBuild, type RacePrediction } from "../../../repo/race-build.js";
 import { latestFinishedRace, raceRecoveryWindow, raceRunDates } from "../../../repo/race-recovery.js";
+import { getTrainingIntent, isStrengthLedIntent } from "../../../repo/training-intent.js";
 import { demonstratedRunCapacity } from "../../../repo/run-capacity.js";
 import { sensorIsCurrent } from "../../../repo/sensor-freshness.js";
 import { cap, secondsWords, standingLine, standingRow } from "./words.js";
@@ -65,6 +66,23 @@ export function raceTouchesWeek(start: string, end: string, today: string): bool
     /* no goal */
   }
   return false;
+}
+
+/**
+ * Less running because they chose it: they said running is supporting (or ranks below
+ * muscle and strength), or emptied their run days. A race ahead makes running the point
+ * again, so the read stands as it is.
+ */
+function runningTurnedDown(today: string): boolean {
+  try {
+    const goal = getEnduranceGoal(today);
+    if (goal?.is_race && goal.date && String(goal.date).slice(0, 10) >= today) return false;
+    if (isStrengthLedIntent(getTrainingIntent())) return true;
+    const stated = getStandingEnduranceSchedule();
+    return !!stated && !stated.days.length;
+  } catch {
+    return false;
+  }
 }
 
 function predictionOf(
@@ -278,6 +296,14 @@ export function enduranceRow(today: string, units: AthleteUnits, build?: RaceBui
     safe(() => aerobicLine(today)),
   ].filter((p): p is Clause => p != null);
   if (!parts.length) return null;
+  if (parts.some((p) => p.line.direction === "worse") && runningTurnedDown(today)) {
+    // A stated reduction is not slipping: the figures stay, the verdict goes.
+    for (const p of parts) {
+      if (p.line.direction !== "worse") continue;
+      p.line = { ...p.line, direction: null };
+      p.clause = p.line.id === "endurance:weekly_distance" ? "less running, as you chose" : null;
+    }
+  }
   const clauses = parts.map((p) => p.clause).filter((c): c is string => !!c);
   const long = parts.find((p) => p.line.id === "endurance:long_run")?.line;
   const words = clauses.length

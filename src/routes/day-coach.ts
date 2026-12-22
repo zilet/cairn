@@ -1,3 +1,4 @@
+import { primerRead, withBalanceWork } from "../domain/training/balance-work-card.js";
 import { Router } from "express";
 import { enqueueAgentJob, ensureWeekAheadJob } from "../agentJobs.js";
 import { composeDailySession, suggestSession, suggestSessionAdditions, weekAheadServe, whatIfDo } from "../coachOps.js";
@@ -19,7 +20,6 @@ import {
   decideDailySession,
   getActiveDailySession,
   recordDailySessionDecision,
-  sessionPrimer,
 } from "../repo.js";
 import { localDateISO } from "../repo/shared.js";
 import { backgroundOp } from "./background-op.js";
@@ -223,7 +223,7 @@ dayCoachRouter.post("/session-additions", async (req, res, next) => {
 // remain preview-only until the explicit prepare call below writes this snapshot.
 dayCoachRouter.get("/daily-session", (req, res) => {
   try {
-    res.json(getActiveDailySession(req.query.date != null ? String(req.query.date) : undefined));
+    res.json(withBalanceWork(getActiveDailySession(req.query.date != null ? String(req.query.date) : undefined)));
   } catch (error: any) {
     res.status(400).json({ ok: false, error: error?.message ?? String(error) });
   }
@@ -414,7 +414,7 @@ dayCoachRouter.get("/session-primer", (req, res) => {
   const dayRaw = req.query.day != null ? Number(req.query.day) : undefined;
   const dayNumber = dayRaw != null && Number.isFinite(dayRaw) ? dayRaw : null;
   try {
-    res.json(sessionPrimer(date, { dayNumber }));
+    res.json(primerRead(date, { dayNumber }));
   } catch (e: any) {
     res.json({ ok: false, error: e?.message });
   }

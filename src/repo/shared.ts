@@ -322,6 +322,23 @@ export function stampLocalDay(value: unknown, tz: string | undefined = activeTim
   return localDayOfStamp(s, tz) ?? "";
 }
 
+/**
+ * JSON whose stored UTC stamps (`created_at`, `updated_at`, …) read as the person's own local
+ * "YYYY-MM-DD HH:MM", so nothing handed to a chat model shows UTC as their clock.
+ */
+export function localizeStampsJson(json: string, tz: string | undefined = activeTimeZone()): string {
+  return json.replace(
+    /("\w+_at":)"(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)"/g,
+    (whole, key: string, stamp: string) => {
+      const d = parseDbTime(stamp);
+      if (!d) return whole;
+      const p = zonedParts(d, tz);
+      const two = (n: number) => String(n).padStart(2, "0");
+      return `${key}"${isoDateFromParts(p)} ${two(p.hour)}:${two(p.minute)}"`;
+    }
+  );
+}
+
 // The UTC stamp ("YYYY-MM-DD HH:MM:SS", the shape datetime() yields) of the instant a
 // LOCAL day begins. A SQL bound on a stored stamp compares `datetime(col) >= ?` against
 // this; `date(col) >= ?` would compare the UTC day to a local one. An unparseable day

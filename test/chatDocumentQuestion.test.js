@@ -80,7 +80,7 @@ test("a true 'I've added' about a landed non-plan write is never read as a plan 
   const out = reconcile(ANSWER, MESSAGE, HEALTH_LOGGED, true);
   assert.match(out, /^I've saved the note to your health record\./);
   assert.match(out, /ApoB is the right next marker/);
-  assert.ok(anyOf(PLAN_NO_CHANGE_APPENDED_VARIANTS, out), "the explicit read gets its honest one-line note");
+  assert.ok(!anyOf(PLAN_NO_CHANGE_APPENDED_VARIANTS, out), "no plan change was claimed, so none is disclaimed");
   assert.ok(!anyOf(PLAN_NOT_SAVED_VARIANTS, out));
 });
 

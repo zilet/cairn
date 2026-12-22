@@ -1,3 +1,5 @@
+import { INSIGHT_THREAD_KIND } from "./brain/insight-threads.js";
+import { teamStandingCore } from "./team-standing.js";
 import { db } from "../db.js";
 import { emitBrainEvent } from "../brainEvents.js";
 import { learnFoodCare } from "./food-care-learn.js";
@@ -1247,6 +1249,7 @@ function buildBrainSlice(
   | "next_step"
   | "read_adherence"
   | "recent_decisions"
+  | "team_standing"
   | "whole_person_trajectory"
   | "tomorrow_holds"
   | "road_ahead"
@@ -1328,7 +1331,18 @@ function buildBrainSlice(
         return null;
       }
     }),
-    recent_decisions: listBrainDecisions({ limit: 12 }).map((decision) => {
+    team_standing: (() => {
+      try {
+        return teamStandingCore();
+      } catch {
+        return null;
+      }
+    })(),
+    recent_decisions: listBrainDecisions({ limit: 30 })
+      // Held questions ride `team_standing`; this list is what was decided.
+      .filter((decision) => decision.kind !== INSIGHT_THREAD_KIND)
+      .slice(0, 12)
+      .map((decision) => {
       const latestVerdict = listBrainExpectations({ decisionId: decision.id!, limit: 12 })
         .map((expectation) => latestBrainEvaluation(expectation.id!))
         .filter(Boolean)

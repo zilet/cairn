@@ -189,6 +189,26 @@ test("Today exercise card leads with one authoritative dose", () => {
   assert.doesNotMatch(timed, /ex-rx-target/);
 });
 
+test("a lift eased by recovery prints its composed dose alone, and header and body share one set count", () => {
+  const cards = loadTodayCards();
+  const rx = {
+    action: "overload",
+    suggested: { sets: 2, rep_low: 6, rep_high: 8, weight: 70 },
+    delta_text: "+5 lb",
+    why: "The step up is earned; back to 6 reps at the new weight.",
+  };
+  const item = { fromSession: true, exercise: "Overhead Press", sets: 1, rep_low: 6, rep_high: 8, target_weight: 55 };
+  const eased = cards.exerciseCardHtml({ ...item, eased: "recovery" }, [], {}, null, rx, {});
+  assert.match(eased, /class="ex-target numeral">55 lb/);
+  assert.match(eased, /class="ex-sets">1 × 6–8/);
+  assert.doesNotMatch(eased, /class="ex-rx|step up|new weight|70 lb/);
+
+  // Not eased, no composed load: the engine's line may add its load, never a second count.
+  const plain = cards.exerciseCardHtml({ ...item, target_weight: null }, [], {}, null, rx, {});
+  assert.match(plain, /ex-rx-target numeral">70 lb/);
+  assert.doesNotMatch(plain, /2 ×/);
+});
+
 // A stored target the athlete has already outgrown is stale, not authoritative:
 // leading with it would put the one load nobody uses at the top of the card.
 test("Today exercise card lets a re-grounding verdict lead instead of a stale target", () => {

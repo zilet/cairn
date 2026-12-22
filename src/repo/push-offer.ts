@@ -39,7 +39,7 @@ import { healthFocus } from "./health-focus.js";
 import { getProgramState, liftTrainedRecently } from "./program-state.js";
 import { activeRecoveryWeek } from "./recovery-week.js";
 import { freshDecidingBrakeFields } from "./signal-state.js";
-import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
+import { addDaysISO, daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
 import { listTrainingSymptoms } from "./training-symptoms.js";
 import { latestOpenStance, trainingDriveState } from "./training-drive.js";
 import type { BrainDecision } from "../brain/decision-contract.js";
@@ -188,8 +188,7 @@ function isOffer(decision: BrainDecision | null | undefined): boolean {
 }
 
 function stampDay(value: unknown): string | null {
-  const text = String(value ?? "");
-  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
+  return stampLocalDay(value) || null;
 }
 
 /** The newest dismissed offer's day — the remembered "not now". */

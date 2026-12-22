@@ -1,4 +1,7 @@
+import { teamStanding } from "../repo/team-standing.js";
+import type { BrainDecision } from "./decision-contract.js";
 import { db, todayISO } from "../db.js";
+import { stampLocalDay } from "../repo/shared.js";
 import { getBrainDecision, listBrainExpectations } from "../repo/brain-decisions.js";
 import { latestBrainEvaluation, recordBrainToolCall } from "../repo/brain-evaluations.js";
 import { activeMedications, getMarkerHistory } from "../repo/health.js";
@@ -24,6 +27,9 @@ import {
 } from "../repo/run-structure.js";
 import { athleteUnits } from "../repo/settings.js";
 import { getCoachContext } from "../repo/coach.js";
+import { recordedClientTimeZone } from "../repo/client-tz.js";
+import { localizeStampsJson } from "../repo/shared.js";
+import { activeTimeZone } from "../tz.js";
 import { projectCoachContextKeys, type PromptContextKey } from "../prompt/context-projection.js";
 import {
   COACH_READ_TOOL_CATALOG,
@@ -138,6 +144,12 @@ function safeJson(value: unknown, depth = 0): JsonValue | undefined {
   return result;
 }
 
+// A read runs outside a request on some transports: the device's last known zone stands in.
+function localizeStamps<T>(data: T): T {
+  if (data === undefined) return data;
+  return JSON.parse(localizeStampsJson(JSON.stringify(data), activeTimeZone() ?? recordedClientTimeZone())) as T;
+}
+
 function resultBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
@@ -200,9 +212,14 @@ export function finalizeCoachRead(tool: CoachReadToolName, raw: RawRead): CoachR
     }
     const longest = [...raw.row_arrays].sort((a, b) => b.length - a.length)[0];
     if (!longest?.length) {
-      const largest = droppable().sort((a, b) => resultBytes(raw.data[b] ?? null) - resultBytes(raw.data[a] ?? null))[0];
+      const largest = droppable().sort(
+        (a, b) => resultBytes(raw.data[b] ?? null) - resultBytes(raw.data[a] ?? null)
+      )[0];
       if (!largest) {
-        throw new CoachReadToolExecutionError("execution_failed", "Coach read result could not fit its response budget");
+        throw new CoachReadToolExecutionError(
+          "execution_failed",
+          "Coach read result could not fit its response budget"
+        );
       }
       shed(largest);
       continue;
@@ -213,7 +230,7 @@ export function finalizeCoachRead(tool: CoachReadToolName, raw: RawRead): CoachR
     refresh();
   }
 
-  const data = safeJson(raw.data);
+  const data = localizeStamps(safeJson(raw.data));
   if (!data || Array.isArray(data) || typeof data !== "object") {
     throw new CoachReadToolExecutionError("execution_failed", "Coach read produced an invalid result");
   }
@@ -300,6 +317,8 @@ const GOAL_PROGRESS_KEYS: readonly PromptContextKey[] = [
 // The "now" reads beside a window: the energy targets and reads a fueling question
 // turns on, the body's current estimate, the recovery summary with its baselines.
 const NUTRITION_CURRENT_KEYS: readonly PromptContextKey[] = [
+  // Today's own target and what is left of it; `goal` and `target_history` are the week's average.
+  "day_intake",
   "goal",
   "intake_band",
   "underfueling",
@@ -753,7 +772,7 @@ function readBodyCompositionHistory(
     ...dexas.map((row) => ({
       type: "dexa",
       id: row.id,
-      date: row.doc_date ?? String(row.created_at ?? "").slice(0, 10),
+      date: row.doc_date ?? stampLocalDay(row.created_at),
       markers: bodyDexaMarkers(parsedObject(row.parsed_json)),
       summary: cappedText(row.summary, 500),
     })),
@@ -820,22 +839,77 @@ function readDecisionHistory(request: Extract<CoachReadToolRequest, { tool: "rea
     );
     params.push(request.args.subject_key, request.args.subject_key);
   }
+  if (request.args.before_id) {
+    where.push("d.id < ?");
+    params.push(request.args.before_id);
+  }
   // Neither filter: the most recent decisions of every kind.
   const rows = db
     .prepare(
       `SELECT d.id FROM brain_decisions d WHERE ${where.length ? where.join(" AND ") : "1 = 1"} ORDER BY d.id DESC LIMIT ?`
     )
     .all(...params, request.args.limit + 1) as Array<{ id: number }>;
-  const decisions = rows.slice(0, request.args.limit).flatMap(({ id }) => {
+  // PAGED, NOT CUT. A full page of conference rows used to overrun the byte budget and
+  // lose its oldest rows with nothing to say where the rest were. A page now ends where
+  // the budget does, and names the id the next one starts below.
+  const page: Record<string, unknown>[] = [];
+  let bytes = 0;
+  let lastId = 0;
+  for (const { id } of rows.slice(0, request.args.limit)) {
     const decision = getBrainDecision(id);
-    if (!decision) return [];
-    const expectations = listBrainExpectations({ decisionId: id, limit: 20 }).map((expectation) => ({
-      ...expectation,
-      latest_evaluation: expectation.id ? latestBrainEvaluation(expectation.id) : null,
-    }));
-    return [{ ...decision, expectations }];
-  });
-  return { data: { decisions }, row_arrays: [decisions], truncated: rows.length > request.args.limit };
+    if (!decision) continue;
+    const row = decisionRow(decision);
+    const size = resultBytes(row);
+    if (page.length && bytes + size > DECISION_PAGE_BYTES) break;
+    page.push(row);
+    bytes += size;
+    lastId = id;
+  }
+  const more = page.length > 0 && rows.some(({ id }) => id < lastId);
+  return {
+    data: { decisions: page, next_before_id: more ? lastId : null },
+    row_arrays: [page],
+    truncated: more,
+  };
+}
+
+const DECISION_PAGE_BYTES = COACH_READ_TOOL_CATALOG.read_decision_history.max_response_bytes - 4_096;
+/** A decision's own working (what it saw, the full plan it wrote) rides only while small. */
+const DECISION_BLOCK_BYTES = 3_000;
+
+function decisionRow(decision: BrainDecision): Record<string, unknown> {
+  const { specialist: _opinions, input_fingerprint: _fingerprint, context, action, ...row } = decision;
+  const expectations = listBrainExpectations({ decisionId: decision.id, limit: 20 }).map((expectation) => ({
+    ...expectation,
+    latest_evaluation: expectation.id ? latestBrainEvaluation(expectation.id) : null,
+  }));
+  const omitted: string[] = [];
+  const small = (name: string, block: unknown) => {
+    if (resultBytes(block ?? null) <= DECISION_BLOCK_BYTES) return { [name]: block };
+    omitted.push(name);
+    return {};
+  };
+  const said = (action as { user_explanation?: unknown } | null)?.user_explanation;
+  const blocks = { ...small("context", context), ...small("action", action) };
+  return {
+    ...row,
+    ...blocks,
+    ...(omitted.includes("action") && typeof said === "string" ? { user_explanation: said } : {}),
+    ...(omitted.length ? { omitted } : {}),
+    expectations,
+  };
+}
+
+function readTeamStanding(today: string): RawRead {
+  const data = teamStanding(today);
+  const week = data.this_week as Record<string, unknown>;
+  // The opinions are the answer: every other list gives way before one of them does.
+  return {
+    data,
+    row_arrays: [week.changes, week.watching, week.landed, week.held_or_waiting, data.insights].filter(
+      Array.isArray
+    ) as unknown[][],
+  };
 }
 
 function readCurrentPlanDetail(request: Extract<CoachReadToolRequest, { tool: "read_current_plan_detail" }>): RawRead {
@@ -1059,7 +1133,7 @@ function argsSummary(request: CoachReadToolRequest): string {
     case "read_life_context_window":
       return `bounded_range=yes`;
     case "read_decision_history":
-      return `kind=${request.args.kind ?? "any"};subject=${request.args.subject_key ? "present" : "none"};limit=${request.args.limit}`;
+      return `kind=${request.args.kind ?? "any"};subject=${request.args.subject_key ? "present" : "none"};limit=${request.args.limit}${request.args.before_id ? ";page=older" : ""}`;
     case "read_current_plan_detail":
       return `scope=${request.args.scope}`;
     case "read_activity_detail":
@@ -1068,6 +1142,7 @@ function argsSummary(request: CoachReadToolRequest): string {
     case "read_health_summary":
     case "read_strength_progress":
     case "read_goal_progress":
+    case "read_team_standing":
       return "current";
     case "read_today_session":
       return `date=${request.args.date ? "given" : "today"}`;
@@ -1148,6 +1223,9 @@ export function executeCoachReadTool(
         break;
       case "read_goal_progress":
         raw = readContextSlice(GOAL_PROGRESS_KEYS, today);
+        break;
+      case "read_team_standing":
+        raw = readTeamStanding(today);
         break;
       case "read_today_session":
         raw = readTodaySession(request, today);

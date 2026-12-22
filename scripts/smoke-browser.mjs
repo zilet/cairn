@@ -381,6 +381,40 @@ function collectFailures(cdp, base) {
   return { failures, off };
 }
 
+// The five homes and their busiest views never scroll sideways on a narrow phone: with
+// every fold open, the page is no wider than the screen at 360 and 390 px.
+const WIDTH_CHECKED = new Set([
+  "/",
+  "/app/train/intake",
+  "/app/train/energy",
+  "/app/train/program",
+  "/app/horizon",
+  "/app/ask",
+  "/app/ask/changes",
+  "/app/you",
+  "/app/you/health",
+]);
+
+async function assertNoSidewaysScroll(cdp, route) {
+  for (const width of [360, 390]) {
+    await cdp.command("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 2, mobile: true });
+    await evaluate(cdp, `(async () => {
+      for (const fold of document.querySelectorAll("#view details")) fold.open = true;
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    })()`);
+    await settle(cdp);
+    const wide = await evaluate(cdp, `(() => {
+      const scroll = document.documentElement.scrollWidth;
+      const past = scroll <= ${width} ? [] : [...document.querySelectorAll("#view *")]
+        .filter((el) => el.getBoundingClientRect().right > ${width} + 0.5)
+        .slice(0, 6)
+        .map((el) => el.tagName.toLowerCase() + "." + String(el.className.baseVal ?? el.className));
+      return { scroll, past };
+    })()`);
+    ok(wide.scroll <= width, `${route.path} does not scroll sideways at ${width}px`, JSON.stringify(wide));
+  }
+}
+
 async function smokeRoute(cdp, base, route) {
   const { failures, off } = collectFailures(cdp, base);
   try {
@@ -413,6 +447,7 @@ async function smokeRoute(cdp, base, route) {
       ok(state[key] === value, `${route.path} preserves ${key}=${value}`, JSON.stringify(state));
     }
     ok(state.viewTextLength > 0, `${route.path} hydrated non-empty view`, JSON.stringify(state));
+    if (WIDTH_CHECKED.has(route.path)) await assertNoSidewaysScroll(cdp, route);
     ok(failures.length === 0, `${route.path} has no browser runtime/load errors`, failures.join("\n"));
   } finally {
     off();

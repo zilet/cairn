@@ -29,6 +29,8 @@ export const COACH_READ_TOOL_NAMES = [
   "read_goal_progress",
   // What Today will actually serve: the day's composed session and whether it is started.
   "read_today_session",
+  // What the team itself has said and done: the one read behind "what does the team think".
+  "read_team_standing",
 ] as const;
 export type CoachReadToolName = (typeof COACH_READ_TOOL_NAMES)[number];
 
@@ -124,7 +126,7 @@ export const COACH_READ_TOOL_CATALOG: Readonly<Record<CoachReadToolName, CoachRe
   read_decision_history: {
     name: "read_decision_history",
     description:
-      "Prior brain decisions of one kind (day_read, session_suggestion, training_target, meal_plan, recovery_adjustment, and the other kinds in the args contract) or about one subject key, each with the expectations it set and the latest evaluation of each. Use it before repeating a call the system has already made, to see what was tried and whether it held — or, with neither kind nor subject_key, for the most recent decisions of every kind (\"what changed in my plan recently\"). It returns no raw training or health data.",
+      'Prior brain decisions of one kind (day_read, session_suggestion, training_target, meal_plan, recovery_adjustment, and the other kinds in the args contract) or about one subject key, each with the expectations it set and the latest evaluation of each. Use it before repeating a call the system has already made, to see what was tried and whether it held — or, with neither kind nor subject_key, for the most recent decisions of every kind ("what changed in my plan recently"). Newest first; when `next_before_id` comes back, pass it as before_id for the older ones. It returns no raw training or health data; what each specialist said is read_team_standing.',
     effect: "read",
     launches_agent: false,
     exposes_sensitive_raw_data: false,
@@ -190,7 +192,7 @@ export const COACH_READ_TOOL_CATALOG: Readonly<Record<CoachReadToolName, CoachRe
   read_goal_progress: {
     name: "read_goal_progress",
     description:
-      "Where the athlete stands against their goals: the weight/body journey (body-fat estimate, recomposition stage, pace and timeline, phase), the road ahead (each goal's next milestones in priority order), the trajectory and the whole-person trajectory, the next best step, and the quiet insights already surfaced. Use it for \"am I on track\", a timeline, or what to work on next. Energy targets and intake live in read_nutrition_window.",
+      'Where the athlete stands against their goals: the weight/body journey (body-fat estimate, recomposition stage, pace and timeline, phase), the road ahead (each goal\'s next milestones in priority order), the trajectory and the whole-person trajectory, the next best step, and the quiet insights already surfaced. Use it for "am I on track", a timeline, or what to work on next. Energy targets and intake live in read_nutrition_window.',
     effect: "read",
     launches_agent: false,
     exposes_sensitive_raw_data: false,
@@ -209,6 +211,17 @@ export const COACH_READ_TOOL_CATALOG: Readonly<Record<CoachReadToolName, CoachRe
     max_days: 1,
     max_response_bytes: 32_768,
   },
+  read_team_standing: {
+    name: "read_team_standing",
+    description:
+      "What Cairn's own specialist team has said and done: this week's changes, what is held, watched or has landed, the last team review, each seat's latest opinion with its date (recommendation, reasons, risks, what it was unsure about), the areas with no opinion on file, the last three insights with their status, and the questions still open. Use it whenever they ask what the team (or a specialist) thinks, has done, or is watching. It holds only what was recorded: a topic that appears nowhere in it is one the team has not looked at.",
+    effect: "read",
+    launches_agent: false,
+    exposes_sensitive_raw_data: false,
+    max_rows: 120,
+    max_days: 7,
+    max_response_bytes: 49_152,
+  },
 });
 
 export type ExerciseHistoryArgs = {
@@ -223,7 +236,12 @@ export type RecoveryWindowArgs = { end_date: string | null; days: number };
 export type NutritionWindowArgs = { end_date: string | null; days: number };
 export type BodyCompositionHistoryArgs = { limit: number };
 export type LifeContextWindowArgs = { start_date: string; end_date: string };
-export type DecisionHistoryArgs = { kind: BrainDecisionKind | null; subject_key: string | null; limit: number };
+export type DecisionHistoryArgs = {
+  kind: BrainDecisionKind | null;
+  subject_key: string | null;
+  limit: number;
+  before_id: number | null;
+};
 export type CurrentPlanDetailArgs = { scope: "training"; day_number: number } | { scope: "meal"; day: string };
 export type ActivityDetailArgs = { activity_id: number };
 export type TodaySessionArgs = { date: string | null };
@@ -245,6 +263,7 @@ export type CoachReadToolRequest =
   | { tool: "read_health_summary"; args: EmptyArgs }
   | { tool: "read_strength_progress"; args: EmptyArgs }
   | { tool: "read_goal_progress"; args: EmptyArgs }
+  | { tool: "read_team_standing"; args: EmptyArgs }
   | { tool: "read_today_session"; args: TodaySessionArgs };
 
 export interface CoachReadToolResult {
@@ -319,8 +338,9 @@ export function normalizeCoachReadToolRequest(value: unknown): CoachReadToolRequ
       const limit = args.limit == null ? 20 : boundedInteger(args.limit, 1, 50);
       // Neither kind nor subject_key is the RECENT read: the latest decisions of any kind
       // (chat's "what changed recently" — the lean core keeps only the undoable ones).
-      if ((args.kind != null && !kind) || !limit) return null;
-      return { tool, args: { kind, subject_key: subjectKey, limit } };
+      const beforeId = args.before_id == null ? null : boundedInteger(args.before_id, 1, Number.MAX_SAFE_INTEGER);
+      if ((args.kind != null && !kind) || !limit || (args.before_id != null && !beforeId)) return null;
+      return { tool, args: { kind, subject_key: subjectKey, limit, before_id: beforeId } };
     }
     case "read_current_plan_detail": {
       const scope = enumValue(args.scope, ["training", "meal"] as const);
@@ -342,6 +362,7 @@ export function normalizeCoachReadToolRequest(value: unknown): CoachReadToolRequ
     case "read_health_summary":
     case "read_strength_progress":
     case "read_goal_progress":
+    case "read_team_standing":
       // No arguments: whatever was sent is dropped, never echoed into a query.
       return { tool, args: {} };
     case "read_today_session": {

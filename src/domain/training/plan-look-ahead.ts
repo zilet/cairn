@@ -23,7 +23,7 @@ import { raceBuild } from "../../repo/race-build.js";
 import { activeRecoveryWeek, recoveryWeekStatus } from "../../repo/recovery-week.js";
 import { RUN_KIND_LABELS } from "../../repo/run-edit.js";
 import { athleteUnits } from "../../repo/settings.js";
-import { rungStage } from "../../repo/week-stage.js";
+import { asLivedStage, rungStage } from "../../repo/week-stage.js";
 import { localDateISO } from "../../repo/shared.js";
 import { todayStrengthLine, type TodayStrengthLine } from "../../repo/today-strength-line.js";
 import type { DayDetailExercise } from "../../contracts/day-detail.js";
@@ -71,6 +71,8 @@ export interface PlanLookAheadDay {
   rest: boolean;
   /** Heavy lower or a quality/long run: the week's harder days, said as a quiet mark. */
   hard: boolean;
+  /** A cross-training day's one label, when nothing else is on the day. */
+  cross?: string;
 }
 
 export type PlanLookAheadMarkerKind = "race_build" | "recovery" | "deload";
@@ -202,7 +204,8 @@ function dayOf(day: PlanWeekDay, today: string, items: Map<number, PlanDayItems>
   const isToday = date === today;
   const lift = liftOf(day, items, isToday);
   const run = runOf(day, isToday);
-  return { date, weekday: shortWeekday(date), today: isToday, lift, run, rest: !lift && !run, hard: !!day.hard };
+  const cross = !lift && !run && day.cross ? { cross: day.cross.label } : {};
+  return { date, weekday: shortWeekday(date), today: isToday, lift, run, rest: !lift && !run, hard: !!day.hard, ...cross };
 }
 
 
@@ -226,7 +229,9 @@ function weekMarkers(
   const rung = race?.available ? (race.weeks ?? []).find((w) => w.week_start === weekStart) : null;
   // The week's name is the ONE stage word (stage-words.ts), as a week tag.
   const stage = rungStage(rung);
-  if (rung && stage) {
+  // While a recovery week is the week being lived, it is the week's one name.
+  const lived = isThisWeek ? asLivedStage(stage, today) : stage;
+  if (rung && stage && !lived?.recovery) {
     const word = stage.week_word;
     out.push({ kind: "race_build", word, note: distinctNote(word, text(rung.focus_short)) });
   }

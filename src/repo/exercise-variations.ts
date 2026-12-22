@@ -1,5 +1,12 @@
 // exercise-variations.ts — deterministic, pure exercise variation/alternatives library.
 // No DB writes, no agent calls. All logic is keyword-based classification + curated data.
+import {
+  type EquipmentCapability,
+  exerciseFit,
+  hasImplement,
+  parseEquipmentCapability,
+} from "./equipment-capability.js";
+import { ladderPatternOf, offeredFreely, rungsNearest } from "./bodyweight-ladder.js";
 import type { MuscleGroup } from "./exercise-canon.js";
 import { appliedProfileFor } from "./exercise-profile-lookup.js";
 import { isCountedShare, muscleCreditsShared } from "./muscle-credit.js";
@@ -267,6 +274,7 @@ const PATTERN_RULES: Array<[MovementPattern, RegExp[]]> = [
   // into (the group classifier, exercise-canon.ts, settles the same names the same way):
   // a chest dip is a press, a dumbbell or triceps kickback is triceps work, and every
   // other kickback is the glutes'.
+  ["vertical-push", [/\bhandstand/i]],
   ["horizontal-push", [/chest dips?/i, /\b(lean|leaning|forward) dips?\b/i]],
   ["triceps", [/triceps? kickback/i, /\b(db|dumbbells?) kickback/i]],
   ["hip-extension", [/hip thrust/i, /glute bridge/i, /kickback/i, /donkey kick/i]],
@@ -287,7 +295,7 @@ const PATTERN_RULES: Array<[MovementPattern, RegExp[]]> = [
   ["horizontal-pull", [/bent.?over row/i, /\brow\b/i, /t.?bar row/i, /chest.?supported row/i, /inverted row/i, /pendlay/i, /meadows row/i, /seated.*row/i]],
   ["horizontal-push", [/bench press/i, /chest press/i, /push.?up/i, /chest fly/i, /db fly/i, /incline press/i, /decline press/i]],
   ["hinge", [/deadlift/i, /rdl/i, /romanian/i, /good morning/i, /kettlebell swing/i, /kb swing/i, /stiff.?leg/i]],
-  ["squat", [/squat/i, /hack squat/i, /leg press/i, /goblet/i]],
+  ["squat", [/\bsit.to.stands?\b/i, /squat/i, /hack squat/i, /leg press/i, /goblet/i]],
 ];
 
 // Muscle-group fallback hints when name alone is ambiguous
@@ -310,10 +318,12 @@ const MUSCLE_GROUP_HINTS: Record<string, MovementPattern> = {
 
 // ─── equipment / preference ranking ──────────────────────────────────────────
 
-// Free-text equipment/preference profile → the concrete Equipment types available.
-// "full gym" / "commercial" / "everything" → all. Otherwise pick out the tokens that
-// are named. Empty / unrecognized → [] (no constraint — rank neutrally). Pure.
-const ALL_EQUIPMENT: Equipment[] = ["barbell", "dumbbell", "machine", "cable", "kettlebell", "bodyweight"];
+// Free-text equipment profile → the implements that RANK same-pattern candidates. A thin
+// view of the one parser (equipment-capability.ts parseEquipmentCapability): this list has no
+// bands, and a bar or a dip station reads as bodyweight work. [] = nothing was said, rank
+// neutrally; "no equipment" is ["bodyweight"], never []. What may be OFFERED is the
+// capability's question (`capability` below), not this list's.
+const RANKED_EQUIPMENT: readonly Equipment[] = ["barbell", "dumbbell", "machine", "cable", "kettlebell", "bodyweight"];
 const EQUIPMENT_TOKENS: Array<[Equipment, RegExp]> = [
   // NB: not a bare "bar" — that's in "pull-up bar" (a bodyweight station), not a barbell.
   ["barbell", /\bbarbell\b|\bbb\b/i],
@@ -324,12 +334,17 @@ const EQUIPMENT_TOKENS: Array<[Equipment, RegExp]> = [
   ["bodyweight", /\bbodyweight|\bbw\b|\bcalisthenic|\bpull.?up bar|\bdip station/i],
 ];
 export function parseEquipment(text?: string | null): Equipment[] {
-  const s = String(text ?? "").trim();
-  if (!s) return [];
-  if (/\b(full gym|commercial gym|everything|fully equipped|globo|big gym)\b/i.test(s)) return [...ALL_EQUIPMENT];
-  const out = new Set<Equipment>();
-  for (const [eq, re] of EQUIPMENT_TOKENS) if (re.test(s)) out.add(eq);
-  return [...out];
+  return rankedEquipment(parseEquipmentCapability(text));
+}
+
+/** The rank list of a capability already read. */
+export function rankedEquipment(capability: EquipmentCapability): Equipment[] {
+  if (!capability.recognized) return [];
+  if (capability.statement === "none") return ["bodyweight"];
+  const said = new Set<string>(capability.named.length ? capability.named : []);
+  if (!said.size) return RANKED_EQUIPMENT.filter((e) => hasImplement(capability, e) === "yes");
+  if (said.has("pull_up_bar") || said.has("dip_station")) said.add("bodyweight");
+  return RANKED_EQUIPMENT.filter((e) => said.has(e) && !capability.prohibited.includes(e));
 }
 
 // Loading rank for "bias toward heavier COMPOUND progression" — barbell/machine
@@ -368,6 +383,51 @@ export function equipmentLoadRank(equipment: Equipment): number {
   return EQUIPMENT_LOAD_RANK[equipment] ?? EQUIPMENT_LOAD_RANK.dumbbell;
 }
 
+// What a pattern offers only to someone whose equipment restricts it: the bodyweight rungs
+// (bodyweight-ladder.ts) and band versions. Never consulted for a gym or an unstated
+// profile, whose lists stay exactly the curated ones.
+const BAND_AND_FLOOR: Partial<Record<MovementPattern, ExerciseEntry[]>> = {
+  curl: [{ name: "Band Curl", equipment: "bodyweight" }],
+  triceps: [
+    { name: "Diamond Push-Up", equipment: "bodyweight" },
+    { name: "Band Triceps Pushdown", equipment: "bodyweight" },
+  ],
+  "lateral-raise": [{ name: "Band Lateral Raise", equipment: "bodyweight" }],
+  "rear-delt": [{ name: "Prone Y-T Raise", equipment: "bodyweight" }],
+  shrug: [{ name: "Band Shrug", equipment: "bodyweight" }],
+};
+
+/** Who is looking: kept to steady rungs, or picking for themselves (bodyweight-ladder.ts). */
+export interface RungCare {
+  /** Unsaid reads as kept to steady rungs. */
+  steady?: boolean;
+  by_choice?: boolean;
+}
+
+function entriesFor(
+  pattern: MovementPattern,
+  capability?: EquipmentCapability | null,
+  care: RungCare = {}
+): ExerciseEntry[] {
+  if (!capability?.restricted) return EXERCISE_MAP[pattern];
+  const ladder = ladderPatternOf(pattern);
+  const rungs = ladder
+    ? rungsNearest(ladder, capability).map((r): ExerciseEntry => ({ name: r.name, equipment: "bodyweight" }))
+    : [];
+  const seen = new Set<string>();
+  return [...EXERCISE_MAP[pattern], ...(BAND_AND_FLOOR[pattern] ?? []), ...rungs].filter((entry) => {
+    const key = entry.name.toLowerCase();
+    if (seen.has(key) || !offerable(capability, entry)) return false;
+    if (!offeredFreely(entry.name, { steady: care.steady ?? true, by_choice: care.by_choice })) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function offerable(capability: EquipmentCapability, entry: ExerciseEntry): boolean {
+  return !capability.restricted || exerciseFit(capability, entry.name, entry.equipment) === "fits";
+}
+
 // ─── Why-string generators ───────────────────────────────────────────────────
 
 function buildVariationWhy(entry: ExerciseEntry, pattern: MovementPattern): string {
@@ -392,6 +452,7 @@ function buildVariationWhy(entry: ExerciseEntry, pattern: MovementPattern): stri
 function buildAlternativeWhy(original: string, entry: ExerciseEntry, pattern: MovementPattern): string {
   const equip = entry.equipment;
   const patternLabel = pattern.replace(/-/g, " ");
+  if (/\bband\b/i.test(entry.name)) return `band version of ${original} — same ${patternLabel} pattern`;
   if (equip === "bodyweight") {
     return `bodyweight substitute for ${original} — same ${patternLabel} pattern, no equipment needed`;
   }
@@ -523,6 +584,11 @@ export function suggestAlternatives(
     availableEquipment?: Equipment[];  // rank movements the athlete can actually load first
     preferCompound?: boolean;          // bias toward heavier compound loading (barbell/machine first)
     excludeNames?: string[];           // movements already in the plan — don't re-suggest them
+    // What they have. When it restricts, a candidate that does not FIT is never offered at
+    // all (a filter, where `availableEquipment` only sorts).
+    capability?: EquipmentCapability | null;
+    // Read only when the capability restricts: which rungs may be put in front of them.
+    care?: RungCare;
   },
 ): ExerciseVariation[] {
   const limit = opts?.limit ?? 5;
@@ -530,7 +596,8 @@ export function suggestAlternatives(
   if (!pattern) return [];
 
   const normalised = exerciseName.trim().toLowerCase();
-  const entries = EXERCISE_MAP[pattern];
+  // What they do not have is never offered, however far down the list.
+  const entries = entriesFor(pattern, opts?.capability, opts?.care);
   const avoid = new Set<Equipment>(opts?.avoidEquipment ?? []);
   const injuryAreas = opts?.injuryAreas ?? [];
   const exclude = new Set<string>((opts?.excludeNames ?? []).map((n) => String(n).trim().toLowerCase()));
@@ -621,13 +688,14 @@ const GROUP_PATTERNS: Record<string, MovementPattern[]> = {
 // and round-robined across its patterns for variety (e.g. quads → Back Squat,
 // Walking Lunge, Front Squat). Returns [] for a group we don't map (e.g. mobility,
 // where the caller supplies its own curated list).
-export function examplesForGroup(group: string, n = 3): string[] {
+// With a capability that restricts, only movements it can do are named.
+export function examplesForGroup(group: string, n = 3, capability?: EquipmentCapability | null, care?: RungCare): string[] {
   const pats = GROUP_PATTERNS[(group || "").toLowerCase()];
   if (!pats || !pats.length) return [];
   const out: string[] = [];
   for (let i = 0; out.length < n && i < 8; i++) {
     for (const p of pats) {
-      const e = EXERCISE_MAP[p][i];
+      const e = entriesFor(p, capability, care)[i];
       if (e && !out.includes(e.name)) {
         out.push(e.name);
         if (out.length >= n) break;

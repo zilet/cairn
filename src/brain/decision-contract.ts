@@ -31,8 +31,18 @@ export const BRAIN_DECISION_KINDS = [
   // kind, not `garmin_reconcile`: that one names inbound activity ids the Today
   // agenda offers an Undo for, and a batch of outbound writes is neither.
   "garmin_backfill",
+  // A question the team is holding (src/repo/brain/insight-threads.ts): always `observed`,
+  // never a change, so every reader of what CHANGES did leaves this kind out.
+  "observation",
+  // A food entry the athlete took off their own log in chat (src/domain/nutrition/food-removal.ts):
+  // recorded so it has an Undo, never a coaching change.
+  "food_log_edit",
 ] as const;
 export type BrainDecisionKind = (typeof BRAIN_DECISION_KINDS)[number];
+
+/** What a look at one held question found (the `observation` kind's follow-ups). */
+export const THREAD_FINDINGS = ["supported", "not_supported", "unclear"] as const;
+export type ThreadFinding = (typeof THREAD_FINDINGS)[number];
 
 export const BRAIN_DECISION_STATUSES = [
   "observed",

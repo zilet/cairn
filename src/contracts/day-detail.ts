@@ -110,6 +110,8 @@ export interface DayDetailLift {
   /** The anchor movement's name, when the day has one. */
   anchor: string | null;
   exercises: DayDetailExercise[];
+  /** Set only while a recovery week eases the day: its one plain line (recovery-voice.ts). */
+  eased_line?: string | null;
   /** Working sets across the day (mobility drills excluded). */
   total_sets: number;
   /** The day loads the legs heavily (squat / hinge / lunge work). */
@@ -123,7 +125,7 @@ export interface DayDetailLift {
    * taper week's lighter legs, race week's heavy legs sitting out, or the eve of a key
    * run (today only: that morning's envelope says it). `focus` already says it in words.
    */
-  trim?: "race_taper_legs" | "race_week_legs" | "key_run_eve" | "post_race_recovery" | null;
+  trim?: "race_taper_legs" | "race_week_legs" | "key_run_eve" | "cross_training_eve" | "post_race_recovery" | null;
 }
 
 /** One part of a run. Quality work reads warm-up → main → cool-down. */
@@ -308,6 +310,8 @@ export interface DayDetail {
   placed: boolean;
   /** The day's focus in a few words: "Push · Threshold intervals", "Long run", "Rest". */
   focus: string;
+  /** Set on a day off the lifting and running calendar that is cross-training: its name. */
+  cross?: string;
   /** One athlete-facing sentence naming the day ("A Push day, then threshold intervals."). */
   headline: string;
   /** Why this day sits where it does: the race build's week, the block's phase. Null when nothing grounds it. */

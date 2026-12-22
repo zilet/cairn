@@ -12,7 +12,7 @@
 // Read-only; dates travel as machine `date` plus `date_words` for the person.
 import { dateWords } from "./display-words.js";
 import { listHealthDocuments } from "./health.js";
-import { localDateISO } from "./shared.js";
+import { localDateISO, stampLocalDay } from "./shared.js";
 
 /** The document kinds the Season and the labs lane draw, with their row label. */
 export const LAB_DRAW_KINDS: Readonly<Record<string, string>> = {
@@ -39,8 +39,7 @@ export interface LabDraw {
 function dayOf(doc: any): string {
   const d = String(doc?.doc_date ?? "").slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-  const c = String(doc?.created_at ?? "").slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(c) ? c : "";
+  return stampLocalDay(doc?.created_at);
 }
 
 /**

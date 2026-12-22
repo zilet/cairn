@@ -40,7 +40,8 @@ test("primary training entries converge on one durable prepare path", () => {
   assert.match(today, /Number\(daily\.id\) === expectedActiveId/);
   assert.match(today, /acceptErrorBody: true/);
   assert.match(today, /queuePrepare\(body, stagedIntent\)/);
-  assert.match(today, /outboxEnqueue\("daily_session_prepare", "\/daily-session\/prepare", body,[\s\S]*prepareIntent/);
+  assert.match(today, /outboxEnqueue\("daily_session_prepare", "\/daily-session\/prepare", start,[\s\S]*prepareIntent/);
+  assert.match(today, /const \{ expected_input_fingerprint: _reviewed, \.\.\.start \} = body;/, "a started session is never refused over a moved preview");
   assert.match(today, /stagedPrepareResponse[\s\S]*enterSession\(targetDate, staged\)/);
   assert.match(today, /meaningfulLegacySession\(cachedSession, explicitReplacement\)/);
   assert.match(today, /body\.agent_job_id = agentJobId/);

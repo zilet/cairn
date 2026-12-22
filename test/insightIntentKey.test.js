@@ -676,7 +676,7 @@ test("covered territory reaches the prompt as a plain pair, not as a sentence to
   assert.equal(describeInsightIntentKey("nonsense"), null);
 
   const prompt = buildInsightPrompt(undefined, ["A quiet week is a fine week."], [], [`${PROTEIN_SLEEP}:same`]);
-  assert.match(prompt, /ALREADY COVERED/);
+  assert.match(prompt, /TOLD AND CLOSED/);
   assert.match(prompt, /protein intake ~ sleep quality \(together\)/);
   assert.match(prompt, /A quiet week is a fine week\./, "unkeyable rows are still listed verbatim");
   assert.match(prompt, /nutrition\.protein/, "the closed vocabulary is printed for the model");
@@ -721,9 +721,9 @@ test("a chatty 90 days is capped before it reaches the prompt", () => {
     return body.split("\n").filter((line) => line.startsWith("  - ")).length;
   };
   assert.ok(listed("ALREADY SAID") <= 12, `raw texts capped at 12, got ${listed("ALREADY SAID")}`);
-  assert.ok(listed("ALREADY COVERED") <= 20, `territory lines capped at 20, got ${listed("ALREADY COVERED")}`);
+  assert.ok(listed("TOLD AND CLOSED") <= 20, `territory lines capped at 20, got ${listed("TOLD AND CLOSED")}`);
   assert.equal(listed("ALREADY SAID"), 12, "and it does fill the cap when there is that much to say");
-  assert.equal(listed("ALREADY COVERED"), 20);
+  assert.equal(listed("TOLD AND CLOSED"), 20);
   // Newest first: the corpus arrives id-DESC, so the cut drops the OLDEST rows.
   assert.match(prompt, /Unkeyable observation number 49/, "the newest unkeyed row survives the cut");
   assert.doesNotMatch(prompt, /Unkeyable observation number 0,/, "the oldest does not");

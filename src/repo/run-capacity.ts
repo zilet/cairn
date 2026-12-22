@@ -42,10 +42,16 @@ import { distanceWords, type DistanceUnit } from "./display-words.js";
 import { withoutShadowActivities } from "./activity-shadow.js";
 import { raceRunDates } from "./race-recovery.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
-import { harmEvidenceOnDay, nextMorningClean, type HarmEvidence } from "./brain/read-adherence.js";
+import {
+  harmEvidenceOnDay,
+  nextMorningClean,
+  nextMorningPhysiologyBrake,
+  type HarmEvidence,
+} from "./brain/read-adherence.js";
 import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
 import { getEnduranceSchedule, isoDow } from "./profile.js";
 import { DEMONSTRATED_CAPACITY_WEEKS } from "./run-ramp.js";
+import { LONGEST_RUN_TOLERANCE_KM, longestRunNovelty } from "./training-read.js";
 import { tripCoversDay } from "./underfueling.js";
 import { copyDeep, copyFlat, memoKey, requestMemo } from "./request-memo.js";
 
@@ -336,6 +342,90 @@ function demonstratedRunCapacityRead(anchor: string): DemonstratedRunCapacity {
       allRuns.filter((r) => r.date >= isoDaysAgo(closedEnd, 28))
     ),
   };
+}
+
+// ---------- THE USUAL EASY RUN ----------
+//
+// How far this athlete ordinarily and comfortably runs when a run is just a run. A week
+// where every run is easy is sized from THIS, not by splitting a weekly total: someone
+// who drops from four runs to one on purpose still runs the same distance on the day, and
+// a share of a shrinking week turned a 7 km habit into a 3 km prescription.
+export const USUAL_EASY_RUN_WEEKS = 6;
+/** Fewer running days than this say nothing about a usual one. */
+export const USUAL_EASY_RUN_MIN_RUNS = 3;
+/** Under this a day's running is a warm-up or a jog to somewhere, not a run. */
+const USUAL_EASY_RUN_MIN_KM = 2;
+
+export interface UsualEasyRun {
+  km: number;
+  /** The running days it was read from. */
+  runs: number;
+  /** The most days run in any one of the window's last four weeks. */
+  week_runs: number;
+}
+
+/**
+ * The median day of running over the six weeks ending `asOfISO`, or null with too few
+ * days to say. Left out: a race, a day whose running carried harm, and the longest run of
+ * any week with three or more (that is its long run). Read at a closed week's Sunday, so
+ * it is a property of the week being planned.
+ */
+export function usualEasyRunKm(asOfISO: string): UsualEasyRun | null {
+  const asOf = String(asOfISO).slice(0, 10);
+  return requestMemo(`usual_easy_run:${asOf}`, () => usualEasyRunKmRead(asOf), copyFlat);
+}
+
+/**
+ * The running's harm on a day, for the question "is this distance ordinary for them".
+ * The harm law reads a run that MATCHES the longest of the last months as news, which is
+ * right for the day after it and wrong here: someone who runs the same 7 km every time
+ * matches their longest every time. A match is only a cost when the next morning says so;
+ * a run past the longest, and every other kind of harm, stands.
+ */
+function ordinaryRunHarm(date: string): HarmEvidence | null {
+  const found = runningHarmOnDay(date);
+  if (found?.kind !== "longest_run") return found;
+  try {
+    const novelty = longestRunNovelty(date);
+    if (!novelty || novelty.distance_km > novelty.previous_longest_km + LONGEST_RUN_TOLERANCE_KM) return found;
+    return nextMorningPhysiologyBrake(date);
+  } catch {
+    return found;
+  }
+}
+
+/** Whether the closed week holding `dateISO` cost the runner anything at an ordinary distance. */
+export function closedWeekOrdinaryRunHarm(dateISO: string): boolean {
+  if (closedWeekRunHarm(dateISO) == null) return false;
+  const monday = mondayOf(dateISO);
+  return runDays(monday, addDaysISO(monday, 6) ?? dateISO).some(
+    (run) => ordinaryRunHarm(run.date) != null && !confoundedDay(run.date)
+  );
+}
+
+function usualEasyRunKmRead(asOf: string): UsualEasyRun | null {
+  const byDate = new Map<string, number>();
+  for (const run of runDays(isoDaysAgo(asOf, USUAL_EASY_RUN_WEEKS * 7 - 1), asOf))
+    byDate.set(run.date, (byDate.get(run.date) ?? 0) + run.km);
+  const weeks = new Map<string, RunDay[]>();
+  for (const [date, km] of byDate) {
+    if (km < USUAL_EASY_RUN_MIN_KM) continue;
+    const week = mondayOf(date);
+    weeks.set(week, [...(weeks.get(week) ?? []), { date, km }]);
+  }
+  const lately = isoDaysAgo(asOf, 27);
+  let week_runs = 0;
+  const kms: number[] = [];
+  for (const runs of weeks.values()) {
+    week_runs = Math.max(week_runs, runs.filter((run) => run.date >= lately).length);
+    const longest = runs.length >= 3 ? runs.reduce((a, b) => (b.km > a.km ? b : a)) : null;
+    for (const run of runs) if (run !== longest && ordinaryRunHarm(run.date) == null) kms.push(run.km);
+  }
+  if (kms.length < USUAL_EASY_RUN_MIN_RUNS) return null;
+  kms.sort((a, b) => a - b);
+  const mid = Math.floor(kms.length / 2);
+  const median = kms.length % 2 ? kms[mid] : (kms[mid - 1] + kms[mid]) / 2;
+  return { km: round1(median), runs: kms.length, week_runs };
 }
 
 /**

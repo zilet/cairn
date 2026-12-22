@@ -286,6 +286,7 @@ type CheckupVisit = {
   window_start?: unknown;
   window_end?: unknown;
   why?: unknown;
+  labs?: unknown;
   dexa?: unknown;
 };
 
@@ -300,7 +301,10 @@ function checkupMilestone(asOf: string, checkup: NextCheckupRead | null): TodayP
     return {
       date: start < asOf ? asOf : start,
       end_date: end && end > start ? end : null,
-      label: `Checkup week · blood draw${visit.dexa ? " + DEXA" : ""}`,
+      label:
+        Array.isArray(visit.labs) && !visit.labs.length && visit.dexa
+          ? "Checkup week · DEXA scan"
+          : `Checkup week · blood draw${visit.dexa ? " + DEXA" : ""}`,
       kind: "checkup",
       detail: why ? clipDetail(why) : null,
     };

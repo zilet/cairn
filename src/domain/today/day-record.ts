@@ -212,11 +212,11 @@ function withArticle(phrase: string): string {
   return `${/^[aeiou]/i.test(p) ? "an" : "a"} ${p}`;
 }
 
-function futureLine(lift: DayRecordPlannedLift | null, run: DayRecordPlannedRun | null): string {
+function futureLine(lift: DayRecordPlannedLift | null, run: DayRecordPlannedRun | null, cross?: string): string {
   if (lift && run) return `${lift.title}, then ${withArticle(run.label)}.`;
   if (lift) return `${/^[aeiou]/i.test(lift.title) ? "An" : "A"} ${lift.title} day.`;
   if (run) return `${run.label}.`;
-  return "A rest day. Nothing is planned.";
+  return cross ? `${cross}, if you like.` : "A rest day. Nothing is planned.";
 }
 
 export function dayRecord(date: string, opts: { today?: string } = {}): DayRecord {
@@ -269,6 +269,6 @@ export function dayRecord(date: string, opts: { today?: string } = {}): DayRecor
     run,
     rest: relation !== "past" && !lift && !run,
     caveats: caveatsOf(date),
-    line: relation === "past" ? pastLine(session, activities, { intake, weight }) : futureLine(lift, run),
+    line: relation === "past" ? pastLine(session, activities, { intake, weight }) : futureLine(lift, run, day?.cross?.label),
   };
 }

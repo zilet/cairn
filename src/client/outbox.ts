@@ -13,6 +13,7 @@
     canonicalPreparedReplay,
     replayHasSemanticFailure,
     queuedAdaptivePreviewDrift,
+    recomposedElsewhere,
     supersededByOwner,
     openSupersededDays,
     storePreparedReplayTruth,
@@ -41,8 +42,8 @@
     }, delay);
   }
 
-  async function retryOutboxItem(id: string): Promise<boolean> {
-    const result = await withOutboxRuntimeLock(() => {
+  function requeueOutboxItem(id: string): Promise<boolean> {
+    return withOutboxRuntimeLock(() => {
       const box = outbox();
       const before = box.list();
       const index = before.findIndex((item) => item.id === id);
@@ -54,6 +55,10 @@
       }
       return true;
     });
+  }
+
+  async function retryOutboxItem(id: string): Promise<boolean> {
+    const result = await requeueOutboxItem(id);
     if (!result) return false;
     renderOutboxBar();
     await flushOutbox();
@@ -89,6 +94,19 @@
     // barrier. Let pending siblings resume immediately in their original order.
     await flushOutbox();
     return true;
+  }
+
+  // Undo of a log still waiting here. One already on the wire may have landed, so it is
+  // never pulled from under its own request: false, and the caller says so.
+  async function withdrawOutboxItem(id: string): Promise<boolean> {
+    const removed = await withOutboxRuntimeLock(() => {
+      const box = outbox();
+      const item = box.list().find((candidate) => candidate.id === id);
+      const onTheWire = item?.state === "sending" && Number(item.in_flight_until) > Date.now();
+      return !!item && !onTheWire && box.remove(id);
+    });
+    renderOutboxBar();
+    return removed;
   }
 
   async function flushOutbox(): Promise<void> {
@@ -128,6 +146,7 @@
           let outcome: "delivered" | "attention" | "pending" = "delivered";
           let savedSet: unknown = null;
           let superseded = false;
+          let keepsLiftedCard = false;
           let failureStatus: number | undefined;
           try {
             const response = await api(item.path as string, {
@@ -138,8 +157,10 @@
             if (replayHasSemanticFailure(item, response)) outcome = "attention";
             else if (item.kind === "daily_session_prepare") {
               const canonical = canonicalPreparedReplay(item, response);
-              if (!canonical) outcome = "attention";
-              else {
+              if (!canonical) {
+                outcome = "attention";
+                keepsLiftedCard = recomposedElsewhere(item, response);
+              } else {
                 storePreparedReplayTruth(canonical);
                 canonicalByDate.set(canonical.date, canonical);
               }
@@ -149,8 +170,9 @@
             if (item.kind === "set") savedSet = response;
           } catch (error) {
             // A queued adaptive candidate is a compare-and-set request, never a
-            // retry-until-it-wins write. Fingerprint drift becomes an explicit
-            // attention barrier so dependent sets/finish cannot overtake it.
+            // retry-until-it-wins write: drift never re-sends it. Its frozen card goes
+            // instead when it has one; else it is an attention barrier, so dependent
+            // sets/finish cannot overtake it.
             if (supersededByOwner(item, error)) {
               const date = String(item.session_date || (item.body as Record<string, unknown> | null)?.date || "");
               clearMatchingStagedCachePair(date, item.id);
@@ -160,6 +182,7 @@
             } else if (queuedAdaptivePreviewDrift(item, error)) {
               outcome = "attention";
               failureStatus = 409;
+              keepsLiftedCard = !!item.retry_body;
             } else if (isTransientApiFailure(error)) outcome = "pending";
             else {
               outcome = "attention";
@@ -174,6 +197,10 @@
           // never draws both its pending chip and its saved one.
           if (outcome === "delivered" && savedSet)
             (globalThis as { CairnSessionSetLedger?: SessionSetLedgerApi }).CairnSessionSetLedger?.remember(savedSet);
+          // The day was recomposed while this device was away: the card the athlete has been
+          // lifting from is their session, so it is sent as they had it and its sets follow.
+          // Once only: the saved card is their own session, no longer an adaptive start.
+          if (settled && outcome === "attention" && keepsLiftedCard) await requeueOutboxItem(item.id);
           renderOutboxBar();
           if (!settled || outcome === "pending") break;
           if (outcome === "delivered" && !superseded) sent++;
@@ -227,6 +254,7 @@
     closeReview: () => CairnOutboxUi.closeReview(),
     retry: retryOutboxItem,
     discard: discardOutboxItem,
+    withdraw: withdrawOutboxItem,
     itemSummary: (item: OutboxItem) => CairnOutboxUi.itemSummary(item),
     sessionGroupId: outboxSessionGroupId,
     runSessionMutation,

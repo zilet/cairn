@@ -232,6 +232,7 @@ function createCaptureReadsController(deps: CaptureReadsDeps): CaptureReadsContr
 const CAIRN_CAPTURE_READS = {
   createController: createCaptureReadsController,
   weekRangeLabel: captureReadsWeekRangeLabel,
+  behindWeekHtml: (insights: unknown) => CairnCaptureReadDate.behindWeekHtml(insights),
   weekWinsItems: captureWeekWinsItems,
   weekWinsHtml: captureWeekWinsHtml,
   prefetch: captureReadsPrefetch,

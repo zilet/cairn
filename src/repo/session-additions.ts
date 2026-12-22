@@ -11,7 +11,9 @@ import {
   resolveExerciseName,
 } from "./exercise-canon.js";
 import { exerciseInputFor, type ExerciseInput } from "./exercise-input.js";
+import { equipmentOn } from "./equipment.js";
 import { examplesForGroup } from "./exercise-variations.js";
+import { steadyRungsOnly } from "./steadiness.js";
 import { liftAlternatives } from "./exercise-suggestions.js";
 import {
   findExercise,
@@ -352,7 +354,7 @@ export function buildMidSessionSnapshot(
   for (const group of DEFAULT_FALLBACK_GROUPS) {
     if (candidatePool.length >= 18) break;
     if (excludedSet.has(group)) continue;
-    for (const ex of examplesForGroup(group, 2)) {
+    for (const ex of examplesForGroup(group, 2, equipmentOn(), { steady: steadyRungsOnly() })) {
       pushCandidate(ex, group);
       if (candidatePool.length >= 18) break;
     }

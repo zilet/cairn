@@ -13,8 +13,13 @@ import {
   hasExplicitStrengthObjectiveIntent,
   messageAsksForAnswer,
 } from "./chat-intent.js";
+import { hasFoodEvidence } from "./chatRouting.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import type { StoredRun } from "./repo/run-edit.js";
+import { flexedDayIntake } from "./repo/day-intake.js";
+import { distanceWords } from "./repo/display-words.js";
+import { weeklyRunPlan } from "./repo/run-progression.js";
+import { athleteUnits } from "./repo/settings.js";
 import { localDateISO } from "./repo/shared.js";
 import { isoDow, runDayWords, WEEKDAY_NAMES } from "./repo/profile.js";
 import { describeLandingDay } from "./domain/brain/structure-request.js";
@@ -53,7 +58,9 @@ function replyClaimsPlanSuccess(reply: string): boolean {
 // to a lab-note question with "Nothing from that response reached the plan" (2026-11-12).
 function sentenceClaimsPlanSuccess(sentence: string, nonPlanWriteLanded: boolean): boolean {
   if (!replyClaimsPlanSuccess(sentence)) return false;
-  return !nonPlanWriteLanded || REPLY_NAMES_THE_PLAN.test(sentence);
+  // "I've added a pear as a snack" is a food claim whether or not the food landed; whether it
+  // is true is groundReply's to say, never a line about the plan.
+  return REPLY_NAMES_THE_PLAN.test(sentence) || (!nonPlanWriteLanded && !hasFoodEvidence(sentence));
 }
 
 // The reply with every sentence that claims a plan write removed, everything else word
@@ -62,10 +69,9 @@ function sentenceClaimsPlanSuccess(sentence: string, nonPlanWriteLanded: boolean
 const CLAIM_SENTENCE_BREAK = /(?<=[.!?])\s+(?=\S)/;
 
 function replyClaimsPlanSuccessGiven(reply: string, nonPlanWriteLanded: boolean): boolean {
-  if (!nonPlanWriteLanded) return replyClaimsPlanSuccess(reply);
   return String(reply ?? "")
     .split("\n")
-    .some((line) => line.split(CLAIM_SENTENCE_BREAK).some((sentence) => sentenceClaimsPlanSuccess(sentence, true)));
+    .some((line) => line.split(CLAIM_SENTENCE_BREAK).some((sentence) => sentenceClaimsPlanSuccess(sentence, nonPlanWriteLanded)));
 }
 
 export function withoutPlanSuccessClaims(reply: string, nonPlanWriteLanded = false): string {
@@ -129,10 +135,10 @@ export const PLAN_NOT_SAVED_VARIANTS = [
 ] as const;
 
 export const PLAN_NO_CHANGE_APPENDED_VARIANTS = [
-  "No plan change was saved from this response.",
-  "For the record: no plan change was saved from this response.",
-  "To be clear, no plan change was saved here.",
-  "Nothing landed on the plan — no plan change was saved from this response.",
+  "No plan change was saved.",
+  "No plan change was saved there.",
+  "No plan change was saved yet.",
+  "That one didn't go through; no plan change was saved.",
 ] as const;
 
 // A run write landed but the reply also claimed a lifting change: the run receipt beside
@@ -145,10 +151,10 @@ export const PLAN_LIFTING_UNCHANGED_RUN_SAVED_VARIANTS = [
 ] as const;
 
 export const PLAN_UNTOUCHED_BY_QUESTION_VARIANTS = [
-  "I haven't changed or scheduled your plan from that question; your current training split is unchanged.",
-  "That was a question, not a change — your current training split is unchanged.",
-  "Nothing was written or put on the calendar from that question; your current training split is unchanged.",
-  "I answered rather than acted there, so your current training split is unchanged.",
+  "I haven't changed your plan; your current training split is unchanged.",
+  "That was a question, not a change, so your current training split is unchanged.",
+  "Nothing moved on your plan; your current training split is unchanged.",
+  "I only answered there, so your current training split is unchanged.",
 ] as const;
 
 export const PLAN_WRITE_UNVERIFIED_VARIANTS = [
@@ -200,7 +206,7 @@ export const PLAN_TODAY_SCOPED_NOT_APPLIED_VARIANTS = [
 export const PLAN_NOT_LIVE_VARIANTS: ReadonlyArray<(reason: string) => string> = [
   (reason) => `That plan change is not live. Your current plan is unchanged: ${reason}`,
   (reason) => `That one didn't land — it is not live, and your current plan is unchanged: ${reason}`,
-  (reason) => `To be straight with you: that change is not live, so your current plan is unchanged: ${reason}`,
+  (reason) => `That change is not live, so your current plan is unchanged: ${reason}`,
   (reason) => `Your current plan is unchanged, because that change is not live: ${reason}`,
 ] as const;
 
@@ -226,45 +232,31 @@ export const RUN_NOT_LIVE_VARIANTS: ReadonlyArray<(reason: string) => string> = 
 ] as const;
 
 export const STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS = [
-  "I didn't save a strength objective from that response, so your existing objective is unchanged.",
-  "No strength objective came out of that response — your existing objective is unchanged.",
-  "Nothing was written to your strength goals there, so your existing objective is unchanged.",
-  "I stopped short of saving an objective from that; your existing objective is unchanged.",
-] as const;
-
-export const STRENGTH_OBJECTIVE_NONE_SAVED_VARIANTS = [
-  "No strength objective was saved from this response.",
-  "For the record: no strength objective was saved from this response.",
-  "To be clear, no strength objective was saved here.",
-  "Nothing landed on your strength goals — no strength objective was saved.",
+  "I didn't save a strength goal, so your existing objective is unchanged.",
+  "No strength goal was saved; your existing objective is unchanged.",
+  "That strength goal isn't saved yet, so your existing objective is unchanged.",
+  "I haven't saved that goal; your existing objective is unchanged.",
 ] as const;
 
 export const GOAL_NOT_SAVED_VARIANTS = [
-  'I didn\'t actually change your stored goal there — nothing is locked. Say it directly ("set my goal to 165 lb by June 1") or set it in Me → Profile, and it will stick.',
-  "That didn't reach your stored goal — it's unchanged. A direct sentence (\"set my goal to 165 lb by June 1\") or Me → Profile will lock it for real.",
-  'To be straight with you: the goal on file is unchanged. Tell me plainly — "set my goal to X lb by DATE" — or use Me → Profile, and it will save.',
-  "Nothing was written to your goal just now, so the one on file still stands. Say it as a direct instruction or set it in Me → Profile to lock it.",
-] as const;
-
-export const GOAL_NONE_SAVED_VARIANTS = [
-  "For the record: your stored goal didn't change from this.",
-  "To be clear, no goal change was saved here — the one on file stands.",
-  "Nothing landed on your stored goal from this exchange.",
-  "Your goal on file is unchanged by this.",
+  `Your saved goal hasn't changed yet. Say "set my goal to 165 lb by June 1", or set it in You → Profile, and it will stick.`,
+  `The goal on file is unchanged. Tell me "set my goal to X lb by DATE", or use You → Profile, and it will save.`,
+  `That didn't reach your saved goal, so it is unchanged. "Set my goal to X lb by DATE" or You → Profile will save it.`,
+  `I haven't changed your goal, so the one on file is unchanged. Say "set my goal to X lb by DATE" or use You → Profile.`,
 ] as const;
 
 export const TRAINING_STRUCTURE_NOT_FLAGGED_VARIANTS = [
   "Nothing was actually flagged to the coach lane there, so your plan and its structure are unchanged.",
-  "To be straight with you: no request reached the coach lane, and your training structure is unchanged.",
+  "No request reached the coach lane, so your training structure is unchanged.",
   "I didn't get that hand-off recorded, so nothing is waiting on the coach lane and your plan is unchanged.",
   "No structure request was saved from this — your plan and split stay exactly as they are.",
 ] as const;
 
 export const ACTIVITY_NOT_LOGGED_VARIANTS = [
-  "For the record, no activity was logged from that — it didn't read as a finished session. Tell me what you did and for how long, and I'll add it.",
-  "To be clear, no activity was logged here; nothing in it read as a session you'd finished.",
-  "Nothing from that was saved as a session, so no activity was logged. If you did train, say what and how long and it will land.",
-  "No activity was logged from this — it read as a plan or a note rather than a finished session.",
+  "No activity was logged from that. Tell me what you did and for how long, and I'll add it.",
+  "That didn't read as a finished session, so no activity was logged.",
+  "No activity was logged. If you did train, say what and how long and I'll add it.",
+  "It read as a plan rather than a finished session, so no activity was logged.",
 ] as const;
 
 export const TRAINING_STRUCTURE_UNVERIFIED_VARIANTS: ReadonlyArray<(reason: string) => string> = [
@@ -278,7 +270,7 @@ export const DECISION_REVERT_NOT_AUTHORIZED_VARIANTS: ReadonlyArray<(how: string
   (how) =>
     `I read that as a question rather than a go-ahead, so nothing was reverted. Say “${how}” and I'll roll it back.`,
   (how) =>
-    `To be straight with you: nothing was reverted, and that decision is still standing. “${how}” is the word that puts it back.`,
+    `Nothing was reverted, and that decision is still standing. Say “${how}” to put it back.`,
   (how) => `Nothing was reverted here — I wait for the direct ask on an Undo. Say “${how}” and it goes back.`,
   (how) => `That one is still live: nothing was reverted. When you want it undone for real, say “${how}”.`,
 ] as const;
@@ -392,6 +384,12 @@ const NON_PLAN_WRITE_ACTIONS: ReadonlySet<ChatActionType> = new Set<ChatActionTy
   "add_memory",
   "update_memory",
   "supersede_memory",
+]);
+
+const SCHEDULE_ACTION_TYPES: ReadonlySet<ChatActionType> = new Set<ChatActionType>([
+  "set_endurance_schedule",
+  "set_strength_schedule",
+  "set_movement_considerations",
 ]);
 
 const REPLY_NAMES_THE_PLAN =
@@ -603,7 +601,7 @@ export function chatChangeReceipts(
     } catch {
       decision = null;
     }
-    if (!decision || !isBrainChangeKind(decision.kind)) continue;
+    if (!decision || !(isBrainChangeKind(decision.kind) || decision.kind === "food_log_edit")) continue;
     const receipt = brainChangeReceipt(decision, today);
     if (!receipt) continue;
     // "undone" only for this turn's own Undo — a row something else cancelled is not news here.
@@ -787,10 +785,13 @@ function reconcilePlanReplyCore(
       }
       return pickDayVariant(PLAN_NOT_SAVED_VARIANTS, today, "chat-plan-not-saved");
     }
-    if (explicit) {
+    // A schedule write that was tried and refused has no receipt of its own.
+    if (applied.some((entry) => SCHEDULE_ACTION_TYPES.has(entry.type) && entry.error)) {
       const note = pickDayVariant(PLAN_NO_CHANGE_APPENDED_VARIANTS, today, "chat-plan-no-change-note");
-      return appendReceipt(reply, note);
+      const kept = withoutPlanSuccessClaims(reply, nonPlanWriteLanded);
+      return kept ? appendReceipt(kept, note) : note;
     }
+    // A reply that claimed no change owes no note about one, whatever the message asked.
     if (claimsPlan) {
       // A question answered is still an answer. Only the sentence that claims a write is
       // false; the rest of the prose is what the athlete asked for, so it stays and the
@@ -919,6 +920,23 @@ function runWeekLanded(applied: Array<{ type: ChatActionType; result?: unknown; 
   return applied.some((entry) => entry.type === "set_endurance_schedule" && !entry.error);
 }
 
+// The easy-run length they asked for, beside what this week's easy runs really are: the
+// engine may hold a week under it, and "your runs are 8 km now" over a 4 km card is false.
+function easyRunLengthReceipt(): string {
+  const stated = repo.getStandingEnduranceSchedule()?.easy_km ?? null;
+  if (stated == null) return "Saved: the coach sizes your easy runs again.";
+  const units = athleteUnits().distance;
+  const saved = `Saved: your easy runs aim for about ${distanceWords(stated, units)} from here on.`;
+  const runs = ((weeklyRunPlan() as any)?.runs ?? [])
+    .filter((run: any) => run.kind_label === "easy" && Number(run.target_distance_km) > 0)
+    .map((run: any) => Number(run.target_distance_km));
+  if (!runs.length) return saved;
+  const now = Math.max(...runs);
+  return now < stated * 0.95
+    ? `${saved} This week they stay near ${distanceWords(now, units)}, because your recent running or recovery calls for less.`
+    : `${saved} This week's are already there.`;
+}
+
 // The stored run week read back, in words, with its reach in time said plainly: a
 // one-week move says it is this week only and names the usual days next week returns
 // to; a standing write says it holds every week.
@@ -942,10 +960,19 @@ function runWeekReceipt(applied: Array<{ type: ChatActionType; result?: unknown;
     const saved = `Saved for ${next ? "next" : "this"} week only`;
     return moveDays ? `${saved}: ${moveDays}. ${back}` : `${saved}. ${back}`;
   }
+  const said = new Set(
+    applied.flatMap((entry) =>
+      entry.type === "set_endurance_schedule" && !entry.error ? ((entry.result as any)?.said ?? []) : []
+    )
+  );
+  const length = said.has("easy_km") ? easyRunLengthReceipt() : "";
+  if (length && !said.has("days")) return length;
   const schedule = repo.getStandingEnduranceSchedule();
   const days = schedule?.days ?? [];
+  // Only a turn that spoke of run days can have cleared them.
+  if (!days.length && !said.has("days")) return "";
   if (!days.length) return "Your stated run days are cleared; the coach places your runs by its own spacing again.";
-  return `Saved as your standing run week: ${words(days)}. That holds every week until you change it, not just this one.`;
+  return `Saved as your standing run week: ${words(days)}. That holds every week until you change it, not just this one.${length ? ` ${length}` : ""}`;
 }
 
 // The run counterpart to reconcileChatPlanReply: whatever the model said it would do,
@@ -1024,7 +1051,7 @@ function replyClaimsDriveSet(reply: string): boolean {
 
 const DRIVE_NOT_SET_VARIANTS = [
   (reason: string) => `Your training drive did not change: ${reason}.`,
-  (reason: string) => `For the record, the drive is unchanged — ${reason}.`,
+  (reason: string) => `The drive is unchanged: ${reason}.`,
 ] as const;
 
 /**
@@ -1065,7 +1092,7 @@ function replyClaimsNutritionTargetSet(reply: string): boolean {
 
 const NUTRITION_TARGET_NOT_SET_VARIANTS = [
   (reason: string) => `Your calorie target did not change: ${reason}.`,
-  (reason: string) => `For the record, the calorie target is unchanged — ${reason}.`,
+  (reason: string) => `The calorie target is unchanged: ${reason}.`,
 ] as const;
 
 const kcalWords = (n: number): string => `${Math.round(n).toLocaleString("en-US")} kcal`;
@@ -1115,8 +1142,7 @@ export function reconcileStrengthObjectiveReply(
     ) {
       return pickDayVariant(STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS, today, "chat-objective-not-saved");
     }
-    const note = pickDayVariant(STRENGTH_OBJECTIVE_NONE_SAVED_VARIANTS, today, "chat-objective-none-saved");
-    return appendReceipt(reply, note);
+    return reply;
   }
   const results = entries.map((entry) => recordOrNull(entry.result) ?? {});
   const verified = results.length > 0 && results.every((result) => result.ok === true && result.verified === true);
@@ -1162,8 +1188,8 @@ function replyClaimsGoalSaved(reply: string): boolean {
 // per-message gate strips the fields, and the model's prose says "locking it in" over
 // a write that never happened — the athlete walks away believing a goal the brain
 // cannot see. When goal fields APPLIED, a receipt states exactly what was saved; when
-// they were DROPPED, a lock-claiming reply is replaced with the honest correction and
-// any other reply gets a quiet for-the-record line.
+// they were DROPPED, a lock-claiming reply is replaced with the honest correction; a
+// reply that claimed nothing is left alone.
 export function reconcileGoalIdentityReply(
   reply: string,
   droppedGoalFields: readonly string[],
@@ -1183,8 +1209,7 @@ export function reconcileGoalIdentityReply(
     return appendReceipt(reply, receipt);
   }
   if (!droppedGoalFields.length) return reply;
-  if (replyClaimsGoalSaved(reply)) return pickDayVariant(GOAL_NOT_SAVED_VARIANTS, today, "chat-goal-not-saved");
-  return appendReceipt(reply, pickDayVariant(GOAL_NONE_SAVED_VARIANTS, today, "chat-goal-none-saved"));
+  return replyClaimsGoalSaved(reply) ? pickDayVariant(GOAL_NOT_SAVED_VARIANTS, today, "chat-goal-not-saved") : reply;
 }
 
 // The counterpart to reconcileStrengthObjectiveReply for the structure hand-off. Chat
@@ -1360,7 +1385,7 @@ const INTAKE_MEAL_REF =
 const INTAKE_KCAL_FIGURE = /(\d[\d,]*(?:\.\d+)?)\s*(?:k?cals?\b|calories\b)/gi;
 const INTAKE_PROTEIN_FIGURE = /(\d[\d,]*(?:\.\d+)?)\s*g\s*(?:of\s+)?protein\b/gi;
 const INTAKE_LINE_VARIANTS: ((t: string) => string)[] = [
-  (t) => `For the record, the day stands at ${t}.`,
+  (t) => `The day stands at ${t}.`,
   (t) => `Counting what is logged, today stands at ${t}.`,
 ];
 // A list item, heading or table row is one unit: never split into "sentences".
@@ -1419,7 +1444,7 @@ function filterIntakeLine(line: string, intake: IntakeTruth): { text: string; dr
 export function reconcileChatIntakeReply(
   reply: string,
   applied: Array<{ type: ChatActionType; result?: unknown; error?: string }>,
-  readDay: (date?: string) => any = (date) => repo.getDayIntake(date)
+  readDay: (date?: string) => any = (date) => flexedDayIntake(date)
 ): string {
   // A new log AND an amendment both move the day's total after the reply was written.
   const logs = applied.filter((entry) => (entry.type === "log_food" || entry.type === "update_food_note") && !entry.error);

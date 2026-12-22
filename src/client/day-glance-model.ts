@@ -27,6 +27,8 @@
     lift: { name: string; done: boolean; live: boolean } | null;
     run: { label: string; kind: string; km: number | null; done: boolean } | null;
     units: unknown;
+    /** A cross-training day's one label (server-owned). */
+    cross?: string;
     /** Today adapted to another plan day ("Lower B"). */
     swappedFrom?: string;
     /** The server's verdict on what the day achieved (plan-week-outcome.ts); absent on an older cached week. */
@@ -124,6 +126,8 @@
     if (lift) parts.push(`${lift.name}, ${MARK_WORD[lift.state]}`);
     if (run) parts.push(`${run.words}, ${MARK_WORD[run.state]}`);
     if (activity) parts.push(`${activity.label}, logged`);
+    const cross = rest && !activity ? text(input.cross) : "";
+    if (cross) parts.push(cross);
     const said: string[] = [];
     if (done) said.push("plan done");
     if (missed) {
@@ -146,6 +150,7 @@
       extra,
       missed,
       activity,
+      cross,
       swappedFrom: input.isToday ? text(input.swappedFrom) : "",
       aria: `${GLANCE_DOW_NAME[dow] || ""} ${num}${input.isToday ? ", today" : ""}: ${[parts.join("; "), said.join("; ")].filter(Boolean).join(". ") || "rest"}`,
     };
@@ -188,6 +193,7 @@
           : null,
       units,
       swappedFrom: isToday ? text(day.plan_day?.swapped_from?.name) : "",
+      cross: day.cross?.label,
       outcome:
         typeof day.plan_done === "boolean"
           ? {
@@ -220,6 +226,7 @@
           }
         : null,
       units,
+      cross: day.cross,
     });
   }
 

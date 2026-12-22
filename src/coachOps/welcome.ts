@@ -6,6 +6,7 @@
 // never a scripted stand-in for an agent. No agent ⇒ the designed {ok:false} and nothing
 // pretends to coach.
 
+import { describeRejection, valueShape } from "../contractRejection.js";
 import { addChatMessage, listChatMessages } from "../repo/chat.js";
 import { violatesReadingGrammar } from "../repo/day-read-grammar.js";
 import { pickDayVariant } from "../repo/brain/day-read-rules.js";
@@ -164,7 +165,14 @@ async function verifyAgentOnce(name: string, opts: { timeoutMs?: number }): Prom
         status: errorClass === "invalid_contract" || errorClass === "invalid_json" ? "invalid_output" : errorClass,
         error_class: errorClass,
         error_message: parsed ? "hello reply outside the requested contract" : "hello reply had no valid JSON",
-        failure_tail: result.failure_tail ?? null,
+        failure_tail: parsed
+          ? describeRejection({
+              code: "wrong_value",
+              path: "ok",
+              got: valueShape((result.parsed as any).ok),
+              want: "true",
+            })
+          : (result.failure_tail ?? null),
         ...usage,
       });
     }

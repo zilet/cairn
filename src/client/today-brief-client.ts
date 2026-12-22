@@ -332,19 +332,14 @@ type TodayBriefHtmlOptions = {
       : stamp.toLocaleDateString([], { month: "short", day: "numeric" });
   }
 
-  // The stamp's INNER content, so the controller can patch it in place when a
-  // recompute moved nothing else (see todayBriefMateriallyDiffers — a bare clock
-  // tick must never rewrite the whole Brief).
-  //
-  // Two different facts hide behind one line. `evidence_as_of` is when the data the
-  // read leaned on last landed; `computed_at` is when the sentence was written. When
-  // the server sends both and they disagree, say both — "Updated 4:00 AM" over a
-  // 7:39 row read as "your data is from 4 AM", which it never was. A server that
-  // sends no `evidence_as_of` keeps exactly the old single line.
-  //
-  // Clock times only: the read's decisive reason is coaching, not provenance, and
-  // prints in the Brief's body (todayBriefReasonHtml). `kind` stays in the signature
-  // for the controller's existing call.
+  // Two clocks: `evidence_as_of` is when what the read leaned on last landed, `computed_at`
+  // when the sentence was written; when they disagree, say both. Clock times only: the
+  // decisive reason is coaching and prints in the Brief's body (todayBriefReasonHtml).
+  // The sync line is also the way to ask the watch again (today-brief-actions-client).
+  function todayBriefSyncHtml(when: string): string {
+    const line = `As of ${when} sync`;
+    return `<button type="button" class="brief-sync" data-briefsync aria-label="${escAttr(`${line}. Sync now`)}">${escHtml(line)} · sync now</button><span class="brief-sync-note" role="status"></span>`;
+  }
   function todayBriefUpdatedInnerHtml(read: TodayBriefRead | null | undefined, kind: string, isToday = true): string {
     void kind;
     const readWhen = todayBriefStampWhen(read?.computed_at || read?.decision?.computed_at, isToday);
@@ -354,15 +349,14 @@ type TodayBriefHtmlOptions = {
     );
     if (!readWhen && !evidenceWhen) return "";
     if (evidenceWhen && readWhen && evidenceWhen !== readWhen) {
-      return `<div class="brief-stamp-line">${escHtml(`As of ${evidenceWhen} sync`)}</div><div class="brief-stamp-line">${escHtml(`Read at ${readWhen}`)}</div>`;
+      return `<div class="brief-stamp-line">${todayBriefSyncHtml(evidenceWhen)}</div><div class="brief-stamp-line">${escHtml(`Read at ${readWhen}`)}</div>`;
     }
-    if (evidenceWhen) return escHtml(`As of ${evidenceWhen} sync`);
+    if (evidenceWhen) return todayBriefSyncHtml(evidenceWhen);
     return escHtml(`Updated ${readWhen}`);
   }
 
-  // Provenance belongs behind "tap to see why", not on the face of the Brief: the
-  // stamp renders HIDDEN at the foot of that disclosure (today-brief-actions-client
-  // reveals it with the why panel), in the muted tracked label style.
+  // Provenance sits behind "tap to see why": the stamp renders HIDDEN at the foot of
+  // that disclosure (today-brief-actions-client reveals it with the why panel).
   function todayBriefUpdatedHtml(read: TodayBriefRead | null | undefined, kind: string, isToday = true): string {
     const inner = todayBriefUpdatedInnerHtml(read, kind, isToday);
     return inner ? `<div class="brief-updated lbl" data-brief-stamp hidden>${inner}</div>` : "";

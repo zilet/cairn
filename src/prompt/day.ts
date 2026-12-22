@@ -15,7 +15,12 @@ import { feltSignalDayLines } from "../repo/felt-signals.js";
 import { dayFuelDemand } from "../repo/fuel-demand.js";
 import { dayFuelState } from "../repo/fuel-state.js";
 import { withFlexibleRunLookahead } from "../repo/hybrid-run-lookahead.js";
-import { INSIGHT_PROMPT_COVERED_LIMIT, INSIGHT_PROMPT_UNKEYED_LIMIT, describeInsightIntentKey, renderInsightFacetVocabulary } from "../repo/insight-intent.js";
+import {
+  INSIGHT_PROMPT_COVERED_LIMIT,
+  INSIGHT_PROMPT_UNKEYED_LIMIT,
+  describeInsightIntentKey,
+  renderInsightFacetVocabulary,
+} from "../repo/insight-intent.js";
 import { learnedModelDayLines } from "../repo/learned-models.js";
 import { canonicalGroup, classifyMuscleGroup } from "../repo/exercise-canon.js";
 import { getSessionByDate, sessionSummary } from "../repo/sessions.js";
@@ -94,7 +99,10 @@ function dayReadSchemaProse(baselineKind: unknown): string {
 // or a projection that compacts it — stays in the blob.
 const SIGNAL_KEYS_DATA_CARRIES = ["underfueling", "signal_state"] as const;
 
-function signalsForPrompt(signals: Record<string, unknown> | null | undefined, data: Record<string, unknown>): Record<string, unknown> {
+function signalsForPrompt(
+  signals: Record<string, unknown> | null | undefined,
+  data: Record<string, unknown>
+): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(signals ?? {}) };
   for (const key of SIGNAL_KEYS_DATA_CARRIES) {
     if (!Object.hasOwn(out, key) || !Object.hasOwn(data, key)) continue;
@@ -365,7 +373,9 @@ function debriefFacts(date: string): string {
       }
       const fmtSet = (s: any): string => {
         if (s.mode === "timed" && s.duration_sec != null)
-          return s.weight != null && Number(s.weight) !== 0 ? `${s.weight} lb × ${s.duration_sec}s` : `${s.duration_sec}s`;
+          return s.weight != null && Number(s.weight) !== 0
+            ? `${s.weight} lb × ${s.duration_sec}s`
+            : `${s.duration_sec}s`;
         if (s.weight == null && s.reps != null) return `${s.reps} reps (bodyweight)`;
         if (s.weight != null && s.reps != null) {
           const w = Number(s.weight);
@@ -414,11 +424,14 @@ function debriefFacts(date: string): string {
       // Heaviest-worked lifts first (most sets, then load), not first-logged.
       const ranked = [...top.entries()].sort(
         (a, b) =>
-          (setCount.get(b[0]) ?? 0) - (setCount.get(a[0]) ?? 0) || (Number(b[1]._score) || 0) - (Number(a[1]._score) || 0)
+          (setCount.get(b[0]) ?? 0) - (setCount.get(a[0]) ?? 0) ||
+          (Number(b[1]._score) || 0) - (Number(a[1]._score) || 0)
       );
       const lifts = ranked
         .slice(0, 10)
-        .map(([name, s]) => `${name} ${fmtSet(s)}${(setCount.get(name) ?? 1) > 1 ? ` (${setCount.get(name)} sets)` : ""}`);
+        .map(
+          ([name, s]) => `${name} ${fmtSet(s)}${(setCount.get(name) ?? 1) > 1 ? ` (${setCount.get(name)} sets)` : ""}`
+        );
       const sum: any = sessionSummary?.(sess.id) ?? null;
       const vol =
         sum && sum.tonnage > 0
@@ -948,19 +961,13 @@ export function buildSessionAdditionsPrompt(
     ? snapshot.logged
         .map((l) => {
           const load =
-            l.top_weight != null
-              ? ` @ ${l.top_weight}`
-              : l.top_seconds != null
-                ? ` (${l.top_seconds}s)`
-                : "";
+            l.top_weight != null ? ` @ ${l.top_weight}` : l.top_seconds != null ? ` (${l.top_seconds}s)` : "";
           return `- ${l.exercise}${l.muscle_group ? ` (${l.muscle_group})` : ""}: ${l.sets} set${l.sets === 1 ? "" : "s"}${load}`;
         })
         .join("\n")
     : "(nothing logged yet today)";
   const remainingLines = snapshot.remaining.length
-    ? snapshot.remaining
-        .map((r) => `- ${r.exercise}${r.muscle_group ? ` (${r.muscle_group})` : ""}`)
-        .join("\n")
+    ? snapshot.remaining.map((r) => `- ${r.exercise}${r.muscle_group ? ` (${r.muscle_group})` : ""}`).join("\n")
     : "(none remaining)";
   const candidateLines = snapshot.candidate_pool
     .slice(0, 18)
@@ -1082,15 +1089,16 @@ export function buildDailyCompositionPrompt(envelope: any, ctx?: CoachContext): 
     stress?.scope === "standing" && Array.isArray(stress.trim_exercises)
       ? stress.trim_exercises.map((name: unknown) => String(name ?? "").trim()).filter(Boolean)
       : [];
+  const eveOf = stress?.code === "cross_training_eve" ? "a hard day for the legs is tomorrow" : "a key run is close";
   const loadHeldLine = !loadHeldAreas.length
     ? ""
     : stress?.scope === "standing"
-      ? `\n- ONE SET OFF, SAME WEIGHT (a key run is close): ${
+      ? `\n- ONE SET OFF, SAME WEIGHT (${eveOf}): ${
           standingTrims.length ? standingTrims.join(", ") : "the lower accessories"
         } ${standingTrims.length === 1 ? "is the ONLY lift" : "are the ONLY lifts"} that lose a set today — one set each, at the prescribed weight; do NOT lower the load. Every compound in ${loadHeldAreas.join(", ")} (a squat, a deadlift, a lunge) stays exactly as written: all its sets, its weight.${
           holdLift ? ` ${holdLift} is the day's main lift and stays exactly as written.` : ""
         }`
-      : `\n- FEWER SETS, SAME WEIGHT (a key run is close): ${loadHeldAreas.join(", ")}. Keep every lift here at its prescribed weight and write fewer sets — do NOT lower the load; the server caps the sets whatever you write.${
+      : `\n- FEWER SETS, SAME WEIGHT (${eveOf}): ${loadHeldAreas.join(", ")}. Keep every lift here at its prescribed weight and write fewer sets — do NOT lower the load; the server caps the sets whatever you write.${
           holdLift
             ? ` ${holdLift} is the day's main lift and stays exactly as written (all its sets, its weight) — the trim is for the other lifts in these areas.`
             : ""
@@ -1160,8 +1168,21 @@ const INSIGHT_SCHEMA = `{
   },
   "text": "<the ONE connection, one or two plain sentences in a friend's voice — NO numbers as scores, NO alarm>",
   "rationale": "<ONE short sentence (≤240 chars) of plain-language reasoning that backs the connection — speak TO the user ('your recent labs show…'), never narrate the data structures you were given>",
-  "next_step": "<OPTIONAL: one concrete, low-friction next step (a food swap, a retest to consider) in ≤140 chars, or null — calm, never a directive>"
+  "next_step": "<OPTIONAL: one concrete, low-friction next step (a food swap, a retest to consider) in ≤140 chars, or null — calm, never a directive>",
+  "check": <what would show this connection holds, or null: {"metric_key": "<from MEASURABLE HERE>", "subject_key": "<name or null>", "direction": "<one it allows>", "target": {"value": <number>}, "window_end": "YYYY-MM-DD"}>,
+  "settled_by": "<for a new connection: one plain sentence naming what, on what record and by roughly when, would show it was real or not; null when you followed a thread>",
+  "thread": <only when you followed an OPEN THREAD, else null: {"id": <its number>, "finding": "supported|not_supported|unclear", "reason": "<one sentence: what in the data decided it>"}>
 }`;
+
+/** The insight pass's memory: what is still being held, and what this pass is for. */
+export interface InsightThreadsInput {
+  /** One rendered entry per open thread (renderOpenThreads). */
+  open: string[];
+  /** The one thread this pass exists to look at, or null for an ordinary pass. */
+  follow: number | null;
+  /** What this record can settle (renderMeasurablePredictions). */
+  measurable: string;
+}
 
 // The quiet-intelligence pass. Hunts the user's WHOLE picture for ONE genuine
 // cross-domain connection they couldn't easily make themselves — the kind a
@@ -1175,10 +1196,26 @@ export function buildInsightPrompt(
   ctx?: CoachContext,
   recent: string[] = [],
   liked: string[] = [],
-  priorKeys: string[] = []
+  priorKeys: string[] = [],
+  threads: InsightThreadsInput = { open: [], follow: null, measurable: "" }
 ): string {
   const context = ctx ?? getCoachContext();
-  // What's already been covered is stated as TERRITORY, not as sentences. Listing the
+  // A connection said once is a QUESTION, not a spent topic: the open ones come with what
+  // would settle them and what has happened since, and following one is as good an answer
+  // as finding a new one.
+  const threadsBlock = threads.open.length
+    ? `\nOPEN THREADS (what you noticed before and are still holding):
+${threads.open.map((entry) => `  - ${entry}`).join("\n")}
+${
+  threads.follow != null
+    ? `THIS PASS IS FOR THREAD #${threads.follow}. Look at what the data has shown since and fill "thread"; do not hunt for a new connection.`
+    : `Before looking for anything new, see whether the data now answers one of these. If it does, follow it and fill "thread".`
+}
+Following a thread: say what you found, and be as ready to find that it did NOT hold. Write "text" (found:true) only when the
+answer itself is worth their time: tell them what you noticed, what happened since and what that means. Otherwise return
+{"found": false, "thread": {...}}, which is a complete answer. Never retell an open thread as if it were new.\n`
+    : "";
+  // The rest of what's already been covered is stated as TERRITORY, not as sentences. Listing the
   // prose invited a rewrite of it (the model reads "don't say this" and writes the
   // same claim in new words, which the text guard then waves through); naming the
   // facet pair says the connection itself is spent. `recent` is the residue: rows
@@ -1195,7 +1232,7 @@ export function buildInsightPrompt(
     .map((d) => `  - ${d}`);
   const recentTexts = recent.slice(0, INSIGHT_PROMPT_UNKEYED_LIMIT);
   const coveredBlock = coveredLines.length
-    ? `\nALREADY COVERED (these connections are spent — do NOT make the same link again in different words; find genuinely new territory, or return found:false):\n${coveredLines.join("\n")}\n`
+    ? `\nTOLD AND CLOSED (do not make one of these links again in different words):\n${coveredLines.join("\n")}\n`
     : "";
   const recentBlock = recentTexts.length
     ? `\nALREADY SAID (do NOT repeat or reword any of these — find something genuinely new, or return found:false):\n${recentTexts.map((r) => `  - ${r}`).join("\n")}\n`
@@ -1240,7 +1277,14 @@ ${FUEL_CLAIM_RULE}
   ceiling), never suggest that easy runs may drift higher or that the easy zone could rise — a
   fitter threshold is not a licence for harder easy days. Any connection there points toward easier
   easy running.
-${coveredBlock}${recentBlock}${likedBlock}
+${threadsBlock}${coveredBlock}${recentBlock}${likedBlock}${
+  threads.measurable
+    ? `\nSAY WHAT WOULD SHOW IT. A new connection may carry one "check": something that will have moved if it is real and will not
+have if it is not. Only from this list, in the unit it names; leave it null when nothing here tests the connection,
+and let "settled_by" say what would.
+MEASURABLE HERE:\n${threads.measurable}\n`
+    : ""
+}
 NAME WHAT YOU CONNECTED. Alongside the prose, tag the two sides of the connection with facets from
 this closed list, and say which way each one moved ("up" / "down" — bigger/smaller, better/worse):
 ${renderInsightFacetVocabulary()}
@@ -1250,9 +1294,9 @@ this can carry, so return {"found": false}.
 
 ${renderTodayFuel(context)}${renderTrainingDriveLine(context)}
 ${renderJsonContract(INSIGHT_SCHEMA, {
-    lead: `When there's nothing real to say: {"found": false}
+  lead: `When there's nothing real to say: {"found": false}
 When there is exactly one genuine connection:`,
-  })}
+})}
 
 DATA:
 ${promptData(context, "insight")}`;

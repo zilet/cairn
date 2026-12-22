@@ -6,7 +6,7 @@
 // the skeleton gives way to the whole landing in one paint and nothing on screen moves
 // (twkPaint swaps in `slotsHtml` and unhides the deeper rows together).
 //
-// LAZY ("train" bundle, ahead of train-week-client.js). No caller text is interpolated.
+// LAZY ("train" bundle, ahead of train-week-client.js). Caller text is escaped.
 {
   /** The cold skeleton: the next session's card, then the week's label and its seven rows. */
   function skeletonHtml(): string {
@@ -30,5 +30,15 @@
     }</section><div data-train-deeper-slot${held ? "" : " hidden"}></div>`;
   }
 
-  Object.assign(globalThis, { CairnTrainWeekFrame: { frameHtml, slotsHtml } });
+  /** A week's marks, in the look-ahead's own words ("Recovery week"); `kind` keeps one sort. */
+  function marksHtml(ahead: import("../contracts/client-api.js").ClientPlanLookAhead | null, label: string, kind?: string): string {
+    const view = CairnProgramWeekModel.programWeekModel(ahead);
+    const group = view?.mode === "calendar" ? view.groups.find((g) => g.label === label) : null;
+    return (group?.markers || [])
+      .filter((m) => !kind || m.kind === kind)
+      .map((m) => `<span class="pahead-mark is-${escAttr(m.kind.replace(/[^a-z_]/g, ""))}">${escHtml(m.word)}</span>`)
+      .join("");
+  }
+
+  Object.assign(globalThis, { CairnTrainWeekFrame: { frameHtml, slotsHtml, marksHtml } });
 }

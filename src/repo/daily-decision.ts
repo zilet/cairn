@@ -5,10 +5,15 @@ import { getCheckinByDate, getRecoverySummary, latestSleep } from "./coach.js";
 import { cardioPlanIdentity } from "./cardio-plan-identity.js";
 import { dayPlanningSignalState, dayRead, goalRaceOn, supportiveCapacityBacksDay } from "./day-read.js";
 import {
-  equipmentCompatibility,
-  inferExerciseEquipment,
+  type EquipmentCapability,
+  equipmentWords,
   parseEquipmentCapability,
 } from "./equipment-capability.js";
+import { climbsByRung, LADDER_PATTERNS, type LadderPattern, rungOf } from "./bodyweight-ladder.js";
+import { currentRung } from "./bodyweight-progress.js";
+import { steadyRungsOnly } from "./steadiness.js";
+import { equipmentOn } from "./equipment.js";
+import { dayEquipment, equipmentBar, fitOrSubstitute, STAND_IN_REASONS, type StandIn } from "./equipment-fit.js";
 import { withMorningReadiness } from "./brain/read-adherence.js";
 import { pushStanceHarmFree } from "./push-stance-open.js";
 import { canonicalGroup, classifyMuscleGroup, resolveExerciseName } from "./exercise-canon.js";
@@ -202,6 +207,9 @@ export const DAILY_DECISION_REASONS = [
   // lower ACCESSORY work is lighter. Never on a day the weekly lower guarantee holds
   // (stress-budget.ts).
   "key_run_eve",
+  // Tomorrow is a hard cross-training day (a long ride, a ski day) and the week could not
+  // move the leg day off its eve: the same small trim as the key run's (stress-budget.ts).
+  "cross_training_eve",
   // The race build's taper week: the legs keep their lifts at a lighter dose.
   "race_taper_legs",
   // Race week: the heavy leg work sits out; calves and core stay light.
@@ -267,6 +275,13 @@ export interface DailyDecisionSnapshot {
     // so every other snapshot hashes exactly as before; present, it is in the fingerprint.
     same_day_request?: SameDayAthleteRequest;
   };
+  // What they have to train with on this date, when that rules something out and the day's
+  // own request says nothing about it, with the rung they are on per bodyweight ladder.
+  // Omit-when-idle: absent for a gym and for nobody-said, so those hash as before.
+  on_hand?: DayOnHand;
+  // Beside anything that rules equipment out: is this person kept to steady bodyweight rungs
+  // (steadiness.ts)? Omit-when-idle, like on_hand.
+  steady_rungs?: boolean;
   plan: {
     day_number: number | null;
     focus: string | null;
@@ -570,12 +585,20 @@ export interface DailyDecisionProgressionEvidence {
   top_set_earned?: { weight: number | null };
 }
 
+export interface DayOnHand {
+  capability: EquipmentCapability;
+  rungs?: Partial<Record<LadderPattern, string>>;
+}
+
 export interface DailyDecisionCandidate {
   exercise: string;
   muscle_group: string | null;
   action: "overload" | "hold" | "deload" | "vary" | "introduce" | "carry" | "exclude";
   reason_code: DailyDecisionReason | null;
   substitution_for: string | null;
+  // The movement stands in because the planned one takes something they do not have
+  // (equipment-fit.ts): its own range travels with it, never the replaced lift's target.
+  stand_in?: Omit<StandIn, "exercise">;
   note: string | null;
   current_target?: DailyDecisionTarget | null;
   authorized_target?: DailyDecisionTarget | null;
@@ -615,6 +638,8 @@ export interface DailyDecisionEnvelope {
     // train-anyway's caps; the intensity hold still applies (daily-composition.ts).
     same_day_request?: SameDayAthleteRequest;
   };
+  // Carried from the snapshot (omit-when-idle).
+  on_hand?: DayOnHand;
   template: {
     day_number: number | null;
     plan_day_id: number | null;
@@ -873,6 +898,21 @@ function latestPerformanceContradictedByLog(date: string): boolean {
 // throwing, so the policy always has SOMETHING to decide from (at minimum the
 // adaptive plan selection). No raw health payloads are captured — only bounded,
 // render-safe derived facts (per docs §4 / §11 observability).
+// Omitted unless the standing profile or a trip rules something out and today's request
+// does not speak for itself.
+function dayOnHand(request: unknown, date: string): DayOnHand | undefined {
+  if (parseEquipmentCapability(request).recognized) return undefined;
+  const capability = equipmentOn(date);
+  if (!capability.recognized || !capability.restricted) return undefined;
+  const rungs: NonNullable<DayOnHand["rungs"]> = {};
+  if (climbsByRung(capability))
+    for (const pattern of LADDER_PATTERNS) {
+      const at = safe(() => currentRung(pattern, date), null);
+      if (at) rungs[pattern] = at.name;
+    }
+  return { capability, ...(Object.keys(rungs).length ? { rungs } : {}) };
+}
+
 export function gatherDailyDecisionSnapshot(
   date?: string,
   opts: {
@@ -1182,6 +1222,8 @@ export function gatherDailyDecisionSnapshot(
     planDayType === "training" && requestDayNumber != null
       ? safe(() => sameDayAthleteRequest(requestDayNumber, d), null)
       : null;
+  const onHand = safe(() => dayOnHand(opts.equipment, d), undefined);
+  const restricted = !!onHand || parseEquipmentCapability(opts.equipment).restricted;
   // What the log says about carrying the planned sets (volume-tolerance.ts), read only on
   // a lifting day that carries a PRECAUTIONARY trim for it to answer — today that is the
   // learned plan-complexity ease alone (a new precautionary trim must widen this gate).
@@ -1201,6 +1243,8 @@ export function gatherDailyDecisionSnapshot(
       goal: text(opts.goal, 120),
       ...(sameDayRequest ? { same_day_request: sameDayRequest } : {}),
     },
+    ...(onHand ? { on_hand: onHand } : {}),
+    ...(restricted ? { steady_rungs: safe(() => steadyRungsOnly(d), true) } : {}),
     plan: {
       day_number: selected?.day_number ?? null,
       focus: text(selected?.focus ?? planDay?.focus ?? null, 160),
@@ -2208,6 +2252,15 @@ export function buildDailySessionDecision(
       hard.push({ code: "equipment_limited", detail: `Only what ${snapshot.request.equipment} allows` });
       fire(precedence, "equipment_limited");
     }
+  } else if (snapshot.on_hand) {
+    const { capability } = snapshot.on_hand;
+    hard.push({
+      code: "equipment_limited",
+      detail: capability.allowed.length
+        ? `Built on ${equipmentWords(capability.allowed)}`
+        : `Built without ${equipmentWords(capability.prohibited)}`,
+    });
+    fire(precedence, "equipment_limited");
   }
 
   // ---- Precedence 3: recovery / soreness / illness / travel / consecutive ----
@@ -3274,19 +3327,82 @@ export function buildDailySessionDecision(
     }
   }
 
-  const equipmentCapability = parseEquipmentCapability(snapshot.request.equipment);
-  if (equipmentCapability.recognized && equipmentCapability.restricted) {
+  // ---- Equipment: what cannot be done here is stood in for, or said (equipment-fit.ts) ----
+  const day = dayEquipment(snapshot);
+  if (day.capability.recognized && day.capability.restricted) {
+    const planned = new Map(snapshot.plan_items.map((item) => [item.exercise.toLowerCase(), item]));
+    const taken = snapshot.plan_items.map((item) => item.exercise);
+    const sore = [
+      ...protectiveExclusions.flatMap((exclusion) => exclusion.areas),
+      ...(snapshot.feedback?.joint_pain ? [snapshot.feedback.joint_pain] : []),
+    ];
+    const allowed = (name: string, group: string | null) =>
+      !injuredExercises.has(name.toLowerCase()) &&
+      !(group != null && excluded.includes(group)) &&
+      !sore.some((area) => painAreaLoadsExercise(area, { name, muscle_group: group }));
     for (const candidate of candidates) {
-      const stored = findExercise(candidate.exercise);
-      const compatibility = equipmentCompatibility(
-        equipmentCapability,
-        inferExerciseEquipment(candidate.exercise, stored?.equipment)
-      );
-      if (compatibility !== "compatible") {
-        candidate.action = "exclude";
-        candidate.reason_code = "equipment_limited";
-        candidate.note = "Unavailable with today's equipment";
+      if (candidate.action === "exclude") continue;
+      // A rotation the day suggests is judged as the planned lift it would replace.
+      const original = candidate.substitution_for ?? candidate.exercise;
+      const item = planned.get(original.toLowerCase());
+      if (!item || String(item.kind).toLowerCase() === "cardio") continue;
+      const rotation = candidate.substitution_for != null;
+      if (
+        rotation &&
+        !equipmentBar(candidate.exercise, day.capability, {
+          equipment: findExercise(candidate.exercise)?.equipment ?? null,
+          strict: day.strict,
+        })
+      )
+        continue;
+      const answer = fitOrSubstitute(original, day.capability, {
+        equipment: item.equipment,
+        muscle_group: item.muscle_group,
+        target_weight: item.target_weight,
+        taken,
+        strict: day.strict,
+        allowed,
+        steady: snapshot.steady_rungs !== false,
+        near: (pattern) => rungOf(snapshot.on_hand?.rungs?.[pattern] ?? ""),
+      });
+      if (answer.kind === "fits") {
+        // Only the suggested rotation takes something they do not have: the plan's lift stands.
+        if (rotation) {
+          candidate.exercise = original;
+          candidate.substitution_for = null;
+          candidate.action = "hold";
+          candidate.reason_code = "equipment_limited";
+          candidate.note = null;
+        }
+        continue;
       }
+      delete candidate.top_set;
+      delete candidate.earned_floor;
+      candidate.current_target = null;
+      candidate.authorized_target = null;
+      candidate.progression_evidence = null;
+      candidate.reason_code = "equipment_limited";
+      candidate.exercise = original;
+      if (answer.kind === "none") {
+        candidate.action = "exclude";
+        candidate.substitution_for = null;
+        candidate.note = "Nothing you have here stands in for this one";
+        continue;
+      }
+      const { exercise, ...standIn } = answer.stand_in;
+      taken.push(exercise);
+      candidate.exercise = exercise;
+      candidate.muscle_group = standIn.muscle_group ?? candidate.muscle_group;
+      candidate.action = "carry";
+      candidate.substitution_for = original;
+      candidate.stand_in = standIn;
+      candidate.note = pickDayVariant(STAND_IN_REASONS, snapshot.date, `equipment_stand_in:${original}`)(original);
+      // The change it was carrying (a load step, a rotation) was about the lift it replaces.
+      candidate.brain_decision_id = null;
+      candidate.brain_change_summary = null;
+      candidate.brain_change_reason = null;
+      candidate.brain_change_reason_provenance = null;
+      candidate.brain_change_reversible = null;
     }
   }
 
@@ -3483,6 +3599,7 @@ export function buildDailySessionDecision(
     muscles,
     caps,
     recovery_cycle: snapshot.recovery_cycle,
+    ...(snapshot.on_hand ? { on_hand: snapshot.on_hand } : {}),
     candidates,
     hard_constraints: hard,
     soft_preferences: soft,

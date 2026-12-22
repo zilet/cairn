@@ -120,18 +120,23 @@ export function registerPersonTools(server: McpToolRegistrar) {
                 kind: z
                   .string()
                   .describe(
-                    "easy|quality|long|any for a run day. A non-run sport here (ride, swim, walk, row, paddle, other) with optional: true is moved into cross_training, never kept as a run day"
+                    "easy|quality|long|any for a run day. A non-run sport here (ride, swim, walk, row, paddle, ski, snow, climb, court, combat, other) with optional: true is moved into cross_training, never kept as a run day"
                   ),
                 optional: z.boolean().optional(),
               })
             )
             .min(1),
           optional_long_run: z.boolean().optional(),
+          easy_km: z
+            .number()
+            .nullable()
+            .optional()
+            .describe("how long an easy run should be, km (2-30); omit to keep what is stored, null clears"),
           cross_training: z
             .array(
               z.object({
                 dow: z.number().int().min(0).max(6).describe("0=Sunday … 6=Saturday"),
-                sport: z.string().describe("ride|swim|walk|row|paddle|other"),
+                sport: z.string().describe("ride|swim|walk|row|paddle|ski|snow|climb|court|combat|other"),
                 optional: z.literal(true).optional(),
               })
             )
@@ -335,7 +340,7 @@ export function registerPersonTools(server: McpToolRegistrar) {
     }
   );
 
-  server.tool("get_goal_check", "Compute TDEE and a lean-safe feasibility check for the current goal.", {}, async () =>
+  server.tool("get_goal_check", "Compute TDEE and a lean-safe feasibility check for the current goal. effective_target.target_kcal is the week's daily average; today's own number, and what is left of it, is get_day_intake target and remaining.", {}, async () =>
     asText(computeGoalCheck())
   );
 

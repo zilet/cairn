@@ -42,6 +42,7 @@ function loadClient(sharedStorage) {
   context.globalThis = context;
   runApiClientModules(context);
   vm.runInNewContext(readFileSync(join(root, "public/js/swr-cache.js"), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/today-plan-session-model.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/today-session-suggest-controller.js"), "utf8"), context);
   return context;
 }
@@ -509,6 +510,71 @@ test("queued adaptive fingerprint drift becomes attention and keeps dependent wr
   assert.equal(queued[1].state, undefined);
 });
 
+for (const source of ["adaptive_plan", "manual_plan"]) {
+  test(`an offline ${source} start composed at other doses on the server still releases every set`, async () => {
+    const date = "2026-06-30";
+    const lift = { position: 0, exercise: "Bench", sets: 3, rep_low: 5, rep_high: 8, target_weight: 150 };
+    const daily = { date, source, plan_day_id: 22, title: "Upper", focus: "Push", est_minutes: null };
+    const composed = { ...daily, id: 92, session_id: 55, est_minutes: 25, items: [{ ...lift, sets: 2, target_weight: 120, note: null }] };
+    const runtime = loadOutboxRuntime({
+      responses: [
+        { status: 200, body: { ok: true, daily_session: composed, session: { id: 55, date } } },
+        { status: 200, body: { id: 101, session_id: 55, date, exercise: "Bench", reps: 5 } },
+        { status: 200, body: { id: 102, session_id: 55, date, exercise: "Bench", reps: 6 } },
+      ],
+    });
+    const prepare = await runtime.context.outboxEnqueue(
+      "daily_session_prepare",
+      "/daily-session/prepare",
+      { date, source, replace: false },
+      { prepareIntent: { ...daily, items: [lift] } },
+    );
+    for (const reps of [5, 6])
+      await runtime.context.outboxEnqueue("set", "/sets", { date, exercise: "Bench", reps }, { dependsOn: prepare.id });
+    await runtime.context.flushOutbox();
+    assert.deepEqual(runtime.requests.map((r) => r.url), ["/api/daily-session/prepare", "/api/sets", "/api/sets"]);
+    assert.deepEqual(runtime.requests.slice(1).map((r) => JSON.parse(r.init.body).reps), [5, 6], "in the order they were lifted");
+    assert.equal(runtime.context.CairnOutbox.count(), 0);
+  });
+}
+
+test("a day recomposed to other lifts while offline keeps the card the sets were lifted from", async () => {
+  const date = "2026-06-30";
+  const client = loadClient(storage());
+  const accepted = {
+    date, source: "adaptive_plan", plan_day_id: 22, title: "Pull", focus: "Back", why: null, est_minutes: null,
+    constraints: {}, provenance: { entry: "brief_start" },
+    items: [{ position: 0, exercise: "Row", sets: 2, rep_low: 8, rep_high: 10, target_weight: 110 }],
+  };
+  const request = { date, source: "adaptive_plan", replace: false, constraints: {}, provenance: { entry: "brief_start" } };
+  const recovery = client.CairnTodaySessionSuggestController.snapshotRecovery(accepted, request);
+  const other = { ...accepted, id: 92, session_id: 55, plan_day_id: 21, title: "Lower", items: [{ position: 0, exercise: "Squat", sets: 2 }] };
+  const kept = { ...plain(recovery.intent), id: 93, session_id: 56, status: "active" };
+  const runtime = loadOutboxRuntime({
+    responses: [
+      { status: 200, body: { ok: true, daily_session: other, session: { id: 55, date } } },
+      { status: 200, body: { ok: true, daily_session: kept, session: { id: 56, date } } },
+      { status: 200, body: { id: 101, session_id: 56, date, exercise: "Row", reps: 8 } },
+      { status: 200, body: { id: 102, session_id: 56, date, exercise: "Row", reps: 9 } },
+    ],
+  });
+  const prepare = await runtime.context.outboxEnqueue("daily_session_prepare", "/daily-session/prepare", request, {
+    prepareIntent: accepted,
+    retryBody: recovery.body,
+    retryIntent: recovery.intent,
+  });
+  for (const reps of [8, 9])
+    await runtime.context.outboxEnqueue("set", "/sets", { date, exercise: "Row", reps }, { dependsOn: prepare.id });
+  await runtime.context.flushOutbox();
+  const sent = runtime.requests.map((r) => [r.url, JSON.parse(r.init.body)]);
+  assert.deepEqual(sent.map(([url]) => url), ["/api/daily-session/prepare", "/api/daily-session/prepare", "/api/sets", "/api/sets"]);
+  assert.equal(sent[1][1].source, "athlete_override");
+  assert.equal(sent[1][1].session.items[0].exercise, "Row");
+  assert.notEqual(runtime.requests[1].init.headers["X-Idempotency-Key"], runtime.requests[0].init.headers["X-Idempotency-Key"]);
+  assert.deepEqual([sent[2][1].reps, sent[3][1].reps], [8, 9]);
+  assert.equal(runtime.context.CairnOutbox.count(), 0);
+});
+
 test("weekly-plan drift retries with the immutable saved composition and then releases its dependent log", async () => {
   const date = "2026-06-30";
   const { accepted, request, recovery } = savedPlanRecovery(date);
@@ -781,4 +847,148 @@ test("phantom staged cache is refused and cleared when its prerequisite disappea
   );
   runtime.context.outboxResolveSessionPrerequisite(date);
   assert.deepEqual(plain(runtime.context.outboxSessionPrerequisite(date)), { status: "none", id: null });
+});
+
+// The gym-floor path end to end, over the real SWR cache, queue and drain: only the
+// network and the DOM are missing.
+function loadGymPhone(sharedStorage, server) {
+  const context = {
+    Array, Date, Error, Intl, JSON, Map, Math, Number, Object, Promise, Set, String, encodeURIComponent,
+    localStorage: sharedStorage,
+    navigator: { onLine: false },
+    state: { tab: "session", logDate: server.date },
+    fetch: (url, init) => server.fetch(url, init),
+    toast() {},
+  };
+  context.globalThis = context;
+  runApiClientModules(context);
+  for (const file of ["swr-cache.js", "session-set-ledger.js", "today-plan-session-model.js", "today-session-suggest-controller.js", "today-session-set-model.js"])
+    vm.runInNewContext(readFileSync(join(root, "public/js", file), "utf8"), context);
+  // Exactly what the Log tap does: invalidate first, then the write.
+  context.logSet = (weight, reps) => {
+    context.CairnTodaySessionSetModel.invalidateSetTruth({
+      state: context.state,
+      invalidate: context.swrInvalidate,
+      invalidateTodayProgression() {},
+    });
+    return context.runSessionMutation(
+      { date: server.date, kind: "set", path: "/sets", body: { date: server.date, exercise: "Row", weight, reps }, identity: { sessionId: 44 } },
+      () => {
+        throw new Error("an offline set is never sent past its prepare");
+      },
+    );
+  };
+  return context;
+}
+
+function gymServer(date, prepareReply) {
+  const requests = [];
+  return {
+    date,
+    requests,
+    fetch: async (url, init) => {
+      const body = JSON.parse(init.body);
+      requests.push({ url, body, key: init.headers["X-Idempotency-Key"] });
+      const reply = url.endsWith("/prepare") ? prepareReply(body) : { status: 200, body: { id: 100 + requests.length, session_id: 44, ...body } };
+      return { status: reply.status, headers: { get: () => null }, json: async () => reply.body };
+    },
+  };
+}
+
+async function stageCachedSession(phone, date) {
+  const daily = { id: 81, session_id: 44, date, source: "adaptive_plan", status: "active", title: "Pull", items: [{ position: 0, exercise: "Row", sets: 2 }] };
+  const session = { id: 44, date, sets: [], daily_session: daily };
+  const prepare = await phone.outboxEnqueue("daily_session_prepare", "/daily-session/prepare", { date, expected_active_id: 81 }, { prepareIntent: daily });
+  const staged = phone.CairnTodaySessionSuggestController.stageCachedContinuation({ session, daily_session: daily }, prepare.id);
+  phone.swrSet(`today:session:${date}`, staged.session);
+  phone.swrSet(`today:daily-session:${date}`, staged.daily_session);
+  return { prepare, daily, session };
+}
+
+test("offline: leave, return, log three sets, undo one, re-log it corrected, reload, reconnect", async () => {
+  const date = "2026-06-30";
+  const store = storage();
+  let daily;
+  const server = gymServer(date, () => ({
+    status: 200,
+    // The note was reworded meanwhile: the id is the assertion, so nothing parks.
+    body: { ok: true, reused: true, daily_session: { ...daily, items: [{ ...daily.items[0], note: "reworded" }] }, session: { id: 44, date, sets: [], daily_session: daily } },
+  }));
+  const phone = loadGymPhone(store, server);
+  const stage = await stageCachedSession(phone, date);
+  daily = stage.daily;
+
+  const first = await phone.logSet(100, 8);
+  const second = await phone.logSet(100, 80);
+  const third = await phone.logSet(105, 6);
+  for (const result of [first, second, third]) {
+    assert.equal(result.status, "queued");
+    assert.equal(result.item.depends_on, stage.prepare.id);
+  }
+  assert.equal(await phone.CairnOutbox.withdraw(second.item.id), true, "the mistyped set comes back out");
+  const corrected = await phone.logSet(100, 8);
+  assert.equal(await phone.CairnOutbox.withdraw(third.item.id), true, "Undo");
+  assert.equal(await phone.CairnOutbox.withdraw(third.item.id), false, "a second Undo finds nothing");
+
+  // The app is killed and reopened with no network: a fresh page over the same storage.
+  const reopened = loadGymPhone(store, server);
+  assert.equal(reopened.peekCached(`today:session:${date}`)?.data?._local_prepare_id, stage.prepare.id, "the staged session outlives every set's invalidation");
+  assert.deepEqual(plain(reopened.CairnSessionSetLedger.undeliveredSets(date).map((item) => item.id)), [first.item.id, corrected.item.id]);
+  const last = await reopened.logSet(110, 5);
+  assert.equal(last.status, "queued");
+  assert.equal(server.requests.length, 0);
+
+  reopened.navigator.onLine = true;
+  await reopened.flushOutbox();
+  assert.deepEqual(server.requests.map((r) => [r.url, r.key, r.body.weight ?? null, r.body.reps ?? null]), [
+    ["/api/daily-session/prepare", stage.prepare.id, null, null],
+    ["/api/sets", first.item.id, 100, 8],
+    ["/api/sets", corrected.item.id, 100, 8],
+    ["/api/sets", last.item.id, 110, 5],
+  ]);
+  assert.equal(reopened.CairnOutbox.count(), 0);
+  assert.equal(reopened.peekCached(`today:session:${date}`)?.data?._staged_offline, undefined, "server truth took over");
+});
+
+test("offline sets land in the day's session when another device moved it on meanwhile", async () => {
+  const date = "2026-06-30";
+  const server = gymServer(date, () => ({
+    status: 409,
+    body: { ok: false, code: "daily_session_active_changed", owner: { session_id: 44, daily_session_id: 82 } },
+  }));
+  const phone = loadGymPhone(storage(), server);
+  await stageCachedSession(phone, date);
+  const set = await phone.logSet(100, 8);
+  phone.navigator.onLine = true;
+  await phone.flushOutbox();
+  assert.deepEqual(server.requests.map((r) => r.url), ["/api/daily-session/prepare", "/api/sets"]);
+  assert.equal(server.requests[1].key, set.item.id);
+  assert.equal(phone.CairnOutbox.count(), 0, "nothing parked, nothing lost");
+});
+
+test("a set waits behind a prepare that needs attention, and a vanished prepare never refuses one", async () => {
+  const date = "2026-06-30";
+  const server = gymServer(date, () => ({ status: 422, body: { ok: false, error: "bad" } }));
+  const phone = loadGymPhone(storage(), server);
+  const { prepare } = await stageCachedSession(phone, date);
+  phone.navigator.onLine = true;
+  await phone.flushOutbox();
+  assert.equal(phone.CairnOutbox.list()[0].state, "needs_attention");
+  const held = await phone.logSet(100, 8);
+  assert.equal(held.status, "queued");
+  assert.equal(held.item.depends_on, prepare.id);
+  await phone.flushOutbox();
+  assert.equal(server.requests.length, 1, "it never overtakes the barrier");
+  assert.equal(phone.CairnOutbox.reviewItems().length, 2, "and the athlete can see it");
+
+  const other = loadGymPhone(storage(), server);
+  const gone = await stageCachedSession(other, date);
+  await other.CairnOutbox.discard(gone.prepare.id);
+  let sent = 0;
+  const direct = await other.runSessionMutation(
+    { date, kind: "set", path: "/sets", body: { date, exercise: "Row", reps: 5 } },
+    async () => ({ id: ++sent }),
+  );
+  assert.equal(direct.status, "sent");
+  assert.equal(sent, 1);
 });

@@ -40,6 +40,7 @@ import {
 import { recordFirstWeekOutcome } from "./repo/first-week.js";
 import { readToday } from "./domain/brain/day-read-use-case.js";
 import { runCaseConference } from "./domain/brain/case-conference.js";
+import { pickThreadToFollow } from "./domain/brain/insight-threads.js";
 import { applyDueAnnouncedDecisions, applyProposalWithAutonomy } from "./domain/brain/autonomy-service.js";
 import {
   isAthleteRequestedRestructure,
@@ -166,7 +167,7 @@ async function runSignalNutritionReview(
  * user decision. Training progression is deterministic and runs only after a
  * finished session. A material food correction may refresh nutrition, but its
  * target still goes through autonomy policy and waits for the next food-day
- * boundary. Every other event stays a quiet pull-only insight.
+ * boundary. Every other event is read against an open thread, or spends nothing.
  */
 export async function executeBrainReviewAction(
   input: any,
@@ -194,7 +195,7 @@ export async function executeBrainReviewAction(
   if (event?.kind === "session_finished" && event?.domain === "training" && event?.clinical !== true) {
     const sessionId = Number(event.entity_id);
     const session = Number.isFinite(sessionId) && sessionId > 0 ? (repo.getSessionDetail(sessionId) as any) : null;
-    if (!session?.finished_at || !session?.plan_day_id) return insight(agent, "connection", hooks);
+    if (!session?.finished_at || !session?.plan_day_id) return followOpenThread(event, agent, hooks, insight);
     const day = (repo.getPlan() as any[]).find((item) => Number(item.id) === Number(session.plan_day_id));
     if (!day)
       return {
@@ -232,7 +233,26 @@ export async function executeBrainReviewAction(
   const signalNutrition = await runSignalNutritionReview(event, agent, hooks, deps);
   if (signalNutrition) return signalNutrition;
 
-  return insight(agent, "connection", hooks);
+  return followOpenThread(event, agent, hooks, insight);
+}
+
+/**
+ * Everything else a signal can say goes to a question the team is already holding. Looking
+ * for a NEW connection is the nightly pass's job; with nothing open to follow this spends
+ * no agent run at all.
+ */
+async function followOpenThread(
+  event: any,
+  agent: string | undefined,
+  hooks: any,
+  insight: typeof generateInsight
+): Promise<any> {
+  const thread = pickThreadToFollow({ domain: event?.domain });
+  if (!thread)
+    return { ok: true, change: false, action: "thread_follow", summary: "No open question to follow right now." };
+  hooks?.onPhase?.("checking back on something noticed earlier");
+  const result = await insight(agent, "connection", hooks, { followThread: thread.id });
+  return { ...result, action: "thread_follow", thread_id: thread.id };
 }
 
 const CONFERENCE_SUCCESS_STATE_KEYS = new Set([
@@ -398,7 +418,18 @@ function recordHandedOffWeek(id: number, result: any): void {
     const landed = (repo.getPlan() as any[]).some((d) => Array.isArray(d?.items) && d.items.length > 0);
     const composed = !!result?.ok && Number(result?.days) > 0;
     const announced = !!result?.autonomy?.announced;
-    const weekState = result?.skipped === "no_lifting" ? "none" : result?.skipped === "lifting_on_hold" ? "on_hold" : !composed ? "failed" : landed ? "applied" : announced ? "announced" : "draft";
+    const weekState =
+      result?.skipped === "no_lifting"
+        ? "none"
+        : result?.skipped === "lifting_on_hold"
+          ? "on_hold"
+          : !composed
+            ? "failed"
+            : landed
+              ? "applied"
+              : announced
+                ? "announced"
+                : "draft";
     const week = landed ? welcomeWeekFrom(repo.getPlan() as any[]) : welcomeWeekFrom(result?.proposal?.parsed?.days);
     recordFirstWeekOutcome(id, weekState, week);
   } catch (err) {

@@ -18,11 +18,9 @@ function fontSize(source, selector) {
 }
 
 test("reading text is at least 11px, and body-like lines at least 12px", () => {
-  const you = css("../src/styles/you/cairn.css");
   const stand = css("../src/styles/health/stand.css");
   const packet = css("../src/styles/health/packet.css");
   const horizon = css("../src/styles/horizon/horizon.css");
-  assert.ok(fontSize(you, ".stack-pile-name{") >= 11);
   assert.ok(fontSize(stand, ".zonebar-optimal{") >= 11);
   assert.ok(fontSize(stand, ".hchart-txt{") >= 11);
   assert.ok(fontSize(stand, ".hchart-tip text{") >= 12);
@@ -36,9 +34,7 @@ test("reading text is at least 11px, and body-like lines at least 12px", () => {
 test("axis ticks and decorative glyphs stay below the reading floor", () => {
   const train = css("../src/styles/train/progress.css");
   const horizon = css("../src/styles/horizon/horizon.css");
-  const you = css("../src/styles/you/cairn.css");
   assert.equal(fontSize(train, ".gpace-ylbl,.gpace-xlbl{"), 8.5);
   assert.equal(fontSize(horizon, ".hz-chart .hz-axis{"), 8.5);
   assert.equal(fontSize(horizon, ".hz-chart .hz-stage-word{"), 6.8);
-  assert.equal(fontSize(you, ".stack-pile-flag{"), 7);
 });

@@ -11,6 +11,7 @@ import {
   type EnduranceScheduleQuality,
   normalizeEnduranceSchedule,
   normalizeRunDays,
+  normalizeEasyRunKm,
   normalizeStatedQuality,
   normalizeStrengthSchedule,
 } from "./repo/profile.js";
@@ -140,6 +141,8 @@ export interface SetEnduranceGoalAction extends ChatActionBase {
 export interface SetEnduranceScheduleAction extends ChatActionBase {
   type: "set_endurance_schedule";
   optional_long_run?: boolean;
+  /** How long they want an easy run, km; null hands it back to the engine. */
+  easy_km?: number | null;
   // A stated cross-training day rides here as {dow, kind: <sport>, optional: true}: the
   // schedule parser moves it into `cross_training`, never onto a run day.
   // Omitted when the turn only states the quality session ("my Thursday is a hard
@@ -252,6 +255,8 @@ export interface LogFoodAction extends ChatActionBase {
 export interface UpdateFoodNoteAction extends ChatActionBase {
   type: "update_food_note";
   id: number | string;
+  // Take the whole entry off the log; honoured only when their own words ask for it.
+  remove?: unknown;
   meal?: unknown;
   summary?: unknown;
   items?: unknown;
@@ -632,7 +637,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     type: "set_endurance_schedule",
     applyMode: "immediate",
     shape: `// dow: 0=Sunday … 6=Saturday. kind: easy | quality | long | any, or for a non-run
-    // day ride | swim | walk | row | paddle | other. "Weekend" without Sat/Sun → Saturday
+    // day ride | swim | walk | row | paddle | ski | snow | climb | court | combat | other (send the sport they named). "Weekend" without Sat/Sun → Saturday
     // (dow 6) as the long-run day. quality.type: threshold | tempo | vo2 | hills. "scope":
     // "standing" (default) | "this_week"; with this_week, "week": "this" (default) | "next".
     { "type": "set_endurance_schedule", "scope": "standing",
@@ -645,8 +650,8 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `A ONE-WEEK skip or move ("skip tomorrow's run", "move this week's intervals to Friday", "I'll run Saturday instead this week") is sent with "scope": "this_week", and "days" lists THIS week's run days still to come as they should now be, each with its kind (skip Thursday's quality and move it to Friday → [{"dow": 5, "kind": "quality"}, {"dow": 0, "kind": "long"}]). Only this week changes: their standing days (DATA.endurance_schedule.days) stay, and next week goes back to them by itself — say so. A standing run they say to skip goes in "skip": [dow] (an unmentioned standing long or quality day still ahead this week is kept for them, so a skip must be said). A move about a day in NEXT week (said on a Sunday about Monday: "skip tomorrow's run") adds "week": "next" and lists next week's run days instead. When they name what the moved session IS ("do the 5K intervals on Friday instead"), send it in "quality" with the move: there it is that week's session only (it runs whole even in a lighter week), and their standing session is untouched. DATA.endurance_schedule.this_week / next_week, when present, is a move already in force for that week.`,
       `A STANDING change needs their words to make it standing ("from now on", "every week", "always", "my run days are…"). Its "days" (no scope) REPLACES the whole standing run week and stands every week, so resend every run day they keep with only the changed one different — a day you leave out is deleted, and with fewer than three run days the engine plans no quality run at all. When you cannot tell whether they mean this week or every week, ask once.`,
       `Emit set_endurance_schedule when the athlete states which days they run. Map named weekdays only; do not fill in a third day they did not mention. Duplicate weekdays keep the first kind. For an optional long run alongside their standing weekdays, send "optional_long_run": true and leave the optional run out of days. Set false when they take that option back.`,
-      `A run's distance, time or zone is not stored anywhere: Cairn sizes each week's runs from the run days and recent running (DATA.run_plan shows this week's), so explain the week's run in words. Changing WHICH days they run, or the kind a day carries, is this action — never plan_update or plan_restructure: plan days hold lifting only, and a run sent that way is refused.`,
-      `A ride, swim, walk, paddle or other sport they keep on a weekday ("Saturday optional, MTB or other") is a cross-training day, NEVER a run day: send it as {"dow": 6, "kind": "ride", "optional": true} beside the run days. The engine plans the runs around it (a ride the day before the long run is a known pattern, not a conflict). Never turn it into an easy or "any" run. A cross-training day already stated is kept when you resend only the run days.`,
+      `How long an EASY run should be is stored: "easy_km". "Why are my runs so short", "make them longer", "I want 8 km easy runs" is a request to change the plan, not a question to explain away — send {"type": "set_endurance_schedule", "easy_km": <km>} alone (no days) with their number (miles converted to km), or, when they gave none, the distance their recent runs usually were (DATA). It lasts every week; the engine still holds a week under it when their recent running or recovery calls for less, and says so. "easy_km": null hands the length back to the engine. Any other distance, time or zone is not stored: Cairn sizes the long and quality runs from the run days and recent running (DATA.run_plan shows this week's), so explain those in words. Changing WHICH days they run, or the kind a day carries, is this action — never plan_update or plan_restructure: plan days hold lifting only, and a run sent that way is refused.`,
+      `A ride, swim, walk, paddle, ski, climb or other sport they keep on a weekday ("Saturday optional, MTB or other") is a cross-training day, NEVER a run day: send it as {"dow": 6, "kind": "ride", "optional": true} beside the run days. The engine plans the runs around it (a ride the day before the long run is a known pattern, not a conflict). Never turn it into an easy or "any" run. A cross-training day already stated is kept when you resend only the run days.`,
     ],
   },
   set_strength_schedule: {
@@ -757,7 +762,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "update_food_note", "id": <existing id from DATA.day_intake.entries>,
       "meal": "breakfast|lunch|dinner|snack|meal", "summary": "<corrected dish name>",
-      "ingredients": [ ${FOOD_INGREDIENT_SCHEMA} ]|omit, "remove_items": ["<item name exactly as logged>"]|omit,
+      "ingredients": [ ${FOOD_INGREDIENT_SCHEMA} ]|omit, "remove_items": ["<item name exactly as logged>"]|omit, "remove": true|omit,
       "kcal": <number|null>, "protein_g": <number|null>, "carbs_g": <number|null>, "fat_g": <number|null>, "fiber_g": <number|null>, "notes": <string|null>,
       "date": "YYYY-MM-DD|omit", "eaten_at": "HH:MM (24h, local)|null|omit" }`,
     guidance: [
@@ -765,6 +770,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `Amend in ROWS, and only the rows that change: "ingredients" carries a new row with its own estimate, or an existing row (its item name exactly as logged) with the new "amount" — omit its macros when only the amount moved in the SAME unit ("1 slice" → "2 slices", "100 g" → "150 g") and the server scales the stored estimate, or INCLUDE row-level kcal/protein_g/carbs_g/fat_g/fiber_g on that ingredient row whenever the unit changes ("1 bar" → "1 square") or the stored row had a mis-estimated portion ("not the whole bar, just one piece"). "remove_items" names rows that were not there. Every row you do not name stays as logged. When you send ingredients or remove_items, OMIT kcal/protein_g/carbs_g/fat_g/fiber_g at the top level — the server rebuilds the meal totals from the rows.`,
       `An amended meal does NOT get the full receipt card — only a one-line chip naming the meal with its new calories and protein ("Lunch updated · 780 kcal · 65g protein"). So the prose may briefly name what changed, in words: the corrected item or amount ("made it two slices", "took the cheese off"). If the entry was mis-slotted by the clock (e.g. coffee and a square of chocolate logged as "breakfast"), pass "meal": "snack" so the chip and log reflect that it is a snack. Still no macro list, bullets or calorie/gram tally — the day's fuel line carries the new totals.`,
       `update_food_note also corrects WHEN something was eaten: "that was actually yesterday" moves the entry to that day, and "that was more like 9" fixes the time. Send "eaten_at": null to clear a time that turned out to be wrong. Omit both fields when only the food itself is being corrected.`,
+      `"remove": true takes the WHOLE entry off the log, only when they ask for that ("delete the plum", "I never ate that", "that's a duplicate"). One item out of a bigger meal is remove_items. When two entries fit their words, send nothing and ask which one. A removed entry can come back: "undo", "put it back" is revert_decision with the "Removed …" id from DATA.recent_decisions, never a new log_food.`,
     ],
   },
   log_weight: {
@@ -780,7 +786,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "log_blood_pressure", "systolic": <mmHg, the first/higher number>, "diastolic": <mmHg, the second/lower number>, "pulse": <bpm|null>, "measured_at": "YYYY-MM-DD|YYYY-MM-DDTHH:mm (24h, local)|omit", "position": "<seated|standing|lying|null>", "note": "<optional brief note|null>" }`,
     guidance: [
-      `log_blood_pressure records one stated cuff reading ("log blood pressure 125/75", "bp 118 over 76, pulse 60") into the blood-pressure history — the same store the Records screen and the connected brain read. Never file it as log_activity or log_health. Include pulse only when they gave one. Set measured_at only when they said WHEN it was taken ("this morning at 7:10" → today's date with 07:10); omit it for a reading taken now, and never invent a future time. Log only what they read off the cuff: do not interpret the number clinically in the capture, and log each stated reading as its own action. For “118/72, 116/70 this morning” emit two log_blood_pressure actions, preserving their order and any stated times. A pair on one day is one occasion.`,
+      `log_blood_pressure records one stated cuff reading ("log blood pressure 125/75", "bp 118 over 76, pulse 60") into the blood-pressure history — the same store You → Health and the connected brain read. Never file it as log_activity or log_health. Include pulse only when they gave one. Set measured_at only when they said WHEN it was taken ("this morning at 7:10" → today's date with 07:10); omit it for a reading taken now, and never invent a future time. Log only what they read off the cuff: do not interpret the number clinically in the capture, and log each stated reading as its own action. For “118/72, 116/70 this morning” emit two log_blood_pressure actions, preserving their order and any stated times. A pair on one day is one occasion.`,
     ],
   },
   plan_update: {
@@ -840,10 +846,10 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       "markers": [ { "name": "Ferritin", "value": 45, "unit": "ng/mL", "flag": "low|high|normal|null" } ] }`,
     guidance: [
       `log_health records lab/bloodwork/DEXA/ECG results the user reports in chat — transcribe EVERY marker verbatim with its value, unit and a low/high/normal flag vs the usual range, plus a short plain-language summary.`,
-      `Do NOT curate to "the interesting ones": an in-range/normal/boring marker (the full CBC differential, electrolytes, the whole urinalysis, omega sub-fractions, every hormone) is just as required as a flagged one — if it has a name and a value, include it. Lands straight in their health Records (Stand → Records) and feeds the marker trends. Never invent a value.`,
+      `Do NOT curate to "the interesting ones": an in-range/normal/boring marker (the full CBC differential, electrolytes, the whole urinalysis, omega sub-fractions, every hormone) is just as required as a flagged one — if it has a name and a value, include it. Lands straight in their health records (You → Health) and feeds the marker trends. Never invent a value.`,
       `Preserve source units exactly as reported; do not convert US/SI/EU units yourself. Informational, not medical advice.`,
-      `Do NOT use log_health for MRI, CT, X-ray, ultrasound, radiology, or any other imaging study. Direct the athlete to Stand → Records to upload the report or scan through the first-class imaging draft and confirmation flow.`,
-      `NOTE: for a big pasted panel (dozens of markers), the paste box on Stand → Records is the more reliable, complete path — you may mention it in passing.`,
+      `Do NOT use log_health for MRI, CT, X-ray, ultrasound, radiology, or any other imaging study. Direct the athlete to You, then + Add, to upload the report or scan and confirm the draft.`,
+      `NOTE: for a big pasted panel (dozens of markers), the paste box in You, then + Add, is the more reliable, complete path — you may mention it in passing.`,
     ],
   },
   add_context_event: {
@@ -853,7 +859,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       "detail": "<optional>", "start_date": "YYYY-MM-DD|null", "end_date": "YYYY-MM-DD|null",
       "meta": { "area": "<injuries: knee / lower back>", "severity": "mild|moderate|severe", "location": "<trips>", "member": "<family_event: who>", "recurrence": "<family_event: e.g. Tue 17:00>" } }`,
     guidance: [
-      `add_context_event records a trip, injury/niggle, major life event, or family commitment onto their timeline (Me → Life) so the plan adapts around it — ease off an injured area, plan travel-friendly weeks, dial volume back during a stressful stretch, keep family days shorter/more flexible.`,
+      `add_context_event records a trip, injury/niggle, major life event, or family commitment onto their timeline (You → Life) so the plan adapts around it — ease off an injured area, plan travel-friendly weeks, dial volume back during a stressful stretch, keep family days shorter/more flexible.`,
       `A lasting condition that does NOT hurt (scoliosis, hypermobility, a leg-length difference) is NOT an injury — use set_movement_considerations for it, never add_context_event.`,
       `Use "injury" for any pain/niggle they mention, "trip" for travel, "family_event" for a recurring family/kids commitment (meta {member, recurrence}, e.g. "Tue 17:00 soccer"), "life_event" otherwise.`,
       `Set start/end dates ONLY when the user actually gave them. NEVER guess or approximate a date (don't turn "in November" into a specific day) — leave start_date/end_date null when you don't know. If the exact date matters (e.g. a race they're training for), record the event with null dates and ask them once, in one brief line, for the real date rather than inventing a placeholder.`,
@@ -1282,10 +1288,13 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
           ...(statedQuality ? { quality: statedQuality } : {}),
         };
       }
-      const optionalLongRun =
-        typeof value.optional_long_run === "boolean" ? { optional_long_run: value.optional_long_run } : {};
+      const easyKm = value.easy_km === null ? null : normalizeEasyRunKm(value.easy_km);
+      const optionalLongRun = {
+        ...(typeof value.optional_long_run === "boolean" ? { optional_long_run: value.optional_long_run } : {}),
+        ...(easyKm !== undefined ? { easy_km: easyKm } : {}),
+      };
       if (!Array.isArray(value.days)) {
-        return statedQuality !== undefined || typeof value.optional_long_run === "boolean"
+        return statedQuality !== undefined || Object.keys(optionalLongRun).length
           ? { type: "set_endurance_schedule", ...quality, ...optionalLongRun }
           : null;
       }
@@ -1300,7 +1309,7 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
           ...(schedule.cross_training ?? []).map((c) => ({ dow: c.dow, kind: c.sport, optional: true as const })),
         ],
         note: schedule.note,
-        ...(typeof value.optional_long_run === "boolean" ? { optional_long_run: value.optional_long_run } : {}),
+        ...optionalLongRun,
         ...quality,
       };
     }

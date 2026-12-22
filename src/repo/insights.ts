@@ -2,6 +2,7 @@
 // freshness stamp, split out of coach.ts. Re-exported through src/repo.ts, so
 // callers are unchanged.
 import { db } from "../db.js";
+import { addDaysISO } from "../lib/dates.js";
 import { getAppState, setAppState } from "./app-state.js";
 import { directiveKey, listActiveDirectives } from "./directives-read.js";
 import { newestHealthDocDate } from "./health.js";
@@ -270,14 +271,34 @@ export function weeklyReadFreshness(weekly: any): WeeklyReadFreshness {
 // (next_step) and attach a calm stale_note so no surface asserts a moved-on
 // action. Additive + copy-on-write (the DB row is never mutated); rows without a
 // weekly read, or a fresh one, pass through untouched.
+/**
+ * Which week a weekly read is ABOUT, in the athlete's own zone (the request's
+ * X-Cairn-TZ): the week it was written in, except that one written on a Monday is the
+ * week that just closed (a Sunday-evening slot caught up). `missing_week_start` names
+ * the newest finished week when it has no read yet.
+ */
+export function weeklyReadWeek(
+  createdAt: unknown,
+  today = localDateISO()
+): { week_start?: string; written_date?: string; missing_week_start?: string } {
+  const written = localDayOfStamp(createdAt);
+  if (!written) return {};
+  const about = new Date(`${written}T00:00:00Z`).getUTCDay() === 1 ? (addDaysISO(written, -1) ?? written) : written;
+  const week_start = weeklyReadWeekStartISO(about);
+  const finished = addDaysISO(weeklyReadWeekStartISO(today), -7) ?? week_start;
+  return { week_start, written_date: written, ...(week_start < finished ? { missing_week_start: finished } : {}) };
+}
+
 function annotateWeeklyReadFreshness(rows: any[]): any[] {
   const idx = Array.isArray(rows) ? rows.findIndex((r) => r && r.kind === "weekly_read") : -1;
   if (idx < 0) return rows;
   const { stale } = weeklyReadFreshness(rows[idx]);
-  if (!stale) return rows;
   const copy = [...rows];
+  const row = { ...rows[idx], ...weeklyReadWeek(rows[idx]?.created_at) };
+  copy[idx] = row;
+  if (!stale) return copy;
   copy[idx] = {
-    ...rows[idx],
+    ...row,
     stale: true,
     stale_note:
       "This was the week's read when it was written — your training, labs, or weight have moved since. Re-read it when you like.",

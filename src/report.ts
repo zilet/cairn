@@ -13,6 +13,7 @@
 // preventive/longevity references, clearly labeled as DISTINCT from a lab's
 // population reference interval — informational, not medical advice.
 
+import { stampLocalDay } from "./repo/shared.js";
 import crypto from "node:crypto";
 import * as repo from "./repo.js";
 import { formatReportDate, formatReportDateShort, reportDateISO, reportDaysBetween, reportTodayISO } from "./reportDates.js";
@@ -1372,7 +1373,7 @@ export function renderClinicalReportText(data: ClinicalReportData, opts: { name?
   if (data.subject.age != null) sub.push(`age ${data.subject.age}`);
   if (data.subject.heightText) sub.push(data.subject.heightText.replace(/\s*\(.*\)/, ""));
   if (data.subject.weightLb != null) sub.push(`${data.subject.weightLb} lb`);
-  L.push(`Generated ${fmtDate(data.generated.slice(0, 10))}${sub.length ? ` · ${sub.join(", ")}` : ""}`);
+  L.push(`Generated ${fmtDate(stampLocalDay(data.generated))}${sub.length ? ` · ${sub.join(", ")}` : ""}`);
   if (data.dateRange) L.push(`Readings ${fmtDate(data.dateRange.from)} – ${fmtDate(data.dateRange.to)}`);
   L.push("");
 
@@ -1698,7 +1699,7 @@ export function renderClinicalReportHTML(data: ClinicalReportData, opts: { name?
       <div style="color:var(--soft);font-size:12px">${sub.join(" · ")}</div>
     </div>
     <div class="meta">
-      <div class="sub">Generated ${esc(fmtDate(data.generated.slice(0, 10)))}</div>
+      <div class="sub">Generated ${esc(fmtDate(stampLocalDay(data.generated)))}</div>
       ${data.dateRange ? `<div>Readings ${esc(fmtDate(data.dateRange.from))} – ${esc(fmtDate(data.dateRange.to))}</div>` : ""}
     </div>
   </div>
