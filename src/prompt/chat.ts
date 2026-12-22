@@ -713,7 +713,11 @@ export function buildChatPromptParts(
   // timeless wall of text it would mistake for one continuous moment.
   const historyRows = lane === "capture" ? (history || []).slice(-6) : history || [];
   const convo = historyRows
-    .map((m) => `${m.at ? `[${m.at}] ` : ""}${m.role === "user" ? "User" : "Coach"}: ${String(m.content ?? "").slice(0, lane === "capture" ? 400 : 4_000)}`)
+    .map((m) =>
+      m.role === "gap"
+        ? m.content
+        : `${m.at ? `[${m.at}] ` : ""}${m.role === "user" ? "User" : "Coach"}: ${String(m.content ?? "").slice(0, lane === "capture" ? 400 : 4_000)}`
+    )
     .join("\n");
   const conversation = convo
     ? `${options.olderMessages && lane !== "capture" ? "(Some earlier messages are not shown. Never guess at what was said in them.)\n" : ""}${convo}`

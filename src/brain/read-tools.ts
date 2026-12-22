@@ -233,7 +233,7 @@ export const COACH_READ_TOOL_CATALOG: Readonly<Record<CoachReadToolName, CoachRe
   read_chat_history: {
     name: "read_chat_history",
     description:
-      'What you and the athlete said before the messages shown, in this conversation and in older ones, as exchanges (their message, your answer) with local dates. `query`: a few telling words ("knee", "race shoes"), or null to read what was talked about between `from_date` and `to_date`. `around_message_id` opens one message at length (a message cut short gives its number). found:false means the chat holds nothing like it. It records what was said, not what is true now.',
+      'What you and the athlete said before the messages shown, in this conversation and in older ones, as exchanges (their message, your answer) with local dates. `query`: a few telling words ("knee", "race shoes"), each in its shortest form ("run", not "running"), or null to read what was talked about between `from_date` and `to_date`. `around_message_id` opens one message at length (a message cut short gives its number). found:false means the chat holds nothing like it. It records what was said, not what is true now.',
     effect: "read",
     launches_agent: false,
     exposes_sensitive_raw_data: false,

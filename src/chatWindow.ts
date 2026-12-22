@@ -70,8 +70,11 @@ const BEFORE_MESSAGES = 8;
 const BEFORE_MS = 36 * 60 * 60_000;
 const BEFORE_REPLY_CHARS = 500;
 const BEFORE_SAID_CHARS = 400;
+/** The longest gap line, its line break included. */
+const GAP_LINE_CHARS = 26;
 
 export interface ChatLine {
+  /** "user", "assistant", or "gap": the line that says how many messages were left out here. */
   role: string;
   content: string;
   at?: string;
@@ -124,13 +127,20 @@ export function chatHistoryWindow(rows: readonly ChatWindowRow[], at: unknown): 
 
   const kept = new Map<number, string>();
   let used = 0;
+  // How many messages are missing just before each kept one, the first excepted (`older` says those).
+  const gapsBefore = (indexes: Iterable<number>): Map<number, number> => {
+    const sorted = [...indexes].sort((a, b) => a - b);
+    return new Map(
+      sorted.map((index, i): [number, number] => [index, i ? index - sorted[i - 1] - 1 : 0]).filter(([, n]) => n > 0)
+    );
+  };
   const keep = (index: number, max: number, within: number): boolean => {
     if (kept.has(index)) return true;
     const row = rows[index];
     const text = clipMessage(said(row), max, row.id);
     // The time label, the speaker and the line break around it.
     const cost = text.length + 34;
-    if (used + cost > within) return false;
+    if (used + cost + GAP_LINE_CHARS * gapsBefore([...kept.keys(), index]).size > within) return false;
     kept.set(index, text);
     used += cost;
     return true;
@@ -165,8 +175,17 @@ export function chatHistoryWindow(rows: readonly ChatWindowRow[], at: unknown): 
         keep(index, rows[index].role === "assistant" ? BEFORE_REPLY_CHARS : BEFORE_SAID_CHARS, CHAT_HISTORY_MAX_CHARS)
       );
 
+  const gaps = gapsBefore(kept.keys());
   return {
-    coach: [...kept.keys()].sort((a, b) => a - b).map((index) => line(rows[index], kept.get(index) as string)),
+    coach: [...kept.keys()]
+      .sort((a, b) => a - b)
+      .flatMap((index) => {
+        const missing = gaps.get(index);
+        const shown = line(rows[index], kept.get(index) as string);
+        return missing
+          ? [{ role: "gap", content: `[${missing} message${missing === 1 ? "" : "s"} not shown]` }, shown]
+          : [shown];
+      }),
     capture,
     older: kept.size < rows.length,
   };

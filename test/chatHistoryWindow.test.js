@@ -31,9 +31,11 @@ const talk = (question, answer, ago) => [
   row("assistant", answer, ago - 20_000, { routing: { lane: "coach" } }),
 ];
 const windowOf = (rows) => chatHistoryWindow(rows, stamp(0));
-const words = (history) => history.coach.map((line) => line.content);
+const words = (history) => history.coach.filter((line) => line.role !== "gap").map((line) => line.content);
 const rendered = (history) =>
-  history.coach.map((l) => `[${l.at}] ${l.role === "user" ? "User" : "Coach"}: ${l.content}`).join("\n").length;
+  history.coach
+    .map((l) => (l.role === "gap" ? l.content : `[${l.at}] ${l.role === "user" ? "User" : "Coach"}: ${l.content}`))
+    .join("\n").length;
 
 test("a small conversation goes whole", () => {
   const rows = talk("Is the hill loop too much?", "Keep it, but walk the steep part.", 10 * MINUTE);
@@ -174,6 +176,31 @@ test("two questions sent at once keep the meal with its own receipt", () => {
   assert.deepEqual(words(history).slice(0, 2), ["Is the knee fine to run on", "Yes, easy only."]);
 });
 
+test("messages left out in the middle say how many, where they were", () => {
+  const history = windowOf([
+    ...talk("Did you look at the calf?", "Tell me on Sunday how it felt on the stairs.", 8 * DAY),
+    ...meal("soup", 7 * HOUR),
+    ...meal("rice", 6 * HOUR),
+    ...meal("figs", 5 * HOUR),
+  ]);
+  assert.deepEqual(
+    history.coach.map((line) => (line.role === "gap" ? line.content : line.role)),
+    ["user", "assistant", "[2 messages not shown]", "user", "assistant", "user", "assistant"]
+  );
+  assert.ok(
+    windowOf(talk("One", "Two", HOUR)).coach.every((line) => line.role !== "gap"),
+    "nothing missing, nothing said"
+  );
+  // Many holes at once still fit: the lines that name them are counted too.
+  const holed = Array.from({ length: 40 }, (_, i) => [
+    ...talk("ab ".repeat(40), "cd ".repeat(40), (81 - 2 * i) * MINUTE),
+    ...meal("porridge", (80 - 2 * i) * MINUTE),
+  ]).flat();
+  const full = windowOf(holed);
+  assert.ok(full.coach.filter((line) => line.role === "gap").length > 5);
+  assert.ok(rendered(full) <= CHAT_HISTORY_MAX_CHARS, String(rendered(full)));
+});
+
 test("the capture lane keeps the last six messages, whatever they are", () => {
   const history = windowOf(Array.from({ length: 6 }, (_, i) => meal(`toast ${i}`, 30 * HOUR - i * HOUR)).flat());
   assert.equal(history.capture.length, 6);
@@ -211,11 +238,17 @@ test("a stored turn: photos are named, older talk is said to exist, and the pref
   const empty = await turnWith("How is the week?");
   assert.doesNotMatch(empty.prompt, /earlier messages are not shown/);
   repo.archiveChat();
-  for (let i = 40; i > 0; i--) say(i % 2 ? "assistant" : "user", `Line ${i} about the harbour route.`, i * 5 * HOUR);
+  for (let i = 40; i > 0; i--) {
+    say(i % 2 ? "assistant" : "user", `Line ${i} about the harbour route.`, i * 5 * HOUR);
+    if (i !== 5) continue;
+    say("user", "plums", 24 * HOUR);
+    say("assistant", "Logged.", 24 * HOUR - 5_000, LOGGED);
+  }
   say("user", "(photo)", 3 * MINUTE, { image: "/api/chat-images/invented.jpg" });
   const full = await turnWith("How is the week?");
   assert.match(full.prompt, /CONVERSATION SO FAR:\n\(Some earlier messages are not shown\./);
   assert.match(full.prompt, /\(photo\) \[photo attached\]/);
+  assert.match(full.prompt, /Line 5 about[^\n]*\n\[2 messages not shown\]\n[^\n]*Line 4 about/);
   assert.doesNotMatch(full.prompt, /invented\.jpg|Line 30 about/);
   assert.ok(full.prefix.length > 20_000);
   assert.equal(full.prefix, empty.prefix);
