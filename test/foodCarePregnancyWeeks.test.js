@@ -403,7 +403,6 @@ test("a plain denial is believed in one go", () => {
     "no, wrong person",
     "no, that's my sister",
     "no thanks",
-    "no, I miscarried years ago",
   ]) {
     assert.equal(tone(answered(words)), "", words);
     assert.deepEqual([state(), asked()], ["off", []], words);
@@ -716,5 +715,87 @@ test("a birth further back takes the pregnancy off with the ordinary reply, and 
   for (const words of ["no, I gave birth 2 weeks ago", "no, I gave birth"]) {
     sixWeeks(words);
     assert.equal(state(), "after", words);
+  }
+});
+
+test("a month in the no to the first question is read as the day it was, with the same care", () => {
+  const month = (back) => {
+    const day = new Date();
+    day.setDate(15);
+    day.setMonth(day.getMonth() - back);
+    return day.toLocaleDateString("en-US", { month: "long" }).toLowerCase();
+  };
+  const older = month(4);
+  for (const words of [
+    `no, stillbirth in ${older}`,
+    `no, we lost her in ${older}`,
+    `No, we lost our son in ${older}`,
+    `no, we lost her on ${older} 3rd`,
+    `no, we lost her on the 3rd of ${older}`,
+    `no, we lost her last ${older}`,
+    `no, I had a miscarriage in ${older}`,
+    "no, we lost her two months ago",
+    "no, I miscarried years ago",
+    "no, we lost him last year",
+  ]) {
+    const said = answered(words);
+    assert.equal(tone(said), "loss", words);
+    assert.doesNotMatch(said, /\?|pregnan|rests at maintenance/, words);
+    assert.deepEqual([state(), asked()], ["off", []], words);
+    assert.doesNotMatch(turn("ok, what's for dinner"), /sorry/, words);
+  }
+  for (const words of [
+    `no, I terminated in ${older}`,
+    `no, I had an abortion in ${older}`,
+    `no, I gave birth in ${older}`,
+    `no, he was born in ${older}`,
+    `no, I gave birth on ${older} 3rd`,
+    `no, delivered in ${older}`,
+    `no, it ended in ${older}`,
+    `no, lost my first in ${older}`,
+    "no, that ended 22 weeks ago",
+  ]) {
+    assert.equal(answered(words), "Ok.", words);
+    assert.deepEqual([state(), asked()], ["off", []], words);
+  }
+  // This month leaves it open whether the six weeks still count.
+  const now = month(0);
+  for (const words of [`no, stillbirth in ${now}`, `no, we lost her in ${now}`]) {
+    assert.equal(tone(answered(words)), "gentle ask", words);
+    assert.deepEqual([state(), asked()], ["off", ["ending"]], words);
+    assert.doesNotMatch(turn("yes"), /congrat|mistake|taken the/i, words);
+    assert.equal(state(), "after", words);
+  }
+  assert.equal(tone(answered(`no, I terminated in ${now}`)), "neutral ask");
+  // Still pregnant, whatever month is in it.
+  for (const words of [`no, had a miscarriage scare in ${older}`, `no, I haven't lost her, due in ${month(-4)}`]) {
+    assert.equal(tone(answered(words)), "asked again", words);
+    assert.equal(state(), "off", words);
+  }
+});
+
+test("a thing somebody delivered is no birth", () => {
+  for (const words of [
+    "no, I delivered a presentation in June",
+    "no, I delivered a presentation last week",
+    "no, I delivered the keynote",
+    "no, just delivered my thesis",
+    "no, I delivered some packages yesterday",
+  ]) {
+    assert.equal(answered(words), "Ok.", words);
+    assert.deepEqual([state(), asked()], ["off", []], words);
+  }
+  for (const words of [
+    "no, I delivered last week",
+    "no, delivered at 38 weeks",
+    "no, I delivered a healthy boy",
+    "no, I delivered a beautiful baby girl last week",
+    "no, delivered by c-section last week",
+    "no, delivered this morning",
+    "no, I delivered our third last week",
+  ]) {
+    const said = tone(answered(words));
+    // Dated and plain it is filed; with no day it is asked.
+    assert.ok(said === "neutral ask" || state() === "after", `${words}: ${said} ${state()}`);
   }
 });

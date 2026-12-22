@@ -473,6 +473,14 @@ const ENDED_BEFORE = /\b(?:last year|years?|in (?:19|20)\d\d)\b/;
 /** Another pregnancy than the one on record. */
 const ANOTHER_ONE =
   /\b(?:after|before(?= (?:this|that|her|him)\b|$)|previous\w*|earlier (?:one|pregnancy|loss)|first|another|once|last (?:time|pregnancy|one)|two|three|several)\b(?! (?:days?|weeks?|months?|years?)\b)/;
+/** "Delivered a presentation", "delivered packages": a thing, and no word of a child or a time. */
+const DELIVERED = /\bdelivered (?:(?:an?|the|my|our|some|this|that) (\w+)|(\w+s)\b)/;
+const A_CHILD_OR_ORDER = /^(?:\d+\w*|child\w*|kids?|sons?|daughters?|first(?:born)?|second|third|fourth|fifth)$/;
+const deliveredSomethingElse = (part: string): boolean => {
+  const what = DELIVERED.exec(part);
+  const word = what?.[1] ?? what?.[2];
+  return word != null && !BESIDE_IT.has(word) && !A_CHILD_OR_ORDER.test(word) && !/\b(?:baby|babies|boys?|girls?|twins|triplets|child|son|daughter)\b/.test(part);
+};
 const NEGATED = /\b(?:not|no|never|neither|nor|without)\b|n't\b/;
 /** It goes on, or was only feared, wherever in the sentence that is said. */
 const GOES_ON =
@@ -488,7 +496,7 @@ export function endRead(text: string): EndRead | null {
   for (const part of parts) {
     const loss = LOST.test(part);
     const said = (loss ? LOST : OVER_NOW).exec(part)?.[0];
-    if (!said) continue;
+    if (!said || (said === "delivered" && deliveredSomethingElse(part))) continue;
     const beside = part.replace(said, " ");
     const plain = beside.split(/\s+/).every((word) => !word || BESIDE_IT.has(word) || A_NUMBER.test(word));
     const is = GOES_ON.test(text) ? "goes_on" : NEGATED.test(beside) ? "not" : ANOTHER_ONE.test(beside.trim()) ? "another" : ENDED_BEFORE.test(beside) ? "earlier" : plain ? "over" : "unclear";
@@ -537,15 +545,17 @@ const A_STAGE = /^(?:(?:it's|i'm|i have|only|just|at|now|ckd|kidney disease|at) 
 /**
  * What a "no" to a question about something that protects them says besides: "yes" (the thing holds,
  * a detail was wrong), "aside" (that, or a real no: asked once more), a pregnancy that is over
- * ("ended", "loss"), or a plain "no".
+ * ("ended", "loss", or "earlier loss" where the words themselves put it years back), or a plain "no".
  */
-export function noThatCorrects(said: string, topic: CareStatement["topic"]): "yes" | "aside" | "ended" | "loss" | "no" {
+export function noThatCorrects(said: string, topic: CareStatement["topic"]): "yes" | "aside" | "ended" | "loss" | "earlier loss" | "no" {
   // "It's stage 2, not 3."
   const rest = afterNo(said).replace(/[ ,]*\bnot \d(?=\W*$)/, "");
   if (!rest || aboutAnother(rest) || /\b(?:no longer|not any ?more|no (?:baby|pregnan\w+|birth|loss))\b/.test(said)) return "no";
   if (topic === "pregnancy") {
     if (NOT_PREGNANT_AT_ALL.test(rest)) return "no";
-    const end = endRead(rest);
+    // The month is only its date.
+    const end = endRead(withoutMonth(rest));
+    if (end?.is === "earlier" && end.loss) return "earlier loss";
     if (end) return end.is === "earlier" || end.is === "another" ? "no" : end.is === "not" || end.is === "goes_on" ? "aside" : end.loss && end.is === "over" ? "loss" : "ended";
     // "No, 22 weeks, she is doing great", "no, I'm not sure how far".
     if (/^(?:it's |i'm |about )*\d{1,2} ?(?:weeks?|w)\b/.test(rest) && GOES_ON.test(rest)) return "aside";
