@@ -623,6 +623,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       applied,
       ctx: {
         message: turn.message,
+        coachSaid: said?.role === "assistant" ? said.content : null,
         proposedReply,
         drafts,
         droppedGoalFields,
