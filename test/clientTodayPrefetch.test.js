@@ -149,7 +149,7 @@ test("renderToday starts its independent reads before it awaits the paint-critic
     return index;
   };
   const load = at("await todayDataLoader.load(");
-  const prepAwait = at("await Promise.all([prepPromise, readPromise, previewPromise, doneParts?.ready])");
+  const prepAwait = at("await Promise.all([prepPromise, readPromise, previewPromise])");
   // The Brief read and the preview need only the date: they start before the load.
   assert.ok(at("const readPromise = loadBrief(") < load);
   assert.ok(at("const previewPromise = loadAdaptiveSessionPreview(") < load);

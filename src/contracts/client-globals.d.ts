@@ -5234,7 +5234,7 @@ declare global {
 
     /** Lazy (today-ahead bundle): reached only through withBundle("today-ahead", …). */
     CairnTodayDigest: {
-      html(digest: import("./today-digest.js").TodayDigest | null | undefined, ask?: ClientTodayAgendaCandidate | null, feed?: readonly import("./brain-changes.js").ClientBrainChange[]): string;
+      html(digest: import("./today-digest.js").TodayDigest | null | undefined, ask?: ClientTodayAgendaCandidate | null, feed?: readonly import("./brain-changes.js").ClientBrainChange[], today?: { date: string; notices: readonly number[] } | null): string;
       askHtml(ask: ClientTodayAgendaCandidate | null | undefined): string;
     };
 
@@ -6396,6 +6396,7 @@ declare global {
       },
       todayOnly?: boolean
     ): void;
+    todayNotices(read: import("./brain-changes.js").ClientBrainChanges | null | undefined, today: string): import("./brain-changes.js").ClientBrainChange[];
     mountToday(root: ParentNode, deps: Parameters<typeof CairnTodayMoveNotice.syncMoveNotices>[2]): void;
     mountChangesLine(
       root: ParentNode,
@@ -6445,7 +6446,8 @@ declare global {
     liftOpen?: boolean;
     dayName?: unknown;
     debrief?: unknown;
-    watching?: readonly string[];
+    watching?: readonly string[] | null;
+    runIn?: { km: number | null } | null;
   };
   declare const CairnTodayDebrief: {
     debriefHtml(debrief: import("./client-api.js").ClientActivityDebrief | null | undefined): string;
@@ -6453,16 +6455,9 @@ declare global {
     debriefPath(date: string): `/sessions/debrief?${string}`;
     doneBlockHtml(input: ClientTodayDoneInput): string;
     activitiesHtml(input: ClientTodayDoneInput & { liftHtml?: string; runLineHtml?: string }): string;
-    runLineOnce(html: string, debrief: unknown): string;
-    watching(date: string): string[];
+    runLineOnce(html: string, debrief: unknown, runIn?: { km: number | null } | null): string;
+    watching(date: string): string[] | null;
     loadWatching(date: string, api: (path: string) => Promise<unknown>): Promise<string[]>;
-    prepare(input: {
-      date: string;
-      finished: boolean;
-      held: boolean;
-      api(path: string): Promise<unknown>;
-      load(path: string, options: { key: string }): Promise<unknown>;
-    }): { ready: Promise<unknown>; watching?: Promise<string[]> };
     mountTodayDebrief(
       root: ParentNode,
       deps: {
@@ -6470,6 +6465,7 @@ declare global {
         peek<T>(key: string): { data: T; fresh: boolean } | null;
         load<T>(path: string, options: { key: string }): Promise<T>;
         liftOpen?: boolean;
+        runIn?: { km: number | null } | null;
         watching?: Promise<string[]>;
         openSession?(): void;
         openEndurance?(): void;

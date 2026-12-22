@@ -545,7 +545,9 @@ line, every new best and the pain notes with their history), one facts line (set
 volume), a new best once, the feel row with its edit (or the open form), the run or other activity
 ("Logged" when nothing was measured), then quiet actions: Ask about this · Log more · In your
 history › (the sessions history: today has no page under `/app/day`) · See the week in Endurance →. Active pain notes are one "Watching" line at
-its foot, never in the stored frame. "Run · logged" is dropped only when the block carries that run.
+its foot, never in the stored frame. No paint waits on the debrief or the pain notes, in any state: a
+run already in shows from the day read (`strength_line.run_in`), and a new best, the run's own line and
+Watching fill rows whose height the first frame held (`data-hold`). A failed pain read says nothing. "Run · logged" is dropped only when the block carries that run.
 A done day prints no lift line under the hero unless the lift is open again. A change to TODAY's
 session stands by the lift as a move notice (`CairnTodayMoveNotice.mountToday`).
 
@@ -593,7 +595,8 @@ it is on, what to do now, what the team did, and what is coming. Top to bottom:
   never fold into it: a change that waits on the athlete (`.tdg-ask`, the agenda's goal/clinical draft
   answered inline), a change about health, recovery or food or made to protect the body (its own
   `.tdg-row.is-titled` with its Undo, looked for in the feed too, past the digest's cap), and a change to
-  today's session (by the lift). Omitted when empty.
+  today's session (by the lift). While today's lift is open, the notices by it are left out of the count
+  and no change that lands on today is the one named. Omitted when empty.
 - **Body & recovery** (`.tweek`, what was "This week"): Today has ONE week view — the days are What's
   ahead's (above), the week's counts Horizon's; the old Mon–Sun stones strip and the
   lifts/km tallies are gone. What stays: the bodyweight tile `#wtChipMini` (number, trend per week

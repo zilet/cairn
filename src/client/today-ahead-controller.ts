@@ -64,6 +64,7 @@
     let insight: unknown = null;
     // The Changes feed's rows: the digest folds only the plan's ordinary moves, so it is
     // drawn once that read has answered (or failed).
+    let feed: ChangesFeed | null = null;
     let feedRows: import("../contracts/brain-changes.js").ClientBrainChange[] | null = null;
 
     // The push line under the why and the coach's push offer (today-push-controller.ts),
@@ -97,7 +98,11 @@
     }
 
     function paintDigest(): void {
-      if (feedRows) write(SLOTS.digest, CairnTodayDigest.html(digest, ask, feedRows));
+      if (!feedRows) return;
+      // Until today's lift is in, what changed about it stands by the lift: never said twice.
+      const open = !root.querySelector("[data-done-lift]");
+      const today = open ? { date: deps.date, notices: CairnTodayMoveNotice.todayNotices(feed, deps.date).map((row) => row.id) } : null;
+      write(SLOTS.digest, CairnTodayDigest.html(digest, ask, feedRows, today));
     }
 
     function paintPath(): void {
@@ -137,7 +142,8 @@
       digest = value && typeof value === "object" ? value : null;
       paintDigest();
     });
-    const useFeed = (feed: ChangesFeed | null): void => {
+    const useFeed = (value: ChangesFeed | null): void => {
+      feed = value;
       feedRows = (feed?.days || []).flatMap((day) => day?.changes || []);
       paintDigest();
     };
@@ -145,7 +151,7 @@
     if (heldFeed) useFeed(heldFeed.data as ChangesFeed);
     deps
       .load(CairnChangesLineController.path, { key: CairnChangesLineController.key })
-      .then((feed) => useFeed(feed as ChangesFeed))
+      .then((value) => useFeed(value as ChangesFeed))
       .catch(() => {
         if (!feedRows) useFeed(null);
       });

@@ -140,6 +140,7 @@ function loadAhead(globals = {}) {
       "ui-actions-client",
       "decision-undo-client",
       "today-worth-client",
+      "today-move-notice-client",
       "today-digest-client",
       "today-week-client",
       "today-horizon-client",
@@ -308,6 +309,42 @@ test("health, recovery, food and protective changes never fold into the line; a 
   assert.match(host.querySelector(".tdg-line").textContent, /4 more changes lately/);
   // The feed failed: a change with no lift in it is not assumed harmless.
   assert.equal(renderHtml(CairnTodayDigest.html(digest, null, [])).querySelectorAll(".tdg-row").length, 3);
+});
+
+test("while today's lift is open its changes are not named or counted twice; once it is in they are", () => {
+  const { CairnTodayDigest } = loadAhead();
+  const digest = {
+    as_of: TODAY, when: "Overnight", headline: null, total_rows: 4,
+    changes: [
+      change(1, [digestMove("Bench Press", "185 lb", "190 lb")]),
+      change(2, [digestMove("Curl", "20 lb", "25 lb")]),
+      change(3, [digestMove("Row", "100 lb", "105 lb")]),
+      change(4, [digestMove("Squat", "200 lb", "205 lb")]),
+    ],
+  };
+  const feed = [1, 2, 3].map((id) => feedRow(id, "training", { open_day: TODAY })).concat(feedRow(4, "training", { open_day: "2099-01-01" }));
+  const text = (html) => renderHtml(html).querySelector(".tdg-line")?.textContent ?? "";
+  const open = text(CairnTodayDigest.html(digest, null, feed, { date: TODAY, notices: [1, 2] }));
+  assert.match(open, /2 (more )?changes/);
+  assert.match(open, /Squat/);
+  assert.doesNotMatch(open, /Bench|Curl|Row/);
+  const done = text(CairnTodayDigest.html(digest, null, feed, null));
+  assert.match(done, /4 changes/);
+  assert.match(done, /Bench Press/);
+  const both = { ...digest, total_rows: 2, changes: digest.changes.slice(0, 2) };
+  assert.equal(CairnTodayDigest.html(both, null, feed, { date: TODAY, notices: [1, 2] }), "", "all of it stands by the lift");
+});
+
+test("medicine balls fold like any lift; medication never does", () => {
+  const { CairnTodayDigest } = loadAhead();
+  const rows = (title) => {
+    const digest = { as_of: TODAY, when: "Overnight", headline: null, total_rows: 1, changes: [change(1, [], { title })] };
+    return renderHtml(CairnTodayDigest.html(digest, null, [feedRow(1, "training", { title })])).querySelectorAll(".tdg-row").length;
+  };
+  assert.equal(rows("Swapped in the medicine ball slam"), 0);
+  assert.equal(rows("Added Medicine-Ball Throw"), 0);
+  assert.equal(rows("Eased pressing around your medication"), 1);
+  assert.equal(rows("Held squats after new medicine"), 1);
 });
 
 test("a change that waits on the athlete keeps its own card above the line", () => {

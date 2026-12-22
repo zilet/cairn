@@ -63,7 +63,7 @@ type TodayDigestAsk = import("../contracts/client.js").ClientTodayAgendaCandidat
   // protect the body, and any row the feed cannot speak for keeps its own row.
   const FOLDS = new Set(["training", "lifestyle"]);
   const PROTECTIVE =
-    /\b(pain\w*|injur\w*|symptom\w*|hurt\w*|ach(e|es|ing)|sore(ness)?|flare\w*|protect\w*|medic\w*|clinic\w*|doctor|illness|sick|blood pressure|deload|recovery week)\b/i;
+    /\b(pain\w*|injur\w*|symptom\w*|hurt\w*|ach(e|es|ing)|sore(ness)?|flare\w*|protect\w*|medic(?!ine[ -]balls?\b)\w*|clinic\w*|doctor|illness|sick|blood pressure|deload|recovery week)\b/i;
   type FeedRow = import("../contracts/brain-changes.js").ClientBrainChange;
 
   const foldsRow = (row: FeedRow): boolean => FOLDS.has(row.domain) && !PROTECTIVE.test(`${row.title} ${row.why || ""}`);
@@ -102,26 +102,41 @@ type TodayDigestAsk = import("../contracts/client.js").ClientTodayAgendaCandidat
   /**
    * Today's part of the digest: the one question, any change that must stand on its own,
    * then ONE line for the rest into Ask › Changes, where every row is told in full with
-   * its Undo. "" when the team changed nothing and asks nothing.
+   * its Undo. "" when the team changed nothing and asks nothing. `today` is set while
+   * today's lift is open: the changes already standing by it (`notices`) are left out, and
+   * none that lands on it is the one named.
    */
-  function digestHtml(digest: TodayDigestRead | null | undefined, ask?: TodayDigestAsk | null, feed: readonly FeedRow[] = []): string {
-    const changes = Array.isArray(digest?.changes) ? digest!.changes : [];
+  function digestHtml(
+    digest: TodayDigestRead | null | undefined,
+    ask?: TodayDigestAsk | null,
+    feed: readonly FeedRow[] = [],
+    today?: { date: string; notices: readonly number[] } | null
+  ): string {
+    const noticed = new Set(today?.notices ?? []);
+    const sent = Array.isArray(digest?.changes) ? digest!.changes : [];
+    const changes = sent.filter((change) => !noticed.has(change.id));
     const question = askHtml(ask);
-    if (!changes.length && !question) return "";
+    if (!sent.length && !question) return "";
     const rows = new Map(feed.map((row) => [row.id, row]));
     const folds = (change: TodayDigestChangeRow): boolean => {
       const row = rows.get(change.id);
       return row ? foldsRow(row) : !!change.moves?.length;
     };
     const folded = changes.filter(folds);
-    const apart = changes.length ? [...changes.filter((change) => !folds(change)), ...missedRows(digest!, feed)] : [];
+    const apart = sent.length
+      ? [...changes.filter((change) => !folds(change)), ...missedRows(digest!, feed).filter((change) => !noticed.has(change.id))]
+      : [];
     // The server's own total also counts the changes past its capped list.
-    const carried = changes.reduce((n, change) => n + rowCount(change), 0);
+    const carried = sent.reduce((n, change) => n + rowCount(change), 0);
     const total = Math.max(carried, Number(digest?.total_rows) || 0);
-    const count = Math.max(0, total - apart.reduce((n, change) => n + rowCount(change), 0));
+    const apartRows = [...apart, ...sent.filter((change) => noticed.has(change.id))].reduce((n, change) => n + rowCount(change), 0);
+    // A notice past the capped list is still in the server's total.
+    const unsent = Math.min(total - carried, [...noticed].filter((id) => !sent.some((change) => change.id === id)).length);
+    const count = Math.max(0, total - apartRows - unsent);
+    if (!count && !apart.length && !question) return ""; // all of it already stands by the lift
     const words = `${count} ${apart.length ? "more " : ""}change${count === 1 ? "" : "s"}`;
-    const lead = leadText(folded);
-    const line = !changes.length
+    const lead = leadText(folded.filter((change) => !today || rows.get(change.id)?.open_day !== today.date));
+    const line = !count && !apart.length
       ? ""
       : `<button class="tdg-line" type="button" data-tdg-all><span class="tdg-line-t"><span class="tdg-line-n">${
           count > 0 ? `<b>${words}</b> ${WHEN[digest?.when || ""] || "lately"}` : "What the team changed"

@@ -43,8 +43,11 @@
     return out;
   }
 
-  /** At most this many notices by the lift; the changes line counts them all. */
+  /** At most this many notices by the lift; the changes line counts the rest. */
   const MAX_TODAY = 2;
+  /** The changes that stand by today's open lift; the changes line leaves these out. */
+  const todayNotices = (read: ChangesRead | null | undefined, today: string): ChangeRow[] =>
+    matchingChanges(read, today, true).slice(0, MAX_TODAY);
 
   /**
    * What the team changed about TODAY's session, by the lift card, with its Undo. Every
@@ -122,7 +125,7 @@
     const group = root.querySelector("[data-brief-activities]");
     if (!group || !group.isConnected) return;
     const today = deps.state.logDate;
-    const changes = matchingChanges(read, today, todayOnly).slice(0, todayOnly ? MAX_TODAY : undefined);
+    const changes = todayOnly ? todayNotices(read, today) : matchingChanges(read, today);
 
     const busyIds = new Set<string>();
     for (const prev of Array.from(group.querySelectorAll<HTMLElement>("[data-session-change]"))) {
@@ -244,6 +247,7 @@
   const CAIRN_TODAY_MOVE_NOTICE = {
     matchingChanges,
     syncMoveNotices,
+    todayNotices,
     mountToday,
     mountChangesLine,
     wireAdjustTrigger,

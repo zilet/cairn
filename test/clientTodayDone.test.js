@@ -2,6 +2,7 @@
 // state by state, and the doors it keeps to everything the old "Today · logged" card held.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createHost, flush, loadClientModule, renderHtml } from "./_dom.mjs";
 
 const DATE = "2026-12-22";
@@ -141,16 +142,69 @@ test("the late debrief adds what it adds: the rating under the finger is never r
   assert.deepEqual(asked, ["How did it go?"]);
 });
 
-test("pain notes: only what is still active, and a failed read never looks clear", async () => {
+test("pain notes: only what is still active; a failed read says nothing and keeps what was known", async () => {
   const { CairnTodayDebrief: d } = load();
-  assert.deepEqual([...(await d.loadWatching(DATE, async () => { throw new Error("off"); }))], ["pain notes couldn't load"]);
+  const fail = async () => { throw new Error("off"); };
+  assert.deepEqual([...(await d.loadWatching(DATE, fail))], []);
+  assert.equal(d.watching(DATE), null, "nobody has answered");
   const rows = [
     { status: "active", area_text: "left shoulder" },
     { status: "resolved", area_text: "right knee" },
   ];
   assert.deepEqual([...(await d.loadWatching(DATE, async () => rows))], ["left shoulder"]);
+  assert.deepEqual([...(await d.loadWatching(DATE, fail))], ["left shoulder"]);
   assert.deepEqual([...d.watching(DATE)], ["left shoulder"]);
-  assert.deepEqual([...d.watching("2026-12-23")], []);
+  assert.equal(d.watching("2026-12-23"), null);
+});
+
+const never = new Promise(() => {});
+const STATES = {
+  before: {},
+  mid: { liftOpen: true, session: session({ finished_at: null }) },
+  rest: {},
+  "rest with a run in": { runIn: { km: 5.2 } },
+  done: { session: session(), watching: null, runIn: { km: 5.2 } },
+};
+for (const [state, input] of Object.entries(STATES)) {
+  test(`${state}: a debrief and pain read that never answer leave a whole first frame`, async () => {
+    const win = load({ cachedApi: () => never });
+    const view = createHost(win.document, {
+      html: `<section class="brief"><div data-brief-activities>${win.CairnTodayDebrief.activitiesHtml({ date: DATE, debrief: null, liftHtml: "<p id=lift></p>", ...input })}</div></section>`,
+    });
+    const before = view.innerHTML;
+    win.CairnTodayDebrief.mountTodayDebrief(view, { date: DATE, peek: () => null, load: () => never, liftOpen: input.liftOpen, runIn: input.runIn, watching: never });
+    await flush();
+    assert.equal(view.innerHTML, before);
+    assert.equal(!!view.querySelector("[data-done-lift]"), state === "done");
+    assert.equal(!!view.querySelector(".tdone-run"), !!input.runIn, "the run the day read knows is already there");
+  });
+}
+
+test("no paint of Today awaits the debrief or the pain notes", () => {
+  const src = readFileSync(new URL("../src/client/today-screen.ts", import.meta.url), "utf8");
+  assert.match(src, /await Promise\.all\(\[prepPromise, readPromise, previewPromise\]\)/);
+  assert.doesNotMatch(src, /await [^;]*(CairnTodayDebrief|painNotes)/);
+});
+
+test("late reads fill rows held from the first frame; an answer with nothing to say gives none back", async () => {
+  const win = load();
+  const d = win.CairnTodayDebrief;
+  const input = { date: DATE, session: session(), debrief: null, watching: null, runIn: { km: 5.2 } };
+  const view = createHost(win.document, { html: `<div data-brief-activities>${d.activitiesHtml(input)}</div>` });
+  win.document.body.append(view);
+  const held = () => ["best", "run", "watch"].filter((k) => view.querySelector(`[data-done-${k}][data-hold]`));
+  assert.deepEqual(held(), ["best", "run", "watch"]);
+  const form = view.querySelector("#feedbackSlot");
+  d.mountTodayDebrief(view, { date: DATE, peek: () => null, load: async () => debrief({ run }), runIn: { km: 5.2 }, watching: Promise.resolve(["left shoulder"]) });
+  await flush();
+  assert.match(view.querySelector("[data-done-best]").textContent, /Barbell Row/);
+  assert.match(view.querySelector("[data-done-run]").textContent, /6:09\/km/);
+  assert.match(view.querySelector("[data-done-watch]").textContent, /left shoulder/);
+  assert.equal(view.querySelector("#feedbackSlot"), form, "the rating is never rebuilt");
+  assert.deepEqual(held(), ["best", "run", "watch"]);
+  // The next quiet repaint over it keeps the same heights, whatever has answered since.
+  const again = renderHtml(d.doneBlockHtml({ ...input, debrief: debrief({ run }), watching: [] }));
+  for (const k of ["best", "run", "watch"]) assert.ok(again.querySelector(`[data-done-${k}][data-hold]`), k);
 });
 
 test("a change that lands on today's session stands by the lift; tomorrow's waits in the changes line", async () => {

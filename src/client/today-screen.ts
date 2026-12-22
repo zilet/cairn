@@ -318,10 +318,11 @@ async function paintTodayScreen(opts: any = {}) {
     }
   }
 
-  // "How it went" paints whole with the frame: its reads start here (today-debrief-client.ts).
-  const debriefHeld = isToday ? peekCached(CairnTodayDebrief.debriefKey(renderedDate)) : null;
-  const doneParts = isToday ? CairnTodayDebrief.prepare({ date: renderedDate, finished: !!session?.finished_at, held: !!debriefHeld, api: todayApi, load: cachedApi }) : null;
-  const [prep, read, sessionPreview] = await Promise.all([prepPromise, readPromise, previewPromise, doneParts?.ready]);
+  // "How it went" (today-debrief-client.ts): asked now, and no paint waits on either. What is
+  // in by the paint is painted; the rest fills its held row.
+  if (isToday) void cachedApi(CairnTodayDebrief.debriefPath(renderedDate), { key: CairnTodayDebrief.debriefKey(renderedDate) }).catch(() => null);
+  const painNotes = isToday && session?.finished_at ? CairnTodayDebrief.loadWatching(renderedDate, todayApi) : undefined;
+  const [prep, read, sessionPreview] = await Promise.all([prepPromise, readPromise, previewPromise]);
   const {
     day,
     loggedByEx,
@@ -514,7 +515,7 @@ async function paintTodayScreen(opts: any = {}) {
         session: showDone ? session : null, liftOpen: !!session && !session.finished_at,
         dayName: day?.name,
         debrief: peekCached(CairnTodayDebrief.debriefKey(renderedDate))?.data ?? null,
-        watching: CairnTodayDebrief.watching(renderedDate),
+        watching: CairnTodayDebrief.watching(renderedDate), runIn: read?.strength_line?.run_in,
         liftHtml, runLineHtml: todayRunLineCache?.date === todayState.logDate ? todayRunLineCache.html : "",
       })
     : "";
@@ -594,7 +595,7 @@ async function paintTodayScreen(opts: any = {}) {
     if (todayState.tab !== "today" || todayState.logDate !== renderedDate || pollToken !== railToken) return;
     const slot = todayView.querySelector("#todayRunSlot") as HTMLElement | null;
     if (!slot) return;
-    const once = CairnTodayDebrief.runLineOnce(line, peekCached(CairnTodayDebrief.debriefKey(renderedDate))?.data);
+    const once = CairnTodayDebrief.runLineOnce(line, peekCached(CairnTodayDebrief.debriefKey(renderedDate))?.data, read?.strength_line?.run_in);
     if (slot.innerHTML !== once) slot.innerHTML = once;
     wireTodayRunLine(slot);
   });
@@ -622,7 +623,7 @@ async function paintTodayScreen(opts: any = {}) {
   if (isToday) CairnTodayFuelGlance.mountToday(todayView, { ...todayRailDeps(), date: todayState.logDate }); // under NOW
   if (isToday) CairnTodayDebrief.mountTodayDebrief(todayView, {
     date: todayState.logDate, peek: peekCached, load: cachedApi,
-    liftOpen: !!session && !session.finished_at, watching: doneParts?.watching,
+    liftOpen: !!session && !session.finished_at, watching: painNotes, runIn: read?.strength_line?.run_in,
     openSession: () => void activateTab("session"),
     openEndurance: openEnduranceWeek,
     openHistory: () => { todayState.progressSeg = "sessions"; activateTab("progress"); },
