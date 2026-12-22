@@ -97,7 +97,7 @@ test("Today set logging mutates the card BEFORE the POST, and reconciles after",
   // outbox fallback under one lock, with the idempotency key allocated inside it,
   // ahead of the network.
   assert.match(body, /await\s+runtime\.runSessionMutation\s*\(\s*\{[\s\S]*?kind:\s*"set"[\s\S]*?path:\s*"\/sets"[\s\S]*?body:\s*payload\.body[\s\S]*?\},\s*\(idempotencyKey\)\s*=>\s*\{[\s\S]*?stampPendingMutationId\(pending,\s*idempotencyKey,\s*deps\)[\s\S]*?deps\.api\s*\(\s*"\/sets"/);
-  assert.match(body, /if\s*\(mutation\.status\s*===\s*"queued"\)\s*stampPendingMutationId\(pending,\s*mutation\.item\?\.id,\s*deps\)/);
+  assert.match(body, /if\s*\(mutation\.status\s*===\s*"queued"\)\s*\{\s*stampPendingMutationId\(pending,\s*mutation\.item\?\.id,\s*deps\)/);
   assert.match(body, /"X-Idempotency-Key":\s*idempotencyKey/);
   assert.match(body, /if\s*\(mutation\.status\s*!==\s*"queued"\)\s*\{\s*rollbackPendingChip\(pending, deps\);\s*deps\.stopRest\(\);/);
   assert.match(body, /const\s+result\s*=\s*CairnTodaySessionSetModel\.responseRecord\(mutation\.value\)/);

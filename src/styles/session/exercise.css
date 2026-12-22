@@ -33,18 +33,19 @@
 .ex-flag{margin-top:var(--space-3);background:color-mix(in srgb,var(--d-heart) 9%,transparent);border:none;
   border-radius:var(--radius-xs);padding:var(--space-4) var(--space-5);font-size:var(--text-xs);color:var(--d-heart);line-height:var(--leading-normal)}
 
-/* The ACTIVE card — the first lift still open — wears the dawn ring; the one a
-   finger is typing into does too. Finished cards settle back. Pure CSS, so no
-   re-render ever has to remember which card was "current". */
-.sess-dest .ex:nth-child(1 of .ex:not(.ex-complete)),
+/* The ACTIVE card — the lift in progress (.ex-now, set by CairnTodaySessionRepeat after
+   every paint and every set: the last lift logged while it is open, its pair partner,
+   else the first still open) — wears the dawn ring; the one a finger is typing into does
+   too. Finished cards settle back. */
+.sess-dest .ex.ex-now,
 .sess-dest .ex:focus-within{border-color:var(--dawn);box-shadow:inset 0 0 0 1px var(--dawn)}
 /* Other open cards stay compact: the dose, the log row, the last-time line. The
    coaching prose waits on the active card (and the one being typed into). */
-.sess-dest .ex:not(:nth-child(1 of .ex:not(.ex-complete))):not(:focus-within) .ex-rx-why,
-.sess-dest .ex:not(:nth-child(1 of .ex:not(.ex-complete))):not(:focus-within) .ex-journey,
-.sess-dest .ex:not(:nth-child(1 of .ex:not(.ex-complete))):not(:focus-within) .ex-rx-supporting,
-.sess-dest .ex:not(:nth-child(1 of .ex:not(.ex-complete))):not(:focus-within) .ex-next{display:none}
-.sess-dest .ex:not(:nth-child(1 of .ex:not(.ex-complete))):not(:focus-within) .ex-rx{padding-block:var(--space-3)}
+.sess-dest .ex:not(.ex-now):not(:focus-within) .ex-rx-why,
+.sess-dest .ex:not(.ex-now):not(:focus-within) .ex-journey,
+.sess-dest .ex:not(.ex-now):not(:focus-within) .ex-rx-supporting,
+.sess-dest .ex:not(.ex-now):not(:focus-within) .ex-next{display:none}
+.sess-dest .ex:not(.ex-now):not(:focus-within) .ex-rx{padding-block:var(--space-3)}
 
 /* One easing stated once for the whole session, instead of on every card. */
 .session-eased{margin:0 0 var(--space-6);color:var(--muted)}
@@ -147,7 +148,7 @@
   font-weight:var(--weight-semibold);letter-spacing:var(--tracking-wide)}
 .logrow .logbtn:hover{background:var(--dawn-deep)}
 /* only the active card's Log is dawn; the others wait in ink on surface2 */
-.sess-dest .ex:not(:nth-child(1 of .ex:not(.ex-complete))):not(:focus-within) .logrow .logbtn{
+.sess-dest .ex:not(.ex-now):not(:focus-within) .logrow .logbtn{
   background:var(--surface2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 .timerbtn{
   flex:0 0 auto;min-width:56px;min-height:44px;height:44px;padding:0 var(--space-5);border:1px solid var(--line);border-radius:var(--radius-pill);
@@ -193,13 +194,13 @@
 /* skip ("not today") — quiet dismiss in the card header */
 .ex-skip{
   flex:0 0 auto;background:none;border:none;color:var(--faint);font-size:var(--text-md);line-height:1;
-  width:28px;height:28px;border-radius:var(--radius-pill);display:grid;place-items:center;padding:0;
+  width:44px;height:44px;margin:-8px -10px -8px 0;border-radius:var(--radius-pill);display:grid;place-items:center;padding:0;
   transition:color var(--dur-1),background var(--dur-1),transform var(--dur-1) var(--ease);
 }
 .ex-skip:hover{color:var(--ink-2);background:var(--card-2)}
 .ex-skip:active{transform:var(--press-xs)}
 /* two-tap armed state — ✕ becomes a "skip?" chip (the shared destructive idiom) */
-.ex-skip.armed{width:auto;padding:0 var(--space-5);color:var(--on-accent);background:var(--warn);
+.ex-skip.armed{width:auto;height:32px;margin:-2px 0;padding:0 var(--space-5);color:var(--on-accent);background:var(--warn);
   font-family:var(--font-ui);font-size:var(--text-2xs);font-weight:var(--weight-bold);letter-spacing:var(--tracking-mono);
   text-transform:uppercase}
 

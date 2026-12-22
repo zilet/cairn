@@ -4,6 +4,7 @@ type ViewportProbeEnv = {
   vvMax: () => number;
   threshold: () => number;
   visibleTop: (vv: VisualViewport) => number;
+  visibleHeight: () => number;
   textInput: (el: EventTarget | Element | null | undefined) => boolean;
 };
 declare const CairnViewportProbe:
@@ -90,7 +91,10 @@ declare const CairnViewportProbe:
     const css = (name: string) => parseFloat(root.style.getPropertyValue(name)) || 0;
     const box = (r?: ProbeRect | null) => (r ? nums(r.top, r.bottom, r.left!, r.right!) : "none");
     const visTop = env.visibleTop(vv);
-    const band = { top: visTop, bottom: visTop + vv.height };
+    // The band the bars are laid out by. While iOS holds a stale keyboard-sized viewport the
+    // guards place them by the screen's true height, so measuring them against the stale
+    // one reported a rest bar that was exactly where it belongs as adrift.
+    const band = { top: visTop, bottom: visTop + env.visibleHeight() };
     const active = document.activeElement;
     const textFocused = env.textInput(active);
     const sess = document.querySelector(".sess-dest");

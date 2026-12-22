@@ -169,9 +169,50 @@ type TodaySessionRepeatApi = {
     return String(btn?.textContent || "").replace(/\s*ⓘ\s*$/, "").trim();
   }
 
+  const PENDING_BASE = 1e12;
+  // The newest set on a card, by id; one still on its way to the server is newer than any.
+  function newestSet(card: Element): number {
+    let newest = -1;
+    for (const chip of card.querySelectorAll?.(".chip") ?? []) {
+      const id = Number(chip.querySelector?.("[data-del]")?.getAttribute("data-del") || "");
+      const seq = Number((chip as HTMLElement).dataset?.seq) || 0;
+      newest = Math.max(newest, id > 0 ? id : PENDING_BASE + seq);
+    }
+    return newest;
+  }
+
+  /**
+   * The lift in progress: the one logged last while it still has sets to do; its pair
+   * partner when the two alternate; once it is finished, the next open one after it. With
+   * nothing logged, the first open lift. Emphasis only: every card logs at any time.
+   */
+  function currentCard(cards: Element[]): Element | null {
+    const open = cards.filter((card) => !hasClass(card, "ex-complete"));
+    let last = -1;
+    let lastSet = -1;
+    cards.forEach((card, index) => {
+      const set = newestSet(card);
+      if (set > lastSet) {
+        lastSet = set;
+        last = index;
+      }
+    });
+    if (last < 0) return open[0] ?? null;
+    const after = [...cards.slice(last + 1), ...cards.slice(0, last + 1)].filter((card) => open.includes(card));
+    const group = cards[last].getAttribute?.("data-group");
+    if (group) {
+      const partners = after.filter((card) => card.getAttribute?.("data-group") === group);
+      const done = (card: Element) => card.querySelectorAll?.(".chip")?.length ?? 0;
+      if (partners.length) return partners.reduce((best, card) => (done(card) < done(best) ? card : best));
+    }
+    return open.includes(cards[last]) ? cards[last] : (after[0] ?? null);
+  }
+
   function syncNextPreviews(root: ParentNode | null | undefined): void {
     if (!root || typeof root.querySelectorAll !== "function") return;
     const cards = [...root.querySelectorAll(".ex[data-card]")];
+    const now = currentCard(cards);
+    for (const card of cards) card.classList?.toggle?.("ex-now", card === now);
     cards.forEach((card, index) => {
       card.querySelector?.("[data-next-preview]")?.remove?.();
       if (hasClass(card, "ex-complete")) return;
