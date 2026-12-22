@@ -81,6 +81,25 @@ test("a saved number of their own is not called unsaved", () => {
   assert.notEqual(other.reply, set, "a set nobody logged is still corrected");
 });
 
+test("a kept birth is not answered with a line about the plan", () => {
+  const say = (reply, factKept = true) =>
+    groundReply({ reply, applied: [], ctx: { message: "I delivered last Tuesday", proposedReply: reply, factKept } }).reply;
+  for (const noted of [
+    "I've changed your record: the pregnancy ended last Tuesday.",
+    "I've updated your plan to reflect that you're no longer pregnant.",
+    "I've updated things so the pregnancy limits are lifted from today.",
+  ]) {
+    assert.equal(say(noted), noted);
+    assert.notEqual(say(noted, false), noted, "nothing kept, so still corrected");
+  }
+  for (const training of [
+    "I've moved your squats to Tuesday now the pregnancy is over.",
+    "I've changed your plan so squats are lighter after the birth.",
+    "I've dropped the pregnancy sessions from your plan.",
+  ])
+    assert.notEqual(say(training), training, training);
+});
+
 test("from day 42 a gentle cut of their own counts", () => {
   fresh();
   learnFoodCare("I'm 30 weeks pregnant", { own: "chat", date: localDaysAgo(80) });

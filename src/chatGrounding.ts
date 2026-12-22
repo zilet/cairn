@@ -952,6 +952,15 @@ const GOAL_TYPES: ReadonlySet<string> = new Set<string>([
   "set_nutrition_target",
 ]);
 
+// "I've changed your record: the pregnancy ended last Tuesday" says what was noted, not that
+// training moved. True when the server kept a fact this turn; naming any training work is not it.
+const FACT_NOTED =
+  /\b(?:updated|changed|adjusted|saved|added|removed|edited)\s+(?:(?:your|the|my|this|that|a|an)\s+)?(?:record|notes?|profile|file|things|plan|pregnan\w*|birth|allerg\w*)\b/i;
+const CARE_FACT = /\b(?:pregnan\w*|birth|deliver(?:y|ed)|postpartum|breastfeeding|nursing|baby|allerg\w*|kidneys?|dialysis)\b/i;
+const TRAINING_WORK =
+  /\b(?:sessions?|workouts?|split|calendar|schedule|deload|runs?|rides?|lift(?:s|ing)?|exercises?|sets?|reps?|push|pull|legs|squats?|deadlifts?|bench|press(?:es)?|rows?|training|load|weights?)\b/i;
+const notesKeptFact = (text: string) => FACT_NOTED.test(text) && CARE_FACT.test(text) && !TRAINING_WORK.test(text);
+
 // What a sentence NAMES decides which capture grounds it, whatever verb it uses: "Added
 // your 4th set of squats at 225" is a set log, "Updated that run's effort to hard" a felt
 // effort, "Added your 5k run from this morning" an activity log — each true when its own
@@ -1950,7 +1959,9 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   const otherClaimGrounded = (c: StateClaim, text: string) =>
     liftingTrue(text) ||
     (ctx.factKept === true &&
-      (c.classes.includes("memory") || (c.classes.includes("log") && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
+      (c.classes.includes("memory") ||
+        (c.classes.includes("plan") && notesKeptFact(text)) ||
+        (c.classes.includes("log") && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
     c.classes.some((cls) => classGrounded(cls, applied, ctx, text, todayState)) || subjectGrounded(text, applied);
   const corrected = new Set<ClaimClass>();
   let intakeDropped = false;
