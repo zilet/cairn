@@ -44,7 +44,7 @@ import { executionProfileForTask, getAgentConfig, getGeminiApiKey, getSettings, 
 import { registerSymptomExtractionHook } from "./repo/symptom-extraction-hooks.js";
 import { attachSymptomReportEvent, getSymptomReport, listPendingSymptomReports, setSymptomReportExtraction } from "./repo/symptom-reports.js";
 import { getTrainingSymptom, listTrainingSymptoms, recordMovementTolerance, recurTrainingSymptom, reportTrainingSymptom, resolveTrainingSymptomByArea } from "./repo/training-symptoms.js";
-import { AgentFallbackError, extractJson, runAgent, runAgentWithFallback, usageColumns } from "./agents.js";
+import { AgentFallbackError, extractJson, runAgent, runAgentWithFallback, usageColumns, usageOfThrownRun } from "./agents.js";
 import {
   AGENT_BUSY_RETRY_MS,
   clearAgentBusyDeferrals,
@@ -1614,6 +1614,7 @@ export async function processExerciseProfileJob(id: number, opts: { timeoutMs?: 
       status: timedOut ? "timeout" : "error",
       error_class: timedOut ? "timeout" : "process_error",
       error_message: String(e?.message || "agent attempt failed").slice(0, 200),
+      result: { usage: usageOfThrownRun(e) },
     });
     log.warn(`[enrich] exercise_profile#${id}: the agent did not answer.`);
     return;

@@ -31,6 +31,7 @@ import { bumpAgentStateGeneration } from "./repo/agent-state-generation.js";
 import { failureTail, structuredErrorText } from "./agentFailureTail.js";
 import { stripStrictNulls, toOpenAiStrictSchema } from "./schema-dialects.js";
 import {
+  dropStablePrefixFile,
   forgetStablePrefix,
   noteStablePrefixRefused,
   peekStablePrefix,
@@ -1476,6 +1477,8 @@ interface UsageEnvelope {
   shape: UsageShapeName;
   /** The run's closing report: its figures replace any an earlier partial event gave. */
   terminal: boolean;
+  /** This event opens a model round of its own: the rounds of a run add up. */
+  opensRound?: boolean;
 }
 
 function usageEnvelope(obj: any): UsageEnvelope | null {
@@ -1493,11 +1496,13 @@ function usageEnvelope(obj: any): UsageEnvelope | null {
     const usage = { ...obj.usage, total_cost_usd: obj.total_cost_usd };
     return envelope(usage, obj.model ?? obj.usage.model ?? firstModelUsageKey(obj.modelUsage), "claude", true);
   }
+  // claude's own API events, one message_start … message_delta pair per model round.
+  if (obj.type === "stream_event" && obj.event && typeof obj.event === "object") return usageEnvelope(obj.event);
   // claude stream-json opens with {type:"system",subtype:"init",model}: the model it ACTUALLY ran.
   if (obj.type === "system" && obj.subtype === "init" && typeof obj.model === "string")
     return envelope({}, obj.model, "claude", false);
   if (obj.type === "message_start" && obj.message && typeof obj.message === "object")
-    return envelope(obj.message.usage, obj.message.model, "claude", false);
+    return { ...envelope(obj.message.usage, obj.message.model, "claude", false), opensRound: true };
   if (obj.type === "message_delta" && obj.usage && typeof obj.usage === "object")
     return envelope(obj.usage, obj.model ?? obj.usage.model, "claude", false);
   if (obj.type === "turn.completed" && obj.usage && typeof obj.usage === "object")
@@ -1575,17 +1580,17 @@ const USAGE_SHAPES: Record<
   generic: { read: [], write: [], reasoning: [], input_includes_read: false },
 };
 
-const NO_USAGE: Required<AgentUsage> = {
+const NO_USAGE: FullAgentUsage = {
   model: null,
   input_tokens: null,
   cache_read_tokens: null,
   cache_write_tokens: null,
   output_tokens: null,
   reasoning_tokens: null,
-  cost_usd: null,
+  api_equivalent_cost_usd: null,
 };
 
-function usageFromEnvelope(found: UsageEnvelope): Required<AgentUsage> {
+function usageFromEnvelope(found: UsageEnvelope): FullAgentUsage {
   const usage = found.usage;
   if (!usage || typeof usage !== "object") return NO_USAGE;
   const shape = USAGE_SHAPES[found.shape];
@@ -1606,7 +1611,7 @@ function usageFromEnvelope(found: UsageEnvelope): Required<AgentUsage> {
     cache_write_tokens: tokens(shape.write),
     output_tokens: tokens(OUTPUT_KEYS),
     reasoning_tokens: tokens(shape.reasoning),
-    cost_usd: cost != null && Number.isFinite(cost) && cost >= 0 ? cost : null,
+    api_equivalent_cost_usd: cost != null && Number.isFinite(cost) && cost >= 0 ? cost : null,
   };
 }
 
@@ -1616,42 +1621,51 @@ const USAGE_FIGURES = [
   "cache_write_tokens",
   "output_tokens",
   "reasoning_tokens",
-  "cost_usd",
+  "api_equivalent_cost_usd",
 ] as const;
 
 /** Two runs that served one attempt (a reply and its repair): what they used together. */
-export function addAgentUsage(a: AgentUsage | null | undefined, b: AgentUsage | null | undefined): Required<AgentUsage> {
-  const out = { ...NO_USAGE, model: b?.model ?? a?.model ?? null };
+export function addAgentUsage(a: AgentUsage | null | undefined, b: AgentUsage | null | undefined): FullAgentUsage {
+  const out: FullAgentUsage = { ...NO_USAGE, model: b?.model ?? a?.model ?? null };
   for (const key of USAGE_FIGURES) {
     const [x, y] = [a?.[key], b?.[key]];
     out[key] = x == null && y == null ? null : (x ?? 0) + (y ?? 0);
   }
+  if (a?.usage_partial || b?.usage_partial) out.usage_partial = true;
   return out;
 }
 
 /** The usage columns of an agent_runs row, "the provider did not say" as null. */
-export function usageColumns(usage: AgentUsage | null | undefined): Required<AgentUsage> {
+export function usageColumns(usage: AgentUsage | null | undefined): FullAgentUsage {
   return addAgentUsage(null, usage);
 }
 
 /**
  * The run's usage, off whatever protocol events the CLI printed. The model is the first
- * one named (the init event says what actually ran). Every figure comes from the closing
- * report when there is one, else from the latest partial event that gave it.
+ * one named (the init event says what actually ran). The closing report is the whole run's
+ * when there is one. Without it the rounds the run began are added up, each at its latest
+ * figures: a floor, because the round it was cut off in had not finished counting.
  */
-export function extractAgentUsage(text: string): Required<AgentUsage> {
+export function extractAgentUsage(text: string): FullAgentUsage {
   let model: string | null = null;
-  const partial = { ...NO_USAGE };
+  let events = 0;
+  let closed = false;
   const final = { ...NO_USAGE };
+  const rounds: FullAgentUsage[] = [];
   const read = (obj: any) => {
     const found = usageEnvelope(obj);
     if (!found) return;
+    events++;
     const usage = usageFromEnvelope(found);
     model ??= usage.model ?? telemetryModelName(found.model);
-    const into = found.terminal ? final : partial;
+    if (found.terminal) closed = true;
+    else if (found.opensRound || !rounds.length) rounds.push({ ...NO_USAGE });
+    const into = found.terminal ? final : rounds[rounds.length - 1];
     for (const key of USAGE_FIGURES) into[key] = usage[key] ?? into[key];
+    // A generic usage event is the only report its CLI makes, so it is a complete one.
+    if (!found.terminal && found.shape === "claude" && USAGE_FIGURES.some((key) => usage[key] != null))
+      into.usage_partial = true;
   };
-  read(extractJson(text));
   for (const line of String(text || "").split(/\r?\n/)) {
     const s = line.trim();
     if (!s.startsWith("{") || !s.endsWith("}")) continue;
@@ -1661,9 +1675,29 @@ export function extractAgentUsage(text: string): Required<AgentUsage> {
       /* ignore non-JSON lines */
     }
   }
-  const out = { ...NO_USAGE, model };
+  // A report printed over several lines.
+  if (!events) read(extractJson(text));
+  const partial = rounds.reduce<FullAgentUsage>(addAgentUsage, NO_USAGE);
+  const out: FullAgentUsage = { ...NO_USAGE, model };
   for (const key of USAGE_FIGURES) out[key] = final[key] ?? partial[key];
+  if (!closed && partial.usage_partial) out.usage_partial = true;
   return out;
+}
+
+/** A run Cairn stopped at its timeout, carrying what the CLI had reported using by then. */
+function cutOffRun(message: string, printed: string): Error {
+  let usage: FullAgentUsage | null = null;
+  try {
+    usage = extractAgentUsage(printed);
+  } catch {
+    /* telemetry never changes how a run ends */
+  }
+  return Object.assign(new Error(message), { usage });
+}
+
+/** What a run that threw had used, every figure null when it did not say. */
+export function usageOfThrownRun(error: unknown): FullAgentUsage {
+  return usageColumns((error as { usage?: AgentUsage | null } | null | undefined)?.usage);
 }
 
 export interface RunOpts {
@@ -2443,9 +2477,17 @@ export interface AgentUsage {
   cache_write_tokens?: number | null;
   output_tokens?: number | null;
   reasoning_tokens?: number | null;
-  /** Only when the provider reports one. */
-  cost_usd?: number | null;
+  /**
+   * What the run would cost at the provider's public API prices, when the CLI says. Not a
+   * bill: a subscription plan is not charged by the run.
+   */
+  api_equivalent_cost_usd?: number | null;
+  /** The run was cut off before its closing report: these figures are a floor, not the total. */
+  usage_partial?: boolean;
 }
+
+/** Every figure present, null where the provider did not say; `usage_partial` only when it is true. */
+export type FullAgentUsage = Required<Omit<AgentUsage, "usage_partial">> & Pick<AgentUsage, "usage_partial">;
 
 export interface AgentResult {
   code: number | null;
@@ -2531,7 +2573,8 @@ export interface AgentRunRecord {
   cache_write_tokens?: number | null;
   output_tokens?: number | null;
   reasoning_tokens?: number | null;
-  cost_usd?: number | null;
+  api_equivalent_cost_usd?: number | null;
+  usage_partial?: boolean;
   /** The bytes of prompt the run was handed (the tool-policy line excluded). */
   prompt_bytes?: number | null;
   // Short machine slug for WHICH contract check refused the reply (never prose).
@@ -2754,8 +2797,9 @@ export async function runAgentWithFallback(
           refusedUsage = result.usage ?? null;
           result = repaired;
           usedReasoning = repairReasoning ?? first.reasoning ?? null;
-        } catch {
+        } catch (repairError) {
           /* keep the first (unparsed) result; fall through below */
+          refusedUsage = usageOfThrownRun(repairError);
         }
       }
       if (acceptsParsed(result, o.acceptParsed, o.schema)) {
@@ -2875,6 +2919,7 @@ export async function runAgentWithFallback(
         status: errorClass === "process_error" ? "error" : errorClass,
         error_class: errorClass,
         error_message: e?.message,
+        ...addAgentUsage(refusedUsage, usageOfThrownRun(e)),
         prompt_bytes: promptBytes,
         requested_model: first.model ?? null,
         requested_reasoning: first.reasoning ?? null,
@@ -3059,9 +3104,14 @@ async function spawnPrefixed(
   const result = await spawnForm(prefixed);
   if (!prefixed || !def.stable_prefix || result.code === 0) return result;
   const said = `${result.stderr}\n${result.raw}\n${result.error_text ?? ""}`;
-  if (!stablePrefixRefused(def.stable_prefix, prefixed.file, said)) return result;
-  noteStablePrefixRefused(def.command);
-  log.info(`[agents] stable_prefix_unsupported: ${def.command} refused its prefix file; prompts go whole`);
+  if (stablePrefixRefused(def.stable_prefix, said)) {
+    noteStablePrefixRefused(def.command);
+    log.info(`[agents] stable_prefix_unsupported: ${def.command} does not take a prefix file; prompts go whole`);
+  } else if (said.includes(prefixed.file)) {
+    // The CLI takes the flag and could not open the file: this run goes whole, the next writes it again.
+    dropStablePrefixFile(prefixed.file);
+    log.warn(`[agents] stable_prefix_file_missing: ${def.command} could not open its prefix file; this prompt goes whole`);
+  } else return result;
   return spawnForm(null);
 }
 
@@ -3542,7 +3592,7 @@ function spawnAgentProcess(def: AgentDef, request: AgentSpawnRequest): Promise<A
     const timer = setTimeout(() => {
       killedByUs = true;
       killAgentTree(child);
-      reject(new Error(`agent "${name}" timed out after ${timeoutMs}ms`));
+      reject(cutOffRun(`agent "${name}" timed out after ${timeoutMs}ms`, `${out}\n${err}`));
     }, timeoutMs);
     // A Stop on a running turn aborts the signal: SIGKILL the live subprocess so
     // the worker isn't left waiting on a now-unwanted run.
@@ -3885,7 +3935,7 @@ function spawnAgentStream(
     const timer = setTimeout(() => {
       killedByUs = true;
       killAgentTree(child);
-      reject(new Error(`agent "${name}" timed out after ${timeoutMs}ms`));
+      reject(cutOffRun(`agent "${name}" timed out after ${timeoutMs}ms`, `${meta}\n${buf}\n${err}`));
     }, timeoutMs);
     const onAbort = () => {
       clearTimeout(timer);

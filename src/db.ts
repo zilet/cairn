@@ -1742,7 +1742,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   cache_read_tokens INTEGER,            -- prompt tokens the provider served from its cache (NULL = it did not say)
   cache_write_tokens INTEGER,           -- prompt tokens the provider wrote to its cache
   reasoning_tokens INTEGER,
-  cost_usd REAL,                        -- only when the provider reports one
+  api_equivalent_cost_usd REAL,         -- at public API prices, when the CLI says; not a bill (plans are not charged by the run)
+  usage_partial INTEGER,                -- 1 = cut off before its closing report: the token figures are a floor
   prompt_parts_json TEXT,               -- chat: the prompt's size by part, bytes only, never text
   created_at TEXT DEFAULT (datetime('now'))
 );

@@ -1,7 +1,7 @@
 // The chat prompt's unchanging head and how a CLI is handed it (src/stablePrefix.ts):
 // the same bytes for everyone on every turn, nothing about the person in the file, and
 // the whole prompt inline whenever the CLI cannot take it.
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -26,7 +26,7 @@ import {
   runQueuedChatTurn,
 } from "../dist/chatTurns.js";
 import { buildChatPromptParts } from "../dist/prompt.js";
-import { stablePrefixFile } from "../dist/stablePrefix.js";
+import { peekStablePrefix, probeStablePrefix, stablePrefixFile, stablePrefixProbing } from "../dist/stablePrefix.js";
 
 const partsFor = (message, options = {}, history = []) => {
   const { image, ...rest } = options;
@@ -126,6 +126,10 @@ const mode = ${JSON.stringify(mode)};
 const fail = (words) => { process.stderr.write(words); process.exit(1); };
 const stdin = probing ? "" : fs.readFileSync(0, "utf8");
 fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ probing, argv, stdin, text: file && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null }) + "\\n");
+const nth = fs.readFileSync(${JSON.stringify(logFile)}, "utf8").trim().split("\\n").filter((l) => JSON.parse(l).probing === probing).length;
+if (probing && (mode === "silent" || (mode === "late" && nth === 1))) process.exit(1);
+if (probing && mode === "noisy") fail("the disk is busy");
+if (file && mode === "lost" && !probing && nth === 1) { fs.rmSync(file); }
 if (file && (mode === "old" || (mode === "changed" && !probing))) fail("error: unknown option '--append-system-prompt-file'");
 if (file && !fs.existsSync(file)) fail("Error: Append system prompt file not found: " + file);
 if (mode === "broken") fail("the provider is down");
@@ -201,6 +205,65 @@ test("a run that refuses the file is run once more, whole, and the file is not t
     assert.equal(runs().length, 2);
     await runAgent("fake", HEAD + DATA, { timeoutMs: 10_000, stablePrefix: HEAD });
     assert.equal(runs().length, 3);
+  }));
+
+test("a CLI that answered nothing is not remembered as refusing: it is asked again, later and not on every turn", () =>
+  withCli("late", async ({ launches, runs }) => {
+    const probes = () => launches().filter((l) => l.probing).length;
+    const turn = () => runAgent("fake", HEAD + DATA, { timeoutMs: 10_000, stablePrefix: HEAD });
+    assert.equal(await warmStablePrefix("fake"), false);
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    try {
+      await turn();
+      await turn();
+      assert.equal(probes(), 1, "not on every turn");
+      mock.timers.tick(2 * 60_000);
+      await turn();
+      assert.ok(
+        runs().every((l) => l.text === null),
+        "the turn that asks again still goes out whole"
+      );
+      assert.equal(await warmStablePrefix("fake"), true);
+      assert.equal(probes(), 2);
+      await turn();
+      assert.equal(runs().at(-1).text, HEAD);
+    } finally {
+      mock.timers.reset();
+    }
+  }));
+
+for (const mode of ["silent", "noisy"])
+  test(`a probe that ends ${mode} leaves the wait growing, never an answer`, () =>
+    withCli(mode, async ({ launches }) => {
+      const def = loadAgents().fake;
+      const probes = () => launches().filter((l) => l.probing).length;
+      mock.timers.enable({ apis: ["Date"], now: Date.now() });
+      try {
+        assert.equal(await probeStablePrefix(def.command, def.stable_prefix), false);
+        const askAfter = async (ms) => {
+          mock.timers.tick(ms);
+          peekStablePrefix(def.command, def.stable_prefix);
+          if (stablePrefixProbing(def.command)) await probeStablePrefix(def.command, def.stable_prefix);
+          return probes();
+        };
+        assert.equal(await askAfter(61_000), 2);
+        assert.equal(await askAfter(61_000), 2, "the second wait is longer");
+        assert.equal(await askAfter(61_000), 3);
+      } finally {
+        mock.timers.reset();
+      }
+    }));
+
+test("a file that went missing costs one retry, is written again, and is used on the next turn", () =>
+  withCli("lost", async ({ runs }) => {
+    assert.equal(await warmStablePrefix("fake"), true);
+    const turn = () => runAgent("fake", HEAD + DATA, { timeoutMs: 10_000, stablePrefix: HEAD });
+    assert.equal((await turn()).code, 0);
+    assert.equal(runs().length, 2);
+    assert.ok(`${runs()[1].argv.join(" ")}${runs()[1].stdin}`.includes(HEAD + DATA), "the retry goes whole");
+    assert.equal((await turn()).code, 0);
+    assert.equal(runs().length, 3);
+    assert.equal(runs()[2].text, HEAD);
   }));
 
 test("any other failure is the run's own and is not repeated", () =>

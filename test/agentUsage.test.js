@@ -3,7 +3,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo } from "./_seed.js";
-import { addAgentUsage, extractAgentUsage, runAgentWithFallback, setAgentRunSink } from "../dist/agents.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  addAgentUsage,
+  extractAgentUsage,
+  runAgentStreaming,
+  runAgentWithFallback,
+  setAgentRunSink,
+  usageOfThrownRun,
+} from "../dist/agents.js";
 import { chatPromptSizes, composeChatAttemptPrompt } from "../dist/chatTurns.js";
 import { buildChatPromptParts } from "../dist/prompt.js";
 
@@ -14,7 +24,7 @@ const usage = (fields = {}) => ({
   cache_write_tokens: null,
   output_tokens: null,
   reasoning_tokens: null,
-  cost_usd: null,
+  api_equivalent_cost_usd: null,
   ...fields,
 });
 const lines = (...events) => events.map((event) => JSON.stringify(event)).join("\n");
@@ -36,7 +46,7 @@ test("claude: the cache figures and the cost come from the closing result", () =
       cache_write_tokens: 49_910,
       cache_read_tokens: 22_454,
       output_tokens: 310,
-      cost_usd: 0.0142,
+      api_equivalent_cost_usd: 0.0142,
     })
   );
 });
@@ -52,7 +62,7 @@ test("the closing report wins over an earlier partial event, and a partial stand
   // A partial's running total only grows, so the latest one stands.
   assert.deepEqual(
     extractAgentUsage(lines(start, delta)),
-    usage({ model: "claude-opus-4-1", input_tokens: 9, output_tokens: 44 })
+    usage({ model: "claude-opus-4-1", input_tokens: 9, output_tokens: 44, usage_partial: true })
   );
 });
 
@@ -82,8 +92,8 @@ test("a figure the provider left out, or sent as null, stays null and never zero
   assert.deepEqual(out, usage({ input_tokens: 5 }));
   assert.deepEqual(addAgentUsage(out, null), usage({ input_tokens: 5 }));
   assert.deepEqual(
-    addAgentUsage({ input_tokens: 5 }, { input_tokens: 2, cost_usd: 0.5 }),
-    usage({ input_tokens: 7, cost_usd: 0.5 })
+    addAgentUsage({ input_tokens: 5 }, { input_tokens: 2, api_equivalent_cost_usd: 0.5 }),
+    usage({ input_tokens: 7, api_equivalent_cost_usd: 0.5 })
   );
 });
 
@@ -106,7 +116,7 @@ test("the columns round-trip, and the parts keep sizes only", () => {
     cache_read_tokens: 22_454,
     cache_write_tokens: 49_910,
     reasoning_tokens: null,
-    cost_usd: 0.0102,
+    api_equivalent_cost_usd: 0.0102,
     prompt_bytes: 150_000,
     prompt_parts: { prefix: 45_000, data: 85_000, photo: 0, history: "what they said", note: 4 },
   });
@@ -115,7 +125,7 @@ test("the columns round-trip, and the parts keep sizes only", () => {
   assert.equal(saved.cache_write_tokens, 49_910);
   assert.equal(saved.reasoning_tokens, null);
   assert.equal(saved.ttft_ms, null, "not reported is not zero");
-  assert.equal(saved.cost_usd, 0.0102);
+  assert.equal(saved.api_equivalent_cost_usd, 0.0102);
   assert.deepEqual(JSON.parse(saved.prompt_parts_json), { prefix: 45_000, data: 85_000, photo: 0 });
 });
 
@@ -182,4 +192,120 @@ test("a chat prompt's parts add up to its bytes, on every lane and transport", (
       assert.ok(sizes.data > 0 && sizes.history > 0);
     }
   }
+});
+
+// Two model rounds as claude streams them, the second cut off before it finished.
+const event = (body) => ({ type: "stream_event", event: body });
+const FIRST_ROUND = [
+  { type: "system", subtype: "init", model: "claude-opus-4-1" },
+  event({
+    type: "message_start",
+    message: {
+      usage: {
+        input_tokens: 2,
+        cache_creation_input_tokens: 20_964,
+        cache_read_input_tokens: 28_289,
+        output_tokens: 3,
+      },
+    },
+  }),
+  event({
+    type: "message_delta",
+    usage: {
+      input_tokens: 2,
+      cache_creation_input_tokens: 20_964,
+      cache_read_input_tokens: 28_289,
+      output_tokens: 149,
+    },
+  }),
+  event({ type: "message_stop" }),
+];
+const SECOND_START = event({
+  type: "message_start",
+  message: {
+    usage: { input_tokens: 2, cache_creation_input_tokens: 248, cache_read_input_tokens: 49_253, output_tokens: 8 },
+  },
+});
+const CUT = usage({
+  model: "claude-opus-4-1",
+  input_tokens: 4,
+  cache_write_tokens: 21_212,
+  cache_read_tokens: 77_542,
+  output_tokens: 157,
+  usage_partial: true,
+});
+
+test("a run cut off before its closing report adds up the rounds it began, and says it is partial", () => {
+  assert.deepEqual(extractAgentUsage(lines(...FIRST_ROUND, SECOND_START)), CUT);
+  const closed = extractAgentUsage(lines(...FIRST_ROUND, SECOND_START, CLAUDE_RESULT));
+  assert.equal(closed.cache_read_tokens, 22_454, "the closing report stands alone");
+  assert.equal("usage_partial" in closed, false);
+  assert.equal(addAgentUsage(closed, CUT).usage_partial, true, "a sum with a partial in it is partial");
+});
+
+test("a run Cairn times out keeps what it had used, on the row too", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-cut-"));
+  const cli = path.join(dir, "cli.cjs");
+  fs.writeFileSync(
+    cli,
+    `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(`${lines(...FIRST_ROUND, SECOND_START)}\n`)}); setInterval(() => {}, 1000);\n`,
+    { mode: 0o755 }
+  );
+  const before = process.env.AGENTS_CONFIG;
+  process.env.AGENTS_CONFIG = path.join(dir, "agents.json");
+  fs.writeFileSync(
+    process.env.AGENTS_CONFIG,
+    JSON.stringify({
+      slow: {
+        command: cli,
+        args: ["{prompt}"],
+        input: "arg",
+        env_required: [],
+        stream: { format: "claude", args: ["{prompt}"] },
+      },
+    })
+  );
+  const seen = [];
+  setAgentRunSink((run) => seen.push(run));
+  try {
+    const thrown = await runAgentStreaming("slow", "hi", { timeoutMs: 1500, onDelta: () => {} }).catch((e) => e);
+    assert.match(thrown.message, /timed out/);
+    assert.deepEqual(usageOfThrownRun(thrown), CUT);
+    await runAgentWithFallback(["slow"], "hi", { op: "coach", timeoutMs: 1500 }).catch(() => {});
+    assert.equal(seen[0].status, "timeout");
+    assert.equal(seen[0].cache_read_tokens, 77_542);
+    assert.equal(seen[0].usage_partial, true);
+  } finally {
+    setAgentRunSink(null);
+    process.env.AGENTS_CONFIG = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual(usageOfThrownRun(new Error("failed to launch")), usage());
+});
+
+test("a partial figure is stored and shown as one", () => {
+  row({ lane: "coach", status: "timeout", ok: false, input_tokens: 4, cache_read_tokens: 6, usage_partial: true });
+  row({ lane: "coach", input_tokens: 4 });
+  const stats = repo.getAgentStats();
+  assert.deepEqual(
+    stats.recent.map((r) => r.usage_partial),
+    [false, true]
+  );
+  assert.equal(stats.by_agent[0].tokens_partial, true, "a total holding a partial is a floor");
+  assert.equal(stats.by_op[0].tokens_partial, true);
+});
+
+test("a typical turn is the whole turn: its failed, escalated and re-launched runs count toward it", () => {
+  const run = (chat_turn_id, status, sent, extra = {}) =>
+    row({ lane: "coach", status, ok: status === "ok", chat_turn_id, input_tokens: sent, ...extra });
+  run(1, "timeout", 100);
+  run(1, "reading_data", 100);
+  run(1, "ok", 100);
+  run(2, "ok", 500);
+  run(3, "escalated", 40, { lane: "capture" });
+  run(3, "ok", 260);
+  run(4, "timeout", 9000);
+  const { turns, p50_tokens_sent } = repo.getAgentStats().typical_coach_turn;
+  assert.equal(turns, 3, "a turn nobody answered is not a typical one");
+  assert.equal(p50_tokens_sent, 300);
 });

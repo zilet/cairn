@@ -86,7 +86,10 @@ export function recordAgentRun(r: {
   cache_write_tokens?: number | null;
   output_tokens?: number | null;
   reasoning_tokens?: number | null;
-  cost_usd?: number | null;
+  /** At the provider's public API prices; never a bill. */
+  api_equivalent_cost_usd?: number | null;
+  /** Cut off before its closing report: the figures are a floor. */
+  usage_partial?: boolean;
   lane?: string | null;
   policy_version?: string | null;
   reason_codes?: string[] | null;
@@ -131,8 +134,9 @@ export function recordAgentRun(r: {
          lane, policy_version, reason_codes_json, requested_model, requested_reasoning,
          effective_reasoning, streaming, ttft_ms, chat_turn_id, attempt_index, escalation_source,
          failure_tail, read_transport, read_calls, prompt_bytes,
-         cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, prompt_parts_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         cache_read_tokens, cache_write_tokens, reasoning_tokens, api_equivalent_cost_usd, prompt_parts_json,
+         usage_partial
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ) as any
     ).run(
       getBuildInfo().build_id,
@@ -172,8 +176,9 @@ export function recordAgentRun(r: {
       boundedInt(r.cache_read_tokens),
       boundedInt(r.cache_write_tokens),
       boundedInt(r.reasoning_tokens),
-      typeof r.cost_usd === "number" && Number.isFinite(r.cost_usd) && r.cost_usd >= 0 ? r.cost_usd : null,
-      promptPartsJson(r.prompt_parts)
+      typeof r.api_equivalent_cost_usd === "number" && Number.isFinite(r.api_equivalent_cost_usd) && r.api_equivalent_cost_usd >= 0 ? r.api_equivalent_cost_usd : null,
+      promptPartsJson(r.prompt_parts),
+      r.usage_partial ? 1 : null
     );
   } catch {
     /* telemetry is best-effort — never break the loop on a write error */
@@ -254,7 +259,7 @@ export function getAgentStats(opts: { recent?: number; days?: number } = {}) {
   const usageRows = db
     .prepare(
       `SELECT op, agent, ok, status, lane, input_tokens, cache_read_tokens, cache_write_tokens, prompt_bytes,
-              prompt_parts_json
+              prompt_parts_json, usage_partial, chat_turn_id
          FROM agent_runs ${where}`
     )
     .all(...bind) as any[];
@@ -273,15 +278,29 @@ export function getAgentStats(opts: { recent?: number; days?: number } = {}) {
     return {
       tokens_sent: sent.length ? sent.reduce((sum, n) => sum + n, 0) : null,
       tokens_cached_share: share(rows),
+      tokens_partial: rows.some((row) => !!row.usage_partial),
       p50_prompt_bytes: percentile(present(rows.map((row) => row.prompt_bytes)), 0.5),
     };
   };
-  // An answered coach or deep turn, the prompt this app sends most of.
-  const coachRows = usageRows.filter((row) => row.op === "chat" && row.status === "ok" && row.lane && row.lane !== "capture");
+  // An answered coach or deep turn, the prompt this app sends most of: everything the turn
+  // sent, every attempt and re-launch of it. A row from before turns were stamped stands alone.
+  const rowsByTurn = new Map<string, any[]>();
+  for (const [index, row] of usageRows.entries()) {
+    if (row.op !== "chat") continue;
+    const key = row.chat_turn_id == null ? `row:${index}` : `turn:${row.chat_turn_id}`;
+    rowsByTurn.set(key, [...(rowsByTurn.get(key) ?? []), row]);
+  }
+  const answeredTurns = [...rowsByTurn.values()].filter((rows) =>
+    rows.some((row) => row.status === "ok" && row.lane && row.lane !== "capture")
+  );
+  const turnTokens = answeredTurns.map((rows) => {
+    const sent = present(rows.map(sentTokens));
+    return sent.length ? sent.reduce((sum, n) => sum + n, 0) : null;
+  });
   const typical_coach_turn = {
-    turns: coachRows.length,
-    p50_tokens_sent: percentile(present(coachRows.map(sentTokens)), 0.5),
-    tokens_cached_share: share(coachRows),
+    turns: answeredTurns.length,
+    p50_tokens_sent: percentile(present(turnTokens), 0.5),
+    tokens_cached_share: share(answeredTurns.flat()),
   };
   const chat_prompt_parts = CHAT_LANES.flatMap((lane) => {
     const parts = usageRows.flatMap((row) => {
@@ -436,7 +455,7 @@ export function getAgentStats(opts: { recent?: number; days?: number } = {}) {
             error_message, exit_code, model, input_tokens, output_tokens, lane, policy_version,
             reason_codes_json, requested_model, requested_reasoning, effective_reasoning,
             streaming, ttft_ms, chat_turn_id, attempt_index, escalation_source, created_at,
-            cache_read_tokens, cache_write_tokens, prompt_bytes
+            cache_read_tokens, cache_write_tokens, prompt_bytes, usage_partial
        FROM agent_runs ${where} ORDER BY id DESC LIMIT ?`
     )
     .all(...bind, recentN)
@@ -460,6 +479,7 @@ export function getAgentStats(opts: { recent?: number; days?: number } = {}) {
       input_tokens: r.input_tokens == null ? null : Number(r.input_tokens),
       output_tokens: r.output_tokens == null ? null : Number(r.output_tokens),
       tokens_sent: sentTokens(r),
+      usage_partial: !!r.usage_partial,
       cache_read_tokens: r.cache_read_tokens == null ? null : Number(r.cache_read_tokens),
       prompt_bytes: r.prompt_bytes == null ? null : Number(r.prompt_bytes),
       lane: r.lane ?? null,

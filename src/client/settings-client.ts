@@ -105,7 +105,7 @@ function garminStatusLine(settings: unknown, syncing: boolean, options: Settings
 
 function settingsTokensText(row: Record<string, unknown>): string { // sent, cached or not, plus what came back
   const used = (Number(row.tokens_sent ?? row.input_tokens) || 0) + (Number(row.output_tokens) || 0);
-  return used ? `${settingsCompactCount(used)} tok` : "";
+  return used ? `${settingsCompactCount(used)}${row.usage_partial || row.tokens_partial ? "+" : ""} tok` : "";
 }
 
 function agentHealthCard(stats: unknown): string {

@@ -81,11 +81,32 @@ export function stablePrefixArgs(def: AgentStablePrefixDef, file: string): strin
 }
 
 // One answer per command, kept until its CLI is installed, updated or signed in again.
+// Only what the CLI itself said is an answer: a timeout or silence (a loaded host at
+// boot) leaves it unknown, and it is asked again after a wait that doubles each time.
 const supported = new Map<string, boolean>();
 const probing = new Map<string, Promise<boolean>>();
+const askAgain = new Map<string, { at: number; wait: number }>();
+const FIRST_WAIT_MS = 60_000;
+const LONGEST_WAIT_MS = 60 * 60_000;
 let epoch = 0;
 
-/** Ask the installed CLI whether it takes the flag. No model call; false on any doubt. */
+function heardNothing(command: string): void {
+  const last = askAgain.get(command)?.wait;
+  const wait = last ? Math.min(last * 2, LONGEST_WAIT_MS) : FIRST_WAIT_MS;
+  askAgain.set(command, { at: Date.now() + wait, wait });
+}
+
+/** Did the CLI say it does not know the flag? */
+export function stablePrefixRefused(def: AgentStablePrefixDef, output: string): boolean {
+  return (
+    def.args.some((arg) => arg.startsWith("--") && output.includes(arg)) &&
+    /\b(?:unknown|unrecogni[sz]ed|unexpected|invalid|unsupported|not (?:a )?(?:recogni[sz]ed|supported|valid))\b/i.test(
+      output
+    )
+  );
+}
+
+/** Ask the installed CLI whether it takes the flag. No model call; false until it says yes. */
 export function probeStablePrefix(command: string, def: AgentStablePrefixDef | undefined): Promise<boolean> {
   if (def?.via !== "system_file" || !Array.isArray(def.probe) || !def.probe.length) return Promise.resolve(false);
   const known = supported.get(command);
@@ -94,40 +115,52 @@ export function probeStablePrefix(command: string, def: AgentStablePrefixDef | u
   if (running) return running;
   const asked = epoch;
   const missing = path.join(prefixDir(), "probe-missing.txt");
-  const run = new Promise<boolean>((resolve) => {
-    const answer = (ok: boolean) => {
-      // An answer from the CLI as it was before an update is not remembered.
-      if (asked === epoch) supported.set(command, ok);
-      probing.delete(command);
-      resolve(ok);
-    };
+  const run = new Promise<string>((resolve) => {
     try {
       const child = execFile(
         command,
         def.probe.map((value) => value.replaceAll("{prefix_file}", missing)),
         { ...buildAgentSpawnOptions({ kind: "version" }), timeout: PROBE_TIMEOUT_MS, encoding: "utf8" },
-        (_error, stdout, stderr) => answer(`${stdout ?? ""}${stderr ?? ""}`.includes(missing))
+        (_error, stdout, stderr) => resolve(`${stdout ?? ""}${stderr ?? ""}`)
       );
       child.stdin?.on("error", () => {});
       child.stdin?.end();
     } catch {
-      answer(false);
+      resolve("");
     }
+  }).then((said) => {
+    const answer = said.includes(missing) ? true : stablePrefixRefused(def, said) ? false : null;
+    // What the CLI said before an update is not remembered.
+    if (asked === epoch) {
+      probing.delete(command);
+      if (answer === null) heardNothing(command);
+      else supported.set(command, answer);
+    }
+    return answer === true;
   });
-  if (!supported.has(command)) probing.set(command, run);
+  probing.set(command, run);
   return run;
 }
 
-/** The answer without waiting: until it is known this is false, and one background probe asks. */
+/** The answer without waiting: until it is known this is false, and one background probe asks when it is due. */
 export function peekStablePrefix(command: string, def: AgentStablePrefixDef | undefined): boolean {
   const known = supported.get(command);
-  if (known === undefined) void probeStablePrefix(command, def);
+  if (known === undefined && Date.now() >= (askAgain.get(command)?.at ?? 0)) void probeStablePrefix(command, def);
   return known === true;
 }
 
-/** A run that failed over the flag or the file, whatever the probe had said. */
-export function stablePrefixRefused(def: AgentStablePrefixDef, file: string, output: string): boolean {
-  return output.includes(file) || def.args.some((arg) => arg.startsWith("--") && output.includes(arg));
+/** Is a probe out right now? */
+export function stablePrefixProbing(command: string): boolean {
+  return probing.has(command);
+}
+
+/** The CLI could not open the file: clear it, so the next use writes it again. */
+export function dropStablePrefixFile(file: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {
+    /* the next use checks it anyway */
+  }
 }
 
 export function noteStablePrefixRefused(command: string): void {
@@ -136,11 +169,8 @@ export function noteStablePrefixRefused(command: string): void {
 
 export function forgetStablePrefix(command?: string): void {
   epoch++;
-  if (command === undefined) {
-    supported.clear();
-    probing.clear();
-  } else {
-    supported.delete(command);
-    probing.delete(command);
+  for (const known of [supported, probing, askAgain]) {
+    if (command === undefined) known.clear();
+    else known.delete(command);
   }
 }

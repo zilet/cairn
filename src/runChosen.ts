@@ -18,6 +18,8 @@ import {
   withResolvedProfile,
   agentSupportsStream,
   usageColumns,
+  usageOfThrownRun,
+  type AgentUsage,
   type RunOpts,
   type StreamRunOpts,
   type AgentResult,
@@ -517,7 +519,8 @@ function recordStreamedRun(
   res: AgentResult | null,
   error?: string,
   requested?: { model?: string; reasoning?: string; prompt_bytes?: number },
-  refusal?: ContractRejection | null
+  refusal?: ContractRejection | null,
+  cutOff?: AgentUsage | null
 ): void {
   try {
     recordAgentRun({
@@ -537,7 +540,7 @@ function recordStreamedRun(
             ? "streamed reply missed the operation contract"
             : "streamed reply had no parseable JSON"),
       exit_code: res?.code ?? null,
-      ...usageColumns(res?.usage),
+      ...usageColumns(res?.usage ?? cutOff),
       prompt_bytes: requested?.prompt_bytes ?? null,
       reject_reason: accepted || error ? null : refusal ? rejectionSlug(refusal) : "no_json",
       failure_tail: accepted ? null : refusal ? describeRejection(refusal) : (res?.failure_tail ?? null),
@@ -672,7 +675,7 @@ export async function runChosenStreaming(
         });
       } catch (e: any) {
         if (rest.signal?.aborted) throw e; // a deliberate Stop — never retry elsewhere
-        recordStreamedRun(op, first, started, false, false, null, e?.message ?? String(e), requested);
+        recordStreamedRun(op, first, started, false, false, null, e?.message ?? String(e), requested, null, usageOfThrownRun(e));
         streamedTried.push({ agent: first, error: `streaming failed: ${e?.message ?? String(e)}` });
         // transport failure → fall through to the one-shot rotation
       }

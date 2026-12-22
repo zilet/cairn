@@ -231,7 +231,7 @@ const usage = (fields = {}) => ({
   cache_write_tokens: null,
   output_tokens: null,
   reasoning_tokens: null,
-  cost_usd: null,
+  api_equivalent_cost_usd: null,
   ...fields,
 });
 

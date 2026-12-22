@@ -33,6 +33,7 @@ import {
   reprobeAgentConfigured,
   runAgent,
   usageColumns,
+  usageOfThrownRun,
   type AgentUsage,
 } from "../agents.js";
 import { isAgentBusyError } from "../agent-busy.js";
@@ -217,6 +218,7 @@ async function verifyAgentOnce(name: string, opts: { timeoutMs?: number }): Prom
         status: errorClass === "process_error" ? "error" : errorClass,
         error_class: errorClass,
         error_message: message || null,
+        ...usageOfThrownRun(error),
       });
     }
     if (/timed out/i.test(message)) return { ok: false, agent: name, ...verifyFailureFrom(name, { timedOut: true }) };

@@ -880,7 +880,8 @@ export const MIGRATIONS_101_150: Migration[] = [
       addColumn(db, "agent_runs", "cache_read_tokens INTEGER");
       addColumn(db, "agent_runs", "cache_write_tokens INTEGER");
       addColumn(db, "agent_runs", "reasoning_tokens INTEGER");
-      addColumn(db, "agent_runs", "cost_usd REAL");
+      addColumn(db, "agent_runs", "api_equivalent_cost_usd REAL");
+      addColumn(db, "agent_runs", "usage_partial INTEGER");
       addColumn(db, "agent_runs", "prompt_parts_json TEXT");
     },
   },

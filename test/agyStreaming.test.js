@@ -157,7 +157,7 @@ test("a streamed agy 1.5.19 run captures model + token usage and forwards progre
       cache_write_tokens: null,
       output_tokens: 22,
       reasoning_tokens: 20,
-      cost_usd: null,
+      api_equivalent_cost_usd: null,
     });
   });
 });
