@@ -69,12 +69,13 @@ test("Body & recovery keeps a cardio count only for an athlete with no running",
   const html = shell.weekFoldHtml({ planned: 3, done: 1, weekKm: 0 }, { escapeHtml: String }, { weekCardio: 2, runs: false });
   assert.match(html, /data-cu="2">0<\/span><\/div><small>cardio this week/);
   assert.match(html, /class="tweek-tallies"/);
-  assert.match(html, /weight · tap to log/);
+  assert.match(html, /<small>Log a first weigh-in<\/small>/);
+  assert.doesNotMatch(html, /—/, "no dash standing in for a number");
   const none = shell.weekFoldHtml({ weekKm: 0 }, { escapeHtml: String }, { weekCardio: 0, runs: false });
   assert.doesNotMatch(none, /cardio/, "no '0 cardio' tile");
 });
 
-test("the redesigned Today's async slots: the digest before the week, the one new connection after", () => {
+test("the redesigned Today's async slots: the changes line, then the one new connection", () => {
   const shell = loadMainShell();
   assert.equal(shell.digestSlotHtml(), `<div id="todayDigestSlot" class="tdg-slot"></div>`);
   // Coming up left Today for Horizon: no slot for it.
@@ -147,34 +148,55 @@ test("This week owns trajectory stats without rendering a standalone pace offer"
 
 // The Brief's in-place upgrade (today-brief-controller.ts upgradeBriefInPlace) swaps the
 // <section class="brief"> node; the strip and Path slots are the nodes their controllers
-// mounted on, so they ride across — ALWAYS, painted or not. An empty strip left behind
-// was a detached node its controller painted into, and the fresh Brief kept an empty,
-// never-wired slot.
-test("carryBriefSlots carries the strip and Path slots across a Brief swap even before they paint", () => {
+// mounted on, so they ride across — ALWAYS, painted or not. What is logged today is the
+// same: its rating form may be under the finger.
+test("carryBriefSlots carries what is logged today across a Brief swap; the week outside it is untouched", () => {
   const win = loadClientModule(["today-main-shell-client"]);
   const view = createHost(win.document, {
-    html: `<section class="brief"><div id="todayStripSlot" class="tstrip-slot"></div><div id="todayPathSlot" class="tpath-slot"><div class="tpath">trail</div></div><div id="briefProvenance"></div></section>`,
+    html: `<div class="today-main"><section class="brief"><div data-brief-activities><button data-feel="1">1</button></div></section><div id="todayStripSlot"></div></div>`,
   });
   const old = view.querySelector(".brief");
-  const strip = old.querySelector("#todayStripSlot");
-  const path = old.querySelector("#todayPathSlot");
+  const strip = view.querySelector("#todayStripSlot");
+  const activities = old.querySelector("[data-brief-activities]");
   let clicks = 0;
-  strip.addEventListener("click", () => clicks++);
+  activities.addEventListener("click", () => clicks++);
   const carry = win.CairnTodayMainShell.carryBriefSlots(old);
   const tmp = win.document.createElement("div");
-  tmp.innerHTML = `<section class="brief fresh"><div id="todayStripSlot" class="tstrip-slot"></div><div id="todayPathSlot" class="tpath-slot"></div><div id="briefProvenance"></div></section>`;
+  tmp.innerHTML = `<section class="brief fresh"><div data-brief-activities></div></section>`;
   const fresh = tmp.firstElementChild;
   old.replaceWith(fresh);
   carry(fresh);
-  // The very nodes the controllers hold are in the new Brief, still connected.
-  assert.equal(fresh.querySelector("#todayStripSlot"), strip, "the EMPTY strip slot rides too");
-  assert.equal(fresh.querySelector("#todayPathSlot"), path);
-  assert.ok(strip.isConnected && path.isConnected);
-  assert.equal(view.querySelectorAll("#todayStripSlot").length, 1);
-  // A paint that lands after the swap lands on screen, and its listeners still answer.
-  strip.innerHTML = `<section class="tstrip" data-wired><button data-tstrip-day="2026-10-06">6</button></section>`;
-  view.querySelector("[data-tstrip-day]").click();
+  assert.equal(fresh.querySelector("[data-brief-activities]"), activities, "the very node, still wired");
+  view.querySelector("[data-feel]").click();
   assert.equal(clicks, 1);
+  assert.equal(view.querySelector("#todayStripSlot"), strip);
+  assert.ok(strip.isConnected);
+});
+
+test("Today keeps ONE order: the Brief, body and recovery, what's ahead, the changes line", () => {
+  const shell = loadClientModule(["ui-format", "today-main-shell-client"]).CairnTodayMainShell;
+  const deps = { escapeHtml: String };
+  const week = shell.weekFoldHtml({}, deps, { currentWeight: 180, runs: true, gauges: true });
+  assert.match(week, /id="tweekGauges"[^>]*data-reserve/, "a known recovery row holds its height");
+  assert.doesNotMatch(shell.weekFoldHtml({}, deps, { currentWeight: 180, runs: true }), /data-reserve/);
+  // The state of the day only ever changes what is inside the Brief.
+  for (const inside of ["before", "mid", "after", "rest"]) {
+    const html =
+      shell.leadHtml({ isToday: true, briefHtml: `<section class="brief">${inside}</section>`, conductorHtml: "", currentWeight: 180, weekHtml: week }, deps) +
+      shell.digestSlotHtml() +
+      shell.aheadSlotsHtml();
+    const order = ['class="brief"', 'id="attentionLead"', 'id="todayWeek"', 'id="todayStripSlot"', "data-brief-tomorrow", 'id="todayPathSlot"', 'id="todayPushOfferSlot"', 'id="ctxBanner"', 'id="cfocusSlot"', 'id="tagsSlot"', 'id="todayDigestSlot"', 'id="todayHeadingSlot"'].map((k) => html.indexOf(k));
+    assert.ok(order.every((i) => i >= 0), `${inside}: every section is there`);
+    assert.deepEqual([...order].sort((a, b) => a - b), order, inside);
+  }
+});
+
+test("the block thread is dropped only when it repeats the recovery week the masthead names", () => {
+  const shell = loadMainShell();
+  const recovering = { periodization_context: { recovery_overlay: { day_index: 2 } } };
+  assert.equal(shell.threadEchoesStage("Recovery week", recovering), true);
+  assert.equal(shell.threadEchoesStage("Bring up your overhead press", recovering), false);
+  assert.equal(shell.threadEchoesStage("Recovery week", {}), false);
 });
 
 test("a saved first-paint snapshot freezes lazily wired sections: never a live-looking dead control", () => {

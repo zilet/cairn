@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import vm from "node:vm";
+import { loadClientModule } from "./_dom.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -775,11 +776,9 @@ test("today's rest/easy Brief reads in one order, the lift line held light in th
     at('class="brief-now"'),
     at('class="brief-steer"'),
     at('data-brief-activities'),
-    at('id="todayStripSlot"'),
-    at('id="todayPathSlot"'),
-    at('id="todayPushOfferSlot"'),
   ];
   assert.deepEqual([...order].sort((a, b) => a - b), order, "the run order holds");
+  assert.doesNotMatch(html, /todayStripSlot|todayPathSlot|todayPushOfferSlot/, "the road ahead stands below the Brief");
   // The state line says the plan day is held light (Train's own word), escaped; the kicker
   // drops a minutes figure that would contradict it.
   assert.match(html, /<span class="brief-strength-held">lighter &lt;today&gt;<\/span>/);
@@ -790,7 +789,7 @@ test("today's rest/easy Brief reads in one order, the lift line held light in th
   assert.doesNotMatch(now.slice(0, now.indexOf("</div>") + 6), /strength-line/);
 });
 
-test("today's train Brief leads with the NOW card under the why, before the week and the path", () => {
+test("today's train Brief leads with the NOW card under the why, before what is logged", () => {
   const brief = loadBriefWithReads();
   const html = brief.briefHtml(
     {
@@ -804,9 +803,34 @@ test("today's train Brief leads with the NOW card under the why, before the week
   );
   const now = html.indexOf('class="brief-now');
   assert.ok(now > html.indexOf('class="brief-why"'));
-  assert.ok(now < html.indexOf('id="todayStripSlot"'), "the state line leads the week");
-  assert.ok(html.indexOf('id="todayStripSlot"') < html.indexOf('id="todayPathSlot"'));
+  assert.ok(now < html.indexOf("data-brief-activities"), "the lift leads what is logged");
   assert.doesNotMatch(html, /id="checkinSlot"/, "a train read asks no check-in");
+});
+
+test("a done day never repeats its lift under the hero; an open or absent lift is named plainly", () => {
+  const brief = loadBriefWithReads();
+  const html = (kind, state, text) =>
+    brief.briefHtml(
+      { kind, headline: "In.", why: "", signals: {}, strength_line: { state, title: text, text, reshaped: false, original: [] } },
+      { isToday: true, showDone: kind === "done" }
+    );
+  assert.doesNotMatch(html("done", "logged", "Pull · logged"), /brief-strength|Today's lift/);
+  assert.match(html("done", "in_progress", "Pull is in progress"), /Today's lift[\s\S]*Pull is in progress/);
+  const rest = html("rest", "rest_day", "Rest day");
+  assert.match(rest, />Today<[\s\S]*Rest day/);
+  assert.doesNotMatch(rest, /Today's lift/);
+});
+
+test("the anchor names the card: the plan's, else the first real lift, never the warm-up", () => {
+  const { prescriptionLine } = loadClientModule(["html-utils", "ui-format", "today-brief-voice-client"]).CairnTodayBriefVoice;
+  const items = [
+    { exercise: "Hip Openers", mode: "mobility", sets: 1, rep_low: 10, rep_high: 10 },
+    { exercise: "Back Squat", mode: "reps", sets: 4, rep_low: 5, rep_high: 6, target_weight: 185 },
+    { exercise: "Leg Press", mode: "reps", sets: 3, rep_low: 8, rep_high: 10, target_weight: 300 },
+  ];
+  assert.match(prescriptionLine(items, "Leg Press"), /Leg Press/);
+  assert.match(prescriptionLine(items, null), /Back Squat/);
+  assert.equal(prescriptionLine([items[0]], null) || "", "", "nothing but mobility names nothing");
 });
 
 test("Today Brief says nothing for a zero-training week — absence is not failure", () => {

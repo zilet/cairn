@@ -245,7 +245,7 @@ type TodayBriefControllerDeps = {
     const showPlan =
       !!(deps.root.querySelector(".plansurface") || deps.root.querySelector(".sess-launch")) ||
       deps.state.briefSession?.date === deps.state.logDate;
-    const showDone = !!deps.root.querySelector(".sessiondone");
+    const showDone = !!deps.root.querySelector(".sessiondone, [data-done-lift]");
     // Same witness the last full renderToday used for its own briefHtml call
     // (today-screen.ts persists it on state) — reused here rather than
     // re-derived from the DOM, so a mid-session Brief-only repaint on a
@@ -348,7 +348,7 @@ type TodayBriefControllerDeps = {
 
   function briefHtml(
     read: TodayBriefControllerDayRead | null | undefined,
-    options: { showPlan?: unknown; showDone?: unknown; isToday?: unknown; nothingToStart?: unknown } = {},
+    options: { showPlan?: unknown; showDone?: unknown; isToday?: unknown; nothingToStart?: unknown; activitiesHtml?: string } = {},
     deps: TodayBriefControllerDeps,
   ): string {
     const activeOverride = deps.state.brief && deps.state.brief.date === deps.state.logDate ? deps.state.brief.override : "";
@@ -358,7 +358,7 @@ type TodayBriefControllerDeps = {
       showPlan: !!options.showPlan,
       showDone: !!options.showDone,
       isToday: !!options.isToday,
-      nothingToStart: !!options.nothingToStart,
+      nothingToStart: !!options.nothingToStart, activitiesHtml: options.activitiesHtml,
       session: deps.state.briefSession && deps.state.briefSession.date === deps.state.logDate ? deps.state.briefSession : null,
       activeOverride,
       planDayName: briefPlanDayName(read, deps),

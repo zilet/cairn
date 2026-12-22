@@ -72,7 +72,7 @@
     }
     REPAINT.set(slot, paintHeader);
 
-    const placement = () => slot.closest?.(".brief")?.querySelector("[data-brief-activities]");
+    const placement = () => slot.closest?.(".today-main, .brief")?.querySelector("[data-brief-activities]");
     const coveredDates = (): Set<string> => {
       const dates = new Set<string>();
       const group = placement();
@@ -140,10 +140,10 @@
       paintHeader();
     }
 
-    // The Brief's evening "Tomorrow: …" line (train-week-tomorrow-client.ts, eager) reads this
+    // The evening "Tomorrow: …" line (train-week-tomorrow-client.ts, eager) reads this
     // same week; a Brief painted before the week landed gets it here, rewritten only on a change.
     function paintTomorrow(): void {
-      const line = slot.closest?.(".brief")?.querySelector<HTMLElement>("[data-brief-tomorrow]");
+      const line = slot.closest?.(".today-main, .brief")?.querySelector<HTMLElement>("[data-brief-tomorrow]");
       const tomorrow = (globalThis as { CairnTrainWeekTomorrow?: { html(week: unknown): string } }).CairnTrainWeekTomorrow;
       if (!line || !tomorrow) return;
       const html = tomorrow.html(week);

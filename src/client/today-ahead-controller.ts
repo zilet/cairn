@@ -14,6 +14,7 @@
 {
   type TodayAheadPathRead = import("../contracts/today-path.js").TodayPath;
   type TodayAheadDigestRead = import("../contracts/today-digest.js").TodayDigest;
+  type ChangesFeed = import("../contracts/brain-changes.js").ClientBrainChanges;
   type TodayAheadDeps = {
     date: string;
     /** The Brief's read (a running recovery week rides the week's header). */
@@ -61,6 +62,10 @@
     let digest: TodayAheadDigestRead | null = null;
     let ask: ReturnType<Window["CairnTodayWorth"]["askCandidate"]> = null;
     let insight: unknown = null;
+    // The Changes feed's rows: the digest folds only the plan's ordinary moves, so it is
+    // drawn once that read has answered (or failed).
+    let feed: ChangesFeed | null = null;
+    let feedRows: import("../contracts/brain-changes.js").ClientBrainChange[] | null = null;
 
     // The push line under the why and the coach's push offer (today-push-controller.ts),
     // painted from the Brief's read as it stands now; the Brief's in-place upgrade
@@ -71,7 +76,7 @@
       refresh: () => deps.refreshToday(),
     });
 
-    // "What's ahead": the week's seven days under the Brief's state line, a tapped day
+    // "What's ahead": the week's seven days under Body & recovery, a tapped day
     // peeking open under it (today-strip-controller.ts) with one "Open day ›" to its page.
     const strip = root.querySelector("#todayStripSlot");
     if (strip) {
@@ -93,7 +98,11 @@
     }
 
     function paintDigest(): void {
-      write(SLOTS.digest, CairnTodayDigest.html(digest, ask));
+      if (!feedRows) return;
+      // Until today's lift is in, what changed about it stands by the lift: never said twice.
+      const open = !root.querySelector("[data-done-lift]");
+      const today = open ? { date: deps.date, notices: CairnTodayMoveNotice.todayNotices(feed, deps.date).map((row) => row.id) } : null;
+      write(SLOTS.digest, CairnTodayDigest.html(digest, ask, feedRows, today));
     }
 
     function paintPath(): void {
@@ -133,6 +142,19 @@
       digest = value && typeof value === "object" ? value : null;
       paintDigest();
     });
+    const useFeed = (value: ChangesFeed | null): void => {
+      feed = value;
+      feedRows = (feed?.days || []).flatMap((day) => day?.changes || []);
+      paintDigest();
+    };
+    const heldFeed = deps.peek(CairnChangesLineController.key);
+    if (heldFeed) useFeed(heldFeed.data as ChangesFeed);
+    deps
+      .load(CairnChangesLineController.path, { key: CairnChangesLineController.key })
+      .then((value) => useFeed(value as ChangesFeed))
+      .catch(() => {
+        if (!feedRows) useFeed(null);
+      });
     read<import("../contracts/client.js").ClientRecoveryBaselineRead>(k.baseline, (value) =>
       write(SLOTS.gauges, CairnTodayWeek.gaugesHtml(value, deps.date))
     );

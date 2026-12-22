@@ -639,7 +639,7 @@ test("a tap on a strip Today is replacing reaches the strip that replaces it", a
 // The warm-reload case: the strip mounts on an EMPTY slot (the week read still in
 // flight), the Brief then upgrades in place, and the week lands after the swap. The
 // slot rides the swap (carryBriefSlots), so the paint lands on screen and is wired.
-test("the strip re-wires across the Brief's in-place upgrade: a week that lands after the swap paints a live strip", async () => {
+test("the Brief's in-place upgrade never touches the strip: a week that lands after the swap paints it live", async () => {
   const opened = [];
   const w = loadClientModule(
     [
@@ -666,7 +666,7 @@ test("the strip re-wires across the Brief's in-place upgrade: a week that lands 
     }
   );
   const view = createHost(w.document, {
-    html: `<section class="brief"><div id="todayStripSlot" class="tstrip-slot"></div><div id="briefProvenance"></div></section>`,
+    html: `<div class="today-main"><section class="brief"><div id="briefProvenance"></div></section><div id="todayStripSlot" class="tstrip-slot"></div></div>`,
   });
   let land;
   const pending = new Promise((resolve) => (land = resolve));
@@ -681,7 +681,7 @@ test("the strip re-wires across the Brief's in-place upgrade: a week that lands 
   const old = view.querySelector(".brief");
   const carry = w.CairnTodayMainShell.carryBriefSlots(old);
   const tmp = w.document.createElement("div");
-  tmp.innerHTML = `<section class="brief"><div id="todayStripSlot" class="tstrip-slot"></div><div id="briefProvenance"></div></section>`;
+  tmp.innerHTML = `<section class="brief"><div id="briefProvenance"></div></section>`;
   const fresh = tmp.firstElementChild;
   old.replaceWith(fresh);
   carry(fresh);
