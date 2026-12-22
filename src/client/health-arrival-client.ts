@@ -66,9 +66,9 @@
     return d.direction && size ? `${d.direction} ${size}` : "";
   }
 
-  /** Before over after on the unit's one scale, each number at its bar's end. */
-  function dexaPairHtml(d: Delta, max: Map<string, number>, hidden: boolean): string {
-    const top = max.get(d.unit) || 0;
+  /** Before over after from zero on the measure's own scale, each number at its bar's end. */
+  function dexaPairHtml(d: Delta, hidden: boolean): string {
+    const top = Math.max(Math.abs(d.current), Math.abs(Number(d.previous)));
     const bar = (value: number, text: string, which: "before" | "after"): string => {
       // A score below zero has no length to draw; its number still says it.
       const share = top > 0 && value >= 0 ? Math.round((value / top) * 100) / 100 : 0;
@@ -84,8 +84,6 @@
   function dexaPairsHtml(dexa: DexaCompare): string {
     const pairs = dexa.deltas.filter((d) => d.delta != null && d.previous != null);
     if (!pairs.length) return "";
-    const max = new Map<string, number>();
-    for (const d of pairs) max.set(d.unit, Math.max(max.get(d.unit) || 0, Math.abs(d.current), Math.abs(Number(d.previous))));
     const lead = DEXA_LEAD.map((key) => pairs.find((d) => d.key === key)).filter((d): d is Delta => !!d);
     const open = lead.length ? lead : pairs.slice(0, 4);
     const rest = pairs.filter((d) => !open.includes(d));
@@ -103,9 +101,9 @@
         : "";
     return `<div class="dx">
       ${key}
-      ${open.map((d) => dexaPairHtml(d, max, true)).join("")}
+      ${open.map((d) => dexaPairHtml(d, true)).join("")}
       <div class="sr-only"><table><caption>Scan comparison</caption><thead><tr><th scope="col">Measure</th><th scope="col">${escHtml(before || "Before")}</th><th scope="col">${escHtml(after || "Now")}</th><th scope="col">Change</th></tr></thead><tbody>${rows}</tbody></table></div>
-      ${rest.length ? `<details class="dx-more"><summary>By region ›</summary>${rest.map((d) => dexaPairHtml(d, max, false)).join("")}</details>` : ""}
+      ${rest.length ? `<details class="dx-more"><summary>By region ›</summary>${rest.map((d) => dexaPairHtml(d, false)).join("")}</details>` : ""}
     </div>`;
   }
 

@@ -71,14 +71,18 @@
     return `<button class="twk-logged" type="button" data-twk-history><span class="twk-logged-t">${escHtml(words)} · logged <span aria-hidden="true">✓</span></span><span class="twk-logged-go">In your history ›</span></button>`;
   }
 
-  /** Next week, open, a compact row a day (weekday, lift, run) under its stage word; "" when the look-ahead has none. */
+  /** Next week behind one row (stage word, lifts and runs), opening in place; "" when the look-ahead has none. */
   function nextWeekHtml(ahead: TwkAhead | null): string {
     const view = CairnProgramWeekModel.programWeekModel(ahead);
     const group = view?.mode === "calendar" ? view.groups.find((g) => g.label === "Next week") : null;
     if (!group?.rows.length) return "";
     const rows = group.rows.map((row) => CairnDayGlanceView.rowHtml(row.glance, { line: null })).join("");
-    return `<div class="pahead-group-head"><span class="pahead-group-k lbl">Next week</span>${marksHtml(ahead, "Next week")}</div>
-      <ol class="pahead-days" aria-label="Next week, day by day">${rows}</ol>`;
+    const count = (n: number, one: string) => (n ? `${n} ${one}${n === 1 ? "" : "s"}` : "");
+    const words =
+      [count(group.rows.filter((r) => r.glance.lift).length, "lift"), count(group.rows.filter((r) => r.glance.run).length, "run")]
+        .filter(Boolean)
+        .join(", ") || "rest";
+    return `<details class="twk-nx"><summary class="twk-nx-sum"><span class="pahead-group-k lbl">Next week</span>${marksHtml(ahead, "Next week")}<span class="twk-nx-count">${words}</span><span class="twk-moves-go" aria-hidden="true">›</span></summary><ol class="pahead-days" aria-label="Next week, day by day">${rows}</ol></details>`;
   }
 
   Object.assign(globalThis, { CairnTrainWeekFrame: { frameHtml, slotsHtml, marksHtml, runHtml, movesHtml, doneHtml, nextWeekHtml } });

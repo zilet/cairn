@@ -421,4 +421,7 @@ test("a day inside a trip leads with the trip, and lists only events dated onto 
   }
   assert.notEqual(dayDetail(TUESDAY).headline, "Away: Lisbon offsite.", "the day before the trip is its own");
   assert.deepEqual(dayDetail(TUESDAY).caveats, []);
+  // An active injury is on every day it has not healed, dated or not.
+  repo.addContextEvent({ kind: "injury", title: "Left achilles" });
+  assert.ok(dayDetail(TUESDAY).caveats.some((c) => c.startsWith("Left achilles")));
 });

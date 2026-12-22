@@ -269,7 +269,7 @@ function paintProgressEnduranceBody(
       : goalHtml
         ? `No runs logged yet - log one on Today (a phrase like "${example}" is plenty) and your weekly runs build toward this.`
         : `No runs or rides logged yet - log one on Today (a phrase like "${example}" is plenty) and your mileage, zones, and pace will read here.`;
-    body.innerHTML = deps.hero("Endurance", []) + goalHtml + raceBuildHtml + agendaHtml + complianceHtml + calibrationHtml + runPlanHtml + hybridHtml + syncHtml +
+    body.innerHTML = goalHtml + raceBuildHtml + agendaHtml + complianceHtml + calibrationHtml + runPlanHtml + hybridHtml + syncHtml +
       deps.empty(deps.art("activity", "run"), emptyMessage);
     if (syncHtml && typeof wireCardioSync === "function") wireCardioSync(body, () => deps.renderSelf());
     return;
@@ -303,7 +303,7 @@ function paintProgressEnduranceBody(
 
   const coachLineHtml = enduranceCoachLine(runPlan, agenda);
   const leadHtml =
-    deps.hero("Endurance", [], heroVoice) +
+    (heroVoice ? deps.hero("Endurance", [], heroVoice) : "") +
     coachLineHtml +
     goalHtml +
     raceBuildHtml +

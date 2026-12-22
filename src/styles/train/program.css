@@ -428,3 +428,10 @@ button.prow-name:hover{color:var(--accent)}
 .twk-next-slot[hidden]{display:none}
 /* Next week: the same rows, tighter. */
 [data-twk-ahead] .pahead-day{padding-block:var(--space-4)}
+.twk-nx{border-block:1px solid var(--line)}
+.twk-nx-sum{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4);min-height:48px;padding-block:var(--space-3);list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.twk-nx-sum::-webkit-details-marker{display:none}
+.twk-nx-sum:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+.twk-nx-count{margin-left:auto;font-size:var(--text-sm);color:var(--ink-2);white-space:nowrap}
+.twk-nx-sum .twk-moves-go{margin-left:0}
+.twk-nx[open] .twk-nx-sum .twk-moves-go{transform:rotate(90deg)}

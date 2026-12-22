@@ -271,19 +271,28 @@ test("no calendar on the week read falls back to the look-ahead's rows, then its
   assert.match(empty, /Nothing planned yet/);
 });
 
-test("next week is open as compact rows under its stage word, escaped; none means nothing", () => {
+test("next week is one row naming its stage and counts, opening in place; escaped; none means nothing", () => {
   const win = load();
   const W = win.CairnTrainWeek;
   const html = W.nextWeekHtml(lookAhead());
   const host = renderHtml(`<div>${html}</div>`, { document: win.document });
-  assert.equal(host.querySelector("details"), null, "no fold");
+  const fold = host.querySelector("details.twk-nx");
+  assert.equal(fold.hasAttribute("open"), false);
   assert.equal(host.querySelector(".pahead-group-k").textContent, "Next week");
   assert.equal(host.querySelector(".pahead-mark").textContent, "Race <week>");
+  assert.equal(fold.querySelector(".twk-nx-count").textContent, "1 lift");
   assert.equal(host.querySelectorAll(".pahead-day").length, 1);
   assert.equal(host.querySelector(".pahead-day").getAttribute("data-open-day"), "2026-10-26");
-  assert.match(host.querySelector(".pahead-day").textContent, /Push A/);
-  assert.equal(host.querySelector(".pahead-lifts"), null, "compact: no movement preview");
   assert.doesNotMatch(html, /<week>/);
+  const only = (patch) => {
+    const ahead = lookAhead();
+    Object.assign(ahead.weeks[1].days[0], patch);
+    return renderHtml(`<div>${W.nextWeekHtml(ahead)}</div>`, { document: win.document }).querySelector(".twk-nx-count").textContent;
+  };
+  const jog = { kind: "easy", label: "Easy run", km: 5, done: false };
+  assert.equal(only({ run: jog }), "1 lift, 1 run");
+  assert.equal(only({ lift: null, run: jog }), "1 run");
+  assert.equal(only({ lift: null, rest: true }), "rest");
   assert.equal(W.nextWeekHtml({ ...lookAhead(), weeks: [lookAhead().weeks[0]] }), "");
   assert.equal(W.nextWeekHtml(null), "");
 });

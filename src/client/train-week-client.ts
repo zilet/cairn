@@ -280,11 +280,9 @@ function twkPaint(reads: { week: TwkWeek | null; ahead: TwkAhead | null; detail:
       ? CairnTrainWeekFrame.doneHtml(done)
       : twkNextHtml(next, reads.detail, today, week?.strength_line || ahead?.strength_line || null);
   const slot = root.querySelector<HTMLElement>("[data-twk-next]");
-  // A repaint keeps the movements open when the athlete opened them.
-  const open = !!slot?.querySelector<HTMLDetailsElement>(".twk-moves")?.open;
+  // A repaint keeps what the athlete opened: the movements, next week.
+  const reopen = [".twk-moves", ".twk-nx"].filter((sel) => root.querySelector<HTMLDetailsElement>(sel)?.open);
   set("[data-twk-next]", card);
-  const moves = slot?.querySelector<HTMLDetailsElement>(".twk-moves");
-  if (open && moves) moves.open = true;
   slot?.toggleAttribute("hidden", !card);
   set("[data-twk-days]", twkDaysHtml(week, ahead));
   const fold = root.querySelector<HTMLElement>("[data-twk-ahead]");
@@ -294,6 +292,7 @@ function twkPaint(reads: { week: TwkWeek | null; ahead: TwkAhead | null; detail:
     if (html) fold.removeAttribute("hidden");
     else fold.setAttribute("hidden", "");
   }
+  for (const sel of reopen) root.querySelector(sel)?.setAttribute("open", "");
 }
 
 function twkWire(root: HTMLElement): void {

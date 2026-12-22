@@ -124,7 +124,7 @@
   letter-spacing: var(--tracking-wide);
 }
 .health-arrival-more { color: var(--muted); margin: var(--space-2) 0; }
-/* A scan against the one before: two short bars a measure, one scale per unit. */
+/* A scan against the one before: two short bars a measure, from zero on its own scale. */
 .dx { display: grid; gap: var(--space-6); margin: var(--space-4) 0; }
 .dx-pair { display: grid; gap: var(--space-2); min-width: 0; }
 .dx-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-4); font-size: var(--text-sm); }

@@ -23,7 +23,7 @@
         host.replaceChildren();
         return;
       }
-      if (isOldResult(dexa.latest.date)) {
+      if (isOldResult(dexa.latest.processedOn || dexa.latest.date)) {
         host.innerHTML = oldResultRowHtml({ id: dexa.latest.id, label: "DEXA", date: dexa.latest.date, previousDate: dexa.previous.date });
         foldRow(host, deps);
         return;

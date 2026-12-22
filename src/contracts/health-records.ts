@@ -366,6 +366,8 @@ export interface ClientDexaMetricDelta {
 export interface ClientDexaScanSummary {
   id: number;
   date: string | null;
+  /** The local day the scan was read, when known. */
+  processedOn?: string;
   label: string;
 }
 

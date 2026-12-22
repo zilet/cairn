@@ -181,7 +181,7 @@ export function awayTitleOn(date: string): string | null {
 }
 
 function caveatsOf(date: string): string[] {
-  const events = safe(() => listContextEvents({ activeOnly: true, on: date }) as any[], []).filter(isDated);
+  const events = safe(() => listContextEvents({ activeOnly: true, on: date }) as any[], []).filter((e) => isDated(e) || e?.kind === "injury");
   const out: string[] = [];
   for (const e of events) {
     const title = text(e?.title);

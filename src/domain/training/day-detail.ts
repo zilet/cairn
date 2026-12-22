@@ -1650,9 +1650,9 @@ function headlineOf(
  * a caveat on a Pull day: a bare title with no why is never printed.
  */
 function caveatsOf(date: string): string[] {
-  // Only events whose own dates cover the day: an undated one is on no day.
+  // Only events whose own dates cover the day; an active injury holds every day, dated or not.
   const events = safe(() => listContextEvents({ activeOnly: true, on: date }) as any[], []).filter(
-    (e) => e?.start_date || e?.end_date
+    (e) => e?.start_date || e?.end_date || e?.kind === "injury"
   );
   const effect = safe(() => activeContextEffect(date, events), null);
   const out: string[] = [];

@@ -231,4 +231,6 @@ test("a future trip day is named by the trip; an undated event is on no day", (t
   assert.ok(record.caveats.includes("Lisbon offsite"));
   assert.ok(!record.caveats.includes("Business trip habits"), "an undated event is on no day");
   assert.equal(dayRecord("2026-10-20").away, undefined);
+  repo.addContextEvent({ kind: "injury", title: "Left achilles" });
+  assert.ok(dayRecord("2026-10-20").caveats.includes("Left achilles"), "an undated active injury stays on the page");
 });

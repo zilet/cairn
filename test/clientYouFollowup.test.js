@@ -120,8 +120,10 @@ test("a DEXA comparison draws before and after on one scale a unit, regions fold
   const open = host.querySelectorAll(".dx > .dx-pair");
   assert.equal(open.length, 4);
   assert.equal(open[0].querySelector(".dx-change").textContent, "down 2 %");
-  assert.match(open[2].querySelector(".is-after .dx-bar").getAttribute("style"), /--f:1$/, "the unit's largest fills the scale");
-  assert.match(open[1].querySelector(".is-before .dx-bar").getAttribute("style"), /--f:0\.3/);
+  assert.match(open[2].querySelector(".is-after .dx-bar").getAttribute("style"), /--f:1$/, "a measure's larger figure fills its own scale");
+  assert.match(open[1].querySelector(".is-before .dx-bar").getAttribute("style"), /--f:1$/);
+  assert.match(open[1].querySelector(".is-after .dx-bar").getAttribute("style"), /--f:0\.9/);
+  assert.match(open[3].querySelector(".is-after .dx-bar").getAttribute("style"), /--f:1$/, "a small measure is readable");
   assert.equal(host.querySelectorAll(".dx-more .dx-pair").length, 1);
   assert.equal(host.querySelector(".dx-more").hasAttribute("open"), false);
   assert.equal(host.querySelectorAll(".sr-only table tbody tr").length, 4);
@@ -151,4 +153,16 @@ test("a result older than a week is one row, moved to Your data, and the scan is
   assert.match(win.healthArrivalHtml({ ...SCAN_ARRIVAL, dexaCompare: null }, false), /Latest result/);
   win.localISO = () => "2026-12-22";
   assert.match(win.healthArrivalHtml({ ...SCAN_ARRIVAL, dexaCompare: null }, false, true), /Your result/);
+});
+
+test("the DEXA card folds by the day the scan was read, not the day it was taken", async () => {
+  const compare = { ...COMPARE, latest: { ...COMPARE.latest, processedOn: "2026-12-20" } };
+  const { win } = load({ "/health-docs/dexa-compare": compare });
+  win.localISO = () => "2026-12-22";
+  const root = createHost(win.document, { html: SLOTS });
+  const placed = [];
+  win.CairnYouFollowup.mount(root, { openRow() {}, openRecords() {}, placeRow: (row) => placed.push(row) });
+  await flush();
+  assert.equal(placed.length, 0, "read two days ago: the card still stands");
+  assert.ok(root.querySelector("#youDexaSlot").textContent.trim());
 });
