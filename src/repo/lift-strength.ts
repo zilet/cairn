@@ -29,7 +29,7 @@ import {
 } from "./exercise-canon.js";
 import { exposureEasing, steppedBackOn } from "./lift-comparability.js";
 import { executionTokensFor, joinTokens, sessionNoteTokens } from "./lift-variant.js";
-import { WARMUP_LOAD_FRACTION } from "./outcome-comparability.js";
+import { epleyLoad, WARMUP_LOAD_FRACTION } from "./outcome-comparability.js";
 import { recoveryWeekSpan } from "./recovery-week-ledger.js";
 import { requestMemo } from "./request-memo.js";
 import { addDaysISO, daysBetweenISO, LB_PER_KG, localDateISO } from "./shared.js";
@@ -163,11 +163,10 @@ export interface LiftStrength {
 
 const effectiveReps = (reps: number, rir: number | null | undefined): number =>
   reps + Math.max(0, Math.min(rir ?? 0, RESERVE_REPS_CAP));
-const epley = (load: number, reps: number): number => load * (1 + reps / 30);
 
 /** The one estimated max of a set: reserve-aware, held at REP_CAP. Unrounded. */
 export function estimateMax(load: number, reps: number, rir?: number | null): number {
-  return epley(load, Math.min(effectiveReps(reps, rir), REP_CAP));
+  return epleyLoad(load, Math.min(effectiveReps(reps, rir), REP_CAP));
 }
 
 /** How far off that estimate may be, as a share of it. */
@@ -226,7 +225,7 @@ export function compareStandings(then: readonly EstimatePoint[], now: readonly E
   const mid = (points: readonly EstimatePoint[], of: (point: EstimatePoint) => number) => median(points.map(of))!;
   const load = mid(then, (point) => point.load);
   const sameLoad = load > 0 && Math.abs(mid(now, (point) => point.load) / load - 1) <= SAME_LOAD;
-  const value = (point: EstimatePoint) => epley(point.load, sameLoad ? reps(point) : Math.min(reps(point), REP_CAP));
+  const value = (point: EstimatePoint) => epleyLoad(point.load, sameLoad ? reps(point) : Math.min(reps(point), REP_CAP));
   const from = mid(then, value);
   const to = mid(now, value);
   if (!(from > 0)) return null;
@@ -295,10 +294,10 @@ export function perWeek(change: StrengthChange | null): number | null {
   return change && days > 0 ? round1((change.lb / days) * 7) : null;
 }
 
-/** The counted days of a read, as the series the rules above take. */
-export function countedEstimates(read: LiftStrength): EstimatePoint[] {
+/** The counted days of a read, as the series the rules above take; `eased` adds the ones we made lighter. */
+export function countedEstimates(read: LiftStrength, opts: { eased?: boolean } = {}): EstimatePoint[] {
   return read.points.flatMap((point) =>
-    point.counts && point.est != null
+    (point.counts || (opts.eased && point.excluded === "eased")) && point.est != null
       ? [{ date: point.date, load: loadOf(point), reps: point.reps, rir: point.rir, est: point.est }]
       : []
   );

@@ -2990,6 +2990,10 @@ export interface ClientPerformanceCapacity {
   label: string;
   exercise: string;
   est_1rm: number;
+  best_est_1rm?: number | null;
+  direction?: ClientLiftStrength["direction"];
+  why?: ClientLiftStrength["why"];
+  confidence?: "measured" | "good" | "rough" | "stale" | null;
   ratio: number;
   percentile: number;
   reference_percentile: number;

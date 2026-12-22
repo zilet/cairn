@@ -10,6 +10,8 @@ import { currentMealPlan } from "../repo/nutrition.js";
 import { getPlanDay } from "../repo/plan.js";
 import { directivesForCoach } from "../repo/propagation.js";
 import { supplementsForCoach } from "../repo/supplements.js";
+import { liftStrength } from "../repo/lift-strength.js";
+import { strengthSummary } from "../repo/lift-strength-words.js";
 import { resolveExerciseName } from "../repo/exercise-canon.js";
 import { canonicalMarker } from "../repo/marker-canon.js";
 import { dailyManualWeighIns } from "../repo/bodyweight.js";
@@ -303,6 +305,7 @@ const STRENGTH_PROGRESS_KEYS: readonly PromptContextKey[] = [
   "groups_trajectory",
   "performance",
   "strength_journey",
+  "lift_strength",
   "test_week",
 ];
 const GOAL_PROGRESS_KEYS: readonly PromptContextKey[] = [
@@ -397,14 +400,6 @@ function readExerciseHistory(
       )
       .all(Number(found.id)) as MutableRow[]
   ).map((row) => ({ ...row, note: cappedText(row.note) }));
-  const weighted = sets.filter((row) => finite(row.weight) != null && finite(row.reps) != null && Number(row.reps) > 0);
-  const bestEst = weighted.reduce<number | null>((best, row) => {
-    const weight = Number(row.weight);
-    const reps = Number(row.reps);
-    if (weight <= 0) return best;
-    const estimate = Math.round(weight * (1 + reps / 30) * 10) / 10;
-    return best == null || estimate > best ? estimate : best;
-  }, null);
   const bestDuration = sets.reduce<number | null>((best, row) => {
     const duration = finite(row.duration_sec);
     return duration != null && (best == null || duration > best) ? duration : best;
@@ -414,7 +409,9 @@ function readExerciseHistory(
       exercise: { ...found, found: true },
       range: { start_date: start, end_date: end },
       current_plan_targets: targets,
-      capacity: { best_est_1rm: bestEst, best_duration_sec: bestDuration },
+      // Where the lift stands, its best and which way it is going, as every surface says it.
+      strength: strengthSummary(liftStrength(String(found.name), today), today),
+      best_duration_sec: bestDuration,
       sets,
     },
     row_arrays: [sets],

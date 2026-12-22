@@ -49,7 +49,7 @@ export const COACH_READ_TOOL_CATALOG: Readonly<Record<CoachReadToolName, CoachRe
   read_exercise_history: {
     name: "read_exercise_history",
     description:
-      "Logged sets, current plan targets, and best capacity (est-1RM or longest hold) for ONE canonical exercise over a bounded date window, with per-set feedback where it was rated. Use it when the question is a single movement's trajectory — a stall, a regression, the last full-load session. It returns nothing about other exercises from the same sessions and no day-level load; read_training_window covers the whole training picture.",
+      "Logged sets, current plan targets, and how strong the lift is (where it stands now, its best and which way it is going, or the longest hold) for ONE canonical exercise over a bounded date window, with per-set feedback where it was rated. Use it when the question is a single movement's trajectory — a stall, a regression, the last full-load session. It returns nothing about other exercises from the same sessions and no day-level load; read_training_window covers the whole training picture.",
     effect: "read",
     launches_agent: false,
     exposes_sensitive_raw_data: false,

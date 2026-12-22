@@ -35,6 +35,7 @@ import { isKnownBodyweightMovement, progressionLineageIds, resolveExerciseName }
 import { recentWorkingWeight } from "./exercises.js";
 import { exposureCounts } from "./lift-comparability.js";
 import { loadIncrement } from "./load-grid.js";
+import { epleyLoad } from "./outcome-comparability.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
 import { capabilityUnitOf } from "./strength-capability.js";
 import type { StrengthExposure } from "./strength-objectives.js";
@@ -56,10 +57,8 @@ export interface VariantStart {
   basis: "learned" | "table";
 }
 
-const epley = (load: number, reps: number) => load * (1 + reps / 30);
-
-// One honest exposure per comparable session (positive loads only): the session's best
-// Epley, the shape the capability read and variant-transfer.ts work in.
+// One honest exposure per comparable session (positive loads only): what the session's best
+// set is worth as a single (`epleyLoad`: this sets a starting load), the shape the capability read and variant-transfer.ts work in.
 function exposuresOf(name: string, date: string): StrengthExposure[] {
   const ids = progressionLineageIds(name);
   if (!ids.length) return [];
@@ -79,7 +78,7 @@ function exposuresOf(name: string, date: string): StrengthExposure[] {
     const sessionId = Number(row.session_id);
     const load = Number(row.weight);
     const reps = Number(row.reps);
-    const est = epley(load, reps);
+    const est = epleyLoad(load, reps);
     const prior = best.get(sessionId);
     if (!prior || est > prior.est_1rm)
       best.set(sessionId, { date: String(row.date).slice(0, 10), top_weight: load, top_reps: reps, est_1rm: est });

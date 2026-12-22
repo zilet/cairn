@@ -252,6 +252,8 @@ export interface ChallengeAchieved {
  * lift is, is a different question with its own owner (lift-strength.ts `estimateMax`).
  */
 export const epleyLoad = (weight: number, reps: number): number => weight * (1 + reps / 30);
+/** The same over a query's own columns. */
+export const epleyLoadSql = (weight: string, reps: string): string => `${weight} * (1 + ${reps} / 30.0)`;
 /** The load that single is worth at `reps`. */
 export const loadAtReps = (single: number, reps: number): number => single / (1 + reps / 30);
 /** The reps that single is worth at `load`. */

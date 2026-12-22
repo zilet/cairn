@@ -26,7 +26,7 @@ import { db } from "../db.js";
 import { offTheRecord, restsOn } from "../readTracking.js";
 import { finite } from "../lib/numbers.js";
 import { progressionLineageIds, resolveExerciseName } from "./exercise-canon.js";
-import { loadAtOrAbove } from "./outcome-comparability.js";
+import { epleyLoad, loadAtOrAbove } from "./outcome-comparability.js";
 import { recoveryWeekSpan } from "./recovery-week-ledger.js";
 import { requestMemo } from "./request-memo.js";
 import { addDaysISO } from "./shared.js";
@@ -477,7 +477,7 @@ function missRepeats(id: number, session: EasedSession, name: string, ids: numbe
     .filter(([, one]) => !one.recovery && one.date < session.date && one.date >= since)
     .sort(([, a], [, b]) => (a.date < b.date ? 1 : -1));
   const strength = (sets: LoggedSet[]) =>
-    Math.max(0, ...sets.map((set) => (Number(set.reps) > 0 ? Number(set.weight) * (1 + Number(set.reps) / 30) : 0)));
+    Math.max(0, ...sets.map((set) => (Number(set.reps) > 0 ? epleyLoad(Number(set.weight), Number(set.reps)) : 0)));
   const last = workOf(session, ids);
   let [later, drops] = [last, 0];
   for (const [key, one] of before) {

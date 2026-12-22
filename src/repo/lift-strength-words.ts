@@ -3,7 +3,7 @@
 // as the reason, never as a direction.
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { dateWords, type WeightUnit } from "./display-words.js";
-import type { LiftStrength } from "./lift-strength.js";
+import { type LiftStrength, liftStrengths } from "./lift-strength.js";
 import { executionWords } from "./lift-variant.js";
 import { athleteUnits } from "./settings.js";
 import { LB_PER_KG } from "./shared.js";
@@ -117,6 +117,38 @@ export function strengthWords(read: LiftStrength, date: string): StrengthWords {
 /** The read as every surface, tool and prompt carries it: the values, why, and the words. No points. */
 export interface StrengthSummary extends Omit<LiftStrength, "points" | "exercise_id" | "goal"> {
   words: StrengthWords;
+}
+
+/** One lift as the coach's prompts carry it: the words with the numbers they stand on. */
+export interface CoachLiftStrength {
+  lift: string;
+  est_1rm: number | null;
+  now: string;
+  best: string;
+  direction: LiftStrength["direction"];
+  going: string;
+  goal?: LiftStrength["goal"];
+}
+
+const COACH_LIFTS_MAX = 16;
+
+/** The planned and goal lifts with anything to say, plan order first. */
+export function liftStrengthForCoach(date: string): CoachLiftStrength[] {
+  return liftStrengths(date)
+    .filter((read) => read.now)
+    .slice(0, COACH_LIFTS_MAX)
+    .map((read) => {
+      const words = strengthWords(read, date);
+      return {
+        lift: read.exercise,
+        est_1rm: read.now!.est,
+        now: words.now,
+        best: words.best,
+        direction: read.direction,
+        going: words.direction,
+        ...(read.goal && read.goal.state !== "set_aside" ? { goal: read.goal } : {}),
+      };
+    });
 }
 
 export function strengthSummary(read: LiftStrength, date: string): StrengthSummary {

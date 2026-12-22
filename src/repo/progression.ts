@@ -189,7 +189,15 @@ import {
   enduranceOverlapsMovement,
   OUTCOME_FACTS_SCHEMA_VERSION,
 } from "./daily-reconciliation.js";
-import { doseAdoptedAfterLog, harderLoad, loadAtOrAbove, readStoredDose } from "./outcome-comparability.js";
+import {
+  doseAdoptedAfterLog,
+  epleyLoad,
+  harderLoad,
+  loadAtOrAbove,
+  loadAtReps,
+  readStoredDose,
+  repsAtLoad,
+} from "./outcome-comparability.js";
 import { atWorkingLoad, sessionWorkingLoad } from "./working-load.js";
 
 export {
@@ -789,7 +797,7 @@ function surplusStep(
   const surplus = Math.max(0, reps - repCeiling) + reserveBeyond;
   if (surplus < SURPLUS_STEP_MIN_REPS) return ordinary;
   const ceil = phaseStepCeiling(group, current, phaseScale);
-  const supported = (current * (1 + (reps + reserveBeyond) / 30)) / (1 + repCeiling / 30);
+  const supported = loadAtReps(epleyLoad(current, reps + reserveBeyond), repCeiling);
   const bound = Math.min(current + 2 * ceil, current * (1 + STEP_FRAC * (phaseScale > 0 ? phaseScale : 1)));
   const grid = isIsolationGroup(group) || ceil % 5 !== 0 ? 2.5 : 5;
   const candidate = Math.floor(Math.min(bound, supported) / grid + 1e-9) * grid;
@@ -1030,7 +1038,7 @@ function latestTopSet(
     let bestScore = -Infinity;
     for (const s of sets) {
       const score =
-        s.duration_sec != null ? Number(s.duration_sec) : (Number(s.weight) || 0) * (1 + (Number(s.reps) || 0) / 30);
+        s.duration_sec != null ? Number(s.duration_sec) : epleyLoad(Number(s.weight) || 0, Number(s.reps) || 0);
       if (score > bestScore) {
         bestScore = score;
         top = s;
@@ -1617,9 +1625,9 @@ function isMainLift(group: string | null, plan: ReturnType<typeof planItemFor>):
   return !isIsolationGroup(group);
 }
 
-// The best estimated single this lift's logged work supports — Epley on the best
-// set of each day, carried as a running max. This MIRRORS calibration.ts's own
-// reconstruction on purpose: a peak-week top set is prescribed as a fraction of
+// The best single this lift's logged work is worth (`epleyLoad`, prescription equivalence),
+// carried as a running max: never how strong the lift is said to be (lift-strength.ts).
+// This MIRRORS calibration.ts's own reconstruction on purpose: a peak-week top set is prescribed as a fraction of
 // exactly the number a verifying set will be measured against, so a completed peak
 // re-anchors the estimate rather than landing just under the bar it had to clear.
 function bestEstimated1rm(name: string, asOf: string): number | null {
@@ -1646,7 +1654,7 @@ function bestEstimated1rm(name: string, asOf: string): number | null {
       const weight = Number(row.weight);
       const reps = Number(row.reps);
       if (!Number.isFinite(weight) || !Number.isFinite(reps) || weight <= 0 || reps <= 0) continue;
-      const est = weight * (1 + reps / 30);
+      const est = epleyLoad(weight, reps);
       if (est > best) best = est;
     }
     return best > 0 ? best : null;
@@ -2715,7 +2723,7 @@ function repsPrescription(
   // with none in reach, the load has no step left and the reps carry the lift (below). A
   // flat load is then the equipment's doing, never a stall.
   const repsAt = (load: number): number =>
-    baseWeight != null && topReps != null ? 30 * ((baseWeight * (1 + topReps / 30)) / load - 1) : 0;
+    baseWeight != null && topReps != null ? repsAtLoad(epleyLoad(baseWeight, topReps), load) : 0;
   const stepFor = (step: number): number | null =>
     stepWithin(limit, baseWeight ?? 0, step, (load) => repLow != null && repsAt(load) >= repLow);
   const topWeight = limit != null && baseWeight != null && baseWeight > 0 && stepFor(loadStepFrom(baseWeight)) == null;

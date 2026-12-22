@@ -24,6 +24,7 @@ import { getRecoverySummary } from "./coach.js";
 import { classifyPattern, type MovementPattern } from "./exercise-variations.js";
 import { liftVariations } from "./exercise-suggestions.js";
 import { findExercise } from "./exercises.js";
+import { liftStrength, type StrengthConfidence, type StrengthDirection, type StrengthWhy } from "./lift-strength.js";
 import { getProfile, listWeight } from "./profile.js";
 import { type LiftState, getProgramState, type ProgramState } from "./program-state.js";
 import { type ProgramBalance, programBalance } from "./progression.js";
@@ -245,6 +246,11 @@ export interface LiftCapacity {
   label: string; // standard movement label ("Bench press")
   exercise: string; // the athlete's actual lift that represents it
   est_1rm: number;
+  /** Its best and which way it is going, off the one strength read (lift-strength.ts). */
+  best_est_1rm: number | null;
+  direction: StrengthDirection;
+  why: StrengthWhy;
+  confidence: StrengthConfidence | null;
   ratio: number; // est-1RM ÷ bodyweight
   percentile: number; // for THEIR age + sex
   reference_percentile: number; // vs a 30-year-old (the "vs a 30-yo" read)
@@ -341,7 +347,8 @@ export function liftCapacities(
   lifts: LiftState[],
   bodyweight: number | null,
   sex: Sex,
-  age: number | null
+  age: number | null,
+  asOf?: string
 ): LiftCapacity[] {
   if (!bodyweight || bodyweight <= 0) return [];
   const ageN = Number(age) || 40;
@@ -377,11 +384,16 @@ export function liftCapacities(
         if (lb > 0) to_next = { level: nxt.next, lb };
       }
     }
+    const read = liftStrength(pick.exercise, asOf);
     out.push({
       key: spec.key,
       label: spec.label,
       exercise: pick.exercise,
       est_1rm: Math.round(pick.est_1rm),
+      best_est_1rm: read.best?.est ?? null,
+      direction: read.direction,
+      why: read.why,
+      confidence: read.now?.confidence ?? null,
       ratio: Math.round(ratio * 100) / 100,
       percentile: c.percentile,
       reference_percentile: c.reference_percentile,
@@ -830,7 +842,7 @@ export function performanceStanding(
   const balance = opts?.balance ?? programBalance();
 
   const lifts = programState.lifts || [];
-  const capacities = liftCapacities(lifts, bodyweight, sex, age);
+  const capacities = liftCapacities(lifts, bodyweight, sex, age, d);
   const endurance = enduranceCapacity(programState, recovery, sex, age);
   const imbalances = strengthImbalances(capacities);
   // A strong DEXA signal (low BMD, low-ALMI lean) can be the highest-leverage focus

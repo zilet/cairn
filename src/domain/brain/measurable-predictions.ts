@@ -39,7 +39,7 @@ import { coerceFinite as finite } from "../../lib/numbers.js";
 import {
   hrvBaseline,
   loadedExposureDays,
-  recentEst1rm,
+  standingBefore,
   recentVo2maxReadings,
   sessionFeedbackBaseline,
   sleepBaseline,
@@ -405,8 +405,8 @@ export function settlePrediction(raw: unknown, read: MeasurablePredictions): Set
     if (resolved.exercise_id == null) return refuse("subject_unknown");
     if (loadedExposureDays(resolved.exercise_id, read.as_of) < 3) return refuse("lift_trained_too_rarely");
     subject = resolved.canonical;
-    const best = recentEst1rm(resolved.exercise_id, read.as_of);
-    baseline = best == null ? null : { value: best };
+    const standing = standingBefore(resolved.exercise_id, read.as_of);
+    baseline = standing == null ? null : { value: standing.est };
   } else if (metric === "marker_direction") {
     const known = read.markers.get(canonicalMarker(String(input.subject_key ?? "")).key);
     if (!known) return refuse("subject_unknown");
@@ -424,11 +424,12 @@ export function settlePrediction(raw: unknown, read: MeasurablePredictions): Set
     subject = said ? said.slice(0, 80) : null;
   }
 
-  // Maintaining (or simply raising) a lift is measured from its standing best.
+  // Maintaining (or simply raising) a lift is measured from where it stands, less an estimate's ordinary give.
   const from = finite(baseline?.value);
   const spoken = asRecord(input.target) ?? {};
   let target = readableTarget(metric, direction, spoken as JsonObject);
-  if (!target && metric === "exercise_est_1rm_trend" && from != null) target = { value: from };
+  if (!target && metric === "exercise_est_1rm_trend" && from != null)
+    target = { value: direction === "increase" ? from : Math.round(from * 97) / 100 };
   if (!target) return refuse("target_unreadable");
   // "Rising" to a number it already passed (or falling to one it is already under) is no
   // claim; the direction alone still is.

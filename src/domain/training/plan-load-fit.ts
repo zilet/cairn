@@ -7,6 +7,7 @@
 import { db } from "../../db.js";
 import { REP_RANGE_CEILING, TOP_WEIGHT_RANGE } from "../../repo/lift-response.js";
 import { holdToLimit, standingLoadLimit } from "../../repo/load-ceiling.js";
+import { epleyLoad, repsAtLoad } from "../../repo/outcome-comparability.js";
 import { stampNow } from "../../repo/prescription-authorship.js";
 import { bumpTrainingDataVersion } from "../../repo/training-cache.js";
 
@@ -28,7 +29,7 @@ export interface FittedLoad {
 function repsAtLighter(slot: Slot, weight: number): Pick<Slot, "rep_low" | "rep_high"> {
   const { rep_low, rep_high, target_weight } = slot;
   if (rep_low == null || rep_high == null || target_weight == null) return { rep_low, rep_high };
-  const held = Math.floor(30 * ((target_weight * (1 + rep_low / 30)) / weight - 1));
+  const held = Math.floor(repsAtLoad(epleyLoad(target_weight, rep_low), weight));
   if (held <= rep_high) return { rep_low, rep_high };
   // The estimate runs high at high reps, so it is taken a little under.
   const high = Math.max(rep_high, Math.min(REP_RANGE_CEILING, Math.floor(held * 0.85)));

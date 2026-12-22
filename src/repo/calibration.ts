@@ -16,12 +16,14 @@ import { db } from "../db.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { normalizedExerciseKey } from "./exercise-canon.js";
 import { exposureEasing } from "./lift-comparability.js";
+import { estimateMax } from "./lift-strength.js";
+import { epleyLoad } from "./outcome-comparability.js";
 import { getHrModel, type HrModel } from "./hr-model.js";
 import { getEnduranceGoal } from "./profile.js";
 import { appliedPlanChanges } from "./applied-plan-changes.js";
 import { daysBetweenISO, localDateISO } from "./shared.js";
 import { isoDay } from "../lib/dates.js";
-import { finite as num } from "../lib/numbers.js";
+import { finite as num, plausibleRir } from "../lib/numbers.js";
 
 // `talk_test` is the athlete's own word on a run with heart rate — "conversational,
 // no toll" — recorded as an observation of where easy actually sits for them. It never
@@ -138,7 +140,11 @@ function ageInDays(fromISO: string | null | undefined, toISO: string): number | 
   return fromISO ? daysBetweenISO(toISO, fromISO) : null;
 }
 
-function freshnessFor(ageDays: number | null, anchoredMax: number, agingMax: number): CalibrationStatusItem["freshness"] {
+function freshnessFor(
+  ageDays: number | null,
+  anchoredMax: number,
+  agingMax: number
+): CalibrationStatusItem["freshness"] {
   if (ageDays == null) return "never";
   if (ageDays < anchoredMax) return "anchored";
   if (ageDays <= agingMax) return "aging";
@@ -207,9 +213,7 @@ function insertEvent(
 }
 
 /** Record a completed calibration (detected from logged work, or stated). */
-export function recordCalibrationEvent(
-  event: Omit<CalibrationEvent, "id" | "created_at">
-): CalibrationEvent | null {
+export function recordCalibrationEvent(event: Omit<CalibrationEvent, "id" | "created_at">): CalibrationEvent | null {
   return insertEvent(event, null);
 }
 
@@ -258,7 +262,11 @@ export function clearTalkTestObservation(garminActivityId: number): boolean {
 }
 
 /** The most recent event anchoring a target, at or before a date. */
-export function lastCalibration(kind: CalibrationKind, targetKey: string | null, asOf: string): CalibrationEvent | null {
+export function lastCalibration(
+  kind: CalibrationKind,
+  targetKey: string | null,
+  asOf: string
+): CalibrationEvent | null {
   const row = db
     .prepare(
       `SELECT * FROM calibration_events
@@ -337,18 +345,16 @@ function mainPlanLifts(): MainLift[] {
   return [...byKey.values()].slice(0, MAX_TRACKED_LIFTS);
 }
 
-function epley(weight: number, reps: number): number {
-  return weight * (1 + reps / 30);
-}
-
 // An explicit "take it to failure" marker. The data model has no AMRAP column, so
 // the athlete's own words on the set are the only place one can be declared.
 const AMRAP_NOTE = /\bamrap\b|\bto failure\b|\bmax reps\b/i;
 
 interface LiftDay {
   date: string;
-  /** Best est-1RM the day's sets support (Epley on the best set). */
+  /** The best estimate the day's sets support (lift-strength.ts `estimateMax`). */
   est_1rm: number;
+  /** The same with every rep counted: what the peak week's top set is prescribed from, so what verifies it. */
+  bar: number;
   /** The heaviest loaded set of the day and what it was taken for. */
   top: { weight: number; reps: number; note: string | null };
   amrap: boolean;
@@ -359,7 +365,7 @@ function liftDays(exerciseIds: number[], asOf: string): LiftDay[] {
   const placeholders = exerciseIds.map(() => "?").join(",");
   const rows = db
     .prepare(
-      `SELECT s.id AS session_id, e.name AS exercise, s.date AS date, ls.weight AS weight, ls.reps AS reps, ls.note AS note
+      `SELECT s.id AS session_id, e.name AS exercise, s.date AS date, ls.weight AS weight, ls.reps AS reps, ls.rir AS rir, ls.note AS note
        FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id JOIN exercises e ON e.id = ls.exercise_id
        WHERE ls.exercise_id IN (${placeholders})
          AND ls.weight IS NOT NULL AND ls.weight > 0
@@ -373,6 +379,7 @@ function liftDays(exerciseIds: number[], asOf: string): LiftDay[] {
     date: string;
     weight: number;
     reps: number;
+    rir: number | null;
     note: string | null;
   }>;
 
@@ -384,14 +391,16 @@ function liftDays(exerciseIds: number[], asOf: string): LiftDay[] {
     const date = isoDay(row.date);
     // A day we made lighter is no slide (lift-comparability.ts).
     if (exposureEasing(row.session_id, row.exercise) === "eased") continue;
-    const est = epley(weight, reps);
+    const est = estimateMax(weight, reps, plausibleRir(row.rir));
+    const bar = epleyLoad(weight, reps);
     const amrap = AMRAP_NOTE.test(String(row.note ?? ""));
     const day = byDate.get(date);
     if (!day) {
-      byDate.set(date, { date, est_1rm: est, top: { weight, reps, note: row.note ?? null }, amrap });
+      byDate.set(date, { date, est_1rm: est, bar, top: { weight, reps, note: row.note ?? null }, amrap });
       continue;
     }
     if (est > day.est_1rm) day.est_1rm = est;
+    if (bar > day.bar) day.bar = bar;
     if (weight > day.top.weight) day.top = { weight, reps, note: row.note ?? null };
     if (amrap) day.amrap = true;
   }
@@ -399,8 +408,6 @@ function liftDays(exerciseIds: number[], asOf: string): LiftDay[] {
 }
 
 interface VerificationHistory {
-  /** est-1RM the plan is currently progressing from, or null with no history. */
-  current_est_1rm: number | null;
   /** The last day a set actually verified that estimate. */
   last_verified: string | null;
   /** The verifying day's top set, when there is one. */
@@ -431,10 +438,9 @@ function historyFromDays(days: LiftDay[]): VerificationHistory {
         prior_est_1rm: prior == null ? 0 : Math.round(prior * 10) / 10,
       };
     }
-    running = running == null ? day.est_1rm : Math.max(running, day.est_1rm);
+    running = running == null ? day.bar : Math.max(running, day.bar);
   }
   return {
-    current_est_1rm: running == null ? null : Math.round(running * 10) / 10,
     last_verified: lastVerified,
     last_verified_set: lastSet,
   };
@@ -465,12 +471,12 @@ function slideFromDays(days: LiftDay[], asOf: string): SlideRead {
     // The MOST RECENT day holding the peak owns it — a lift that touched its top
     // (an exact-or-greater est-1RM match; a near-rebound does not reset the clock)
     // again last week has not been sliding for two months, whatever it did before.
-    if (day.est_1rm >= peak) {
-      peak = day.est_1rm;
+    if (day.bar >= peak) {
+      peak = day.bar;
       peakDate = day.date;
     }
   }
-  const latest = window[window.length - 1]?.est_1rm ?? 0;
+  const latest = window[window.length - 1]?.bar ?? 0;
   if (!(peak > 0) || !(latest < peak)) return NO_SLIDE;
   const age = ageInDays(peakDate, asOf);
   return {
@@ -511,8 +517,6 @@ function progressionsSince(lift: MainLift, sinceISO: string | null, asOf: string
 interface StrengthAnchor {
   /** The lift's normalized key, or "" when the name resolves to nothing. */
   key: string;
-  /** The est-1RM the plan is currently progressing from, formula or otherwise. */
-  running_est_1rm: number | null;
   /** The day a heavy set last stood behind the estimate, from either source. */
   anchored_on: string | null;
   /** The est-1RM that verifying day supports — a number a set was actually taken at. */
@@ -555,8 +559,8 @@ function liftRead(key: string, ids: number[], asOf: string): LiftRead {
     return {
       key,
       days: [],
-      history: { current_est_1rm: null, last_verified: null, last_verified_set: null },
-      anchor: { key, running_est_1rm: null, anchored_on: null, verified_est_1rm: null },
+      history: { last_verified: null, last_verified_set: null },
+      anchor: { key, anchored_on: null, verified_est_1rm: null },
       freshness: "never",
       confidence: "unverified",
       slide: NO_SLIDE,
@@ -603,7 +607,6 @@ function anchorFrom(key: string, history: VerificationHistory, asOf: string): St
         : (history.last_verified_set?.est_1rm ?? eventEst);
   return {
     key,
-    running_est_1rm: history.current_est_1rm,
     anchored_on: anchoredOn,
     verified_est_1rm: verified,
   };
@@ -619,7 +622,7 @@ export interface VerifiedStrengthAnchor {
 /**
  * The est-1RM a FRESH heavy set confirms for this lift, when one has.
  *
- * A verified top set is authoritative over Epley-from-ordinary-sets: the formula
+ * A verified top set is authoritative over an estimate from ordinary sets: the formula
  * extrapolates a single-rep ceiling from work the athlete never took near it, and
  * a plan that then progresses off that extrapolation is raising load against a
  * number nothing has ever stood behind. So a caller writing a "this should hold"
@@ -755,7 +758,7 @@ export function calibrationStatus(dateISO?: string): { as_of: string; items: Cal
     const read = liftRead(lift.key, lift.exercise_ids, asOf);
     // A lift with no logged history has no estimate to verify — nothing is being
     // extrapolated, so nothing is stale.
-    if (read.history.current_est_1rm == null) continue;
+    if (!read.days.length) continue;
     const anchoredOn = read.anchor.anchored_on;
     const progressions = progressionsSince(lift, anchoredOn, asOf);
     items.push({
@@ -897,7 +900,16 @@ export function detectRunCalibration(garminActivityId: number): CalibrationEvent
        FROM garmin_activities WHERE id = ?`
     )
     .get(id) as
-    | { id: number; date: string; type: string | null; name: string | null; avg_hr: number | null; distance_km: number | null; aerobic_te: number | null; minutes: number | null }
+    | {
+        id: number;
+        date: string;
+        type: string | null;
+        name: string | null;
+        avg_hr: number | null;
+        distance_km: number | null;
+        aerobic_te: number | null;
+        minutes: number | null;
+      }
     | undefined;
   if (!row) return null;
   if (!/run/i.test(String(row.type ?? ""))) return null;
@@ -1006,7 +1018,7 @@ export function detectRunCalibration(garminActivityId: number): CalibrationEvent
 /**
  * Inspect a finished strength session for calibration sets (AMRAP / heavy top set).
  *
- * The est-1RM itself stays owned by the existing Epley path — a verifying set
+ * Where the lift stands is the one strength read's (lift-strength.ts) — a verifying set
  * refreshes WHEN the estimate was last confirmed, it does not redefine it.
  */
 export function detectStrengthCalibration(sessionId: number): CalibrationEvent[] {
@@ -1020,9 +1032,11 @@ export function detectStrengthCalibration(sessionId: number): CalibrationEvent[]
   const lifts = mainPlanLifts();
   if (!lifts.length) return [];
   const trained = new Set(
-    (db.prepare(`SELECT DISTINCT exercise_id FROM logged_sets WHERE session_id = ?`).all(id) as Array<{
-      exercise_id: number;
-    }>).map((r) => Number(r.exercise_id))
+    (
+      db.prepare(`SELECT DISTINCT exercise_id FROM logged_sets WHERE session_id = ?`).all(id) as Array<{
+        exercise_id: number;
+      }>
+    ).map((r) => Number(r.exercise_id))
   );
 
   const out: CalibrationEvent[] = [];

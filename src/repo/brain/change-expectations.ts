@@ -1,10 +1,8 @@
 import { db } from "../../db.js";
-import {
-  type ProposedExpectation,
-  normalizeProposedExpectation,
-} from "../../brain/expectation-contract.js";
+import { type ProposedExpectation, normalizeProposedExpectation } from "../../brain/expectation-contract.js";
 import { addDaysISO } from "../shared.js";
 import { exposureEasing } from "../lift-comparability.js";
+import { loadedStrength, type LiftStrength } from "../lift-strength.js";
 import { verifiedStrengthAnchor } from "../calibration.js";
 import { statedPainOccasions } from "./pain-reports.js";
 
@@ -96,15 +94,12 @@ export function sessionFeedbackBaseline(asOf: string, lookbackDays = LOOKBACK_DA
        WHERE date BETWEEN ? AND ? ORDER BY date, id LIMIT 500`
     )
     .all(start, end) as Array<{ performance: number | null; soreness: number | null; joint_pain: string | null }>;
-  const ratings = rows
-    .map((row) => Number(row.performance))
-    .filter((value) => Number.isFinite(value) && value > 0);
+  const ratings = rows.map((row) => Number(row.performance)).filter((value) => Number.isFinite(value) && value > 0);
   // `Number(null)` is 0 and 0 is finite, so the null check is load-bearing: without
   // it every unrated session would read as logged feedback and an athlete who never
   // fills these in would collect predictions that can only come back inconclusive.
   const feedbackSessions = rows.filter(
-    (row) =>
-      (row.soreness != null && Number.isFinite(Number(row.soreness))) || !!String(row.joint_pain ?? "").trim()
+    (row) => (row.soreness != null && Number.isFinite(Number(row.soreness))) || !!String(row.joint_pain ?? "").trim()
   ).length;
   // The SAME count the guard is evaluated on (statedPainOccasions): the verbatim pain
   // reports plus the legacy session box. Read from the box alone, the baseline said
@@ -193,38 +188,21 @@ export function buildTrainingFeedbackExpectations(
 
 // A day we made lighter is no reading of the lift (lift-comparability.ts).
 function easedIn(exerciseId: number): (sessionId: number) => boolean {
-  const name = (db.prepare(`SELECT name FROM exercises WHERE id = ?`).get(exerciseId) as { name?: string } | undefined)?.name;
+  const name = (db.prepare(`SELECT name FROM exercises WHERE id = ?`).get(exerciseId) as { name?: string } | undefined)
+    ?.name;
   return (sessionId) => name != null && exposureEasing(sessionId, name) === "eased";
 }
 
 /**
- * Best Epley est-1RM for one lift over the trailing window, or null when the
- * lift has no LOADED history to estimate from.
- *
- * Weight encoding is honored exactly: a negative weight is assisted work and a
- * null weight is bodyweight, and neither can carry a one-rep-max estimate, so
- * both are skipped rather than read as load. A timed movement has no reps at
- * all and is rejected outright by the caller.
+ * Where a lift stood when a change was made (lift-strength.ts), or null when nothing recent
+ * says so. The day's own sets are left out: the change was decided before them. Assisted and
+ * bodyweight sets carry no added-load estimate, and a timed movement has none at all.
  */
-export function recentEst1rm(exerciseId: number, asOf: string, lookbackDays = LOOKBACK_DAYS): number | null {
-  const end = addDaysISO(asOf, -1) ?? asOf;
-  const start = addDaysISO(asOf, -Math.max(1, Math.trunc(lookbackDays))) ?? asOf;
-  const rows = db
-    .prepare(
-      `SELECT ls.session_id AS session_id, ls.weight, ls.reps FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-       WHERE ls.exercise_id = ? AND s.date BETWEEN ? AND ? LIMIT 1000`
-    )
-    .all(exerciseId, start, end) as Array<{ session_id: number; weight: number | null; reps: number | null }>;
-  const eased = easedIn(exerciseId);
-  let best = 0;
-  for (const row of rows) {
-    const weight = Number(row.weight);
-    const reps = Number(row.reps);
-    if (!Number.isFinite(weight) || !Number.isFinite(reps) || weight <= 0 || reps <= 0) continue;
-    if (eased(row.session_id)) continue;
-    best = Math.max(best, weight * (1 + reps / 30));
-  }
-  return best > 0 ? rounded(best, 1) : null;
+export function standingBefore(exerciseId: number, asOf: string): LiftStrength["now"] {
+  const name = (db.prepare(`SELECT name FROM exercises WHERE id = ?`).get(exerciseId) as { name?: string } | undefined)
+    ?.name;
+  const now = name ? loadedStrength(name, addDaysISO(asOf, -1) ?? asOf).now : null;
+  return now && now.confidence !== "stale" ? now : null;
 }
 
 // Distinct days in the lookback with a LOADED set of this lift — the exposure unit the
@@ -261,16 +239,9 @@ export interface LiftProgressionSubject {
  * Anything else is filtered out silently — this is a data-presence gate, not a
  * judgement about the lift.
  *
- * The baseline PREFERS a fresh verified top set over the Epley best. The
- * prediction written below is "this load step should hold", and it is only worth
- * writing against a number the athlete has actually stood under: an Epley
- * estimate extrapolated from sets of five is a ceiling nobody has tested, and a
- * plan that progresses off it writes a hold expectation that can miss forever —
- * easing the step, teaching the ledger a false lesson about the lift, and
- * shrinking the program on evidence that was never real. When a heavy set has
- * confirmed the estimate recently, that is the number the claim is made against.
- * See verifiedStrengthAnchor for why this holds even when the verified number is
- * LOWER than the running estimate.
+ * The baseline is where the lift stands, the same statistic the evaluator reads when the
+ * window closes, so the claim compares like with like. Whether a heavy set has stood behind
+ * the lift lately travels beside it (`baseline_basis`, `verified_on`).
  */
 export function liftProgressionSubjects(exercises: string[], asOf: string, limit = 3): LiftProgressionSubject[] {
   const out: LiftProgressionSubject[] = [];
@@ -283,10 +254,10 @@ export function liftProgressionSubjects(exercises: string[], asOf: string, limit
       | { id: number; name: string; mode: string | null }
       | undefined;
     if (!row || String(row.mode ?? "reps") === "timed") continue;
-    const estimated = recentEst1rm(Number(row.id), asOf);
+    const standing = standingBefore(Number(row.id), asOf);
     // No loaded history at all means nothing to predict about, whatever the
     // calibration ladder remembers — the data-presence gate is unchanged.
-    if (estimated == null) continue;
+    if (standing == null) continue;
     // …and a lift trained too rarely to reach the hold's own minimum inside its window
     // carries no prediction (see A PREDICTION MUST BE ABLE TO REACH ITS OWN MINIMUM).
     if (expectedInWindow(loadedExposureDays(Number(row.id), asOf), LIFT_HOLD_WINDOW_DAYS) < LIFT_HOLD_MIN_EXPOSURES)
@@ -295,7 +266,7 @@ export function liftProgressionSubjects(exercises: string[], asOf: string, limit
     out.push({
       exercise: String(row.name),
       exercise_id: Number(row.id),
-      baseline_est_1rm: verified ? rounded(verified.est_1rm, 1) : estimated,
+      baseline_est_1rm: standing.est,
       baseline_basis: verified ? "verified_top_set" : "estimated",
       verified_on: verified?.anchored_on ?? null,
     });
@@ -317,7 +288,7 @@ function attemptedAnchor(exerciseName: string, asOf: string): { est_1rm: number;
 
 /**
  * "This load step should hold" — over 21 days (long enough for est-1RM to
- * actually move on a lift trained once or twice a week), the best estimate
+ * actually move on a lift trained once or twice a week), the lift
  * should not fall meaningfully below where it stood when the step was made.
  * A 3% floor absorbs ordinary day-to-day variation; a real regression below it
  * is the signal that the progression outran the athlete.
