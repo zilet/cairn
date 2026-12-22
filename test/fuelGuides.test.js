@@ -14,8 +14,8 @@ import { fiberFloorG, FIBER_FLOOR_G } from "../dist/repo/fiber-floor.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 
 const DATE = "2026-04-25";
-const KCAL = 2163;
-const PROTEIN = 175;
+const KCAL = 2170;
+const PROTEIN = 176;
 const KG = 80;
 const BASIS = { weight_kg: KG, target_kcal: KCAL, protein_g: PROTEIN };
 
@@ -59,13 +59,13 @@ test("every guide is derived from the day's target, bodyweight and work, with a 
   const carbs = byKey(read, "carbs");
   assert.equal(carbs.kind, "range");
   assert.equal(carbs.source, "derived");
-  // The day-shape range (230–260 off fuel-demand) flexes to fit: 175 g protein and a
-  // 50 g fat floor leave room for at most 250 g of carbs inside 2,163 kcal.
+  // The day-shape range (230–260 off fuel-demand) flexes to fit: 176 g protein and a
+  // 50 g fat floor leave room for at most 250 g of carbs inside 2,170 kcal.
   assert.deepEqual([carbs.low_g, carbs.high_g], [230, 250]);
   assert.equal(carbs.basis_words, "for today's endurance work, inside your target");
 
   const fat = byKey(read, "fat");
-  // A fifth of 2,163 kcal is 48 g (over 0.5 g/kg × 80 kg = 40 g), rounded up to 50; the
+  // A fifth of 2,170 kcal is 48 g (over 0.5 g/kg × 80 kg = 40 g), rounded up to 50; the
   // top leaves the carb range's bottom its room.
   assert.equal(fat.low_g, 50);
   assert.ok(fat.high_g >= fat.low_g && fat.high_g <= Math.floor((KCAL * 0.35) / 9));
@@ -78,7 +78,7 @@ test("every guide is derived from the day's target, bodyweight and work, with a 
 
   const sat = byKey(read, "saturated_fat");
   assert.equal(sat.kind, "ceiling");
-  assert.equal(sat.high_g, 24, "under a tenth of 2,163 kcal");
+  assert.equal(sat.high_g, 24, "under a tenth of 2,170 kcal");
   assert.equal(sat.eaten_g, 9, "summed because every entry carries it");
   assert.equal(sat.basis_words, "under a tenth of today's energy");
   for (const g of read.guides) assert.ok(g.basis_words, `${g.key} carries a basis`);
@@ -141,7 +141,7 @@ test("a lipid finding tightens the saturated-fat ceiling and leans fiber in word
 });
 
 test("protein + the fat floor + the top of the carb range always fit inside the kcal target", () => {
-  for (const kcal of [1500, 1800, 2163, 2600, 3200]) {
+  for (const kcal of [1500, 1800, 2170, 2600, 3200]) {
     for (const protein of [120, 160, 200]) {
       for (const kg of [60, 80, 100]) {
         for (const tier of ["light", "moderate", "high"]) {

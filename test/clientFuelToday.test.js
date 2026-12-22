@@ -230,8 +230,8 @@ test("today's carb range is one calm line on an empty day, never set against the
   const guides = {
     date: TODAY,
     day_state: "nothing_logged",
-    target_kcal: 2163,
-    protein_g: 175,
+    target_kcal: 2170,
+    protein_g: 176,
     guides: [
       { key: "carbs", label: "Carbs", kind: "range", low_g: 230, high_g: 250, eaten_g: null, source: "derived", lab_led: false, on_card: true, text: "around 230–250 g today", note: "for today's endurance work, inside your target", track: { lo: 0.8, hi: 0.87, mark: null } },
     ],
@@ -260,8 +260,8 @@ function guide(key, fields) {
   return { key, label: labels[key], source: "derived", lab_led: false, low_g: null, high_g: null, eaten_g: null, on_card: key !== "omega_3", ...fields };
 }
 
-// The owner's in-progress day as the server words it (the strings fuel-guides.ts produces
-// for 2,163 kcal, 175 g protein, 80 kg, a long-run day and an ApoB finding).
+// One lifter's in-progress day as the server words it (the strings fuel-guides.ts produces
+// for 2,170 kcal, 176 g protein, 80 kg, a long-run day and an ApoB finding).
 function guidesRead(overrides = {}) {
   const list = [
     guide("carbs", { kind: "range", low_g: 230, high_g: 250, eaten_g: 63, text: "around 230–250 g today", note: "room for about 167–187 g more · for today's endurance work, inside your target", track: { lo: 0.8, hi: 0.87, mark: 0.219 } }),
@@ -270,13 +270,13 @@ function guidesRead(overrides = {}) {
     guide("saturated_fat", { kind: "ceiling", high_g: 14, eaten_g: 9, lab_led: true, text: "under 14 g", note: "5 g of room under it · kept lower, as your lipids ask", track: { lo: 0, hi: 0.87, mark: 0.559 } }),
     guide("omega_3", { kind: "weekly", words: "An omega-3 source on one of the last seven days. Two a week is the usual guide." }),
   ];
-  return { date: TODAY, day_state: "in_progress", target_kcal: 2163, protein_g: 175, guides: list, ...overrides };
+  return { date: TODAY, day_state: "in_progress", target_kcal: 2170, protein_g: 176, guides: list, ...overrides };
 }
 
 function ownerDay(guides = guidesRead()) {
   return day({
     totals: { kcal: 794, protein_g: 62, carbs_g: 63, fat_g: 33, fiber_g: 10 },
-    target: { kcal: 2163, protein_g: 175 },
+    target: { kcal: 2170, protein_g: 176 },
     fuel_demand: {
       ...BIG_LONG_RUN,
       carbs: { tier: "high", g_per_kg: { low: 2.9, high: 3.1 }, grams: { low: 230, high: 260 }, basis: "within_target" },
@@ -468,7 +468,7 @@ test("a guide carrying its why prints a quiet disclosure: what it is made of, wh
   const win = load();
   const read = guidesRead({
     explain: [
-      { key: "protein", label: "Protein", made_of: "175 g is 2.5 g per kg at 153 lb.", effect: "Protein keeps muscle in a cut.", source: "Helms 2014." },
+      { key: "protein", label: "Protein", made_of: "160 g is 2.2 g per kg at 160 lb.", effect: "Protein keeps muscle in a cut.", source: "Helms 2014." },
     ],
   });
   read.guides[0].why = { made_of: "The range is 6–10 g per kg.", effect: "Carbs are what long running burns.", source: "ACSM 2016." };
@@ -478,7 +478,7 @@ test("a guide carrying its why prints a quiet disclosure: what it is made of, wh
   assert.match(text(whys[0]), /Why.*6–10 g per kg.*long running burns.*ACSM 2016\./s);
   const all = host.querySelectorAll(".fuel-why");
   assert.equal(all.length, 2);
-  assert.match(text(all[1]), /Why these two numbers.*Protein.*2\.5 g per kg/s);
+  assert.match(text(all[1]), /Why these two numbers.*Protein.*2\.2 g per kg/s);
 });
 
 test("the last two weeks: the lever first, then where the complete days landed; absent when there is none", () => {
