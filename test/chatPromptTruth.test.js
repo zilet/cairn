@@ -42,3 +42,11 @@ test("a stored UTC stamp reaches chat as the person's own time", () => {
     '{"created_at":"2026-12-21 20:58","eaten_at":"19:30","date":"2026-12-21"}'
   );
 });
+
+// The saved line carries the end date; the model's own day count can be one off it.
+test("the actions that save an end date tell the model not to state one", async () => {
+  const { CHAT_ACTION_PROMPT_SPECS, NO_END_DATE_IN_REPLY } = await import("../dist/chatActions.js");
+  assert.match(NO_END_DATE_IN_REPLY, /no end date/);
+  for (const type of ["set_equipment", "set_training_drive"])
+    assert.ok(CHAT_ACTION_PROMPT_SPECS[type].guidance.includes(NO_END_DATE_IN_REPLY), type);
+});
