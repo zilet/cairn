@@ -35,6 +35,7 @@ function createContext() {
     },
     art: (kind, name) => `<svg data-art="${kind}:${name}"></svg>`,
     artImg: (kind, name, cls) => `<img class="${cls}" alt="${name}">`,
+    CairnSessionPreviewCard: { prepareNow: async () => true },
     CairnUi: {
       jobCaptionHtml: ({ tag = "div", className = "job-cap" } = {}) =>
         `<${tag} class="${className}"></${tag}>`,

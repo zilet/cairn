@@ -9,6 +9,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const today = readFileSync(join(root, "src/client/today-screen.ts"), "utf8");
 // Today's launch card (and the facts it shares with the Brief) — drawn by today-screen.ts.
 const launch = readFileSync(join(root, "src/client/today-session-launch-client.ts"), "utf8");
+// The preview read and the prepare queue the screen shares with the unopened card.
+const prepare = readFileSync(join(root, "src/client/session-preview-card-client.ts"), "utf8");
 const sessionShell = readFileSync(join(root, "src/client/session-snapshot-client.ts"), "utf8");
 const brief = readFileSync(join(root, "src/client/today-brief-actions-client.ts"), "utf8");
 const overview = readFileSync(join(root, "src/client/progress-overview-client.ts"), "utf8");
@@ -40,8 +42,8 @@ test("primary training entries converge on one durable prepare path", () => {
   assert.match(today, /Number\(daily\.id\) === expectedActiveId/);
   assert.match(today, /acceptErrorBody: true/);
   assert.match(today, /queuePrepare\(body, stagedIntent\)/);
-  assert.match(today, /outboxEnqueue\("daily_session_prepare", "\/daily-session\/prepare", start,[\s\S]*prepareIntent/);
-  assert.match(today, /const \{ expected_input_fingerprint: _reviewed, \.\.\.start \} = body;/, "a started session is never refused over a moved preview");
+  assert.match(prepare, /outboxEnqueue\("daily_session_prepare", "\/daily-session\/prepare", start,[\s\S]*prepareIntent/);
+  assert.match(prepare, /const \{ expected_input_fingerprint: _reviewed, \.\.\.start \} = body;/, "a started session is never refused over a moved preview");
   assert.match(today, /stagedPrepareResponse[\s\S]*enterSession\(targetDate, staged\)/);
   assert.match(today, /meaningfulLegacySession\(cachedSession, explicitReplacement\)/);
   assert.match(today, /body\.agent_job_id = agentJobId/);

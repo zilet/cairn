@@ -393,7 +393,7 @@ test("a whole picture: every row in a coach's order, each with honest words", ()
   assert.equal(rhr.move_words, "5 bpm lower than your usual");
   const hrv = r.lines.find((l) => l.id === "recovery:hrv");
   assert.equal(hrv.now_text, "60 ms");
-  assert.equal(hrv.move_words, "level with your usual");
+  assert.equal(hrv.move_words, "inside your usual range");
   assert.equal(hrv.direction_words, "Steady");
   assert.doesNotMatch(JSON.stringify(r), /readiness/i, "never the readiness number");
 });

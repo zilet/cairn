@@ -312,6 +312,20 @@ export function getRecoveryBaselineRead(
   return recoveryBaselineRead({ hrv: dim("hrv_ms"), rhr: dim("resting_hr"), sleep: dim("sleep_min") });
 }
 
+/**
+ * The "usual 44–54" Today prints, as the whole numbers it prints: the one range every
+ * surface that says "your usual range" judges against. Null for a dimension with too
+ * few readings to have one.
+ */
+export function establishedOwnRanges(): Record<"hrv" | "rhr", [number, number] | null> {
+  const dims = getRecoveryBaselineRead().dimensions;
+  const range = (key: RecoveryBaselineDimKey): [number, number] | null => {
+    const dim = dims.find((d) => d.key === key);
+    return dim ? [Math.round(dim.p25), Math.round(dim.p75)] : null;
+  };
+  return { hrv: range("hrv"), rhr: range("rhr") };
+}
+
 // ---- training-load band ------------------------------------------------------
 
 export interface TrainingLoadBand {

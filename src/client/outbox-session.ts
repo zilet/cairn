@@ -203,6 +203,8 @@ declare const CairnOutboxSession: OutboxSessionApi;
     },
     send: (idempotencyKey: string) => Promise<unknown>
   ): Promise<OutboxSessionMutationResult> {
+    // A card drawn before anything was started becomes the session this write lands in.
+    if (typeof CairnSessionPreviewCard !== "undefined") await CairnSessionPreviewCard.prepareFirst(String(input.date || ""));
     const plan = await withOutboxRuntimeLock((): OutboxSessionMutationPlan => {
       const date = String(input.date || "");
       const box = outbox();

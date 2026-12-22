@@ -129,6 +129,7 @@ type TodayFanInDeps = {
       const paths = [`/today-plan-day?date=${q(date)}`, "/strength-journey", "/settings", "/profile"];
       if (surface === "session") {
         paths.push(`/today-strength-line?date=${q(date)}`, `/training-symptoms?on=${q(date)}&include_resolved=1`);
+        if (date === deps.localISO()) paths.push(`/daily-session/preview?date=${q(date)}`);
       } else {
         paths.push(`/today-agenda?date=${q(date)}`, "/coaching-focus", `/today-side?date=${q(date)}`, "/context-tags/vocab",
           `/context-tags?date=${q(deps.localISO())}`, "/directives", "/brain/changes",

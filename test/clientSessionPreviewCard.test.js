@@ -1,0 +1,194 @@
+// Today's Session before anything has started it (session-preview-card-client.ts): the card
+// is the one Start would open, opening it writes nothing, and the first real action
+// prepares it ahead of itself, online or off. Real cache, queue and drain; only the network
+// and the DOM are missing.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { runApiClientModules } from "./_apiClientModules.mjs";
+import { loadClientModule } from "./_dom.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const DATE = "2031-03-04";
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+const PLAN = [
+  { id: 11, day_number: 1, name: "Push", focus: "Chest", items: [{ exercise: "Bench", sets: 3, rep_low: 6, rep_high: 8, target_weight: 90, note: "Earned: +5 today." }] },
+  { id: 12, day_number: 2, name: "Pull", focus: "Back", items: [{ exercise: "Row", sets: 3, rep_low: 8, rep_high: 10, target_weight: 80 }] },
+];
+const PREVIEW = {
+  date: DATE,
+  source: "adaptive_plan",
+  kind: "train",
+  input_fingerprint: "a".repeat(64),
+  title: "Push",
+  focus: "Chest",
+  why: "a lighter week by design",
+  est_minutes: 30,
+  plan_day_id: 11,
+  eased_line: "Recovery week: every lift is eased.",
+  items: [{ exercise: "Bench", kind: "strength", mode: "reps", sets: 1, rep_low: 6, rep_high: 8, target_weight: 70, target_seconds: null, note: null, eased: "recovery" }],
+};
+
+function storage() {
+  const data = new Map();
+  return {
+    get length() { return data.size; },
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: (key) => data.delete(key),
+    key: (index) => [...data.keys()][index] ?? null,
+  };
+}
+
+function phone({ preview = PREVIEW, online = true, store = storage() } = {}) {
+  const requests = [];
+  const toasts = [];
+  const context = {
+    Array, Date, Error, Intl, JSON, Map, Math, Number, Object, Promise, RegExp, Set, String, URLSearchParams, encodeURIComponent,
+    localStorage: store,
+    navigator: { onLine: online },
+    state: { tab: "session", logDate: DATE, day: 1, dayPicked: false, plan: PLAN, brief: null },
+    CairnTodayOpenSession: { remember() {} },
+    toast: (message) => toasts.push(message),
+    fetch: async (url, init = {}) => {
+      if (!context.navigator.onLine) throw new TypeError("offline");
+      const body = init.body ? JSON.parse(init.body) : null;
+      requests.push({ url, method: init.method || "GET", body, key: init.headers?.["X-Idempotency-Key"] });
+      let reply = preview;
+      if (url.endsWith("/prepare")) {
+        const daily = { id: 81, session_id: 44, date: DATE, source: "adaptive_plan", plan_day_id: 11, items: PREVIEW.items };
+        reply = { ok: true, reused: false, daily_session: daily, session: { id: 44, date: DATE, sets: [], daily_session: daily } };
+      } else if (url.endsWith("/sets")) reply = { id: 501, session_id: 44, ...body };
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => reply };
+    },
+  };
+  context.globalThis = context;
+  runApiClientModules(context);
+  vm.runInNewContext("setOffline = () => {}", context); // the offline hairline needs a page
+  for (const file of ["swr-cache.js", "today-plan-session-model.js", "today-session-suggest-controller.js"])
+    vm.runInNewContext(readFileSync(join(root, "public/js", file), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/session-preview-card-client.js"), "utf8"), context);
+  const card = context.CairnSessionPreviewCard;
+  const logSet = (body = { date: DATE, exercise: "Bench", weight: 70, reps: 8 }) =>
+    context.runSessionMutation({ date: DATE, kind: "set", path: "/sets", body }, (key) =>
+      context.api("/sets", { method: "POST", headers: { "X-Idempotency-Key": key }, body: JSON.stringify(body) })
+    );
+  return { context, card, requests, toasts, logSet, writes: () => requests.filter((r) => r.method !== "GET") };
+}
+
+test("an unopened day draws the card Start would open, and opening it writes nothing", async () => {
+  const { card, requests, writes, context } = phone();
+  const session = await card.draw(null, true);
+  const [bench] = session.daily_session.items;
+  assert.deepEqual([bench.sets, bench.target_weight, bench.eased, bench.note], [1, 70, "recovery", null]);
+  assert.equal(session.daily_session.eased_line, PREVIEW.eased_line);
+  assert.equal(session.daily_session.why, PREVIEW.why);
+  assert.equal(session.daily_session.est_minutes, 30);
+  assert.equal(session.daily_session._staged_offline, undefined);
+  assert.equal(writes().length, 0);
+  assert.equal(requests.length, 1);
+  assert.equal(context.CairnOutbox.count(), 0);
+  assert.equal(context.peekCached(`today:session:${DATE}`), null, "nothing pretends a session exists");
+});
+
+test("a chosen day, logged work, a finished or past day, and a day the preview is not for stay as they are", async () => {
+  const { card, context, requests } = phone();
+  const logged = { id: 4, sets: [{ id: 1 }] };
+  assert.equal(await card.draw(logged, true), logged);
+  const finished = { id: 4, sets: [], finished_at: "2031-03-04 10:00:00" };
+  assert.equal(await card.draw(finished, true), finished);
+  const opened = { id: 4, sets: [], daily_session: { id: 9, items: [] } };
+  assert.equal(await card.draw(opened, true), opened);
+  assert.equal(await card.draw(null, false), null);
+  context.state.dayPicked = true;
+  assert.equal(await card.draw(null, true), null);
+  assert.equal(requests.length, 0, "none of these even asks");
+  const other = phone({ preview: { ...PREVIEW, plan_day_id: 99 } });
+  assert.equal(await other.card.draw(null, true), null);
+  const rest = phone({ preview: null });
+  assert.equal(await rest.card.draw(null, true), null);
+});
+
+test("the first set prepares the card ahead of itself, once, and the page says nothing about syncing", async () => {
+  const { card, context, logSet, writes, toasts } = phone();
+  await card.draw(null, true);
+  const [first, second] = await Promise.all([logSet(), logSet({ date: DATE, exercise: "Bench", weight: 70, reps: 7 })]);
+  assert.equal(first.status, "queued");
+  assert.equal(card.hushed(), true);
+  await context.flushOutbox();
+  assert.deepEqual(writes().map((r) => r.url), ["/api/daily-session/prepare", "/api/sets", "/api/sets"]);
+  assert.deepEqual(writes().slice(1).map((r) => [r.body.reps, r.key]), [[8, first.item.id], [7, second.item.id]]);
+  assert.equal(writes()[0].body.source, "adaptive_plan");
+  assert.equal(writes()[0].body.replace, false);
+  assert.equal(context.CairnOutbox.count(), 0);
+  assert.deepEqual(toasts, []);
+  assert.equal(card.hushed(), false);
+});
+
+test("offline, the card held from the last open is drawn, and its first set waits behind its own prepare", async () => {
+  const store = storage();
+  await phone({ store }).card.draw(null, true);
+  const away = phone({ store, online: false });
+  const session = await away.card.draw(null, true);
+  assert.equal(session.daily_session.items[0].target_weight, 70);
+  const set = await away.logSet();
+  assert.equal(set.status, "queued");
+  const staged = away.context.peekCached(`today:session:${DATE}`).data;
+  assert.equal(staged._local_prepare_id, set.item.depends_on);
+  assert.equal(staged.daily_session.items[0].sets, 1, "a reload opens the same doses");
+  assert.equal(away.requests.length, 0);
+  away.context.navigator.onLine = true;
+  await away.context.flushOutbox();
+  assert.deepEqual(away.writes().map((r) => r.url), ["/api/daily-session/prepare", "/api/sets"]);
+});
+
+test("a session begun meanwhile is never prepared over", async () => {
+  const { card, context, logSet, writes } = phone();
+  await card.draw(null, true);
+  context.swrSet(`today:session:${DATE}`, { id: 44, date: DATE, sets: [], daily_session: { id: 81, items: [] } });
+  assert.equal((await logSet()).status, "sent");
+  assert.deepEqual(writes().map((r) => r.url), ["/api/sets"]);
+});
+
+test("a lift added to the drawn card opens that card first, never a blank session", async () => {
+  const { card, context, writes } = phone();
+  await card.draw(null, true);
+  assert.equal(await card.prepareNow(DATE), true);
+  assert.equal(await card.prepareNow(DATE), true, "already there");
+  assert.deepEqual(writes().map((r) => r.url), ["/api/daily-session/prepare"]);
+  assert.equal(context.peekCached(`today:session:${DATE}`).data.id, 44);
+  const away = phone();
+  await away.card.draw(null, true);
+  away.context.navigator.onLine = false;
+  assert.equal(await away.card.prepareNow(DATE), false);
+  away.context.navigator.onLine = true;
+  assert.equal(await away.card.prepareNow(DATE), true, "a failed try keeps the card to try again");
+});
+
+test("the card's reason reads as a sentence", () => {
+  const { CairnSessionSnapshot } = loadClientModule(["html-utils", "session-snapshot-client"]);
+  const why = (text, estimate = null) => {
+    const html = CairnSessionSnapshot.shellHtml("", { fresh: false, kicker: "", dayName: "Push", dayFocus: "", exDone: 0, exTotal: 0, why: text, estimate });
+    return /sess-topbar-why">([^<]*)</.exec(html)?.[1] ?? null;
+  };
+  assert.equal(why("picking up the chest work"), "Picking up the chest work.");
+  assert.equal(why("Easy suggested. Yours either way."), "Easy suggested. Yours either way.");
+  assert.equal(why("ready for more?", 40), "Ready for more? About 40 min.");
+  assert.equal(why("", 40), "40 min");
+  assert.equal(why(""), null);
+});
+
+test("an unopened card's instant repaint stands only while its preview does", () => {
+  const { CairnSessionSnapshot: snap } = loadClientModule(["html-utils", "session-snapshot-client"]);
+  const map = new Map([[`today:session:${DATE}`, null], [`today:session-preview:${DATE}`, plain(PREVIEW)]]);
+  const peek = (key) => (map.has(key) ? { data: map.get(key) } : null);
+  const store = storage();
+  snap.save(store, DATE, "<p>1 x 6-8</p>", peek);
+  assert.equal(snap.load(store, DATE, peek), "<p>1 x 6-8</p>");
+  map.set(`today:session-preview:${DATE}`, { ...PREVIEW, items: [] });
+  assert.equal(snap.load(store, DATE, peek), null);
+});

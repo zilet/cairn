@@ -253,10 +253,12 @@ test("adaptive preview is read-only and prepare persists that exact accepted can
     "item_count",
     "items",
     "kind",
+    "plan_day_id",
     "policy_version",
     "primary_rationale",
     "source",
     "title",
+    "why",
   ]);
   assert.match(preview.input_fingerprint, /^[a-f0-9]{64}$/);
   assert.ok(preview.primary_rationale);

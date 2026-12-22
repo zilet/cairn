@@ -56,7 +56,7 @@ type TodayWeekBand = import("../contracts/client.js").ClientRecoveryBaselineDime
     const left = Math.min(band.range_start, band.range_end);
     const width = Math.abs(band.range_end - band.range_start);
     const night = current != null ? nightWord(band, today) : "";
-    const sub = [current == null ? "no recent night" : night === "last night" ? "" : night, bandEdges(band)]
+    const sub = [current == null ? "no recent night" : night, bandEdges(band)]
       .filter(Boolean)
       .join(" · ");
     const pin =

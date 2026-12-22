@@ -29,12 +29,15 @@
   function stamp(date: string, peek: Peek): string | null {
     const session = peek(`today:session:${date}`);
     if (!session) return null;
+    // An unopened card was drawn from the preview, so it stands only as long as that does.
+    const opened = !!(session.data as { daily_session?: unknown } | null)?.daily_session;
     let text = "";
     try {
       text = JSON.stringify([
         session.data ?? null,
         peek(`today:daily-session:${date}`)?.data ?? null,
         peek("plan")?.data ?? null,
+        opened ? null : (peek(`today:session-preview:${date}`)?.data ?? null),
       ]);
     } catch {
       return null;
@@ -92,6 +95,12 @@
     return `/session-primer?${params.join("&")}`;
   }
 
+  /** The card's reason as one sentence, whoever wrote it. */
+  function sentence(text: string): string {
+    const words = text.trim();
+    return words && words[0].toUpperCase() + words.slice(1) + (/[.!?…]["')\]]?$/.test(words) ? "" : ".");
+  }
+
   function shellHtml(
     inner: string,
     meta: {
@@ -124,7 +133,7 @@
       <div class="sess-topbar-mid">
         <div class="sess-kicker lbl">${escHtml(meta.kicker)}</div>
         <div class="sess-dayname" role="heading" aria-level="1" tabindex="-1">${escHtml(meta.dayName)}${meta.dayFocus ? `<span class="sess-focus"> · ${escHtml(meta.dayFocus)}</span>` : ""}</div>
-        ${meta.why || meta.estimate ? `<div class="sess-topbar-why">${meta.why ? escHtml(meta.why) : ""}${meta.estimate ? `${meta.why ? " · " : ""}${Math.round(meta.estimate)} min` : ""}</div>` : ""}
+        ${meta.why || meta.estimate ? `<div class="sess-topbar-why">${meta.why ? escHtml(sentence(meta.why)) : ""}${meta.estimate ? `${meta.why ? " About " : ""}${Math.round(meta.estimate)} min${meta.why ? "." : ""}` : ""}</div>` : ""}
         ${meta.original && meta.original.length ? `<details class="strength-line-orig sess-orig"><summary>The plan's list</summary><span>${escHtml(meta.original.join(" · "))}</span></details>` : ""}
         ${meta.startDay ? `<button type="button" class="ghostbtn sess-line-start daybtn" data-day="${escAttr(meta.startDay.dayNumber)}">${escHtml(meta.startDay.label)}</button>` : ""}
       </div>

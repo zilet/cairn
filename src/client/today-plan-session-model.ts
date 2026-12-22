@@ -351,7 +351,7 @@ type TodayPlanSessionModelApi = {
     const key = (item: Record<string, unknown>) => String(item.exercise ?? "").trim().toLowerCase();
     return composed.map((dose) => {
       const item = { ...planItems.find((row) => key(row) === key(dose)), ...dose };
-      return dose.eased ? { ...item, note: null } : item;
+      return dose.eased && dose.note === undefined ? { ...item, note: null } : item;
     });
   }
 
