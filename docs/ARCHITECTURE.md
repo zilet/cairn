@@ -1532,7 +1532,8 @@ runs it names.
 **The length they ask for is stored**: `endurance_schedule.easy_km` (chat and MCP
 `set_endurance_schedule`, null clears; kept by every write that does not state it, on the ledger with
 Undo). It sizes the easy runs of any week, one step past the running already shown at most, and a week
-that holds under it says so. A complaint about run length is this action, never an explanation.
+that holds under it says so. A complaint about run length is this action, never an explanation. The chat
+receipt (`easyRunLengthReceipt`, `chat-reconcile.ts`) reads the week's plan back, so a held week says its real length.
 
 **A hard cross-training day has an eve.** `hardCrossTrainingDays(asOf)` names the recurring non-run days
 that load the legs (ride, hike, ski, snow, court) or the pulling muscles (climb, paddle, row), stated and
@@ -8724,8 +8725,45 @@ the instant lane declines, the turn falls through to the normal agent turn rathe
 
 **The day's running total is the server's arithmetic.** A food log lands after the reply is generated, so
 the model cannot know the new total. `reconcileChatIntakeReply` (`src/chat-reconcile.ts`) drops a
-sentence that states a day total or what is left when its figures disagree with `getDayIntake()` and
+sentence that states a day total or what is left when its figures disagree with the day and
 appends the server's own line; a reply with no total claim, or a correct one, is untouched.
+
+**One target for today.** `flexedDayIntake()` (`src/repo/day-intake.ts`) is the day's intake with its own
+flexed target and `remaining`. The screens, chat's checks, both chat prompts, the Today agenda,
+`get_day_intake` and `read_nutrition_window` all read that number. `goal.effective_target` is the week's
+daily average and is only ever spoken as that.
+
+**A named food with its own meal is a new entry.** "Add one pear as a snack" is a log, not a correction of
+the last meal (`isOwnMealEntry`, `chatRouting.ts`, against `recentFoodMeals()`); "add 2 eggs to my breakfast"
+stays with the agent that can amend it. A meal label the athlete put on the food (`statedMealSlot`,
+`foodCapture.ts`) outranks the model's and the clock's; a label never invents a time. Both chat prompts
+also list the last two days' meals with their ids, so yesterday's dinner is amended rather than logged
+again. If an agent says it logged a plain food message and sent no action, `recoverUnloggedFood`
+(`chatTurns.ts`) files the food before the reply is checked.
+
+**A food taken off the log has an Undo, and a guess never deletes.** "Delete the plum" is
+`update_food_note` with `remove: true`, honoured only when their words ask for it (`foodEntryRemoval`,
+`chatTurns.ts`). `removeFoodEntry` (`src/domain/nutrition/food-removal.ts`) deletes the row and keeps it whole
+as the `food_note` rollback of an observe-tier `food_log_edit` decision, in one savepoint: no Undo, no removal.
+The turn's receipt carries the Undo, "put the plum back" reaches it as `revert_decision`, and
+`restoreFoodNote` writes the row back under its own id with every column as it was (a pending estimate is
+queued again). The kind is not a coaching change, so the changes feed, the team's week and the learned timeline
+skip it. When the words fit two entries (`ambiguousFoodRemoval`), neither goes, and `groundReply` puts the
+question ("Which one should I take off: … or …?") in place of any "done"; the answer is read against the entries
+that question named.
+
+**A stated blood draw** ("I had blood drawn today") is read deterministically (`statedBloodDraw`,
+`src/repo/blood-draw-words.ts`: theirs, past, a day or a named stretch) and stored as an already-finished life event
+with `meta.blood_draw`, so it claims no part of a day. `awaitedBloodResults` (`src/repo/blood-draw.ts`)
+answers until bloodwork dated on or after the draw arrives, or 21 days pass; meanwhile the next checkup, the
+Blood row, the timeline and evidence-wanted say results are awaited and offer no blood recheck due within
+45 days. Deleting the event ends the wait.
+"Last week" or "the other day" is a stretch with `meta.approximate`: every surface says "around" its middle, and
+bloodwork from any day of the stretch on covers it. "Last year" stores nothing.
+
+**The clock** is the turn's stored zone, else the device's last known one (`recordedClientTimeZone`); with
+neither, `renderNow` tells the model the time is the server's. `APP_MAP` (`src/prompt/chat.ts`) is the one map
+of the app both chat lanes get; update it when a tab or door is renamed.
 
 **Reply grounding is the one owner of "I've done it" claims** (`groundReply`, `src/chatGrounding.ts`,
 called in `chatTurns.ts` after every action and reconciler has run). It reads the model's own sentences
@@ -8733,7 +8771,9 @@ and sorts a state-change CLAIM into a class (plan, timeline, goal, food, log, me
 by what the sentence NAMES (a Pull day, a city, a figure), held against the actions that landed, not by
 the turn merely applying something. An ungrounded claim becomes a calm rotating "that hasn't happened
 yet" sentence; offers, questions and a future "I'll" are never judged, and a server-written receipt is
-never rewritten. It leans toward NOT rewriting (a wrong rewrite of a true reply is worse than a missed
+never rewritten. A food claim
+("logged a pear as a snack", in any order) needs a landed food action or, when they ask about an earlier
+one, a row on the day. Nothing is appended for a claim the reply never made. It leans toward NOT rewriting (a wrong rewrite of a true reply is worse than a missed
 claim), and it is also the day-total backstop on a turn that logged no food. Extend the module's
 class tables for a new claim shape; never patch one claim in another file. A landed run write
 (`set_run`, `set_endurance_schedule`) grounds a plan claim unless the claim changes LIFTING — a lift as

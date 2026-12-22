@@ -21,6 +21,7 @@
 import type { ClientEvidenceWanted, ClientEvidenceWantedRead } from "../../contracts/health-records.js";
 import { optimalTrustworthy } from "../../repo/optimal-trust.js";
 import { formatReportDate } from "../../reportDates.js";
+import { awaitedBloodResults, coveredByAwaitedDraw } from "../../repo/blood-draw.js";
 import { listDirectives } from "../../repo/directives.js";
 import { doctorLoopRead } from "../../repo/doctor-loop.js";
 import type { DoctorLoopItem } from "../../repo/doctor-loop-items.js";
@@ -76,10 +77,10 @@ function fromLoop(item: DoctorLoopItem): EvidenceWanted {
   };
 }
 
-function overdueLoopItem(asOf: string): DoctorLoopItem | null {
+function overdueLoopItem(asOf: string, awaiting: boolean): DoctorLoopItem | null {
   try {
     // Already one item per real follow-up, soonest-due first.
-    return doctorLoopRead({ asOf }).attention.find((item) => item.due) ?? null;
+    return doctorLoopRead({ asOf }).attention.find((item) => item.due && !(awaiting && coveredByAwaitedDraw(item, asOf))) ?? null;
   } catch {
     return null;
   }
@@ -145,7 +146,9 @@ function agedFinding(asOf: string): EvidenceWanted | null {
 /** At most one calm line; null when nothing is overdue. Read-only. */
 export function evidenceWantedRead(opts: { asOf?: string } = {}): EvidenceWantedRead {
   const asOf = dayOf(opts.asOf) ?? localDateISO();
-  const loop = overdueLoopItem(asOf);
-  const item = loop ? fromLoop(loop) : (staleScan() ?? agedFinding(asOf));
+  // Blood already drawn is evidence on its way: no recheck of it is asked for.
+  const awaiting = awaitedBloodResults(asOf) != null;
+  const loop = overdueLoopItem(asOf, awaiting);
+  const item = loop ? fromLoop(loop) : (staleScan() ?? (awaiting ? null : agedFinding(asOf)));
   return { as_of: asOf, item, frame: EVIDENCE_WANTED_FRAME };
 }

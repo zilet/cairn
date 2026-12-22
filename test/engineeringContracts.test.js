@@ -1349,7 +1349,8 @@ test("chat action write contract stays typed and prompt-aligned", () => {
   assert.doesNotMatch(actionProse, /DRAFTS for the user to review and apply/);
   assert.doesNotMatch(actionSchema, /"kind": "[^"]*(?:^|\\|)imaging(?:\\||[^"]*)"/);
   assert.match(actionProse, /Do NOT use log_health for MRI, CT, X-ray/);
-  assert.match(actionProse, /Stand → Records/);
+  assert.match(actionProse, /You, then \+ Add/);
+  assert.doesNotMatch(actionProse, /Stand →|Me →/);
 
   for (const actionType of CHAT_ACTION_TYPES) {
     assert.match(chatActions, new RegExp(`"${actionType}"`), `${actionType} should be owned by chatActions.ts`);

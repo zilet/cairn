@@ -233,7 +233,10 @@ function enduranceSportOf(ctx: any): string | null {
 export function renderNow(ctx: any): string {
   const n = ctx?.now;
   if (!n?.time) return "";
-  return `\nRIGHT NOW: ${n.weekday}, ${n.time} (${n.part_of_day}). Anchor every time-relative word to this clock — "today", "tonight", "this morning", "yesterday", "last night" must match it. Don't ask about something that hasn't happened yet (at 5 PM dinner is still ahead — ask how the day's going, not how dinner landed), and don't re-ask about a meal or moment already covered earlier in this conversation.\n`;
+  const zone = n.tz
+    ? `their own local time, ${n.tz}`
+    : "the server's clock; no device time zone has been seen, so say so if they ask about the clock";
+  return `\nRIGHT NOW: ${n.weekday}, ${n.date ? `${n.date}, ` : ""}${n.time} (${n.part_of_day}; ${zone}). Anchor every time-relative word to this clock — "today", "tonight", "this morning", "yesterday", "last night" must match it. Don't ask about something that hasn't happened yet (at 5 PM dinner is still ahead — ask how the day's going, not how dinner landed), and don't re-ask about a meal or moment already covered earlier in this conversation.\n`;
 }
 
 // The athlete's own push / steady stance (DATA.training_drive, src/repo/training-drive-read.ts).

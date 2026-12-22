@@ -32,21 +32,29 @@
 // week had it on Friday (2026-10-19).
 import {
   ACTIVITY_NOT_LOGGED_VARIANTS,
-  GOAL_NONE_SAVED_VARIANTS,
   GOAL_NOT_SAVED_VARIANTS,
   PLAN_LIFTING_UNCHANGED_RUN_SAVED_VARIANTS,
   PLAN_NO_CHANGE_APPENDED_VARIANTS,
   SESSION_FINISHED_VARIANTS,
-  STRENGTH_OBJECTIVE_NONE_SAVED_VARIANTS,
   STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS,
   TODAY_SESSION_NOT_SET_VARIANTS,
 } from "./chat-reconcile.js";
-import { chatMessageWantsCurrentResearch, namesOtherDay, namesOtherPerson, negatesToday } from "./chatRouting.js";
+import {
+  chatMessageWantsCurrentResearch,
+  classifyChatRoute,
+  concreteFoodWords,
+  hasFoodEvidence,
+  namesConcreteFood,
+  namesOtherDay,
+  namesOtherPerson,
+  negatesToday,
+} from "./chatRouting.js";
 import { datedWeek, type DatedWeek, type DatedWeekDay } from "./domain/training/dated-week.js";
+import { foodRowsFromWords } from "./foodCapture.js";
 import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import { isPlausibleSourceUrl } from "./evidenceGovernance.js";
-import { getDayIntake } from "./repo/nutrition.js";
+import { flexedDayIntake } from "./repo/day-intake.js";
 import { liftingStatement } from "./repo/lifting-words.js";
 import { finishedSessionOn, openSessionOn } from "./repo/open-session.js";
 import { localDateISO } from "./repo/shared.js";
@@ -63,6 +71,8 @@ export type StateClaim = {
   classes: ClaimClass[];
   /** The goal figure the sentence acknowledges ("154 lb"), when it names one. */
   goal: string | null;
+  /** The sentence says a food was put on the log (foodRecordClaim). */
+  foodRecord?: boolean;
 };
 
 export type GroundingNote =
@@ -91,7 +101,7 @@ export type GroundReplyContext = {
   web?: OutsideWorldMode;
   /** The athlete's own races from the turn's DATA (chatTurnOwnRaces); never outside-world items. */
   ownRaces?: readonly OwnRaceRef[];
-  /** Test seam: the day's intake as the server reads it (repo getDayIntake). */
+  /** Test seam: the day's intake as the server reads it (repo flexedDayIntake). */
   readDay?: (date: string) => any;
   /** Test seam: the dated week (dated-week.ts datedWeek); null = no calendar week. */
   week?: DatedWeek | null;
@@ -122,27 +132,27 @@ function readTodaySessionState(date: string): TodaySessionState {
 // only if it is missing, never inviting a duplicate. Index 0 is the canonical phrasing;
 // keys are per class so sets never rotate in lockstep.
 export const PLAN_CLAIM_UNGROUNDED_VARIANTS = [
-  "I haven't changed your plan yet — that was me talking it through, and your sessions are as they were. Say the word and I'll make that change.",
-  "To be straight with you, nothing on your plan has moved yet. If you want that change, ask and I'll make it.",
-  "That change isn't on your plan yet, so your week is as it was. Tell me to go ahead and I'll put it through.",
-  "Your plan is unchanged for now — I described that change but haven't made it. Say so and I'll make it.",
+  "I haven't changed your plan yet. Say the word and I'll make that change.",
+  "Nothing on your plan has moved yet. Ask and I'll make that change.",
+  "That change isn't on your plan yet. Tell me to go ahead and I'll put it through.",
+  "Your plan is unchanged for now. Say so and I'll make that change.",
 ] as const;
 
 // Today's session claimed as built, set up or ready over a turn that built or opened
 // nothing (2026-11-12: a template edit and prose, under "I've built your upper session").
 export const SESSION_CLAIM_UNGROUNDED_VARIANTS = [
-  "Today's session isn't set up yet — Today still shows what it had. Say the word and I'll build it as today's session.",
-  "To be straight with you, nothing on Today changed yet. Ask and I'll set that up as today's session.",
+  "Today's session isn't set up yet. Say the word and I'll build it.",
+  "Nothing on Today changed yet. Ask and I'll set that up as today's session.",
   "That session isn't on Today yet. Tell me to go ahead and I'll put it there.",
-  "Today is as it was for now — I described that session but haven't set it up. Say so and I'll build it.",
+  "I haven't set that session up yet. Say so and I'll build it for today.",
 ] as const;
 
 // The same false "I've built / changed it" over a day that DOES have a session (one the
 // turn opened, or one already standing): the session is there, its content is not what
 // the sentence said. Never "nothing on Today" — that would be its own false claim.
 export const SESSION_CONTENT_UNCHANGED_VARIANTS = [
-  "I haven't changed what's in today's session — it's as it stood. Say the word and I'll build the version we talked about.",
-  "To be straight with you, today's session is as it was; what I described isn't in it yet. Ask and I'll set it up that way.",
+  "I haven't changed what's in today's session. Say the word and I'll build the version we talked about.",
+  "Today's session is as it was. Ask and I'll set it up the way I described.",
 ] as const;
 
 // A STATE claim ("your session is ready / waiting on Today") over a day with no open
@@ -158,31 +168,38 @@ export const SESSION_STATE_FINISHED_VARIANTS = [
 ] as const;
 
 export const TIMELINE_CLAIM_UNGROUNDED_VARIANTS = [
-  "I haven't added that to your timeline from this — if it isn't there yet, say the word and I'll add it.",
-  "Nothing went on your timeline from this message; if it's missing, ask and I'll add it.",
-  "To be straight with you, I didn't put that on your timeline. If it isn't there already, tell me and I'll add it.",
-  "That wasn't added to your timeline here — if you don't see it there, say so and I'll put it on.",
+  "I haven't added that to your timeline. If it's missing, say the word and I'll add it.",
+  "Nothing went on your timeline from this message. If it's missing, ask and I'll add it.",
+  "I didn't put that on your timeline. If it isn't there already, tell me and I'll add it.",
+  "That wasn't added to your timeline here. If you don't see it, say so and I'll put it on.",
 ] as const;
 
 export const FOOD_CLAIM_UNGROUNDED_VARIANTS = [
-  "Your food log didn't change from this — if that meal is missing or needs fixing, tell me and I'll do it.",
-  "Nothing in your food log changed from this message. If the meal is missing or off, say the word and I'll add or fix it.",
-  "To be straight with you, your food log is as it was. If that meal needs adding or fixing, ask and I'll do it.",
-  "I haven't touched your food log from this; tell me if that meal needs adding or fixing and I'll do it.",
+  "Your food log didn't change from this. Tell me what to fix and I'll do it.",
+  "Nothing in your food log changed from this message. Say what to fix and I will.",
+  "I haven't changed your food log yet. Tell me what needs fixing and I'll do it.",
+  "Your food log is as it was. Tell me what to add or fix and I'll do it.",
 ] as const;
 
+// A food said to be logged that is not on the log, named when the message named one food.
+export const FOOD_NOT_LOGGED_VARIANTS: ReadonlyArray<(food: string) => string> = [
+  (food) => `I haven't logged the ${food} yet. Say so and I will.`,
+  (food) => `The log doesn't have the ${food} yet. Tell me to log that and I will.`,
+  (food) => `Nothing is logged for the ${food} yet. Say the word and I'll do it.`,
+];
+
 export const LOG_CLAIM_UNGROUNDED_VARIANTS = [
-  "I didn't log anything from that myself — if it isn't on your record, say so and I'll add it.",
-  "Nothing new was logged from this message; if it's missing from your record, tell me and I'll add it.",
-  "To be straight with you, I haven't logged that here. If it isn't already on your record, ask and I'll add it.",
-  "That wasn't logged from this message — if you don't see it on your record, say the word and I'll add it.",
+  "I didn't log anything from that. If it's missing, say so and I'll add it.",
+  "Nothing new was logged from this message. If it's missing, tell me and I'll add it.",
+  "I haven't logged that. If it isn't already on your record, ask and I'll add it.",
+  "That wasn't logged from this message. If you don't see it, say the word and I'll add it.",
 ] as const;
 
 export const MEMORY_CLAIM_UNGROUNDED_VARIANTS = [
-  "I haven't kept a note of that yet — say so and I'll remember it.",
-  "That isn't saved to what I remember about you yet; ask and I'll keep it.",
-  "To be straight with you, I haven't stored that yet. Tell me and I'll keep a note of it.",
-  "Nothing from that is in my notes yet — say the word and I'll add it.",
+  "I haven't kept a note of that yet. Say so and I'll remember it.",
+  "That isn't saved to what I remember about you yet. Ask and I'll keep it.",
+  "I haven't stored that yet. Tell me and I'll keep a note of it.",
+  "That isn't in my notes yet. Say the word and I'll add it.",
 ] as const;
 
 // Whether they lift, held to what is on file. Each line gives the words that save it,
@@ -220,11 +237,11 @@ export const GOAL_CLAIM_UNGROUNDED_VARIANTS: ReadonlyArray<(goal: string | null)
 
 const INTAKE_SERVER_LINE_VARIANTS: ReadonlyArray<(t: string) => string> = [
   (t) => `Counting what's logged, today stands at ${t}.`,
-  (t) => `For the record, what's logged today comes to ${t}.`,
+  (t) => `What's logged today comes to ${t}.`,
 ];
 
 const INTAKE_NOTHING_LOGGED_VARIANTS = [
-  "For the record, nothing is logged for today yet.",
+  "Nothing is logged for today yet.",
   "Counting what's logged, today is still empty.",
 ] as const;
 
@@ -322,11 +339,194 @@ function sessionScope(text: string): SessionScope {
 const QUOTED = /["“][^"”\n]{1,80}["”]/g;
 
 // No bare "noted": "Noted — salmon dinner sounds great" is an acknowledgement, not a log.
-const FOOD_PAST = String.raw`logged|recorded|saved|tracked|captured|added|entered|filed|stored|updated|changed|corrected|amended|fixed|swapped|removed|took(?=[^.!?\n]{0,30}\boff\b)|adjusted|bumped|made|scaled|edited|replaced|dropped`;
-const FOOD_ING = String.raw`logging|recording|saving|tracking|adding|updating|changing|correcting|amending|fixing|removing|taking|adjusting`;
+const FOOD_PAST = String.raw`logged|recorded|saved|tracked|captured|added|entered|filed|stored|updated|changed|corrected|amended|fixed|swapped|removed|deleted|(?:took|taken)(?=[^.!?\n]{0,30}\b(?:off|out)\b)|adjusted|bumped|made|scaled|edited|replaced|dropped`;
+const FOOD_ING = String.raw`logging|recording|saving|tracking|adding|updating|changing|correcting|amending|fixing|removing|deleting|taking|adjusting`;
 const FOOD_NOUN =
   /\b(?:meals?|breakfast|lunch|dinner|snacks?|food|plate|bowl|shake|smoothie|coffee|drink|serving|portion|entry|ingredients?|macros|food\s+log)\b/i;
 const FOOD_CLAIM = verbForms(FOOD_PAST, FOOD_ING);
+const FOOD_REMOVED_CLAIM = verbForms(
+  String.raw`removed|deleted|erased|(?:took|taken)(?=[^.!?\n]{0,40}\b(?:off|out)\b)`,
+  "removing|deleting|erasing"
+);
+// "Taking the soup off your lunch.", "Putting the pear back on today's log.": said as it
+// happens, with no "I'm". Advice about a plate ("taking it off your lunch would…") is not one.
+const FOOD_LOG_MOVE = new RegExp(
+  String.raw`${LEAD}(?:taking|removing|deleting|putting|bringing)\b[^.!?\n]{0,60}\b(?:off|from|out\s+of|back\s+(?:on|in|to|into))\s+(?:your|the|today['’]s|yesterday['’]s)\s+(?:food\s+)?(?:log|diary|breakfast|lunch|dinner|snacks?)\b`,
+  "i"
+);
+const FOOD_ADVICE = /\b(?:would|could|can|might|may|if|saves?|helps?|keeps?|makes?|means|is|isn['’]t)\b/i;
+// The food itself is the object here ("Removed the plum."), so the opener needs no log noun.
+FOOD_REMOVED_CLAIM.lead = new RegExp(
+  `${LEAD}(?:removed|deleted|erased|(?:took|taken)(?=[^.!?\\n]{0,40}\\b(?:off|out)\\b))\\b${NOT_LABEL}`,
+  "i"
+);
+
+// ── "it's on your log" ────────────────────────────────────────────────────────
+// Any sentence that says a food was PUT on the log, whatever the verb, the word order or the
+// meal: "Logged a pear as a snack", "One pear, logged", "The pear is in your food log", "I've
+// popped that under lunch", "Adding the pear to your snacks now". Read by its parts, never by
+// a list of phrasings: a recording verb standing in an asserting position, and a food (or a
+// meal it goes to) in the same clause.
+const MEAL_WORD = String.raw`(?:breakfast|brunch|lunch|dinner|supper|snacks?)`;
+const RECORD_VERB = new RegExp(
+  String.raw`\b(?:logged|recorded|saved|tracked|captured|entered|added|filed|counted|noted\s+down|popped|put(?:\s+(?:down|in))?|(?<ing>logging|recording|saving|tracking|entering|adding|filing|popping|putting))\b`,
+  "gi"
+);
+const FOOD_DESTINATION = new RegExp(
+  String.raw`\b(?:as|for|to|under|in|into|on|with)\s+(?:(?:a|an|your|the|today['’]?s|this)\s+)?(?:[a-z-]+\s+){0,2}?${MEAL_WORD}\b|\b(?:to|in|into|on)\s+(?:your\s+|the\s+|today['’]?s\s+)?food\s+(?:log|diary|record)\b`,
+  "i"
+);
+const ON_THE_LOG = new RegExp(
+  String.raw`(?:\b(?:is|are)|['’](?:s|re))\s+(?:now\s+|already\s+|all\s+|both\s+|back\s+)*(?:(?:in|on)\s+(?:your\s+|the\s+|today['’]?s\s+)?(?:food\s+)?(?:log|diary)\b|(?:in|down)\s+(?:as|for|under)\s+(?:(?:a|an|your|the|today['’]?s)\s+)?(?:[a-z-]+\s+)?${MEAL_WORD}\b)`,
+  "i"
+);
+const SAYS_I_DID = /\b(?:i|we)(?:['’](?:ve|m|re)|\s+(?:have|am|are))?(?:\s+(?:now|also|already|just|gone\s+ahead\s+and|went\s+ahead\s+and|got))*\s*$/i;
+const ONLY_INTERJECTIONS = /^[\s*_>"'“(\-–—•]*(?:(?:[\w'’]+(?:\s+[\w'’]+){0,2})\s*[,.!:;–—-]+\s*)*(?:and\s+|also\s+|just\s+|all\s+)?$/i;
+const SAYS_IT_WAS = /(?:\b(?:is|are|was|were|been|got)|['’](?:s|re))(?:\s+(?:now|all|already|safely|both|just|been))*\s*$/i;
+const FOOD_CLAIM_HYPOTHETICAL =
+  /\b(?:once|when|after|until|till|whether|make\s+sure|before|keep|get(?:ting)?|want|need|should|must|try|to\s+be|worth|easier|as\s+soon\s+as)\b/i;
+const CLAUSE_NEGATED = /\b(?:not|never|no|nothing|none|without|hardly|cannot)\b|n['’]t\b/i;
+const ADDED_IS_FOOD_FACT =
+  /^\s+(?:sugars?|salt|sodium|fats?|oils?|bonus|benefit|weight|(?:about|roughly|around|~|another)?\s*\d[\d,]*\s*(?:k?cals?|calories|g\s+(?:of\s+)?(?:protein|carbs?|fat|fib(?:er|re))))\b/i;
+const NOT_THE_FOOD_LOG =
+  /\b(?:plan|menu|shopping|recipe|ideas?|options?|suggestions?|timeline|calendar|goal|target|reminder)\b|\b(?:that|the\s+fact)\s+you\b|\b(?:prefer\w*|allerg\w*|dislike|avoid)\b/i;
+const OTHER_RECORD =
+  /\b(?:runs?|ride|walk|hike|swim|sets?|reps?|sessions?|workouts?|weigh-?ins?|weight|activity|check-?in|blood|labs?|steps|sleep)\b/i;
+const DEVICE_DID_IT = /^[^.!?\n]{0,25}\b(?:garmin|watch|apple\s+health|strava|wearable)\b/i;
+const CLAUSE_EDGE = /[;.!]|\s[–—-]\s|[–—]|,?\s+(?:but|so|which|while|because)\b/;
+
+function clauseAround(text: string, at: number, length: number): { before: string; after: string } {
+  const head = text.slice(0, at).split(CLAUSE_EDGE).at(-1) ?? "";
+  const tail = text.slice(at + length).split(CLAUSE_EDGE)[0] ?? "";
+  return { before: head, after: tail };
+}
+
+/** Does this sentence say a food was put on the log? Pure; `message` is what the athlete wrote. */
+export function foodRecordClaim(sentence: string, message?: string | null): boolean {
+  const text = sentence.trim();
+  if (!text || /\?\s*["'”)*_]*\s*$/.test(text)) return false;
+  const messageFoods = concreteFoodWords(message);
+  const messageHasFood = messageFoods.length > 0 || hasFoodEvidence(message);
+  const namesFood = (part: string) =>
+    namesConcreteFood(part) ||
+    FOOD_NOUN.test(part) ||
+    FOOD_DESTINATION.test(part) ||
+    (messageHasFood &&
+      foodRowsFromWords(message).some((row) =>
+        (String(row.item).toLowerCase().match(/[a-z]{4,}/g) ?? []).some((word) => part.toLowerCase().includes(word))
+      ));
+  const onLog = ON_THE_LOG.exec(text);
+  if (onLog) {
+    const before = text.slice(0, onLog.index);
+    if (
+      !NOT_YET_FRAME.test(before) &&
+      !FOOD_CLAIM_HYPOTHETICAL.test(before) &&
+      !/\bwhat\s*$/i.test(before) &&
+      (namesFood(text) || (messageHasFood && /\b(?:it|that|this|they|both)\s*$/i.test(before)))
+    )
+      return true;
+  }
+  for (const m of text.matchAll(RECORD_VERB)) {
+    const at = m.index ?? 0;
+    const whole = text.slice(0, at);
+    const { before, after } = clauseAround(text, at, m[0].length);
+    if (NOT_YET_FRAME.test(whole) || FOOD_CLAIM_HYPOTHETICAL.test(before)) continue;
+    if (CLAUSE_NEGATED.test(before) || DEVICE_DID_IT.test(after)) continue;
+    if (/^added$/i.test(m[0]) && ADDED_IS_FOOD_FACT.test(after)) continue;
+    if (/\byou(?:['’](?:ve|d)|\s+(?:have|had))?(?:\s+\w+){0,2}\s*$/i.test(before)) continue;
+    if (/\b(?:the|your|what['’]s|what\s+(?:is|was)|whatever|everything|as)\s*$/i.test(before)) continue;
+    const clause = `${before} ${after}`;
+    if (NOT_THE_FOOD_LOG.test(clause)) continue;
+    const ing = !!m.groups?.ing;
+    if (ing && /\b(?:would|could|can|helps?|is|are|gives?|gets?|will|might|may|makes?|puts?|adds?|brings?)\b/i.test(after)) continue;
+    const bare = /^\s*(?:(?:it|that|this|them|those|both|all|everything)\b)?\s*(?:now|for\s+you|too)?\s*[,.!:*_]*\s*$/i.test(after);
+    const byMe = SAYS_I_DID.test(before);
+    const leads = ONLY_INTERJECTIONS.test(whole);
+    const passive = !ing && SAYS_IT_WAS.test(before);
+    const trailing =
+      !ing && !byMe && !leads && !passive && namesFood(before) && /^\s*(?:$|[,.!:)*_]|(?:as|for|to|in|under|on|and|too|now)\b)/i.test(after);
+    if (!byMe && !leads && !passive && !trailing) continue;
+    if (leads && !byMe && messageStartsSame(text, message)) continue;
+    const food = trailing || passive ? namesFood(clause) : namesFood(after);
+    if (!food && !(messageHasFood && bare)) continue;
+    // "Logged your run" beside a food word is about the run unless a food itself is named.
+    if (OTHER_RECORD.test(clause) && !namesConcreteFood(clause) && !FOOD_DESTINATION.test(after)) continue;
+    return true;
+  }
+  return false;
+}
+
+// "Added two eggs to breakfast" said back word for word to someone who wrote exactly that.
+function messageStartsSame(text: string, message: string | null | undefined): boolean {
+  return /^\W*(?:logged|added|recorded|saved|tracked|entered|put)\b/i.test(String(message ?? "")) && echoesMessage(text, message);
+}
+
+/** Does any sentence of the reply say a food was put on the log? */
+export function replyClaimsFoodLogged(reply: string, message?: string | null): boolean {
+  return String(reply ?? "")
+    .split("\n")
+    .some((line) => unitsOf(line).some((unit) => foodRecordClaim(unit, message)));
+}
+
+// Did the athlete's message ask for food to be logged now (not "did you log it?")? Then only
+// an entry this turn wrote makes "logged" true; an older entry for the same food does not.
+function messageLogsFood(message: string | null | undefined): boolean {
+  const text = String(message ?? "").trim();
+  if (!text || text.includes("?") || /^(?:did|have|has|is|was|are|were|do|does|what|which|how|when)\b/i.test(text)) return false;
+  if (/^(?:please\s+)?(?:take|remove|delete|drop|erase|swap|change|move|fix)\b/i.test(text)) return false;
+  return classifyChatRoute({ message: text, recent_food_capture: true }).reason_codes.includes("explicit_food_log");
+}
+
+// "blueberry" is in "oatmeal with blueberries".
+const holdsFood = (logged: string, food: string) => logged.includes(food.replace(/y$/, ""));
+const singular = (word: string) => word.replace(/(?:ies)$/, "y").replace(/(?<=[^s])s$/, "");
+
+// Is the food (or, with no food named, the meal) this sentence speaks of on that day's log?
+// This turn's own Undo put a removed entry back.
+function foodPutBack(applied: readonly AppliedEntry[]): boolean {
+  return applied.some(
+    (entry) => entry.type === "revert_decision" && landed(entry) && (entry.result as any)?.decision?.kind === "food_log_edit"
+  );
+}
+
+function dayHoldsFood(text: string, message: string | null | undefined, day: any): boolean {
+  const entries: any[] = Array.isArray(day?.entries) ? day.entries : [];
+  if (!entries.length) return false;
+  const named = concreteFoodWords(text);
+  const foods = (named.length ? named : FOOD_DESTINATION.test(text) || FOOD_NOUN.test(text) ? [] : concreteFoodWords(message)).map(singular);
+  if (foods.length) {
+    const logged = JSON.stringify(entries).toLowerCase();
+    return foods.every((food) => holdsFood(logged, food));
+  }
+  const meal = new RegExp(MEAL_WORD, "i").exec(text)?.[0].toLowerCase().replace(/^snacks$/, "snack");
+  return meal ? entries.some((entry) => String(entry?.meal ?? "").toLowerCase() === meal) : true;
+}
+
+// A food the message AND the sentence name that no entry of this turn carries. Read only when
+// fewer rows landed than foods were named, so a food filed under another word is never doubted.
+function foodsMissedByLanding(text: string, message: string | null | undefined, applied: readonly AppliedEntry[]): string[] {
+  const asked = [...new Set(concreteFoodWords(message).map(singular))];
+  if (asked.length < 2) return [];
+  let rows = 0;
+  let landedText = "";
+  for (const entry of applied) {
+    if (!FOOD_TYPES.has(entry.type) || !landed(entry)) continue;
+    const parsed = (entry.result as any)?.parsed;
+    if (!Array.isArray(parsed?.ingredients) || !parsed.ingredients.length) return [];
+    rows += parsed.ingredients.length;
+    landedText += JSON.stringify([parsed, (entry.result as any)?.raw_output ?? ""]).toLowerCase();
+  }
+  if (!rows || rows >= asked.length) return [];
+  const said = concreteFoodWords(text).map(singular);
+  return asked.filter((food) => said.includes(food) && !holdsFood(landedText, food));
+}
+
+// The one food the message named, in their words ("Add one pear as snack" → "pear").
+function namedFood(message: string | null | undefined): string {
+  const rows = foodRowsFromWords(message);
+  const item = rows.length === 1 ? String(rows[0].item).trim().replace(/^(?:an?|the|one|two|three|four|some|my)\s+/i, "") : "";
+  return item && item.split(/\s+/).length <= 3 && namesConcreteFood(item) && !/\d/.test(item) ? item.toLowerCase() : "food";
+}
 
 const LOG_PAST = String.raw`logged|recorded|saved|tracked|captured|entered|noted\s+down|filed|stored`;
 const LOG_ING = String.raw`logging|recording|saving|tracking`;
@@ -574,7 +774,15 @@ export function classifySentence(sentence: string, message?: string | null): Sta
   }
 
   const aboutRecord = NOTES_NOUN.test(text) || RECORD_DEST.test(text) || aboutBodyweight(text);
-  if (FOOD_NOUN.test(text) && claimAt(text, FOOD_CLAIM, message)) classes.push("food");
+  const foodRecord = foodRecordClaim(text, message) && !(namesOtherDay(text) && !messageLogsFood(message));
+  if (
+    foodRecord ||
+    (FOOD_NOUN.test(text) && claimAt(text, FOOD_CLAIM, message)) ||
+    // "Took the chicken off.": the food is its own noun.
+    (namesConcreteFood(text) && !NOT_THE_FOOD_LOG.test(text) && claimAt(text, FOOD_REMOVED_CLAIM, message)) ||
+    (FOOD_LOG_MOVE.test(text) && !FOOD_ADVICE.test(text))
+  )
+    classes.push("food");
   // A built session on ANOTHER day ("I've built tomorrow's session as a lower day") is a
   // plan claim, held to a landed plan change like any other.
   let otherDayBuilt = false;
@@ -598,6 +806,8 @@ export function classifySentence(sentence: string, message?: string | null): Sta
   }
   if (
     !aboutRecord &&
+    // "Added a pear for today" is about the food log, not today's plan.
+    !(foodRecord && !/\b(?:plan|program(?:me)?|sessions?|workouts?)\b/i.test(text)) &&
     (otherDayBuilt ||
       (PLAN_NOUN.test(text) &&
         (claimAt(text, PLAN_CLAIM, message) || assertedAt(text, firstMatchIndex(text, [PLAN_NOW_DAY])))))
@@ -606,7 +816,7 @@ export function classifySentence(sentence: string, message?: string | null): Sta
   if (claimAt(text, LOG_CLAIM, message) || (aboutRecord && claimAt(text, NOTE_CLAIM, message))) classes.push("log");
   if (assertedAt(text, firstMatchIndex(text, [MEMORY_CLAIM]))) classes.push("memory");
 
-  return classes.length ? { sentence: text, classes, goal } : null;
+  return classes.length ? { sentence: text, classes, goal, ...(foodRecord ? { foodRecord } : {}) } : null;
 }
 
 // ── splitting a reply into judgeable units ───────────────────────────────────
@@ -702,6 +912,8 @@ function todaySessionShownFinished(applied: readonly AppliedEntry[]): boolean {
 const TODAY_WORDS = /\b(?:today(?:['’]?s)?|todays|tonight|this\s+(?:morning|afternoon|evening))\b/i;
 const TIMELINE_TYPES: ReadonlySet<string> = new Set<string>(["add_context_event", "resolve_context_event"]);
 const FOOD_TYPES: ReadonlySet<string> = new Set<string>(["log_food", "update_food_note"]);
+// Food-shaped captures filed elsewhere: whey as a supplement, wine as a day tag.
+const FOOD_SIDE_TYPES: ReadonlySet<string> = new Set<string>(["log_supplement", "log_context_tag"]);
 const MEMORY_TYPES: ReadonlySet<string> = new Set<string>(["add_memory", "update_memory", "supersede_memory"]);
 // Anything that puts a fact on the record. "Logged" without a noun is satisfied by any.
 const CAPTURE_TYPES: ReadonlySet<string> = new Set<string>([
@@ -777,7 +989,9 @@ function subjectGrounded(sentence: string, applied: readonly AppliedEntry[]): bo
 function landed(entry: AppliedEntry): boolean {
   if (entry.error) return false;
   const result = entry.result;
-  return !(result && typeof result === "object" && (result as Record<string, unknown>).ok === false);
+  if (!result || typeof result !== "object") return true;
+  const { ok, error } = result as Record<string, unknown>;
+  return ok !== false && !(typeof error === "string" && error);
 }
 
 // ── whether they lift ────────────────────────────────────────────────────────
@@ -873,7 +1087,7 @@ function classGrounded(
     case "timeline":
       return any(TIMELINE_TYPES);
     case "food":
-      return any(FOOD_TYPES);
+      return any(FOOD_TYPES) || foodPutBack(applied);
     case "log":
       return any(CAPTURE_TYPES) || (liftingFactLanded(applied) !== null && SAVED_THAT.test(text));
     case "memory":
@@ -927,10 +1141,7 @@ function classAlreadySpoken(
       return has(PLAN_NO_CHANGE_APPENDED_VARIANTS) || has(PLAN_LIFTING_UNCHANGED_RUN_SAVED_VARIANTS);
     case "goal":
       return (
-        (ctx.droppedGoalFields?.length ?? 0) > 0 ||
-        has(GOAL_NONE_SAVED_VARIANTS) ||
         has(GOAL_NOT_SAVED_VARIANTS) ||
-        has(STRENGTH_OBJECTIVE_NONE_SAVED_VARIANTS) ||
         has(STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS)
       );
     case "log":
@@ -946,7 +1157,8 @@ function honestSentence(
   claim: StateClaim,
   today: string,
   applied: readonly AppliedEntry[],
-  todayState: () => TodaySessionState = () => "none"
+  todayState: () => TodaySessionState = () => "none",
+  message?: string | null
 ): string {
   switch (cls) {
     case "session":
@@ -968,7 +1180,9 @@ function honestSentence(
     case "timeline":
       return pickDayVariant(TIMELINE_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-timeline");
     case "food":
-      return pickDayVariant(FOOD_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-food");
+      return claim.foodRecord
+        ? pickDayVariant(FOOD_NOT_LOGGED_VARIANTS, today, "chat-ground-food-logged")(namedFood(message))
+        : pickDayVariant(FOOD_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-food");
     case "log":
       return pickDayVariant(LOG_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-log");
     case "memory":
@@ -1106,7 +1320,7 @@ export function sentenceMisstatesDay(sentence: string, day: DayTruth): boolean {
 function readDayTruth(ctx: GroundReplyContext, today: string): (DayTruth & { line: string }) | null {
   let day: any;
   try {
-    day = (ctx.readDay ?? ((date: string) => getDayIntake(date)))(today);
+    day = (ctx.readDay ?? ((date: string) => flexedDayIntake(date)))(today);
   } catch {
     return null;
   }
@@ -1699,7 +1913,33 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
     return said === "none" ? onFileAsNotLifting() : said === "lifts" && liftingLanded === "lifts";
   };
   let liftingCorrected = false;
-  const claimGrounded = (c: StateClaim, text: string) =>
+  let foodRead: any;
+  const foodGrounded = (text: string) => {
+    if (foodPutBack(applied)) return true;
+    if (applied.some((entry) => (FOOD_TYPES.has(entry.type) || FOOD_SIDE_TYPES.has(entry.type)) && landed(entry))) return true;
+    // An entry from earlier answers "did you log it?", "it's already in" and a sentence that
+    // describes the log to someone who was not logging food; it never makes a fresh "logged" true.
+    const asked = /\?|^\s*(?:did|have|has|is|was|are|were)\b/i.test(String(ctx.message ?? ""));
+    const describesLog = ON_THE_LOG.test(text) || /\b(?:is|are)\s+(?:still\s+)?(?:logged|recorded|saved)\b/i.test(text);
+    const speaksOfEarlier = /\b(?:already|earlier)\b/i.test(text) || (describesLog && !messageLogsFood(ctx.message));
+    if (!asked && !speaksOfEarlier) return false;
+    try {
+      foodRead ??= (ctx.readDay ?? ((date: string) => flexedDayIntake(date)))(today);
+    } catch {
+      return true; // an unreadable day contradicts nobody
+    }
+    return dayHoldsFood(text, ctx.message, foodRead);
+  };
+  const missedFoods = new Set<string>();
+  const claimGrounded = (c: StateClaim, text: string) => {
+    if (c.foodRecord) {
+      if (!foodGrounded(text)) return false;
+      for (const food of foodsMissedByLanding(text, ctx.message, applied)) missedFoods.add(food);
+      return true;
+    }
+    return otherClaimGrounded(c, text);
+  };
+  const otherClaimGrounded = (c: StateClaim, text: string) =>
     liftingTrue(text) ||
     c.classes.some((cls) => classGrounded(cls, applied, ctx, text, todayState)) || subjectGrounded(text, applied);
   const corrected = new Set<ClaimClass>();
@@ -1762,7 +2002,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
             notes.push({ kind: "claim", class: cls, sentence: c.claim.sentence });
             if (!corrected.has(cls)) {
               corrected.add(cls);
-              honest.push(honestSentence(cls, c.claim, today, applied, todayState));
+              honest.push(honestSentence(cls, c.claim, today, applied, todayState, ctx.message));
             }
           }
           if (honest.length || keptClauses.length < judged.length) {
@@ -1782,7 +2022,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
           // One honest sentence per class; a second false claim of the same class goes.
           if (!corrected.has(cls)) {
             corrected.add(cls);
-            kept.push(honestSentence(cls, claim, today, applied, todayState));
+            kept.push(honestSentence(cls, claim, today, applied, todayState, ctx.message));
           }
           continue;
         }
@@ -1817,6 +2057,23 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
         .replace(/\n{3,}/g, RECEIPT_JOIN)
         .trim()
     : reply;
+  // A removal that fits two entries: nothing was removed, and the reply asks which one.
+  const which = applied.map((entry) => (entry.result as any)?.which).find((ask) => typeof ask === "string");
+  if (which) {
+    const said = notes.some((note) => note.kind === "claim" && note.class === "food");
+    if (said || !/\?/.test(out)) {
+      notes.push({ kind: "claim", class: "food", sentence: which });
+      const honest = said ? FOOD_CLAIM_UNGROUNDED_VARIANTS.find((line) => out.includes(line)) : undefined;
+      out = honest ? out.replace(honest, which) : out ? `${out}${RECEIPT_JOIN}${which}` : which;
+      changed = true;
+    }
+  }
+  if (missedFoods.size) {
+    const line = pickDayVariant(FOOD_NOT_LOGGED_VARIANTS, today, "chat-ground-food-missed")([...missedFoods].join(" or the "));
+    notes.push({ kind: "claim", class: "food", sentence: line });
+    out = `${out}${RECEIPT_JOIN}${line}`;
+    changed = true;
+  }
   const day = intakeDropped ? truth() : null;
   if (day) out = out ? `${out}${RECEIPT_JOIN}${day.line}` : day.line;
   const schedule = groundSchedule(out, applied, ctx, today, modelAuthored);
