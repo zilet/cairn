@@ -230,7 +230,7 @@ const ALL_KEYS = [
 const CHAT_CORE_SESSIONS = 2;
 const CHAT_CORE_KEYS = [
   // Carries goal + goal_mode, compacted below; less what a block above DATA says.
-  ...PERSON.filter((key) => key !== "reaction_model"),
+  ...PERSON.filter((key) => key !== "reaction_model" && key !== "what_works_for_you"),
   "journey",
   "endurance_goal",
   "endurance_schedule",
@@ -279,6 +279,7 @@ export const CHAT_CORE_MOVED_KEYS: Readonly<Partial<Record<PromptContextKey, Coa
   recent_cardio: "read_training_window",
   recent_activities: "read_training_window", // and read_activity_detail for one
   reaction_model: "read_recovery_window", // the days a pattern was seen in
+  what_works_for_you: "read_decision_history", // each decision with its own verdicts
   training_signals: "read_strength_progress",
   progression: "read_strength_progress",
   program_block: "read_strength_progress",
@@ -326,6 +327,7 @@ export const CHAT_CORE_RENDERED_KEYS: readonly PromptContextKey[] = Object.freez
   "recent_cardio",
   "recent_activities",
   "reaction_model",
+  "what_works_for_you",
 ] as const);
 
 /**

@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIFTS, chatBytes, db, repo, seedRealShapedChat } from "./_chatRealShape.js";
+import { renderCheckedOutcomes } from "../dist/prompt/chat-blocks.js";
 import { buildChatPromptParts } from "../dist/prompt/chat.js";
 import { resetCoachContextMemo } from "../dist/repo/coach.js";
 import { executeCoachReadTool } from "../dist/brain/read-tool-runtime.js";
@@ -184,4 +185,75 @@ test("every pattern learned about them is a line: its words, how sure, from how 
       state.includes(`[${p.confidence}] ${p.statement} (from ${p.evidence_n}, last ${p.last_observed})`),
       p.statement
     );
+});
+
+test("every checked outcome is a line: its words, how often it held, and the step it earned", () => {
+  seedRealShapedChat();
+  const works = repo.getCoachContext().what_works_for_you;
+  assert.equal(works.learnings.length, 4);
+  const { prefix, state, data } = coachPrompt();
+  assert.ok(!Object.hasOwn(data, "what_works_for_you"));
+  assert.doesNotMatch(prefix + state, /DATA\.what_works_for_you/);
+  for (const row of works.learnings) {
+    const line = state.split("\n").find((text) => text.includes(row.statement) && text.includes(row.change));
+    assert.ok(line, row.statement);
+    for (const part of [`[${row.confidence}]`, row.observed, `held ${row.aligned_n} of ${row.evidence_n}`])
+      assert.ok(line.includes(part), `${part} in ${line}`);
+    assert.ok(line.includes(`last ${row.last_observed.slice(0, 10)}`), line);
+  }
+});
+
+test("an outcome says what it was about, and a step outlives the sentence it came from", () => {
+  const step = (key, over = {}) => ({
+    key,
+    target: "run_volume_step",
+    stage: null,
+    subject_key: null,
+    scale: 1,
+    bounds: { min: 0.9, max: 1.1 },
+    confidence: "observed",
+    evidence_n: 3,
+    observed_only: false,
+    rationale: "keep the standard step.",
+    never_overrides: ["injury"],
+    ...over,
+  });
+  const text = renderCheckedOutcomes({
+    what_works_for_you: {
+      learnings: [
+        {
+          key: "a",
+          subject_key: "Goblet Squat",
+          stage: "mid_cut",
+          statement: "It has missed twice.",
+          observed: "Two reps short.",
+          change: "go up by less.",
+          confidence: "tentative",
+          evidence_n: 5,
+          aligned_n: 3,
+          contradictions: 2,
+          observed_only: true,
+          last_observed: "2031-02-03T12:00:00",
+        },
+      ],
+      modifiers: [
+        step("a", { target: "load_step", scale: 0.9 }),
+        step("b", { subject_key: "Hammer Curl", scale: 1.1 }),
+      ],
+    },
+  });
+  assert.match(
+    text,
+    /\[tentative\] Goblet Squat, mid cut: It has missed twice\. Latest: Two reps short\. Next: go up by less\./
+  );
+  assert.match(
+    text,
+    /Step earned: 0\.9x the usual load step\. \(held 3 of 5, switched 2x, watched, never tried on purpose, last 2031-02-03\)/
+  );
+  assert.match(
+    text,
+    /\[observed\] Hammer Curl: keep the standard step\. Step earned: 1\.1x the usual run volume step\. \(from 3\)/
+  );
+  assert.match(text, /never over an injury, an allergy, anything clinical/);
+  assert.equal(renderCheckedOutcomes({ what_works_for_you: null }), "");
 });

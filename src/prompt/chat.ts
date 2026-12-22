@@ -26,7 +26,7 @@ import { localizeStampsJson } from "../repo/shared.js";
 import { getFoodNote, listFoodNotes, mealPlanConstraintSnapshot } from "../repo/nutrition.js";
 import type { ChatLane } from "../chatRouting.js";
 import { renderChatLinkedPagesBlock, type ChatLinkedPage } from "../chatLinks.js";
-import { renderOtherActivities } from "./chat-blocks.js";
+import { renderCheckedOutcomes, renderOtherActivities } from "./chat-blocks.js";
 import { promptData } from "./context-projection.js";
 import {
   CONTEXT_GUARDRAILS,
@@ -790,7 +790,7 @@ ${captureData}`,
   // The gated actions the caller left out this turn: each gets one NOT ON OFFER line in
   // place of its shape and guidance (renderOmittedGatedActions).
   const omittedTypes = CHAT_PROMPT_ACTION_TYPES.filter((type) => !actionTypes.includes(type));
-  const stateBlocks = `${renderSignalState(ctx)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${renderReactionModel(ctx, lean)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat", lean ? renderOtherActivities(ctx) : "")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
+  const stateBlocks = `${renderSignalState(ctx)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${lean ? renderReactionModel(ctx, true, renderCheckedOutcomes(ctx)) : renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat", lean ? renderOtherActivities(ctx) : "")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
   const dataJson = localizeStampsJson(promptData(data, lean ? "chat_core" : "chat", { aboutFood: aboutFood(message) }));
   const closing = `CONVERSATION SO FAR:
 ${conversation}

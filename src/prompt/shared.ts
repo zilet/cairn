@@ -1085,8 +1085,8 @@ function renderWhatWorksForYou(ctx: any): string {
 }
 
 // `whole` is lean chat's: every pattern, with how often it was seen and when last, because
-// the JSON that also said so is not in its DATA.
-export function renderReactionModel(ctx: any, whole = false): string {
+// the JSON that also said so is not in its DATA; `works` is its checked outcomes, written out.
+export function renderReactionModel(ctx: any, whole = false, works = renderWhatWorksForYou(ctx)): string {
   const rm = ctx?.reaction_model;
   const pats = rm && Array.isArray(rm.patterns) ? rm.patterns : [];
   const seen = (p: any) =>
@@ -1096,9 +1096,9 @@ export function renderReactionModel(ctx: any, whole = false): string {
     .filter((l: string) => l.trim().length > 10);
   // The checked-outcome pointer stands on its own: a user with no reaction patterns
   // yet can still have several closed decisions behind them.
-  if (!lines.length) return renderWhatWorksForYou(ctx);
+  if (!lines.length) return works;
   const narr = rm.narrative ? `\n${String(rm.narrative).trim()}` : "";
-  return `\nHOW THIS USER RESPONDS (learned from their OWN logged history — personalize your defaults to this; a suggestion, never a gate. Trust their LOGGED loads over any stale plan number, and read a grip/form note as a technique cue, not a load cap):${narr}\n${lines.join("\n")}\n${renderWhatWorksForYou(ctx)}`;
+  return `\nHOW THIS USER RESPONDS (learned from their OWN logged history — personalize your defaults to this; a suggestion, never a gate. Trust their LOGGED loads over any stale plan number, and read a grip/form note as a technique cue, not a load cap):${narr}\n${lines.join("\n")}\n${works}`;
 }
 
 // THE ARC — where today sits on the path to their goals. One clause, never a date wall.
