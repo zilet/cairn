@@ -592,6 +592,14 @@ test("the monthly whole-person revision waits for a record: the tick checks hist
   assert.ok(claim > guard, "and it does so before any slot is claimed or job queued");
 });
 
+test("with proactivity off the monthly revision does nothing, and leaves the day unchecked for when it is on", () => {
+  const src = fs.readFileSync(path.join(root, "src/scheduler.ts"), "utf8");
+  const tick = src.slice(src.indexOf("const revisionTick = () => {"));
+  const off = tick.indexOf("if (!repo.getSettings().proactive_enabled) return;");
+  const stamp = tick.indexOf('repo.setAppState("brain_revision_check_date"');
+  assert.ok(off > 0 && off < stamp, "the setting is read before the day is stamped");
+});
+
 test("the boot warm of a day-one Brief is the deterministic floor, never a provider run", () => {
   // A real first-run walk: 26 s after a fresh boot, before anyone opened the app, the
   // boot warm spent a provider run writing prose about a day with nothing on it.

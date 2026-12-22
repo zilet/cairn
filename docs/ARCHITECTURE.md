@@ -4963,7 +4963,8 @@ connected, then letting it talk. Three server pieces:
   `why` set and a `signals.starting_out` headline flavour (kind stays `easy` for the safety ladder),
   with no thin-coverage or quiet-streak sentence. The program digest drops the gap floors without a
   plan (and the balance "due" groups without a plan or a record), and the monthly whole-person
-  revision conference waits for `hasLoggedHistory()`.
+  revision conference waits for `hasLoggedHistory()` (and for `proactive_enabled`, read before the day is
+  stamped as checked, so turning it on later still runs that day's check).
 
 ## Agent execution profiles (`src/repo/settings.ts` + `src/agents.ts`)
 
@@ -5158,7 +5159,7 @@ Verified support:
 | non-configured / `stub` | no | one-shot |
 
 **The chat prompt's layout (2026-11-11).** `buildChatPromptParts` returns the lean coach/deep prompt
-as `{head, tail}` around the read-contract slot. `head` is the static instruction bulk — persona,
+as `{head, standing, tail}` around the read-contract slot (`standing`: "The stable prefix" below). `head` is the static instruction bulk — persona,
 guardrails, the prose and shapes of every action no gate holds, the claims rules, the OUTPUT CONTRACT;
 `tail` is everything that moves turn to turn — the lane and escalation line, THIS TURN'S ACTIONS (the
 gated types open now with their wording and shapes, a NOT ON OFFER line for the rest), RIGHT NOW, the data-derived state

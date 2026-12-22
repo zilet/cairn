@@ -884,6 +884,8 @@ export function startScheduler() {
   let revisionBusy = false;
   const revisionTick = () => {
     if (revisionBusy) return;
+    // Before the day is stamped, so turning it on later still runs the check that day.
+    if (!repo.getSettings().proactive_enabled) return;
     const today = localToday();
     if (repo.getAppState("brain_revision_check_date") === today) return;
     revisionBusy = true;
