@@ -63,7 +63,6 @@ type TodayScreenRuntimeContext = {
   invalidateTodayProgression(): void;
   refreshAdaptedRx(): Promise<void>;
   setupAddExercise(): Promise<void>;
-  appendOffPlanCard(name: any, mode: any): Promise<void>;
   garminSessionCard(value: unknown): string;
   loadWearable(isToday: unknown): Promise<void>;
   loadTableHint(): Promise<void>;
@@ -296,7 +295,6 @@ function createTodayScreenRuntime(input: TodayScreenRuntimeInput): TodayScreenRu
     invalidateTodayProgression: () => bridge().invalidateTodayProgression(),
     refreshAdaptedRx: () => bridge().refreshAdaptedRx(),
     setupAddExercise: () => bridge().setupAddExercise(),
-    appendOffPlanCard: (name, mode) => bridge().appendOffPlanCard(name, mode),
     garminSessionCard: (value) => bridge().garminSessionCard(value),
     loadWearable: (isToday) => bridge().loadWearable(isToday),
     loadTableHint: () => bridge().loadTableHint(),

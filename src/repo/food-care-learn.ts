@@ -117,6 +117,8 @@ export interface CareNews {
   undo?: { id: number; topic: CareTopic; was: number[] }[];
   /** What was just put back, said in one line (food-care-voice.ts). */
   restored?: Gone[];
+  /** They spoke of a loss further back, with no pregnancy on record: nothing changed. */
+  loss?: true;
 }
 type Gone = NonNullable<CareNews["gone"]>[number];
 
@@ -151,6 +153,7 @@ export function careNews(): CareNews {
       ...(kept?.gone?.length ? { gone: kept.gone } : {}),
       ...(kept?.undo?.length ? { undo: kept.undo } : {}),
       ...(kept?.restored?.length ? { restored: kept.restored } : {}),
+      ...(kept?.loss ? { loss: true } : {}),
     };
   } catch {
     return { filed: [], unread: [], topics: [] };
@@ -491,6 +494,11 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
       if (along) answer = answerOf(along.said, "pregnancy");
     }
   }
+  // "No, we lost her in march": nothing is on record to take off, and nothing is asked. It is answered.
+  if (answer === "no" && question.yes.topic === "pregnancy" && !ending && !question.loosens) {
+    const meant = noThatCorrects(said, "pregnancy");
+    if ((meant === "loss" || meant === "earlier loss") && longOver(said, meant, date)) addNews({ loss: true });
+  }
   // "I'm not allergic to milk" opens like a no and says yes to "is it gone?": read as what it says.
   if (answer === "no" && careStatements(said, "first_person").some((s) => !s.unsure && sameThing(question.yes, s))) return [];
   let yes = question.yes;
@@ -554,8 +562,7 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
     if (yes.topic === "age" ? /\b1[0-7]\b/.test(rest) && !/\b(?:1[89]|[2-9]\d|not)\b/.test(rest) : namesAnother(rest, yes) || (yes.protein && /\d ?g?(?:rams)? ?(?:per|a|\/) ?(?:kg|kilo)/.test(rest)))
       answer = "aside";
     // Not pregnant any more: that is an ending, and "are you pregnant?" is not put again.
-    const ago = daysAgo(said);
-    if ((meant === "ended" || meant === "loss") && (ago == null || ago <= AFTER_PREGNANCY_DAYS))
+    if ((meant === "ended" || meant === "loss") && !longOver(said, meant, date))
       raise({ topic: "pregnancy", state: "off", ended_days: null, ...(meant === "loss" ? { loss: true } : {}) }, date);
   }
   // "Yes, 60 g" to a question about 90 g, or "yes, I turned 18" to "are you 17?".
@@ -579,6 +586,14 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   if (answer === "yes" && besides)
     raise({ topic: "pregnancy", state: "off", ended_days: null, ...(besides === "loss" ? { loss: true } : {}) }, date);
   return learned ? [{ topic: statement.topic, state: statement.state }] : [];
+}
+
+/** Whether the date they gave for the end puts it further back than the rest lasts. */
+function longOver(said: string, meant: ReturnType<typeof noThatCorrects>, date: string): boolean {
+  if (meant === "earlier loss") return true;
+  // "He's born in april" may be a due date.
+  if (meant === "ended" && /\bborn\b/.test(said) && !birthIn(said)) return false;
+  return (endedDays(whenEnded(said), date) ?? 0) > AFTER_PREGNANCY_DAYS;
 }
 
 /** Their answer says it ended, and how long ago: filed with its rest, and not asked about again. */

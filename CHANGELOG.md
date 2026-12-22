@@ -3,6 +3,47 @@
 All notable changes to Cairn are documented here. The project follows [Semantic
 Versioning](https://semver.org/) for tagged releases.
 
+## [2.8.0] — 2026-12-22
+
+The next two weeks on one screen, calmer Today and Session pages, and a coach that hears "I'm ill".
+
+### Added
+
+- **The next two weeks at a glance.** Horizon opens on this week and next: each day's lift or run, with trips and your own dated plans drawn over the days they cover. It works with or without a race.
+- **Plan something, in one place.** One door on Horizon (and on a day's page) puts a trip or a one-off day on the calendar, in your words. Limits worth knowing: a trip shows as a band over its days and does not yet say which of them you ski or ride; a one-off day ("ski day on Saturday") is a label on that date, not training, so it moves no run and no lift by itself. Ask the coach if you want the week shaped around it.
+- **Drop a lift goal, and bring it back.** Say "drop my squat goal" or use the goal's own row. Your plan and history stay as they are, and "bring it back" restores the goal with its first target and start point.
+- **Tell the coach you are ill and the plan eases.** A cold, flu, fever or stomach bug you name in chat goes on your timeline. Training eases from that day for five more, and lab reads keep it in mind for two weeks. Say it is over and it closes at once. Somebody else's illness, cold weather and a vague "a bit off" change nothing. This is general guidance, never medical advice.
+- **A race plan that fits the runner.** Weekly distance and the longest run now follow your race, how many days you run, your pace, your age and whether you want a time or just to finish. The week you are in and the build's weeks come from one calculation. Limit worth knowing: before this week's runs are in, next week's listed runs can read shorter than the build does; they grow as you log. If you are losing weight on purpose, a marathon build is smaller and its longest run stops at 26 km; a half or shorter is planned as usual.
+- **Steady running between races.** If running supports your other training, the weeks between builds hold a level that keeps most of what you earned, and find it again after time off.
+
+### Changed
+
+- **A week counts the runs you owe.** An optional run is named beside the figure ("5 of 15 km, one run optional") and never counted against you.
+- **Today has one block for what is done.** Finished work sits together in one order, and what the team changed is one line.
+- **Session opens at the work.** Finished lifts fold to one line each, so the next set is at the top without scrolling.
+- **Train shows the week first.** Movements sit on one row each and next week is open to look at.
+- **Old results step back on You.** A result that has been replaced is drawn smaller, and scans are shown as pairs so the change is the thing you see.
+- **Ski, snow and paddle days are called what they are.** The day's read names the sport instead of "cardio". After a hard run, a caution speaks about what is left of the day, not the run you already did.
+- **Distances in your units, trip days named.** Endurance numbers follow your units on every screen, and a day inside a trip says so.
+- **A little faster to open.** The add-exercise form and Train's Energy read load when you open them, and Today no longer waits on its debrief before painting. Both are saved for offline use; on the first tap right after an update with no connection, "+ Add exercise" asks you to try again.
+
+### Fixed
+
+- **Strength sessions reach Garmin, or say why not.** A session Garmin refused is sent again in a form it accepts, and one that cannot go says it stopped. A session with nothing left to send no longer reads as failed.
+- **An illness always ends.** Only your own illness holds back added work, an open one stops easing after its days are up, and an old one no longer reopens a recovery week you turned down.
+- **Pregnancy and food care follow what you actually said.** Only a plain ending ends a pregnancy and a scare never does; a loss or a birth is filed on its own date; a stricter number from your care team holds at once; and a "no" that only corrects a detail keeps the protection.
+- **A lift back at its best holds.** Getting back to your best load one set short no longer drops the target.
+- **Chat checks goal claims too.** A reply that says a lift goal was dropped or restored is held to what was saved.
+- **Asking for the day's plan settles a set still being checked,** so the card you get is the current one.
+- **A morning read that would say the same words keeps its place,** instead of being rewritten with a new time.
+
+### For contributors
+
+- Served bundles drop a repeated `window` export block where the same names were just assigned to `globalThis`; per-module outputs keep both for sandboxed tests.
+- Two new lazy bundles (`add-exercise`, `energy`); the eager budget is unchanged in total.
+- The session smoke ignores Chrome's refused `navigator.vibrate` on scripted taps, and nothing else.
+- No schema change in this release.
+
 ## [2.7.1] — 2026-12-22
 
 Today is ready almost as soon as you save something.

@@ -318,6 +318,10 @@ async function paintTodayScreen(opts: any = {}) {
     }
   }
 
+  // "How it went" (today-debrief-client.ts): asked now, and no paint waits on either. What is
+  // in by the paint is painted; the rest fills its held row.
+  if (isToday) void cachedApi(CairnTodayDebrief.debriefPath(renderedDate), { key: CairnTodayDebrief.debriefKey(renderedDate) }).catch(() => null);
+  const painNotes = isToday && session?.finished_at ? CairnTodayDebrief.loadWatching(renderedDate, todayApi) : undefined;
   const [prep, read, sessionPreview] = await Promise.all([prepPromise, readPromise, previewPromise]);
   const {
     day,
@@ -461,18 +465,10 @@ async function paintTodayScreen(opts: any = {}) {
         live: folded.started ? window.CairnTodayBriefVoice?.liveFacts({ name: folded.name, done: exDone, total: exTotal, items: activeItems, logged: loggedByEx }) : null,
       }
     : null;
-  let html = todayMainShell.leadHtml(
-    {
-      isToday,
-      briefHtml: briefHtml(read, { showPlan, showDone, isToday, nothingToStart }),
-      conductorHtml: "",
-      currentWeight: curW,
-    },
-    todayMainShellDeps()
-  );
-
-  html +=
-    showPlan && !showDone && nothingToStart && !unreadPick
+  // The lift's own card; a finished lift is "How it went"'s, its card the Session's.
+  const liftHtml = isToday && showDone
+    ? ""
+    : showPlan && !showDone && nothingToStart && !unreadPick
       ? ""
       : showPlan && !showDone && previewHasItems !== false && !unreadPick
       ? briefCarriesStart
@@ -512,17 +508,30 @@ async function paintTodayScreen(opts: any = {}) {
           todayPlanSurfaceRendererDeps()
         );
 
-  // Today's run line slot (see runLinePromise): outside the lift card, below it.
-  if (isToday) {
-    const cachedRunLine = todayRunLineCache && todayRunLineCache.date === todayState.logDate ? todayRunLineCache.html : "";
-    html += `<div id="todayRunSlot">${cachedRunLine}</div>`;
-  }
-
+  // The lift, what is logged and the run line stand together inside the Brief, in every state.
+  const activitiesHtml = isToday
+    ? CairnTodayDebrief.activitiesHtml({
+        date: renderedDate,
+        session: showDone ? session : null, liftOpen: !!session && !session.finished_at,
+        dayName: day?.name,
+        debrief: peekCached(CairnTodayDebrief.debriefKey(renderedDate))?.data ?? null,
+        watching: CairnTodayDebrief.watching(renderedDate), runIn: read?.strength_line?.run_in,
+        liftHtml, runLineHtml: todayRunLineCache?.date === todayState.logDate ? todayRunLineCache.html : "",
+      })
+    : "";
+  let html = todayMainShell.leadHtml(
+    {
+      isToday, conductorHtml: "", currentWeight: curW,
+      briefHtml: briefHtml(read, { showPlan, showDone, isToday, nothingToStart, activitiesHtml }),
+      weekHtml: todayMainShell.weekFoldHtml(todayCompass, todayMainShellDeps(), { currentWeight: curW, trendWords: stats?.weight_trend?.rate_words, runs: isEndurance() || isHybrid() || todayCompass.weekKm > 0, weekCardio: stats?.week_cardio, gauges: todayMainShell.knowsRecovery() }),
+    },
+    todayMainShellDeps()
+  );
+  if (!isToday) html += liftHtml;
   if (isToday) html += '<div id="healthArrivalSlot"></div>';
 
-  // ---- Trajectory tier (this week), quiet, below the fold ----
-  // ---- The digest, this week, then the road ahead (slots the today-ahead bundle fills) ----
-  html += todayMainShell.digestSlotHtml() + todayMainShell.weekFoldHtml(todayCompass, todayMainShellDeps(), { currentWeight: curW, trendWords: stats?.weight_trend?.rate_words, runs: isEndurance() || isHybrid() || todayCompass.weekKm > 0, weekCardio: stats?.week_cardio }) + todayMainShell.aheadSlotsHtml();
+  // ---- The changes line, then the one new connection (slots the today-ahead bundle fills) ----
+  html += todayMainShell.digestSlotHtml() + todayMainShell.aheadSlotsHtml();
 
   // The primary column (.today-main) holds the Brief, capture, and logging surface;
   // the rail (.today-rail) sits beside it on wide screens and stacks under it on
@@ -586,7 +595,8 @@ async function paintTodayScreen(opts: any = {}) {
     if (todayState.tab !== "today" || todayState.logDate !== renderedDate || pollToken !== railToken) return;
     const slot = todayView.querySelector("#todayRunSlot") as HTMLElement | null;
     if (!slot) return;
-    if (slot.innerHTML !== line) slot.innerHTML = line;
+    const once = CairnTodayDebrief.runLineOnce(line, peekCached(CairnTodayDebrief.debriefKey(renderedDate))?.data, read?.strength_line?.run_in);
+    if (slot.innerHTML !== once) slot.innerHTML = once;
     wireTodayRunLine(slot);
   });
   const paintedRunSlot = todayView.querySelector("#todayRunSlot") as HTMLElement | null;
@@ -611,7 +621,14 @@ async function paintTodayScreen(opts: any = {}) {
   );
   wireExerciseDecisionUndo(todayView, () => renderToday({ soft: true }));
   if (isToday) CairnTodayFuelGlance.mountToday(todayView, { ...todayRailDeps(), date: todayState.logDate }); // under NOW
-  if (isToday) CairnTodayDebrief.mountTodayDebrief(todayView, { date: todayState.logDate, peek: peekCached, load: cachedApi });
+  if (isToday) CairnTodayDebrief.mountTodayDebrief(todayView, {
+    date: todayState.logDate, peek: peekCached, load: cachedApi,
+    liftOpen: !!session && !session.finished_at, watching: painNotes, runIn: read?.strength_line?.run_in,
+    openSession: () => void activateTab("session"),
+    openEndurance: openEnduranceWeek,
+    openHistory: () => { todayState.progressSeg = "sessions"; activateTab("progress"); },
+  });
+  if (isToday && !showDone) CairnTodayMoveNotice.mountToday(todayView, todayRailDeps()); // a change to today's session, by the lift
   CairnTodayMoveNotice.wireTodayAdjust(todayView, {
     state: todayState,
     getFallbackRead: () => read,
@@ -649,7 +666,7 @@ async function paintTodayScreen(opts: any = {}) {
   const conductorDomain = String(conductor?.lead?.domain || "");
   const conductorEchoesLead =
     read?.attention?.primary === "fuel" && (conductorDomain === "nutrition" || conductorDomain === "body");
-  const conductorHtml = conductor && !conductorEchoesLead ? coachingFocusThreadHtml(conductor) : "";
+  const conductorHtml = conductor && !conductorEchoesLead && !todayMainShell.threadEchoesStage(conductor?.lead?.title, read) ? coachingFocusThreadHtml(conductor) : "";
   const conductorLeads = !!conductorHtml;
   const cfocusSlot = todayView.querySelector("#cfocusSlot");
   if (cfocusSlot) {
@@ -1273,14 +1290,16 @@ let todayRunLineCache: { date: string; html: string } | null = null;
 
 // Its one tap goes where runs live — Plan -> Endurance — and its sync row (when
 // Garmin is set up) keeps the shared Sync-now behaviour.
+function openEnduranceWeek(): void {
+  todayState.planJump = "endurance";
+  activateTab("plan");
+}
+
 function wireTodayRunLine(slot: HTMLElement): void {
   slot.querySelectorAll<HTMLElement>("[data-today-run-go]").forEach((button) => {
     if (button.dataset.wired) return;
     button.dataset.wired = "1";
-    button.addEventListener("click", () => {
-      todayState.planJump = "endurance";
-      activateTab("plan");
-    });
+    button.addEventListener("click", openEnduranceWeek);
   });
   if (typeof wireCardioSync === "function") wireCardioSync(slot, () => renderToday({ soft: true }));
 }
@@ -1326,7 +1345,7 @@ async function renderSession(opts: any = {}): Promise<void> {
   const hadSurface = !!todayView.querySelector(".sess-dest");
   const fresh = !hadSurface || sessionFreshNext || !!opts.fresh;
   sessionFreshNext = false;
-  const prevY = typeof window !== "undefined" ? window.scrollY : 0;
+  if (fresh) CairnTodaySessionFold.begin();
 
   // A bare entry repaints this date's last session at once (see the snapshot above);
   // a soft repaint, or a surface already on screen, never does.
@@ -1337,6 +1356,7 @@ async function renderSession(opts: any = {}): Promise<void> {
       todayView.classList.remove("today-soft");
       todayView.innerHTML = snap;
       CairnSessionSnapshot.markPainted(enteredDate);
+      CairnTodaySessionFold.openAtWork(todayView);
     }
   }
 
@@ -1493,7 +1513,8 @@ async function renderSession(opts: any = {}): Promise<void> {
   }
   // Where the page is NOW, not where it was when the reads began: a scroll made while
   // they were in flight is the athlete's, and the repaint must not pull it back.
-  const paintY = typeof window !== "undefined" ? window.scrollY : prevY;
+  const paintY = window.scrollY;
+  const inView = CairnTodaySessionFold.hold(todayView);
   if (!CairnSessionSnapshot.mayPaint(paintSeq)) return;
   const sessionDrafts = CairnTodaySessionSetActions.captureExDrafts(todayView);
   todayView.innerHTML = CairnSessionSnapshot.shellHtml(surface, {
@@ -1535,6 +1556,8 @@ async function renderSession(opts: any = {}): Promise<void> {
   wireSessionDestination();
   // After wiring, so a restored draft's input event reaches the live last-set line.
   CairnTodaySessionSetActions.restoreExDrafts(todayView, sessionDrafts);
+  // Every set, saved or queued, is on its card now: the finished ones fold (today-session-fold-client.ts).
+  CairnTodaySessionFold.settle(todayView, { fresh });
 
   // Keep a single tab-local bookmark. Validate both the slot and the exercise
   // before returning to it, since changing the plan can reorder the cards.
@@ -1549,8 +1572,7 @@ async function renderSession(opts: any = {}): Promise<void> {
     storage: CairnSessionSnapshot.storage(),
   });
 
-  // A fresh entry places assistive-tech focus on the one session heading. The
-  // visual scroll remains at the top and reduced-motion users get no animation.
+  // A fresh entry places assistive-tech focus on the one session heading, without scrolling to it.
   if (fresh) {
     try {
       (todayView.querySelector(".sess-dayname") as HTMLElement | null)?.focus({ preventScroll: true });
@@ -1580,16 +1602,9 @@ async function renderSession(opts: any = {}): Promise<void> {
       if (primerGuard() && todayView.querySelector(".sess-dest")) CairnSessionSnapshot.save(CairnSessionSnapshot.storage(), enteredDate, todayView.innerHTML, peekCached);
     });
 
-  if (fresh) {
-    try {
-      if (resume) resume.scrollIntoView({ block: "start" });
-      else window.scrollTo(0, 0);
-    } catch {}
-  } else {
-    try {
-      window.scrollTo(0, paintY);
-    } catch {}
-  }
+  // Opening goes to the lift in progress, once; any later paint leaves the page where it is.
+  if (!fresh) window.scrollTo(0, paintY);
+  if (!fresh || !CairnTodaySessionFold.openAtWork(todayView, resume)) CairnTodaySessionFold.keep(todayView, inView);
 }
 
 Object.assign(globalThis, {

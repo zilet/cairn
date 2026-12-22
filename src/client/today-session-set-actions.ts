@@ -182,13 +182,16 @@ type TodaySessionSetActionsApi = {
 
   function rollbackPendingChip(pending: PendingSetChip | null, deps: ClientTodaySessionControllerDeps): void {
     if (!pending) return;
-    livePendingChip(pending, deps).remove();
+    const chip = livePendingChip(pending, deps);
+    const card = chip.closest<HTMLElement>(".ex") ?? pending.card; // the one on screen, after a repaint too
+    chip.remove();
+    if (typeof CairnTodaySessionFold !== "undefined") CairnTodaySessionFold.unfold(card);
     if (pending.skip) {
       const { node, parent, anchor } = pending.skip;
       if (anchor && anchor.parentNode === parent) parent.insertBefore(node, anchor);
       else parent.appendChild(node);
     }
-    bumpProgress(pending.card);
+    bumpProgress(card);
     refreshFinishStat(deps);
   }
 
@@ -381,6 +384,7 @@ type TodaySessionSetActionsApi = {
       const card = row.closest<HTMLElement>(".ex");
       const seen = CairnSessionSetLedger.seenOnScreen(deps.root, String(payload.body.exercise || ""));
       const pending = appendPendingChip(card, payload.body, deps);
+      if (typeof CairnTodaySessionFold !== "undefined") CairnTodaySessionFold.movedOn(card);
       stopwatch?.reset();
       deps.startRest();
       // The first set of a session has no Finish block to update — that one needs a

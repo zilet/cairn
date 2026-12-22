@@ -222,6 +222,7 @@
         label: text(entry.label),
         detail: text(entry.detail),
         kind: text(entry.kind) || "milestone",
+        date: dayKey(entry.when?.date) || dayKey(entry.when?.window?.start),
         target: null,
       });
       if (rows.length >= GOAL_ROWS_CAP) break;
@@ -246,15 +247,50 @@
 
   // ---- The week read, dressing two lanes ------------------------------------------
 
+  /** The trips ahead (GET /api/week `trips`, the source of the road's own trip marks) as rows. */
+  function tripRows(read: Record<string, unknown>): Row[] {
+    return (Array.isArray(read.trips) ? read.trips : [])
+      .map((raw): Row => {
+        const trip = record(raw);
+        return {
+          side: "ahead",
+          when: text(trip?.date_words),
+          label: text(trip?.label),
+          detail: "",
+          kind: "trip",
+          date: dayKey(trip?.date),
+          target: null,
+        };
+      })
+      .filter((row) => !!row.label && !!row.date);
+  }
+
+  /** `extra` slotted among `rows` by date; the rows' own order never changes. */
+  function inDateOrder(rows: readonly Row[], extra: readonly Row[]): Row[] {
+    const out = [...rows];
+    for (const row of extra) {
+      const at = out.findIndex((r) => !!r.date && String(r.date) > String(row.date));
+      out.splice(at < 0 ? out.length : at, 0, row);
+    }
+    return out;
+  }
+
   /**
    * A lane as the week read (GET /api/week) dresses it: the race build wears the week's
    * frame as its hero (the one stage vocabulary, never the ladder's own count), and the
    * goal line carries the weight goal's row (the one weight trend) in place of its own
-   * weight sentence. Any other lane, or no read, comes back as it was.
+   * weight sentence, and the trips ahead among its rows in date order. Any other lane, or
+   * no read, comes back as it was. (The goal line's rows open nothing, so merging rows
+   * never moves a target.)
    */
   function withWeek(source: Lane, week: unknown): Lane {
     const read = record(week);
-    if (!read || source.state !== "set") return source;
+    if (!read) return source;
+    if (source.key === "goal" && source.state !== "unread") {
+      const trips = tripRows(read);
+      if (trips.length) source = { ...source, rows: inDateOrder(source.rows, trips) };
+    }
+    if (source.state !== "set") return source;
     if (source.key === "race") {
       const frame = record(read.frame) as Lane["frame"] | null;
       return frame && text(frame.headline) ? { ...source, frame } : source;

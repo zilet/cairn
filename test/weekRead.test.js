@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { repo } from "./_seed.js";
 import { seedDemo } from "../dist/demoSeed.js";
+import { runComplianceRead } from "../dist/repo/run-compliance.js";
 import { raceFasterSince, weekRead, weekReadStart } from "../dist/domain/training/week-read.js";
 import { planWeek } from "../dist/domain/training/plan-week.js";
 import { weekStage } from "../dist/repo/week-stage.js";
@@ -205,4 +206,30 @@ test("the journey is null with nothing dated ahead", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   // A fresh install: no goal, no race, no plan — the client draws the starter instead.
   assert.equal(weekRead().journey, null);
+});
+
+// Owed runs are the headline everywhere: Horizon's totals, Endurance's week line and the
+// week's own cells (what Train draws) say one figure, the optional run said beside it.
+test("planned running is the owed runs on every surface, the optional one beside it", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-21T07:00:00") });
+  seedRace();
+  repo.setProfile({
+    endurance_schedule: {
+      days: [
+        { dow: 2, kind: "easy" },
+        { dow: 4, kind: "easy", optional: true },
+        { dow: 6, kind: "long" },
+      ],
+    },
+  });
+  const cells = planWeek(localDateISO()).days.filter((d) => d.run && !d.run.rested);
+  const optional = cells.filter((d) => d.run.optional);
+  assert.equal(optional.length, 1, "the fixture holds an optional run");
+  const owed = Math.round(cells.filter((d) => !d.run.optional).reduce((s, d) => s + (d.run.km ?? 0), 0) * 10) / 10;
+  const totals = weekRead().totals;
+  const endurance = runComplianceRead(localDateISO());
+  assert.equal(totals.run_km_planned, owed);
+  assert.equal(endurance.prescribed_km, owed);
+  assert.match(totals.run_words, /planned, one run optional$/);
+  assert.match(endurance.in_words, /planned, one run optional$/);
 });

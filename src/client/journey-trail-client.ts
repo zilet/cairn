@@ -6,12 +6,13 @@
 // a peak week as a lit stretch of trail, and the summit (the furthest goal) as a small
 // cairn. Above it, the server's one line of where the athlete stands; under it, the
 // month ticks, the opened mark's own words (the next one by default — tap any labelled
-// mark, or its dot, to read it; the opened mark links to its own page) and what has
-// already moved toward a goal ("Behind you"), each a stone set in its area's hue.
+// mark, or its dot, to read it; the opened mark links to its own page). A trip inside the
+// road's span is a neutral mark on it: a label, never the next goal and never the summit.
 //
 // What the athlete has actually done on this stretch (`walked`) sits ON the walked part as
 // small set stones, filled in their area's hue (the marks ahead are hollow), each tappable
-// like a mark ahead; what they say, the card and "Behind you" are journey-ground-client.ts.
+// like a mark ahead; what they say and the card are journey-ground-client.ts. What is behind
+// has its own segment (horizon-behind-client.ts), so it is not listed again here.
 //
 // What makes the road read as ground covered: a small step on the walked part for every
 // week since the start (fewer when the weeks would crowd), a far ridge behind the trail,
@@ -64,6 +65,7 @@
     goal: "body",
     checkpoint: "strength",
     checkup: "heart",
+    trip: "trip",
   };
 
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -97,11 +99,16 @@
   type Placed = { mark: Mark; index: number; x: number; y: number };
   type PlacedStone = { stone: Stone; index: number; x: number; y: number; hue: string };
 
-  /** A mark's label rank: summit and next first, then race, goal, the rest. */
-  function markRank(p: Placed): number {
+  /** The next thing on the road itself: a trip is only a label lying over it. */
+  function nextMark(marks: readonly Mark[]): number {
+    return Math.max(0, marks.findIndex((m) => m.kind !== "trip"));
+  }
+
+  /** A mark's label rank: summit and next first, then race, goal, the rest, a trip last. */
+  function markRank(p: Placed, next: number): number {
     return p.mark.summit
       ? 0
-      : p.index === 0
+      : p.index === next
         ? 1
         : p.mark.kind === "race"
           ? 2
@@ -109,7 +116,9 @@
             ? 3
             : p.mark.kind === "peak_week"
               ? 4
-              : 5;
+              : p.mark.kind === "trip"
+                ? 6
+                : 5;
   }
 
   function cairnGlyph(): string {
@@ -170,7 +179,7 @@
 
   /**
    * The trail; "" with nothing ahead to draw. `selected` is the mark index whose words
-   * are open (default: the next mark), `stone` a walked stone's instead; `enter` draws the
+   * are open (default: the next mark, never a trip), `stone` a walked stone's instead; `enter` draws the
    * walked part in once.
    */
   function trailHtml(
@@ -181,12 +190,15 @@
     if (!journey || !marks.length) return "";
     const start = dayNumber(journey.start_date);
     const today = dayNumber(journey.today);
-    const end = Math.max(...marks.map((m) => dayNumber(m.end_date || m.date)));
+    // The road is as long as its goals; a trip that runs past the last of them does not stretch it.
+    const road = marks.filter((m) => m.kind !== "trip");
+    const end = Math.max(...(road.length ? road : marks).map((m) => dayNumber(m.end_date || m.date)));
     if (!Number.isFinite(start) || !Number.isFinite(today) || !(end > start)) return "";
     const said = CairnJourneyGround;
     const lay = CairnJourneyLayout;
     const walked = said.walkedOf(journey, start, today);
     const count = walked.filter(Boolean).length;
+    const next = nextMark(marks);
     // To scale in time; when today sits at the very start the walked part still reads, and
     // with stones to carry it takes the room they need.
     const lin = (d: number) => X0 + ((d - start) / (end - start)) * (X1 - X0);
@@ -221,7 +233,7 @@
     const taken = { above: [] as ReturnType<typeof lay.boxOf>[], below };
     const sides = lay.placeLabels(
       [...placed]
-        .sort((a, b) => markRank(a) - markRank(b) || a.x - b.x)
+        .sort((a, b) => markRank(a, next) - markRank(b, next) || a.x - b.x)
         .map((p) => ({ index: p.index, x: p.x, px: lay.labelPx(p.mark.days_words, p.mark.short, p.mark.summit) })),
       taken,
       opts.width
@@ -233,7 +245,7 @@
       opts.width
     );
     const stoneOn = opts.stone != null && walked[opts.stone] ? opts.stone : null;
-    const selected = stoneOn != null ? -1 : Math.max(0, Math.min(marks.length - 1, opts.selected ?? 0));
+    const selected = stoneOn != null ? -1 : Math.max(0, Math.min(marks.length - 1, opts.selected ?? next));
 
     const bands = marks
       .filter((m) => m.end_date && m.kind === "peak_week")
@@ -295,7 +307,7 @@
         return `<button type="button" class="hjour-lbl is-walked ${side} ${lay.alignOf(p.x)}" style="--x:${r1(p.x)}%;--y:${r1(p.y)}%;--d:${settle(p.x)}" data-hjour-mark="s${p.index}" aria-pressed="${p.index === stoneOn}" aria-controls="hjourDetail" aria-label="${escAttr(p.stone.words)}"><small>${escHtml(p.stone.date_words)}</small><b>${escHtml(p.stone.short)}</b></button>`;
       })
       .join("");
-    const summit = marks.find((m) => m.summit) ?? marks[marks.length - 1];
+    const summit = marks.find((m) => m.summit) ?? road[road.length - 1] ?? marks[marks.length - 1];
     const summitAt = placed.find((p) => p.mark === summit) ?? placed[placed.length - 1];
     const aria = `Your road from ${journey.start_words} through today to ${summit.label}, ${summit.date_words}`;
     return `<div class="hjour${opts.enter ? " is-drawing" : ""}" data-hjour>
@@ -316,10 +328,6 @@
       </div>
       ${axisHtml(start, end, xOf, opts.width)}
       <div class="hjour-detail" id="hjourDetail" role="status" aria-live="polite" data-hjour-detail>${stoneOn != null ? said.stoneDetailHtml(walked[stoneOn]) : detailHtml(marks[selected])}</div>
-      ${said.behindHtml(
-        journey,
-        walked.filter((s): s is Stone => !!s)
-      )}
       ${opts.below || ""}
     </div>`;
   }

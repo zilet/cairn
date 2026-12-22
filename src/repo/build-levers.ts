@@ -28,10 +28,14 @@ import {
   ENGINE_DOWN_WEEK_EVERY,
   ENGINE_TAPER_WEEKS,
   LONG_PEAK_CEILING_KM,
+  MARATHON_FROM_KM,
   peakLongKm,
   peakWeeklyClampMaxKm,
   peakWeeklyKm,
+  type RaceSizing,
   type RampLevers,
+  rampDownWeekEvery,
+  rampTaperWeeks,
   SUSTAINABLE_LONG_STEP_FACTOR,
   SUSTAINABLE_WEEKLY_BUILD_FACTOR,
 } from "./run-ramp.js";
@@ -78,6 +82,13 @@ export interface BuildLeverFacts {
   recovery_days: number | null;
   /** The recovery window the engine expected (raceRecoveryWindow), in days. */
   expected_recovery_days: number;
+  /**
+   * The peak week and long run the build was sized to (race-sizing.ts): what a proposed cap
+   * is a raise or a lowering OF. Absent on a review stored before builds were sized, which
+   * was built to `legacyPeakWeekKm` / `legacyPeakLongKm`.
+   */
+  engine_week_km?: number | null;
+  engine_long_km?: number | null;
 }
 
 export interface AcceptedBuildLever {
@@ -111,13 +122,13 @@ export type ResolvedBuildLevers = Record<BuildLeverKey, number> & {
 // The two km caps are the only keys allowed to RISE, and only with evidence from the
 // race just run:
 //   - long_run_ceiling_km: freely down to 0.6× the engine's long-run peak for that
-//     distance (min(0.85 × distance, 20 km)); ABOVE it only when the longest training
+//     distance (peakLongKm); ABOVE it only when the longest training
 //     run was taken well (`longest_run_clean`), and then to at most 1.1× that run and
 //     never past the race distance itself.
 //   - peak_week_cap_km: freely down to 0.7× the distance's own peak-week demand
 //     (peakWeeklyKm); ABOVE it only when fewer than two weeks were set aside for harm and
 //     a harm-free week held (`held_week_km`), to at most 1.1× that week and never past
-//     the demand formula's own clamp maximum (40 km under 15 km races, 45 km from 15 km).
+//     peakWeeklyClampMaxKm (40 km under 15 km races, 45 km to the half, 75 km past it).
 // A raise without its evidence is REJECTED with a plain reason, never clamped into a
 // smaller raise; an out-of-range value with the evidence is clamped (`clamped_from`).
 // ---------------------------------------------------------------------------
@@ -162,6 +173,23 @@ export function raceDistanceClass(distanceKm: unknown): RaceDistanceClass | null
   if (d < 15) return "10k";
   if (d < 30) return "half";
   return "marathon";
+}
+
+/** The marathon build before builds were sized to the race and person: every long race peaked here. */
+export const LEGACY_PEAK_WEEK_KM = 45;
+export const LEGACY_PEAK_LONG_KM = 20;
+
+/**
+ * The engine's own figure for a km cap as it stood before sizing: the figure a cap with no
+ * recorded one was learned against. Up to the half that is still the unsized figure; past
+ * it a cap learned on the old 45 / 20 km marathon must keep being read against that, or a
+ * raise to 22 km would turn into a cut to three quarters of today's 30.
+ */
+function legacyEngineCapKm(key: BuildLeverKey, distanceKm: number): number | null {
+  if (!(Number.isFinite(distanceKm) && distanceKm >= 8)) return null;
+  if (distanceKm <= MARATHON_FROM_KM)
+    return key === "long_run_ceiling_km" ? peakLongKm(distanceKm) : peakWeeklyKm(distanceKm);
+  return key === "long_run_ceiling_km" ? LEGACY_PEAK_LONG_KM : LEGACY_PEAK_WEEK_KM;
 }
 
 const LEVER_KEY_SET: ReadonlySet<string> = new Set(BUILD_LEVER_KEYS);
@@ -236,7 +264,7 @@ function boundLever(key: BuildLeverKey, value: number, facts: BuildLeverFacts): 
       const d = Number(facts?.race_distance_km);
       if (!(Number.isFinite(d) && d >= 8))
         return { reject: "A race this short is built on quality, not on a long-run ladder." };
-      const engine = peakLongKm(d);
+      const engine = finiteOrNull(facts?.engine_long_km) ?? legacyEngineCapKm(key, d) ?? peakLongKm(d);
       const floor = round1(engine * BUILD_LEVER_BOUNDS.long_run_ceiling_km.min_of_engine);
       const km = round1(value);
       if (tooFarBelow(km, floor)) return { reject: FAR_OUTSIDE };
@@ -260,7 +288,7 @@ function boundLever(key: BuildLeverKey, value: number, facts: BuildLeverFacts): 
     }
     case "peak_week_cap_km": {
       const d = Number(facts?.race_distance_km);
-      const demand = Number.isFinite(d) ? peakWeeklyKm(d) : null;
+      const demand = Number.isFinite(d) ? (finiteOrNull(facts?.engine_week_km) ?? legacyEngineCapKm(key, d)) : null;
       const clampMax = Number.isFinite(d) ? peakWeeklyClampMaxKm(d) : null;
       if (demand == null || clampMax == null)
         return { reject: "A race this short is built on quality, not on a weekly mileage peak." };
@@ -363,7 +391,13 @@ interface BuildLeverRollback {
 }
 
 /** The race distance the review was about (for the caps' distance scoping), or null. */
-function reviewRaceDistanceKm(reviewId: number): { distance_km: number | null; title: string | null } {
+function reviewRaceDistanceKm(reviewId: number): {
+  distance_km: number | null;
+  title: string | null;
+  /** The figures that build was sized to, on a review that recorded them. */
+  engine_week_km?: number | null;
+  engine_long_km?: number | null;
+} {
   try {
     const row = db.prepare(`SELECT ref_key, title, facts_json FROM goal_reviews WHERE id = ?`).get(reviewId) as
       | { ref_key?: string; title?: string; facts_json?: string }
@@ -388,7 +422,12 @@ function reviewRaceDistanceKm(reviewId: number): { distance_km: number | null; t
       String(row.title ?? "")
         .trim()
         .slice(0, 80) || null;
-    return { distance_km: distance, title };
+    return {
+      distance_km: distance,
+      title,
+      engine_week_km: finiteOrNull(facts?.build_lever_facts?.engine_week_km),
+      engine_long_km: finiteOrNull(facts?.build_lever_facts?.engine_long_km),
+    };
   } catch {
     return { distance_km: null, title: null };
   }
@@ -484,7 +523,7 @@ export function adoptBuildLevers(
       .get(prior.id) as { n: number };
     return { decision_id: Number(prior.id), adopted: Number(n?.n ?? 0) };
   }
-  const { distance_km, title } = reviewRaceDistanceKm(reviewId);
+  const { distance_km, title, engine_week_km, engine_long_km } = reviewRaceDistanceKm(reviewId);
   // Defensive re-check: only known keys with a number and a plain reason, first per key,
   // the factor/count keys inside their hard bounds, and the caps only when the race
   // distance they were learned on is known (otherwise they could not be scoped).
@@ -558,6 +597,8 @@ export function adoptBuildLevers(
       context: {
         build_levers: true,
         race_distance_km: distance_km,
+        ...(engine_week_km != null ? { engine_week_km } : {}),
+        ...(engine_long_km != null ? { engine_long_km } : {}),
         race_title: title,
         policy_reasons: policy.reasons,
       },
@@ -629,6 +670,8 @@ interface ActiveLeverRow {
   because: string;
   source_review_id: number | null;
   learned_distance_km: number | null;
+  /** A km cap's own engine figure when it was learned (`legacyEngineCapKm` when unrecorded). */
+  learned_engine_km: number | null;
 }
 
 /**
@@ -642,7 +685,9 @@ function readActiveRows(day: string): ActiveLeverRow[] {
     const rows = db
       .prepare(
         `SELECT l.id, l.key, l.value, l.because, l.source_review_id,
-                json_extract(d.context_json, '$.race_distance_km') AS learned_distance_km
+                json_extract(d.context_json, '$.race_distance_km') AS learned_distance_km,
+                json_extract(d.context_json, CASE l.key WHEN 'long_run_ceiling_km' THEN '$.engine_long_km'
+                  ELSE '$.engine_week_km' END) AS learned_engine_km
            FROM build_levers l
            LEFT JOIN brain_decisions d ON d.id = l.decision_id
           WHERE l.status != 'reverted' AND l.adopted_on <= ?
@@ -662,6 +707,7 @@ function readActiveRows(day: string): ActiveLeverRow[] {
         because: String(r.because ?? ""),
         source_review_id: finiteOrNull(r.source_review_id),
         learned_distance_km: finiteOrNull(r.learned_distance_km),
+        learned_engine_km: finiteOrNull(r.learned_engine_km),
       });
     }
     return out.sort((a, b) => BUILD_LEVER_KEYS.indexOf(a.key) - BUILD_LEVER_KEYS.indexOf(b.key));
@@ -671,25 +717,25 @@ function readActiveRows(day: string): ActiveLeverRow[] {
 }
 
 /** A stored value held to its key's hard rails (a hand-edited or stale row never escapes them). */
-function railed(key: BuildLeverKey, value: number, distanceKm?: number | null): number {
+function railed(key: BuildLeverKey, value: number, distanceKm?: number | null, engineKm?: number | null): number {
   const b = BUILD_LEVER_BOUNDS[key] as { min?: number; max?: number; integer?: boolean };
   if (b.min != null && b.max != null) return clampInto(value, b.min, b.max, b.integer === true).value;
   const d = Number(distanceKm);
   if (key === "long_run_ceiling_km") {
     if (!(Number.isFinite(d) && d >= 8)) return round1(Math.min(value, LONG_PEAK_CEILING_KM));
-    const engine = peakLongKm(d);
+    const engine = engineKm ?? legacyEngineCapKm(key, d) ?? peakLongKm(d);
     return round1(Math.min(d, Math.max(engine * BUILD_LEVER_BOUNDS.long_run_ceiling_km.min_of_engine, value)));
   }
-  const demand = Number.isFinite(d) ? peakWeeklyKm(d) : null;
+  const demand = Number.isFinite(d) ? (engineKm ?? legacyEngineCapKm(key, d)) : null;
   const clampMax = Number.isFinite(d) ? peakWeeklyClampMaxKm(d) : null;
   if (demand == null || clampMax == null) return round1(Math.min(value, ENGINE_BUILD_LEVERS.peak_week_cap_km));
   return round1(Math.min(clampMax, Math.max(demand * BUILD_LEVER_BOUNDS.peak_week_cap_km.min_of_engine, value)));
 }
 
-/** The engine's own figure for a km cap at a race distance (long-run peak / peak-week demand). */
-function engineCapKm(key: BuildLeverKey, distanceKm: number): number | null {
+/** The engine's own figure for a km cap at a race distance (long-run peak / peak-week demand), sized to the person. */
+function engineCapKm(key: BuildLeverKey, distanceKm: number, sizing?: RaceSizing | null): number | null {
   if (!(Number.isFinite(distanceKm) && distanceKm >= 8)) return null;
-  return key === "long_run_ceiling_km" ? peakLongKm(distanceKm) : peakWeeklyKm(distanceKm);
+  return key === "long_run_ceiling_km" ? peakLongKm(distanceKm, sizing) : peakWeeklyKm(distanceKm, sizing);
 }
 
 /**
@@ -699,11 +745,18 @@ function engineCapKm(key: BuildLeverKey, distanceKm: number): number | null {
  * never below the floor share) and a raise stays a raise of at most what was validated
  * (never past the stored km, the next race's distance or the demand's clamp max). Null
  * when it no longer moves anything for the next race — a raise that would not clear the
- * next race's own figure does not apply at all.
+ * next race's own figure does not apply at all. `opts` carries the figure the learned race
+ * was sized to (unrecorded: `legacyEngineCapKm`) and the next build's own sizing.
  */
-export function capForRace(key: BuildLeverKey, storedKm: number, learnedKm: number, nextKm: number): number | null {
-  const learnedEngine = engineCapKm(key, learnedKm);
-  const nextEngine = engineCapKm(key, nextKm);
+export function capForRace(
+  key: BuildLeverKey,
+  storedKm: number,
+  learnedKm: number,
+  nextKm: number,
+  opts?: { learnedEngineKm?: number | null; sizing?: RaceSizing | null }
+): number | null {
+  const learnedEngine = opts?.learnedEngineKm ?? legacyEngineCapKm(key, learnedKm);
+  const nextEngine = engineCapKm(key, nextKm, opts?.sizing);
   if (learnedEngine == null || nextEngine == null || !(storedKm > 0)) return null;
   const share = storedKm / learnedEngine;
   if (share < 1 - 1e-9) {
@@ -712,7 +765,10 @@ export function capForRace(key: BuildLeverKey, storedKm: number, learnedKm: numb
         ? BUILD_LEVER_BOUNDS.long_run_ceiling_km.min_of_engine
         : BUILD_LEVER_BOUNDS.peak_week_cap_km.min_of_engine;
     const km = round1(Math.max(share, floorShare) * nextEngine);
-    return km < nextEngine ? km : null;
+    // A long run found too long at this distance stays the ceiling, however much further a
+    // build with a time on it would climb now.
+    const held = nextKm <= MARATHON_FROM_KM && nextKm <= learnedKm ? Math.min(km, storedKm) : km;
+    return held < nextEngine ? held : null;
   }
   if (share > 1 + 1e-9) {
     const rail = key === "long_run_ceiling_km" ? nextKm : (peakWeeklyClampMaxKm(nextKm) ?? nextEngine);
@@ -725,18 +781,24 @@ export function capForRace(key: BuildLeverKey, storedKm: number, learnedKm: numb
 function resolve(
   rows: ActiveLeverRow[],
   base: Record<BuildLeverKey, number>,
-  distanceKm?: number | null
+  distanceKm?: number | null,
+  sizing?: RaceSizing | null
 ): ResolvedBuildLevers {
   const out = { ...base, from_levers: [] } as ResolvedBuildLevers;
   for (const row of rows) {
     let value: number;
     if (CAP_KEYS.has(row.key) && distanceKm != null) {
       const carried =
-        row.learned_distance_km != null ? capForRace(row.key, row.value, row.learned_distance_km, distanceKm) : null;
+        row.learned_distance_km != null
+          ? capForRace(row.key, row.value, row.learned_distance_km, distanceKm, {
+              learnedEngineKm: row.learned_engine_km,
+              sizing,
+            })
+          : null;
       if (carried == null) continue;
       value = carried;
     } else {
-      value = railed(row.key, row.value, CAP_KEYS.has(row.key) ? row.learned_distance_km : null);
+      value = railed(row.key, row.value, CAP_KEYS.has(row.key) ? row.learned_distance_km : null, row.learned_engine_km);
     }
     out[row.key] = value;
     out.from_levers.push({ key: row.key, value, because: row.because, source_review_id: row.source_review_id });
@@ -753,26 +815,28 @@ export function activeBuildLevers(asOf?: string): ResolvedBuildLevers {
  * The levers for a build toward a race of `distanceKm`, as of `asOf`: every key
  * resolved, the two caps the distance's own figures unless a cap was learned on a race
  * of the same distance class (see `raceDistanceClass`) — the one set raceRamp,
- * weeklyRunPlan and the race ladder are handed.
+ * weeklyRunPlan and the race ladder are handed. `sizing` (race-sizing.ts) sets the figures a
+ * cap is a raise or a lowering of; without it they are the distance's standard ones.
  */
-export function buildLeversForRace(distanceKm: number, asOf?: string): ResolvedBuildLevers {
+export function buildLeversForRace(distanceKm: number, asOf?: string, sizing?: RaceSizing | null): ResolvedBuildLevers {
   const day = String(asOf || localDateISO()).slice(0, 10);
   const d = Number(distanceKm);
   return requestMemo(
-    `build_levers:${day}:${Number.isFinite(d) ? d : "none"}`,
+    `build_levers:${day}:${Number.isFinite(d) ? `${d}:${peakWeeklyKm(d, sizing)}:${peakLongKm(d, sizing)}` : "none"}`,
     () => {
       const cls = raceDistanceClass(d);
       const base: Record<BuildLeverKey, number> = {
         ...ENGINE_BUILD_LEVERS,
-        long_run_ceiling_km: Number.isFinite(d) && d > 0 ? peakLongKm(d) : ENGINE_BUILD_LEVERS.long_run_ceiling_km,
-        peak_week_cap_km: (Number.isFinite(d) ? peakWeeklyKm(d) : null) ?? ENGINE_BUILD_LEVERS.peak_week_cap_km,
+        long_run_ceiling_km:
+          Number.isFinite(d) && d > 0 ? peakLongKm(d, sizing) : ENGINE_BUILD_LEVERS.long_run_ceiling_km,
+        peak_week_cap_km: (Number.isFinite(d) ? peakWeeklyKm(d, sizing) : null) ?? ENGINE_BUILD_LEVERS.peak_week_cap_km,
       };
       const rows = readActiveRows(day).filter(
         (row) =>
           !CAP_KEYS.has(row.key) ||
           (cls != null && cls !== "short" && raceDistanceClass(row.learned_distance_km) === cls)
       );
-      return resolve(rows, base, d);
+      return resolve(rows, base, d, sizing);
     },
     copyDeep
   );
@@ -783,11 +847,11 @@ export function buildLeversForRace(distanceKm: number, asOf?: string): ResolvedB
  * lesson hands the ramp nothing and runs exactly the engine's constants. Never throws —
  * an unreadable table is the engine as it was.
  */
-export function rampLeversForRace(distanceKm: unknown, asOf?: string): RampLevers | null {
+export function rampLeversForRace(distanceKm: unknown, asOf?: string, sizing?: RaceSizing | null): RampLevers | null {
   try {
     const d = Number(distanceKm);
     if (!(Number.isFinite(d) && d > 0)) return null;
-    const resolved = buildLeversForRace(d, asOf);
+    const resolved = buildLeversForRace(d, asOf, sizing);
     if (!resolved.from_levers.length) return null;
     const out: RampLevers = {};
     for (const lever of resolved.from_levers) out[lever.key] = lever.value;
@@ -798,14 +862,24 @@ export function rampLeversForRace(distanceKm: unknown, asOf?: string): RampLever
 }
 
 /** Whether a resolved lever actually moves the engine for a race of `distanceKm`. */
-export function leverMovesBuild(key: BuildLeverKey, value: number, distanceKm: number): boolean {
+export function leverMovesBuild(
+  key: BuildLeverKey,
+  value: number,
+  distanceKm: number,
+  sizing?: RaceSizing | null
+): boolean {
   switch (key) {
     case "long_run_ceiling_km":
-      return !sameValue(round1(value), peakLongKm(distanceKm));
+      return !sameValue(round1(value), peakLongKm(distanceKm, sizing));
     case "peak_week_cap_km": {
-      const demand = peakWeeklyKm(distanceKm);
+      const demand = peakWeeklyKm(distanceKm, sizing);
       return demand != null && !sameValue(round1(value), demand);
     }
+    // The race's or the person's own sizing may already ask for it: then the lesson moves nothing.
+    case "taper_weeks":
+      return rampTaperWeeks({ sizing, taper_weeks: value }) !== rampTaperWeeks({ sizing });
+    case "down_week_every":
+      return rampDownWeekEvery({ sizing, down_week_every: value }) !== rampDownWeekEvery({ sizing });
     default:
       return !sameValue(value, ENGINE_BUILD_LEVERS[key]);
   }

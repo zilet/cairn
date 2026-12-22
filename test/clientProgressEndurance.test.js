@@ -13,7 +13,6 @@ function loadProgressEndurance() {
     Number,
     Object,
     String,
-    fmtKm: (km) => Number(km).toFixed(1),
     fmtPaceKm: (pace) => `${Number(pace).toFixed(2)}`,
     fmtSpeedKmh: (speed) => Number(speed).toFixed(1),
     prDistLabel: (km) => `${Number(km).toFixed(1)} km`,
@@ -24,6 +23,11 @@ function loadProgressEndurance() {
   context.HR_ZONE_COLORS = ["#111", "#222", "#333", "#444", "#555"];
   context.window = context;
   vm.runInNewContext(readFileSync(join(root, "public/js/html-utils.js"), "utf8"), context);
+  // The real formatter and pace helpers; the four stubs stay where a case names them.
+  const stubs = { fmtPaceKm: context.fmtPaceKm, fmtSpeedKmh: context.fmtSpeedKmh, prDistLabel: context.prDistLabel };
+  vm.runInNewContext(readFileSync(join(root, "public/js/ui-format.js"), "utf8"), context);
+  vm.runInNewContext(readFileSync(join(root, "public/js/endurance-format-client.js"), "utf8"), context);
+  Object.assign(context, stubs, { absDate: (date) => `abs ${date}`, relAge: (date) => `age ${date}` });
   vm.runInNewContext(readFileSync(join(root, "public/js/progress-endurance-client.js"), "utf8"), context);
   return context.CairnProgressEndurance;
 }
@@ -53,7 +57,7 @@ test("program endurance block renders figures safely", () => {
   assert.match(html, /class="pend reveal"/);
   assert.match(html, /style="--i:5"/);
   assert.match(html, /Load spiked/);
-  assert.match(html, /32\.4 km last week · 14\.0 km longest · 4wk/);
+  assert.match(html, /32\.4 km last week · 14 km longest · 4wk/);
   assert.match(html, /Long run rose &lt;fast&gt;/);
   assert.doesNotMatch(html, /<fast>/);
   assert.equal(endurance.enduranceBlockHtml(null, 1), "");
@@ -74,7 +78,7 @@ test("progress endurance trend and zone helpers stay calm", () => {
     endurance.paceTrendWord({ dir: "slower", this_min_per_km: 6.1, prev_min_per_km: 5.3 }),
     "noticeably easier than last week",
   );
-  assert.equal(endurance.paceTrendWord({ dir: "faster", this_min_per_km: 5.5 }), "averaging 5.50/km");
+  assert.equal(endurance.paceTrendWord({ dir: "faster", this_min_per_km: 5.5 }), "averaging 5:30 /km");
   assert.equal(endurance.paceTrendWord(null), "");
 
   const html = endurance.zoneBarHtml({ Z3: 1800, Z1: 600, Z9: 0 });
@@ -159,7 +163,7 @@ test("hybrid load card renders the endurance x strength warning safely", () => {
 
   assert.match(html, /Hybrid load/);
   assert.match(html, /Shift legs/);
-  assert.match(html, /9\.0 km/);
+  assert.match(html, /9 km/);
   assert.match(html, /quads/);
   assert.match(html, /Keep the lower session easy &lt;please&gt;/);
   assert.match(html, /Protect carbs &lt;fuel&gt;/);

@@ -29,6 +29,7 @@ import { setEffortWeight } from "../dist/repo/exercise-variations.js";
 import { plausibleRir } from "../dist/lib/numbers.js";
 import * as blocks from "../dist/repo/program-blocks.js";
 import { localDateISO } from "../dist/repo/shared.js";
+import { resetTrainingDataCache } from "../dist/repo/training-cache.js";
 import { evolveProgram } from "../dist/coachOps.js";
 import { savePlanDayByPerson } from "../dist/domain/training/plan-save-use-case.js";
 import { buildPlanDraftVerifyPrompt, buildProgramEvolutionPrompt } from "../dist/prompt.js";
@@ -394,6 +395,31 @@ test("two exposures each logging more good sets than prescribed raise the plan o
   assert.equal(change.sets, 3);
   assert.equal(repo.applyProposal(built.proposal.id).ok, true);
   assert.equal(repo.getPlanDay(1).items[0].sets, 3, "the plan now says what the log said");
+});
+
+test("an illness holds the catch-up at the planned sets, a trip does not, and it comes when the illness ends", () => {
+  seedCurl({ habit: 3 });
+  const trip = repo.addContextEvent({
+    kind: "trip",
+    title: "Work trip",
+    start_date: isoDaysAgo(1),
+    end_date: isoDaysAgo(-3),
+  });
+  assert.deepEqual(curlOf().set_step, { from: 2, to: 3 }, "a trip changes nothing here");
+  repo.deleteContextEvent(trip.id);
+  const ill = repo.addContextEvent({ kind: "life_event", title: "Head cold", start_date: isoDaysAgo(1) });
+  const held = curlOf();
+  assert.equal(held.set_step, undefined);
+  assert.equal(held.suggested.sets, 2, "the planned sets");
+  repo.resolveContextEvent(ill.id);
+  assert.deepEqual(curlOf().set_step, { from: 2, to: 3 });
+  db.exec(`ALTER TABLE context_events RENAME TO context_events_unreadable`);
+  try {
+    resetTrainingDataCache();
+    assert.equal(curlOf().set_step, undefined, "an unreadable log of events adds nothing");
+  } finally {
+    db.exec(`ALTER TABLE context_events_unreadable RENAME TO context_events`);
+  }
 });
 
 test("one step at a time, never past what was logged, never past four", () => {

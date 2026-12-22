@@ -10,7 +10,16 @@
 // calendar date through pickDayVariant. Add a phrasing to the set; never a literal.
 import { pickDayVariant, type DayReadRuleOutcome } from "./brain/day-read-rules.js";
 import { mondayOf } from "../lib/dates.js";
-import { SIGNAL_VOICE_REGISTRY, signalVoice, type SignalVoiceRef } from "./signal-voice.js";
+import { SIGNAL_VOICE_REGISTRY, signalVoice, type SignalVoiceKey, type SignalVoiceRef } from "./signal-voice.js";
+import {
+  AFTER_WORK_CAUSE,
+  AFTER_WORK_HEADLINE,
+  AFTER_WORK_HELD,
+  AFTER_WORK_REST,
+  quietAfterWork,
+  type AfterWorkCause,
+} from "./day-read-after-work.js";
+import { loadFamilyNoun } from "./endurance-sports.js";
 import type { MesoPhase, MesocycleState } from "./program-state.js";
 import type { getEnduranceGoal } from "./profile.js";
 // Type-only, therefore erased at build time: the week-ahead DTO stays with the engine
@@ -1217,37 +1226,14 @@ export const RUN_IN_LIFT_OPEN_CAVEAT: ReadonlyArray<(activity: string) => string
 // the rule still says why today is quieter and this says what the quiet day still holds
 // — the run done, the lift left, taken light. Never an instruction to lift: it offers.
 export const LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY: ReadonlyArray<(activity: string) => string> = [
-  (activity) => `Today's ${activity} is already in, and the lift is what's left — if you take it, keep it light.`,
-  (activity) => `The ${activity} is done; the lift is still open, held light and short if you want it.`,
+  (activity) => `Today's ${activity} is already in, and the lift is what's left — if you take it, go lighter.`,
+  (activity) => `The ${activity} is done; the lift is still open, a lighter and shorter one if you want it.`,
   (activity) =>
     `With the ${activity} already in, the lift is the only work left today, and a lighter version of it fits.`,
 ];
-// The plain noun a sentence uses for today's logged activity. A type it does not know
-// speaks as "cardio" rather than as a raw Garmin key.
-const ACTIVITY_NOUNS: Readonly<Record<string, string>> = {
-  run: "run",
-  running: "run",
-  trail_run: "run",
-  treadmill: "run",
-  ride: "ride",
-  cycling: "ride",
-  bike: "ride",
-  mtb: "ride",
-  walk: "walk",
-  walking: "walk",
-  hike: "hike",
-  hiking: "hike",
-  swim: "swim",
-  swimming: "swim",
-  row: "row",
-  rowing: "row",
-};
-export function activityNoun(type: unknown): string {
-  const key = String(type ?? "")
-    .trim()
-    .toLowerCase();
-  return ACTIVITY_NOUNS[key] ?? "cardio";
-}
+// The plain noun a sentence uses for today's logged activity, off its load family. A type
+// with no noun of its own speaks as "cardio" rather than as a raw Garmin key.
+export const activityNoun = (type: unknown): string => loadFamilyNoun(type) ?? "cardio";
 export const LOW_SLEEP_CAVEAT: readonly string[] = [
   "sleep's been running short lately, so keep the session controlled and stop a rep or two shy",
   "your sleep's been on the short side, so keep the session controlled and leave a couple of reps in the tank",
@@ -1497,6 +1483,26 @@ export function focusHeadlinePhrase(focus: string): string {
   return phrase ? phrase.charAt(0).toUpperCase() + phrase.slice(1) : "";
 }
 
+// A focus that is already a sentence ("Incline press leads.", "Rows lead, curls follow")
+// cannot be joined to "is on today": it ends in its own full stop or carries its own
+// verb. It is printed as its own sentence and the day is said after it.
+const SENTENCE_FOCUS = /[.!?]\s*$|\b(?:leads?|follows?|is|are)\b/i;
+const TRAIN_SENTENCE_HEADLINE: ReadonlyArray<(focus: string) => string> = [
+  (focus) => `${focus}. Good to train.`,
+  (focus) => `${focus}. Good day to train.`,
+  (focus) => `${focus}. Today's a training day.`,
+];
+const TRAIN_PUSH_SENTENCE_HEADLINE: ReadonlyArray<(focus: string) => string> = [
+  (focus) => `${focus}. Go after it.`,
+  (focus) => `${focus}. A good day to push.`,
+  (focus) => `${focus}. Reach a little today.`,
+];
+const TRAIN_DRIVE_SENTENCE_HEADLINE: ReadonlyArray<(focus: string) => string> = [
+  (focus) => `${focus}. That's what's due today.`,
+  (focus) => `${focus}. Keep it targeted.`,
+  (focus) => `${focus}. Nothing on top today.`,
+];
+
 // The BACKED train day's headline sets — its own rather than a fifth `kind` entry in
 // DAY_READ_HEADLINE_VARIANTS above, because the read's kind really is `train` (the
 // safety ladder in enforceDayReadSafetyPosture ranks rest < easy < train and knows
@@ -1544,6 +1550,7 @@ export function dayReadHeadline(
 ): string {
   const kind = String(read?.kind ?? "");
   const focus = typeof read?.focus === "string" ? focusHeadlinePhrase(read.focus) : "";
+  const sentence = typeof read?.focus === "string" && SENTENCE_FOCUS.test(read.focus);
   const push = kind === "train" && !!read?.signals?.push_bias;
   // The drive read is checked FIRST because the two flags can co-occur (a backed day
   // is one of the two ways the drive gate can be satisfied), and when they do, the
@@ -1551,10 +1558,10 @@ export function dayReadHeadline(
   const drive = kind === "train" && !!read?.signals?.training_drive_push;
   if (kind === "train" && focus) {
     return drive
-      ? pickDayVariant(TRAIN_DRIVE_FOCUS_HEADLINE, date, "headline:train_focus_drive")(focus)
+      ? pickDayVariant(sentence ? TRAIN_DRIVE_SENTENCE_HEADLINE : TRAIN_DRIVE_FOCUS_HEADLINE, date, "headline:train_focus_drive")(focus)
       : push
-        ? pickDayVariant(TRAIN_PUSH_FOCUS_HEADLINE, date, "headline:train_focus_push")(focus)
-        : pickDayVariant(TRAIN_FOCUS_HEADLINE, date, "headline:train_focus")(focus);
+        ? pickDayVariant(sentence ? TRAIN_PUSH_SENTENCE_HEADLINE : TRAIN_PUSH_FOCUS_HEADLINE, date, "headline:train_focus_push")(focus)
+        : pickDayVariant(sentence ? TRAIN_SENTENCE_HEADLINE : TRAIN_FOCUS_HEADLINE, date, "headline:train_focus")(focus);
   }
   if (kind === "easy" && read?.signals?.starting_out === true)
     return pickDayVariant(STARTING_OUT_HEADLINE, date, "headline:starting_out");
@@ -1563,6 +1570,8 @@ export function dayReadHeadline(
   const crossDay = (read?.signals?.template_rest_day as { day_name?: string } | undefined)?.day_name;
   if (kind === "rest" && crossDay)
     return pickDayVariant(CROSS_DAY_HEADLINE, date, "headline:cross_day")(crossDayNoun(crossDay));
+  if ((kind === "easy" || kind === "rest") && quietAfterWork(read?.signals))
+    return pickDayVariant(AFTER_WORK_HEADLINE[kind], date, `headline:after_work_${kind}`);
   const variants = DAY_READ_HEADLINE_VARIANTS[kind] ?? DAY_READ_HEADLINE_VARIANTS.train;
   return pickDayVariant(variants, date, `headline:${kind || "train"}`);
 }
@@ -1580,6 +1589,11 @@ const CHOSEN_SESSION_HEADLINE: ReadonlyArray<(title: string) => string> = [
   (title) => `${title} is on today.`,
   (title) => `${title} is your session today.`,
 ];
+const CHOSEN_SENTENCE_HEADLINE: ReadonlyArray<(title: string) => string> = [
+  (title) => `${title}. That's today's session.`,
+  (title) => `${title}. Your session today.`,
+  (title) => `${title}. Today's session.`,
+];
 const CHOSEN_OPEN_SESSION_HEADLINE: readonly string[] = [
   "Your session today.",
   "Today's session is yours to shape.",
@@ -1592,11 +1606,13 @@ export function chosenSessionHeadline(title: string, date: string): string {
   const phrase = focusHeadlinePhrase(String(title ?? ""));
   if (!phrase || OPEN_SESSION_PLACEHOLDER.test(phrase))
     return pickDayVariant(CHOSEN_OPEN_SESSION_HEADLINE, date, "headline:chosen_open_session");
-  return pickDayVariant(CHOSEN_SESSION_HEADLINE, date, "headline:chosen_session")(phrase);
+  const set = SENTENCE_FOCUS.test(String(title ?? "")) ? CHOSEN_SENTENCE_HEADLINE : CHOSEN_SESSION_HEADLINE;
+  return pickDayVariant(set, date, "headline:chosen_session")(phrase);
 }
 // Registered for the shape and constitution guards, rendered with a sample title.
 export const DAY_READ_CHOSEN_SESSION_HEADLINE_VARIANTS: readonly string[] = [
   ...CHOSEN_SESSION_HEADLINE.map((render) => render("Upper Body & Core")),
+  ...CHOSEN_SENTENCE_HEADLINE.map((render) => render("Incline press leads")),
   ...CHOSEN_OPEN_SESSION_HEADLINE,
 ];
 
@@ -1612,23 +1628,26 @@ export const DAY_READ_HEADLINE_CONCEPT: Readonly<Record<string, RegExp>> = {
 
 // The focus form, rendered with a sample focus — registered so the shape and
 // constitution guards cover it alongside the fixed sets.
-export const DAY_READ_FOCUS_HEADLINE_VARIANTS: readonly string[] = TRAIN_FOCUS_HEADLINE.map((render) =>
-  render("Lower body")
-);
+export const DAY_READ_FOCUS_HEADLINE_VARIANTS: readonly string[] = [
+  ...TRAIN_FOCUS_HEADLINE.map((render) => render("Lower body")),
+  ...TRAIN_SENTENCE_HEADLINE.map((render) => render("Lower body leads")),
+];
 
 // The backed train day's two headline forms, registered on the same terms: a phrasing
 // the athlete can read has to be enumerable and held to the constitution, whichever
 // branch of dayReadHeadline reaches it.
 export const DAY_READ_PUSH_HEADLINE_VARIANTS: readonly string[] = TRAIN_PUSH_HEADLINE;
-export const DAY_READ_PUSH_FOCUS_HEADLINE_VARIANTS: readonly string[] = TRAIN_PUSH_FOCUS_HEADLINE.map((render) =>
-  render("Lower body")
-);
+export const DAY_READ_PUSH_FOCUS_HEADLINE_VARIANTS: readonly string[] = [
+  ...TRAIN_PUSH_FOCUS_HEADLINE.map((render) => render("Lower body")),
+  ...TRAIN_PUSH_SENTENCE_HEADLINE.map((render) => render("Lower body leads")),
+];
 
 // The drive read's two headline forms, registered for the same guards.
 export const DAY_READ_DRIVE_HEADLINE_VARIANTS: readonly string[] = TRAIN_DRIVE_HEADLINE;
-export const DAY_READ_DRIVE_FOCUS_HEADLINE_VARIANTS: readonly string[] = TRAIN_DRIVE_FOCUS_HEADLINE.map((render) =>
-  render("Lower body")
-);
+export const DAY_READ_DRIVE_FOCUS_HEADLINE_VARIANTS: readonly string[] = [
+  ...TRAIN_DRIVE_FOCUS_HEADLINE.map((render) => render("Lower body")),
+  ...TRAIN_DRIVE_SENTENCE_HEADLINE.map((render) => render("Lower body leads")),
+];
 
 // `applyContinuityVoice` asks for the ordinal of TODAY (`quiet_streak + 1`), and
 // `dayReadContinuity` walks `recentDayReads(date, 7)` — so the streak reaches 7 and
@@ -1751,6 +1770,59 @@ export const STATED_RUN_DAY_WHY: readonly string[] = [
   "Today's work is the run your week sets here; the lifting picks back up on your next lift day.",
 ];
 
+// ---- the same causes on a day the hard part is already done (day-read-after-work.ts) ----
+// Which cause each whole-day sentence speaks for. The sentence itself is the key, so a rule
+// with several shapes (a first reading, a repeated one) keeps the one its words belong to. A
+// signal voice missing here says nothing untrue after work ("work around your shoulder
+// today") and is kept as it stands.
+const AFTER_WORK_CAUSE_OF: ReadonlyArray<readonly [readonly string[], AfterWorkCause]> = [
+  [ACUTE_SLEEP_WHY, "short_nights"],
+  [ACUTE_SLEEP_TREND_WHY, "short_night_on_trend"],
+  [SHORT_NIGHT_EASED_WHY, "short_night"],
+  [CHRONIC_SLEEP_WHY, "short_sleep"],
+  [LOW_READINESS_WHY, "low_readiness"],
+  [REST_GRADE_READINESS_WHY, "bottom_readiness"],
+  [LOW_MORNINGS_EASY_WHY, "low_mornings"],
+  [HRV_DECLINE_SHORTFALL_WHY, "hrv_with_shortfall"],
+  [RHR_AFTER_ENDURANCE_EASY_WHY, "resting_hr_after_work"],
+  [RESTING_HR_CAUTION_EASY_WHY, "resting_hr_one_reading"],
+  [RESTING_HR_CAUTION_REPEAT_WHY, "resting_hr_thin_readings"],
+  [RESTING_HR_ILLNESS_WHY, "resting_hr_unexplained"],
+  [RESTING_HR_ILLNESS_REPEAT_WHY, "resting_hr_repeat"],
+  [RESTING_HR_ILLNESS_REPORTED_WHY, "resting_hr_reported"],
+  [DOSE_OVERRUN_WHY, "dose_overrun"],
+  [[...STACKED_LOAD_WHY, ...STACKED_LOAD_EASY_WHY], "stacked_days"],
+  [STACKED_LOAD_CEILING_WHY, "stacked_days_carried"],
+  [VOLUME_SPIKE_WHY, "mileage_jump"],
+  [OUTCOME_FEEDBACK_SOFTEN_WHY, "trained_through"],
+];
+const AFTER_WORK_CAUSE_OF_VOICE: Partial<Record<SignalVoiceKey, AfterWorkCause>> = {
+  sleep_night_short: "short_night",
+  sleep_short: "short_sleep",
+  readiness_subdued: "low_readiness",
+  hrv_below: "hrv_below",
+  hrv_excursion: "hrv_excursion",
+  resting_hr_up: "resting_hr_up",
+  resting_hr_excursion: "resting_hr_excursion",
+  felt_energy_low: "run_down",
+  felt_energy_light: "run_down",
+  sleep_feel_low: "poor_sleep_feel",
+  sleep_feel_light: "poor_sleep_feel",
+  illness: "illness",
+  deload_due: "deload_due",
+  schedule_pressure: "busy_stretch",
+  fuel_strain_persistent: "fuel_strain",
+  fuel_protect: "fuel_first",
+  unvoiced_protect: "protect_recovery",
+};
+/** What a whole-day quiet sentence was about, or null when it holds after work as written. */
+export function afterWorkCauseOf(why: string, subject?: string | null): AfterWorkCause | null {
+  for (const [set, cause] of AFTER_WORK_CAUSE_OF) if (set.includes(why)) return cause;
+  for (const [key, cause] of Object.entries(AFTER_WORK_CAUSE_OF_VOICE) as Array<[SignalVoiceKey, AfterWorkCause]>)
+    if (signalVoice({ key, subject: subject ?? undefined }).includes(why)) return cause;
+  return null;
+}
+
 export const DAY_READ_WHY_VARIANTS: Readonly<Record<string, readonly string[]>> = {
   template_rest_day: TEMPLATE_REST_DAY_WHY,
   "template_rest_day:cross": TEMPLATE_CROSS_DAY_WHY.map((render) => render("ski day")),
@@ -1810,6 +1882,16 @@ export const DAY_READ_WHY_VARIANTS: Readonly<Record<string, readonly string[]>> 
   // Also a sentence, not a rule code: appended to an EASY read on a day the run is in
   // and the lift is still open (day-read.ts, `liftOpenEasy`).
   lift_open_after_activity: LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY.map((render) => render("run")),
+  // The quiet read after today's work (day-read-after-work.ts): the cause, then what is left.
+  ...Object.fromEntries(
+    Object.entries(AFTER_WORK_CAUSE).map(([cause, { variants }]) => [
+      `after_work:${cause}`,
+      variants.map((text) => text.replace(/\{\}/g, "Something")),
+    ])
+  ),
+  after_work_easy: AFTER_WORK_REST.easy.map((render) => render("run")),
+  after_work_rest: AFTER_WORK_REST.rest.map((render) => render("run")),
+  after_work_held: AFTER_WORK_HELD,
   unprogrammed_easy_day: UNPROGRAMMED_WHY,
   "unprogrammed_easy_day:no_lifting": UNPROGRAMMED_NO_LIFTING_WHY,
   starting_out_day: STARTING_OUT_WHY,
@@ -1947,6 +2029,11 @@ export const DAY_READ_REQUIRED_CONCEPT: Readonly<Record<string, RegExp>> = {
   outcome_feedback_held_symptom: /\b(?:you said|you told|your own|you(?:'ve)? put)\b/i,
   // Both halves of the day: the activity already in, and the lift still left — light.
   lift_open_after_activity: /\b(?:run|ride|walk|hike|swim|row|cardio)\b(?=[\s\S]*\blift\b)(?=[\s\S]*\blight(?:er)?\b)/i,
+  ...Object.fromEntries(Object.entries(AFTER_WORK_CAUSE).map(([cause, entry]) => [`after_work:${cause}`, entry.concept])),
+  // What is left of the day, never the day: the hard part is already in.
+  after_work_easy: /\beasy\b(?=[\s\S]*\brun\b)/i,
+  after_work_rest: /\brest(?:ing)?\b(?=[\s\S]*\brun\b)/i,
+  after_work_held: /\b(?:you said|you told|your own)\b/i,
   planned_reduced_training: /\b(?:reduced|light|lighter)\b/i,
   planned_post_race_training: /\blighter\b/i,
   planned_training: /\b(?:due|train|session)\b/i,

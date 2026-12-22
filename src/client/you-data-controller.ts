@@ -53,6 +53,21 @@
     });
   }
 
+  // Rows another read puts at the top of the card (an old result, folded); a repaint keeps them.
+  const leads = new WeakMap<Element, HTMLElement[]>();
+
+  function placeLeads(host: Element): void {
+    const rows = leads.get(host);
+    if (rows?.length) (host.querySelector(".you-data-card") || host).prepend(...rows);
+  }
+
+  function leadRow(host: Element, row: HTMLElement): void {
+    const rows = leads.get(host) || [];
+    if (!rows.includes(row)) rows.push(row);
+    leads.set(host, rows);
+    placeLeads(host);
+  }
+
   function mountYouData(host: Element, deps: Deps): () => void {
     let live = true;
     let real = false;
@@ -66,6 +81,7 @@
       if (sig === painted) return;
       const html = CairnYouData.html(read, { relTime: deps.relTime });
       host.innerHTML = html;
+      placeLeads(host);
       painted = sig;
       current = html ? (read as Read) : null;
     }
@@ -78,7 +94,9 @@
       .load(CairnYouData.PATH, { key: CairnYouData.KEY })
       .then((read) => paint(read))
       .catch(() => {
-        if (live && host.isConnected && !real) host.innerHTML = "";
+        if (!live || !host.isConnected || real) return;
+        host.innerHTML = "";
+        placeLeads(host);
       });
 
     return CairnUiActions.mount(host, "you-data", ({ delegate, signal }) => {
@@ -135,7 +153,7 @@
     });
   }
 
-  const YOU_DATA_CONTROLLER: Window["CairnYouDataController"] = { mount: mountYouData, openAddSheet };
+  const YOU_DATA_CONTROLLER: Window["CairnYouDataController"] = { mount: mountYouData, openAddSheet, lead: leadRow };
 
   Object.assign(globalThis, { CairnYouDataController: YOU_DATA_CONTROLLER });
 }

@@ -55,6 +55,7 @@ import {
 import { nightPastBand, overnightBrakes, personalBand } from "./overnight-band.js";
 import { RECOVERY_BASELINE_MAX_POINTS } from "./baseline-bands.js";
 import { getCheckinByDate, getRecoverySummary } from "./coach.js";
+import { illnessActiveOn } from "./context-effect.js";
 import { acuteGates, strengthLegLoad } from "./hybrid-load.js";
 import { runVolumeSpikeRead } from "./program-state.js";
 import { WEARABLE_TREND_MIN_NIGHTS, WEARABLE_TREND_WINDOW_DAYS } from "./propagation-data.js";
@@ -490,17 +491,7 @@ function painOrIllness(date: string): { pain: boolean; illness: boolean } {
     }, false);
   const illness =
     safe(() => activeSystemicTrainingSymptoms(date, { seed_legacy: false }).length > 0, false) ||
-    safe(
-      () =>
-        !!db
-          .prepare(
-            `SELECT 1 FROM context_events
-              WHERE kind IN ('illness','sick') AND (archived IS NULL OR archived = 0) AND resolved_at IS NULL
-                AND (start_date IS NULL OR start_date <= ?) AND (end_date IS NULL OR end_date >= ?) LIMIT 1`
-          )
-          .get(date, date),
-      false
-    );
+    safe(() => illnessActiveOn(date), false);
   return { pain, illness };
 }
 

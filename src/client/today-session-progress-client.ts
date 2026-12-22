@@ -34,6 +34,7 @@ declare const CairnTodaySessionProgress: TodaySessionProgressApi;
     if (typeof CairnTodaySessionRepeat !== "undefined") {
       CairnTodaySessionRepeat.syncNextPreviews(card.closest?.(".plansurface") ?? card.parentElement);
     }
+    if (typeof CairnTodaySessionFold !== "undefined") CairnTodaySessionFold.refresh(card);
   }
 
   // Returns true when the surface has no Finish block yet — the first set of a

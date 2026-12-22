@@ -413,3 +413,35 @@ test("the ladder's rows say each rung's countdown words, never 'N wk out' off th
   assert.match(html, /<span class="wrun-kind">Race week<\/span>/);
   assert.doesNotMatch(html, /wk out/);
 });
+
+test("a miles athlete reads no kilometre anywhere on the endurance read", () => {
+  const context = { Object, String, stagger: (idx) => `--i:${idx}`, localStorage: { getItem: () => JSON.stringify({ distance: "mi", weight: "lb" }), setItem() {}, removeItem() {} } };
+  context.window = context;
+  for (const name of ["html-utils", "format-utils", "date-utils", "ui-format", "cardio-plan-client", "race-countdown-words-client", "endurance-format-client", "progress-endurance-client", "progress-run-plan-client"])
+    vm.runInNewContext(readFileSync(join(root, `public/js/${name}.js`), "utf8"), context);
+  const run = { kind_label: "long", target_distance_km: 12, target_zone: "Z2" };
+  const completion = { activity_id: 1, date: "2026-08-04", duration_min: 30, distance_km: 5.9, intensity: "easy", signals: [] };
+  const html = [
+    context.weeklyRunPlanCard({ available: true, runs: [run], rationale: [] }),
+    context.trainingAgendaCard(agendaWith([runIntent("easy", "open", null, 5.9), runIntent("quality", "completed", completion)])),
+    context.raceBuildCard({
+      available: true,
+      race: { event: "Half", phase: "build", days_to_race: 40, date: "2026-10-01" },
+      prediction: { estimate_sec: 7200, estimate_pace_sec_per_km: 341, basis_detail: "a recent run" },
+      target: { sec: 6900, pace_sec_per_km: 327 },
+      paces: { bands: [{ key: "easy", label: "Easy", slow_sec_per_km: 390, fast_sec_per_km: 360, text: "6:00–6:30 /km" }] },
+      weeks: [{ week_start: "2026-08-03", kind: "build", current: true, km: 24, long_km: 12, quality_hint: "tempo" }],
+    }),
+    context.enduranceGoalCard({ mode: "standing", label: "race-ready", distance_km: 21, weekly_km: 40 }),
+    context.enduranceCoachLine({ available: true, runs: [run] }),
+    context.enduranceBlockHtml({ last_week_km: 6.3, longest_km_4wk: 9, status: "maintaining" }, 1),
+    context.hybridLoadCardHtml({ headline: "Run is in the legs.", status: "watch", recent_endurance: { label: "run", distance_km: 6.3, duration_min: 32 } }),
+    context.enduranceSportCardHtml({ sport: "run", label: "", paced: true, longest_km: { value: 9, date: "2026-08-01", type: "run" }, best_pace: [{ distance_km: 5, min_per_km: 4.6, date: "2026-08-01", type: "run" }] }, 1),
+    context.paceTrendWord({ dir: "faster", this_min_per_km: 5.5 }),
+  ].join("\n");
+  // What is read, not the class names.
+  assert.doesNotMatch(html.replace(/<[^>]*>/g, " "), /km\b/);
+  assert.match(html, /7\.5 mi/);
+  assert.match(html, /\/mi/);
+  assert.match(html, /Best 5K pace/);
+});

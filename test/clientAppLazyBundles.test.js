@@ -133,6 +133,8 @@ test("every lazy bundle maps to its own precached url", () => {
     "health-arrival": "/js/bundle-25-health-arrival.js",
     changes: "/js/bundle-26-changes.js",
     "change-receipt": "/js/bundle-27-change-receipt.js",
+    "add-exercise": "/js/bundle-28-add-exercise.js",
+    energy: "/js/bundle-29-energy.js",
   });
 });
 
@@ -459,11 +461,13 @@ test("the idle warm-up executes every lazy bundle one at a time, once", async ()
     "today-ahead",
     "fuel",
     "session-ideate",
+    "add-exercise",
     "exercise-detail",
     "day-view",
     "journey",
     "body",
     "train",
+    "energy",
     "change-receipt",
     "ask",
     "changes",
@@ -476,7 +480,7 @@ test("the idle warm-up executes every lazy bundle one at a time, once", async ()
     "settings",
     "welcome",
   ]);
-  assert.equal(env.scripts.length, 20, "one tag per bundle");
+  assert.equal(env.scripts.length, 22, "one tag per bundle");
 });
 
 test("the idle warm-up stands down on Save-Data", () => {

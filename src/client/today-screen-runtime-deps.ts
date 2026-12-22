@@ -70,7 +70,6 @@ function createTodayScreenRuntimeDependencies(input: TodayScreenRuntimeDepsInput
     revealSessionComposer: () => bridge().revealSessionComposer(),
     askForSession: (opts) => bridge().askForSession(opts),
     thinkingCaption,
-    appendOffPlanCard: (name, mode) => bridge().appendOffPlanCard(name, mode),
     gotoChatWith,
     loadTodayReads,
     todaySkeleton,

@@ -91,7 +91,6 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/write-invalidation-client.ts", output: "public/js/write-invalidation-client.js" },
   { source: "src/client/today-agenda-client.ts", output: "public/js/today-agenda-client.js" },
   { source: "src/client/today-rail-loaders-client.ts", output: "public/js/today-rail-loaders-client.js" },
-  { source: "src/client/changes-line-client.ts", output: "public/js/changes-line-client.js" },
   { source: "src/client/changes-line-controller.ts", output: "public/js/changes-line-controller.js" },
   { source: "src/client/today-fuel-glance-client.ts", output: "public/js/today-fuel-glance-client.js" },
   { source: "src/client/today-worth-client.ts", output: "public/js/today-worth-client.js" },
@@ -106,6 +105,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/day-detail-controller.ts", output: "public/js/day-detail-controller.js" },
   { source: "src/client/day-record-client.ts", output: "public/js/day-record-client.js" },
   { source: "src/client/drill-controller.ts", output: "public/js/drill-controller.js" },
+  { source: "src/client/plan-ahead-client.ts", output: "public/js/plan-ahead-client.js" },
   { source: "src/client/milestone-row-model.ts", output: "public/js/milestone-row-model.js" },
   { source: "src/client/milestone-row-client.ts", output: "public/js/milestone-row-client.js" },
   { source: "src/client/goal-row-model.ts", output: "public/js/goal-row-model.js" },
@@ -163,6 +163,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/today-session-set-reaction-client.ts", output: "public/js/today-session-set-reaction-client.js" },
   { source: "src/client/session-set-ledger.ts", output: "public/js/session-set-ledger.js" },
   { source: "src/client/today-session-stopwatch.ts", output: "public/js/today-session-stopwatch.js" },
+  { source: "src/client/today-session-fold-client.ts", output: "public/js/today-session-fold-client.js" },
   { source: "src/client/today-session-progress-client.ts", output: "public/js/today-session-progress-client.js" },
   { source: "src/client/today-session-set-actions.ts", output: "public/js/today-session-set-actions.js" },
   { source: "src/client/today-session-controller.ts", output: "public/js/today-session-controller.js" },
@@ -583,7 +584,6 @@ export const BUNDLES = [
       "public/js/write-invalidation-client.js",
       "public/js/today-agenda-client.js",
       "public/js/today-rail-loaders-client.js",
-      "public/js/changes-line-client.js",
       "public/js/changes-line-controller.js",
       // The stone renderer: its only callers (cairn stack, stone detail) live here.
       "public/js/ui-stone-model.js",
@@ -598,7 +598,6 @@ export const BUNDLES = [
       "public/js/today-plan-selection-client.js",
       "public/js/today-training-client.js",
       "public/js/today-progression-controller.js",
-      "public/js/today-add-exercise-controller.js",
       "public/js/today-brief-voice-client.js",
       "public/js/today-brief-run-leg-client.js",
       "public/js/train-week-tomorrow-client.js",
@@ -627,6 +626,7 @@ export const BUNDLES = [
       "public/js/today-session-set-reaction-client.js",
       "public/js/session-set-ledger.js",
       "public/js/today-session-stopwatch.js",
+      "public/js/today-session-fold-client.js",
       "public/js/today-session-progress-client.js",
       "public/js/today-session-set-actions.js",
       "public/js/today-session-controller.js",
@@ -666,11 +666,8 @@ export const BUNDLES = [
       // The welcome's first week outside the welcome (EAGER, small): Today's "coming
       // together" card and the one-shot "ready" notice, wherever the app is open.
       "public/js/first-week-client.js",
-      // Train's energy read (and the hero it paints with) stays EAGER: it owns the
-      // nutrition_checkin job reconnector, which must register at boot.
+      // The hero, empty state and short date every progress surface paints with.
       "public/js/progress-components-client.js",
-      "public/js/progress-energy-client.js",
-      "public/js/progress-energy-surface-client.js",
       // The Train overview's last-known read stays EAGER: it registers the "@train"
       // write-invalidation snapshot, whose localStorage copy a write must clear even
       // before the lazy train bundle has loaded.
@@ -1140,7 +1137,7 @@ export const BUNDLES = [
   },
   {
     output: "public/js/bundle-12-calendar.js",
-    label: "The calendar (a day's page and peek; the drill controller)",
+    label: "The calendar (a day's page and peek; the drill controller; the Plan something sheet)",
     // LAZY: any day that is not today, read-only (v2 wave 7, "Today is Home"), at its
     // home-free page /app/day/<date>. The opener (day-open-client, eager in bundle-02)
     // injects this on the first open. It carries the ONE drill controller (CairnDrill) and
@@ -1149,7 +1146,12 @@ export const BUNDLES = [
     // through it. The strip's own chips are the glance bundle.
     lazy: "calendar",
     views: ["day"],
-    inputs: ["public/js/day-detail-controller.js", "public/js/day-record-client.js", "public/js/drill-controller.js"],
+    inputs: [
+      "public/js/day-detail-controller.js",
+      "public/js/day-record-client.js",
+      "public/js/drill-controller.js",
+      "public/js/plan-ahead-client.js",
+    ],
   },
   {
     output: "public/js/bundle-13-meals.js",
@@ -1288,6 +1290,26 @@ export const BUNDLES = [
     routeless: true,
     inputs: ["public/js/change-receipt-client.js"],
   },
+  {
+    output: "public/js/bundle-28-add-exercise.js",
+    label: "Add an exercise to the session",
+    // LAZY: the form behind the session's "+ Add exercise", warmed on idle after first
+    // paint and precached for offline gym use.
+    lazy: "add-exercise",
+    views: [],
+    routeless: true,
+    inputs: ["public/js/today-add-exercise-controller.js"],
+  },
+  {
+    output: "public/js/bundle-29-energy.js",
+    label: "Train's Energy read",
+    // LAZY, on top of train (whose screen it fills). Its nutrition_checkin reconnector
+    // registers when it lands and is swept by the first navigation into the Energy view,
+    // the only place a check-in can reattach.
+    lazy: "energy",
+    views: ["progress:energy"],
+    inputs: ["public/js/progress-energy-client.js", "public/js/progress-energy-surface-client.js"],
+  },
 ];
 
 const compilerOptions = {
@@ -1358,6 +1380,51 @@ export function stripIndentation(source, fileName = "bundle.js") {
   return out;
 }
 
+/**
+ * Drop `if (typeof window !== "undefined") { Object.assign(window, {…}) }` where the
+ * statement right before it already assigned the same names to `globalThis`. In a page
+ * the two are one object, so the block only repeats itself (about a kilobyte compressed
+ * on a cold Train). Kept unless every name maps to the same plain identifier. Applied to
+ * the served bundles only — the per-module outputs keep both, for tests whose sandbox
+ * `window` is a separate object.
+ */
+export function dropRepeatedWindowExports(source, fileName = "bundle.js") {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
+  // name → identifier for `Object.assign(<target>, { … })`, or null when it is anything else.
+  const exportsTo = (statement, target) => {
+    const call = statement && ts.isExpressionStatement(statement) ? statement.expression : null;
+    if (!call || !ts.isCallExpression(call) || call.arguments.length !== 2) return null;
+    const [to, names] = call.arguments;
+    if (call.expression.getText(sf) !== "Object.assign" || to.getText(sf) !== target) return null;
+    if (!ts.isObjectLiteralExpression(names)) return null;
+    const map = new Map();
+    for (const prop of names.properties) {
+      if (ts.isShorthandPropertyAssignment(prop)) map.set(prop.name.text, prop.name.text);
+      else if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && ts.isIdentifier(prop.initializer))
+        map.set(prop.name.text, prop.initializer.text);
+      else return null;
+    }
+    return map;
+  };
+  const cuts = [];
+  const visit = (node) => {
+    const statements = ts.isSourceFile(node) || ts.isBlock(node) ? node.statements : [];
+    statements.forEach((statement, i) => {
+      if (!ts.isIfStatement(statement) || statement.elseStatement) return;
+      if (statement.expression.getText(sf) !== 'typeof window !== "undefined"') return;
+      const body = statement.thenStatement;
+      if (!ts.isBlock(body) || body.statements.length !== 1) return;
+      const onWindow = exportsTo(body.statements[0], "window");
+      const onGlobal = exportsTo(statements[i - 1], "globalThis");
+      if (!onWindow || !onGlobal) return;
+      if ([...onWindow].every(([name, value]) => onGlobal.get(name) === value)) cuts.push([statement.getStart(sf), statement.end]);
+    });
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return cuts.reduceRight((out, [from, to]) => out.slice(0, from) + out.slice(to), source);
+}
+
 // A rebuild of the same sources leaves its outputs alone, so a test shard reading this
 // folder while another one builds never meets a half-written file, or a bundle newer than
 // its compressed sibling. `notOlderThan`: a sibling older than its source is not served.
@@ -1374,7 +1441,7 @@ export function buildBundles() {
   for (const bundle of BUNDLES) {
     // No per-module separator: a hundred file names cost every first open ~700 compressed
     // bytes in the Today bundle alone, and the order is the manifest's.
-    const chunks = bundle.inputs.map((input) => stripIndentation(readFileSync(path.join(root, input), "utf8"), input).trimEnd());
+    const chunks = bundle.inputs.map((input) => stripIndentation(dropRepeatedWindowExports(readFileSync(path.join(root, input), "utf8"), input), input).trimEnd());
     const content = `${bundleHeader(bundle.label)}\n${chunks.join("\n;\n")}\n`;
     const outputPath = path.join(root, bundle.output);
     mkdirSync(path.dirname(outputPath), { recursive: true });

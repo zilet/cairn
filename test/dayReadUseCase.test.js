@@ -5,6 +5,7 @@ import { dayReadProseConsistencyIssue } from "../dist/dayread.js";
 import { configureDayReadRefresh, resetDayReadRefresh } from "../dist/dayread-refresh.js";
 import { buildDayReadPrompt } from "../dist/prompt.js";
 import { runWithBrainSnapshot } from "../dist/brain/snapshot.js";
+import { AFTER_WORK_CAUSE } from "../dist/repo/day-read-after-work.js";
 import { DAY_READ_HEADLINE_VARIANTS } from "../dist/repo/day-read.js";
 import { db, localDaysAgo, repo, resetTables } from "./_seed.js";
 
@@ -91,10 +92,9 @@ test("a legacy cached row self-heals once against the complete decision fingerpr
   assert.equal(stable.input_fingerprint, healed.input_fingerprint);
 });
 
-// The floor's own sentence can trip the check meant for an agent's: a run-down tap says "today's
-// work stays light" after a run that graded moderate. Replacing the floor with the same floor
-// moved "Read at" to every open, wrote a row each time, and armed an agent run that no failure
-// backoff could hold (scheduleDayReadRefresh, where a floor row's heal is ensureDayReadRefresh).
+// The safety net behind dayReadAfterWork.test.js: should a floor's own sentence ever trip the
+// check meant for an agent's, replacing it with the same floor would move "Read at" to every
+// open and write a row each time. (It once did, on "today's work stays light" after a hard run.)
 test("a floor the live read would say word for word keeps its row and its stamp", async (t) => {
   t.after(() => mock.timers.reset());
   mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-19T18:00:00Z") });
@@ -105,6 +105,9 @@ test("a floor the live read would say word for word keeps its row and its stamp"
     setTimer: () => ++armed.heals,
     clearTimer: () => armed.cleared++, // only a signal (scheduleDayReadRefresh) resets the window
   });
+  const { variants } = AFTER_WORK_CAUSE.run_down;
+  const honest = variants.splice(0, variants.length, "You're low, so today's work stays light.", "Low, so today's work is light.");
+  t.after(() => variants.splice(0, variants.length, ...honest));
   repo.savePlanDay(1, "Lower", "Lower body", [{ exercise: "Squat", sets: 3, rep_low: 5, rep_high: 8 }]);
   repo.setProfile({ strength_schedule: { days: [{ dow: 4 }] } }); // today: the run is in, the lift still open
   repo.addCheckin(date, { energy: 2 });

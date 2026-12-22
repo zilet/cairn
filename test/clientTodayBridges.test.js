@@ -38,7 +38,7 @@ function loadBridge() {
     sessionSuggest: { kind: "session-suggest-deps" },
     session: { kind: "session-deps" },
     progression: { kind: "progression-deps" },
-    addExercise: { kind: "add-exercise-deps" },
+    addExercise: { kind: "add-exercise-deps", root: { querySelector: () => null } },
     sideLoaders: { kind: "side-loader-deps" },
   };
   const deps = {
@@ -105,9 +105,6 @@ function loadBridge() {
     CairnTodayAddExerciseController: {
       setupAddExercise: async (bridgeDeps) => {
         calls.push({ kind: "setupAddExercise", deps: bridgeDeps });
-      },
-      appendOffPlanCard: async (name, mode, bridgeDeps) => {
-        calls.push({ kind: "appendOffPlanCard", name, mode, deps: bridgeDeps });
       },
     },
     CairnTodaySideLoaders: {
@@ -189,7 +186,6 @@ test("Today compatibility bridge routes legacy wrappers through explicit deps", 
   harness.bridge.invalidateTodayProgression();
   await harness.bridge.refreshAdaptedRx();
   await harness.bridge.setupAddExercise();
-  await harness.bridge.appendOffPlanCard("Carry", "timed");
   assert.equal(harness.bridge.garminSessionCard({ distance: 5 }), "garmin-card");
   await harness.bridge.loadWearable(true);
   await harness.bridge.loadTableHint();
@@ -208,8 +204,6 @@ test("Today compatibility bridge routes legacy wrappers through explicit deps", 
     "scheduleRxRefresh",
     "invalidateTodayProgression",
     "refreshAdaptedRx",
-    "setupAddExercise",
-    "appendOffPlanCard",
     "garminSessionCard",
     "loadWearable",
     "loadTableHint",
@@ -228,7 +222,6 @@ test("Today compatibility bridge routes legacy wrappers through explicit deps", 
     "progression",
     "progression",
     "addExercise",
-    "addExercise",
     "sideLoaders",
     "sideLoaders",
     "sideLoaders",
@@ -238,8 +231,7 @@ test("Today compatibility bridge routes legacy wrappers through explicit deps", 
   assert.equal(harness.calls[4].deps, harness.sentinels.session);
   assert.equal(harness.calls[6].deps, harness.sentinels.brief);
   assert.equal(harness.calls[8].deps, harness.sentinels.progression);
-  assert.equal(harness.calls[11].deps, harness.sentinels.addExercise);
-  assert.equal(harness.calls[14].deps, harness.sentinels.sideLoaders);
+  assert.equal(harness.calls[12].deps, harness.sentinels.sideLoaders);
 });
 
 test("Today screen delegates bridge functions while keeping legacy globals", () => {

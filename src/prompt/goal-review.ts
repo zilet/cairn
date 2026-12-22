@@ -35,9 +35,10 @@ const LEVER_HELP: Readonly<Record<BuildLeverKey, string>> = {
   build_step: "the weekly volume build factor (default 1.12: a week grows to at most 1.12 times the one before)",
   long_step: "the long-run step factor (default 1.15)",
   long_run_ceiling_km:
-    "the next build's long-run peak, in KILOMETRES even when the athlete reads miles (default: 0.85 × race distance, at most 20)",
-  peak_week_cap_km: "the next build's peak weekly cap, in KILOMETRES even when the athlete reads miles",
-  taper_weeks: "weeks of taper before race week (default 1)",
+    "the next build's long-run peak, in KILOMETRES even when the athlete reads miles (default: engine_long_km in the lever facts)",
+  peak_week_cap_km:
+    "the next build's peak weekly cap, in KILOMETRES even when the athlete reads miles (default: engine_week_km in the lever facts)",
+  taper_weeks: "weeks of taper before race week (default 1; 2 for a race past the half, which a lesson never shortens)",
   down_week_every: "a lighter week every N weeks (default 4)",
 };
 

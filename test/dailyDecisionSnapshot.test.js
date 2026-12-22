@@ -65,6 +65,28 @@ test("gathering the same date twice yields an identical fingerprint", () => {
   assert.equal(dailyDecisionFingerprint(a), dailyDecisionFingerprint(b));
 });
 
+test("only their own illness opens the decision's illness window", () => {
+  seedPlan();
+  const decisionWith = (event) => {
+    db.prepare("DELETE FROM context_events").run();
+    if (event) repo.addContextEvent({ kind: "life_event", start_date: "2031-06-09", ...event });
+    const envelope = decideDailySession(DATE, {}, { now: "2031-06-10T09:00:00.000Z" }).envelope;
+    return {
+      illness: gatherDailyDecisionSnapshot(DATE).constraints.illness,
+      window: JSON.stringify(envelope).includes("illness_window"),
+    };
+  };
+  const NO = { illness: false, window: false };
+  const YES = { illness: true, window: true };
+  assert.deepEqual(decisionWith(null), NO);
+  for (const title of ["Kid is sick", "Cold plunge challenge", "Wife has the flu"])
+    assert.deepEqual(decisionWith({ title }), NO, title);
+  assert.deepEqual(decisionWith({ kind: "trip", title: "Ski trip, cold mountains" }), NO);
+  for (const title of ["Flu", "Bad cold", "Fever", "Covid", "Feeling unwell", "Kid gave me the flu", "Stomach bug"])
+    assert.deepEqual(decisionWith({ title }), YES, title);
+  assert.deepEqual(decisionWith({ title: "Taking it easy", detail: "Got sick on Sunday" }), YES);
+});
+
 test("decideDailySession is reproducible content-wise across calls", () => {
   seedPlan();
   const a = decideDailySession(DATE, {}, { now: "2031-06-10T09:00:00.000Z" }).envelope;
