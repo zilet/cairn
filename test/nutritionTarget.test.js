@@ -161,7 +161,7 @@ test("the fuel card + goal math + next check-in read the accepted number", () =>
 test("chat target guidance uses the effective target and retains the formula fallback", () => {
   seedProfile();
   let prompt = buildChatPrompt([], "How much should I eat today?");
-  assert.match(prompt, /For EVERY kcal or protein target\s+reference, use DATA\.goal\.effective_target first/i);
+  assert.match(prompt, /week's daily average: use DATA\.goal\.effective_target first/i);
   assert.match(prompt, /falling back to DATA\.goal\.recommended only when effective_target is absent/i);
   assert.match(prompt, /"effective_target":\{"target_kcal":\d+,"protein_g":\d+,.*"source":"formula"/);
 

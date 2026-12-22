@@ -9,6 +9,7 @@ import {
   detectStateClaims,
   groundReply,
   FOOD_CLAIM_UNGROUNDED_VARIANTS,
+  FOOD_NOT_LOGGED_VARIANTS,
   GOAL_CLAIM_UNGROUNDED_VARIANTS,
   LOG_CLAIM_UNGROUNDED_VARIANTS,
   MEMORY_CLAIM_UNGROUNDED_VARIANTS,
@@ -16,7 +17,7 @@ import {
   TIMELINE_CLAIM_UNGROUNDED_VARIANTS,
 } from "../dist/chatGrounding.js";
 import {
-  GOAL_NONE_SAVED_VARIANTS,
+  GOAL_NOT_SAVED_VARIANTS,
   PLAN_LIFTING_UNCHANGED_RUN_SAVED_VARIANTS,
   PLAN_NO_CHANGE_APPENDED_VARIANTS,
 } from "../dist/chat-reconcile.js";
@@ -68,7 +69,7 @@ const UNGROUNDED = [
     name: "logged a lunch with no food action",
     reply: "Logged your lunch. That's a solid protein start.",
     cls: "food",
-    set: FOOD_CLAIM_UNGROUNDED_VARIANTS,
+    set: FOOD_NOT_LOGGED_VARIANTS.map((line) => line("food")),
     gone: /Logged your lunch/,
   },
   {
@@ -236,7 +237,7 @@ test("a plan claim the plan reconciler already annotated is left alone", () => {
 
 test("a goal the goal reconciler already corrected is left alone", () => {
   const proposed = "Got it — 154 lb, no rush.";
-  const reply = `${proposed}\n\n${GOAL_NONE_SAVED_VARIANTS[0]}`;
+  const reply = `${proposed}\n\n${GOAL_NOT_SAVED_VARIANTS[0]}`;
   const out = ground(reply, [], {
     proposedReply: proposed,
     message: "I think 154 is a good weight to go for",
@@ -621,7 +622,7 @@ test("a multi-claim sentence where every claim landed is left verbatim", () => {
 test("a multi-claim sentence where nothing landed gets one honest line per class", () => {
   const out = ground("I've moved your run to Thursday and logged your lunch.");
   assert.ok(isVariant(PLAN_CLAIM_UNGROUNDED_VARIANTS, out.reply), out.reply);
-  assert.ok(isVariant(FOOD_CLAIM_UNGROUNDED_VARIANTS, out.reply), out.reply);
+  assert.ok(isVariant(FOOD_NOT_LOGGED_VARIANTS.map((line) => line("food")), out.reply), out.reply);
   assert.doesNotMatch(out.reply, /moved your run|logged your lunch/i);
 });
 

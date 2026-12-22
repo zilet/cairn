@@ -77,7 +77,7 @@ import {
   type AgentResult,
 } from "./agents.js";
 import { createChatStreamFilter, type LiveReplyEvent } from "./chatStreamFilter.js";
-import { groundReply, LIFTING_FACT_REFUSED, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
+import { groundReply, LIFTING_FACT_REFUSED, replyClaimsFoodLogged, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
 import { completedRaceRows } from "./repo/race-results.js";
 import { datedWeek, datedWeekDay, type DatedWeek } from "./domain/training/dated-week.js";
 import { strengthPlanDayOn, thisWeekPlanDayMap } from "./repo/plan-selection.js";
@@ -99,8 +99,10 @@ import {
 import {
   amendFoodIngredients,
   explicitFoodMealLabel,
+  foodEntryWords,
   isObviouslySnackCapture,
   normalizeFoodCaptureParsed,
+  statedMealSlot,
 } from "./foodCapture.js";
 import { recordBloodPressureReading } from "./domain/health/blood-pressure.js";
 import { settleNewHealthRecords } from "./domain/health/record-dedupe.js";
@@ -118,6 +120,9 @@ import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { enqueueAgentJob } from "./agentJobs.js";
 import { diagnosticErrorName, recordAsyncFailure } from "./diagnostics.js";
 import { asksForFirstLiftingPlan, asksToClearLiftingDays, liftingStatementInContext, type LiftingStatement } from "./repo/lifting-words.js";
+import { rememberStatedBloodDraw } from "./repo/blood-draw.js";
+import { statedBloodDraw } from "./repo/blood-draw-words.js";
+import { contextEventReadsAsLabDraw } from "./repo/context-effect.js";
 import { hasPlannedTraining } from "./repo/first-run.js";
 import { isLifting } from "./repo/training-intent.js";
 import {
@@ -125,6 +130,8 @@ import {
   chatLaneBindingClass,
   chatMessageWantsCurrentResearch,
   classBoundChatModel,
+  classifyChatRoute,
+  concreteFoodWords,
   decideChatRouting,
   resolveChatProfile,
   type ChatLane,
@@ -214,7 +221,6 @@ export {
   DECISION_REVERT_FAILED_VARIANTS,
   DECISION_REVERT_NOT_AUTHORIZED_VARIANTS,
   describeRun,
-  GOAL_NONE_SAVED_VARIANTS,
   GOAL_NOT_SAVED_VARIANTS,
   PLAN_NO_CHANGE_APPENDED_VARIANTS,
   PLAN_NOT_LIVE_VARIANTS,
@@ -241,7 +247,6 @@ export {
   RUN_HELD_FOR_REVIEW_VARIANTS,
   RUN_NOT_LIVE_VARIANTS,
   RUN_NOT_SAVED_VARIANTS,
-  STRENGTH_OBJECTIVE_NONE_SAVED_VARIANTS,
   STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS,
   STRENGTH_OBJECTIVE_UNVERIFIED_VARIANTS,
   TRAINING_STRUCTURE_NOT_FLAGGED_VARIANTS,
@@ -343,7 +348,7 @@ export function enqueueChatTurn(id: number): void {
 // rather than a stretched dinner. Time → label only: no time is ever stored from this.
 export function inferCaptureMeal(message: string | null | undefined, hour = nowContext().hour): string {
   const text = String(message ?? "");
-  const explicit = explicitFoodMealLabel(text);
+  const explicit = statedMealSlot(text) ?? explicitFoodMealLabel(text);
   if (explicit) return explicit;
   if (isObviouslySnackCapture(text)) return "snack";
   const h = Math.trunc(Number(hour));
@@ -415,7 +420,9 @@ export function completeInstantFoodCapture(id: number, rawMessage?: string) {
   const exactText = foodCaptureWords(rawMessage ?? turn.message, !!turn.image_path);
   const meal = inferCaptureMeal(turn.message);
   const words = foodCaptureWords(turn.message, !!turn.image_path);
-  const summary = (words || "Photo meal awaiting estimate").slice(0, 200);
+  // The row is named after the food, not the command ("Add one pear as snack" is a pear);
+  // raw_output keeps every word they typed.
+  const summary = (foodEntryWords(words).replace(/^(?:breakfast|brunch|lunch|dinner|supper|snacks?)\s*:\s*(?=\S)/i, "") || "Photo meal awaiting estimate").slice(0, 200);
   const note = repo.addChatCaptureFoodNote({
     turn_id: id,
     meal,
@@ -469,10 +476,11 @@ export async function runQueuedChatTurn(id: number, deps: ChatCompletionDeps = {
   // AFTER the request returned, so X-Cairn-TZ is no longer in scope. With it,
   // "now", the chat-history time labels, and any day-keyed log this turn writes
   // (log_food / log_activity) all frame in the athlete's actual zone.
-  await runWithTimeZone(turn.tz, () => processChatTurnInner(id, turn, deps));
+  await runWithTimeZone(turn.tz ?? repo.recordedClientTimeZone(), () => processChatTurnInner(id, turn, deps));
 }
 
 async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionDeps = {}): Promise<void> {
+  const bloodDraw = rememberBloodDraw(turn.message);
   // A receipt the lane declines (completeInstantFoodCapture -> null) runs as an ordinary turn.
   if (isInstantFoodCaptureDecision(turn.routing, turn.message) && completeInstantFoodCapture(id, turn.message ?? "")) {
     return;
@@ -557,6 +565,9 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       }
     );
     if (photoFood) applied.unshift({ type: "log_food", result: photoFood });
+    const recovered = photoFood ? null : recoverUnloggedFood(turn, actions, proposedReply);
+    if (recovered) applied.unshift({ type: "log_food", result: recovered });
+    if (bloodDraw) applied.unshift({ type: "add_context_event", result: bloodDraw });
     // What LANDED this turn, as data (chat-reconcile.ts chatChangeReceipts): read off the
     // ledger, so a refused or failed part never earns one.
     const receipts = (() => {
@@ -661,6 +672,71 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     controllers.delete(id);
     streamFilters.delete(id);
   }
+}
+
+// The reply says the food is logged and no food action came with it. When the athlete's
+// message is one the receipt lane would have filed with no agent at all (a plain, unambiguous
+// food log), the food is filed the same way, so the sentence is true. Anything less plain is
+// left unlogged and groundReply says so.
+function recoverUnloggedFood(turn: any, actions: ChatAction[], reply: string): { id: number; [key: string]: unknown } | null {
+  if (turn.image_path || turnMealId(turn) || turn.capture_food_note_id) return null;
+  if (actions.some((a) => a.type === "log_food" || a.type === "update_food_note")) return null;
+  if (/\balready\b/i.test(reply) || !replyClaimsFoodLogged(reply, turn.message)) return null;
+  const routing = classifyChatRoute({
+    message: turn.message,
+    recent_food_capture: true,
+    recent_food_meals: repo.recentFoodMeals(),
+  });
+  if (!isInstantFoodCaptureDecision(routing, turn.message)) return null;
+  try {
+    const text = foodCaptureWords(turn.message);
+    const summary = foodEntryWords(text).slice(0, 200);
+    const note = repo.addChatCaptureFoodNote({
+      turn_id: Number(turn.id),
+      meal: inferCaptureMeal(turn.message),
+      raw: text,
+      parsed: explicitFoodMealLabel(turn.message) ? { summary } : { summary, meal_inferred: true },
+      image_path: null,
+      kind: "text",
+    }) as any;
+    return note && typeof note.id === "number" ? note : null;
+  } catch (err) {
+    recordAsyncFailure("chat_turns", "food_recovery", err);
+    return null;
+  }
+}
+
+// "I had blood drawn today" is remembered from their own words, before the reply is written,
+// so the prompt can say so and the checkup reads stop offering that draw.
+function rememberBloodDraw(message: unknown): any | null {
+  try {
+    return rememberStatedBloodDraw(message);
+  } catch (err) {
+    recordAsyncFailure("chat_turns", "blood_draw", err);
+    return null;
+  }
+}
+
+// "Did you log that pear?" is answered from the log. A model that logs it again to be safe
+// would double the day, so the entry that is already there stands in for the new one.
+const ASKS_WHETHER_LOGGED_RE =
+  /^(?:(?:so|and|wait|hey|sorry)[\s,]+)*(?:did|have|has|is|was|are|were)\b[^?]*\b(?:log(?:ged)?|sav(?:e|ed)|add(?:ed)?|record(?:ed)?|track(?:ed)?)\b/i;
+
+function alreadyLoggedToday(message: string, parsed: Record<string, unknown>, date: unknown): any | null {
+  if (!ASKS_WHETHER_LOGGED_RE.test(message.trim())) return null;
+  const items = Array.isArray(parsed.ingredients) ? parsed.ingredients.map((row: any) => String(row?.item ?? "")) : [];
+  const foods = (items.length ? items : [String(parsed.summary ?? "")])
+    .map((item) => item.toLowerCase().match(/[a-z]{4,}/g) ?? [])
+    .filter((words) => words.length);
+  if (!foods.length) return null;
+  const day = typeof date === "string" && date ? date : localDateISO();
+  return (
+    (repo.listFoodNotes(40) as any[]).find((note) => {
+      if (note.date !== day) return false;
+      const text = `${note.raw_output ?? ""} ${JSON.stringify(note.parsed ?? {})}`.toLowerCase();
+      return foods.every((words) => words.some((word) => text.includes(word.replace(/s$/, ""))));
+    }) ?? null
+  );
 }
 
 // Create a food note for a photo turn, with image_path set, and enqueue the
@@ -1781,7 +1857,7 @@ function logPhotoFood(actions: ChatAction[], turn: any): { id: number; [key: str
   // A photo of last night's plate is still last night's meal, so the agent's resolved
   // date/time rides along exactly as it does on the text path — and `lenient` for the
   // same reason: a misread clock must never cost the athlete the plate they captured.
-  const meal = (lf?.meal ?? "meal").toString();
+  const meal = statedMealSlot(message) ?? (lf?.meal ?? "meal").toString();
   let note: { id: number; [key: string]: unknown } | null = null;
   try {
     const created = repo.addFoodNote(meal, "", parsedNote, turn.image_path, {
@@ -3356,6 +3432,37 @@ function foodAmendment(id: number, a: { ingredients?: unknown; remove_items?: un
   return amended;
 }
 
+// "Delete the plum", "I never had that", "that's a duplicate": the athlete taking an entry back.
+const TAKES_FOOD_BACK =
+  /\b(?:delete|remove|erase|scrap|undo|drop|get\s+rid\s+of|duplicate\w*|twice|by\s+mistake|take\b.{0,40}\b(?:off|out)|(?:never|did\s*n['’]?t|did\s+not)\s+(?:actually\s+)?(?:had?|have|ate|eat|drink|drank))\b|^\s*(?:yes|yep|yeah|sure|ok(?:ay)?|go\s+ahead|please\s+do|do\s+it)\b/i;
+
+// The whole entry comes off when they asked for that and the action says so, or leaves
+// nothing in it. Null when this is an ordinary amendment.
+function foodEntryRemoval(
+  note: any,
+  a: { remove?: unknown; kcal?: unknown },
+  rows: unknown[] | null,
+  message: string | null | undefined
+): Record<string, unknown> | null {
+  if (!note) return null;
+  const asked = TAKES_FOOD_BACK.test(String(message ?? ""));
+  const emptied = rows ? rows.length === 0 : a.kcal != null && Number(a.kcal) === 0;
+  if (a.remove !== true && !(asked && emptied)) return null;
+  if (!asked) return { error: "not removed: they did not ask for the entry to go", id: note.id };
+  const items = (Array.isArray(note.parsed?.ingredients) ? note.parsed.ingredients : []).map((row: any) =>
+    String(row?.item ?? "").toLowerCase()
+  );
+  const named = concreteFoodWords(message).map((word) => word.toLowerCase().replace(/s$/, ""));
+  const hit = items.filter((item: string) => named.some((word) => item.includes(word)));
+  if (!emptied && hit.length && hit.length < items.length) {
+    return { error: "not removed: they named one item of this meal, use remove_items", id: note.id };
+  }
+  const gone = repo.deleteFoodNote(Number(note.id));
+  return gone.deleted
+    ? { id: note.id, date: note.date, meal: note.meal, removed: true }
+    : { error: "not found", id: note.id };
+}
+
 // ---------- the per-turn action gates ----------
 // Eight action types are refused after the reply unless the athlete's own message (or
 // their yes to the coach's own offer) authorizes them. Each predicate depends only on
@@ -3912,17 +4019,24 @@ export function applyChatActions(
             summary: (a.summary ?? a.name ?? foodCaptureWords(message, !!ctx.imagePath)).toString(),
             fallbackBasis: "estimated_from_foods",
           });
+          const already = alreadyLoggedToday(message, parsedNote, a.date);
+          if (already) {
+            applied.push({ type: a.type, result: already });
+            break;
+          }
           const explicitMeal = explicitFoodMealLabel(message);
           if (!explicitMeal) parsedNote.meal_inferred = true;
           const noteKcal = Number(parsedNote.kcal);
           const candidateMeal = String(a.meal || "meal").trim().toLowerCase();
+          // The label they put on the food outranks the model's reading of it.
           const mealSlot =
-            !explicitMeal &&
+            statedMealSlot(message) ??
+            (!explicitMeal &&
             (candidateMeal === "breakfast" || candidateMeal === "lunch" || candidateMeal === "dinner" || candidateMeal === "meal") &&
             (!Number.isFinite(noteKcal) || noteKcal <= 180) &&
             (isObviouslySnackCapture(message) || isObviouslySnackCapture(parsedNote.summary))
               ? "snack"
-              : String(a.meal || "meal");
+              : String(a.meal || "meal"));
           applied.push({
             type: a.type,
             // `lenient` throughout this lane: the model resolved when the meal
@@ -3941,6 +4055,11 @@ export function applyChatActions(
         case "update_food_note": {
           const existingNote = repo.getFoodNote(Number(a.id)) as any;
           const rows = foodAmendment(Number(a.id), a);
+          const removal = foodEntryRemoval(existingNote, a, rows, message);
+          if (removal) {
+            applied.push({ type: a.type, result: removal });
+            break;
+          }
           let result = repo.updateFoodNote(Number(a.id), {
             meal: a.meal,
             summary: a.summary,
@@ -4068,6 +4187,8 @@ export function applyChatActions(
           break;
         }
         case "add_context_event":
+          // The draw their words stated is already on the timeline (rememberStatedBloodDraw).
+          if (contextEventReadsAsLabDraw(a) && statedBloodDraw(message, localDateISO())) break;
           // A just-mentioned event (a late concert, travel, illness) shapes TODAY via
           // the active-context effect; addContextEvent busts the cached Brief at the
           // repo layer now (so EVERY surface reacts, not just chat).

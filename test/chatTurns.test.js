@@ -45,13 +45,11 @@ import {
   RUN_HELD_FOR_REVIEW_VARIANTS,
   RUN_NOT_LIVE_VARIANTS,
   RUN_NOT_SAVED_VARIANTS,
-  GOAL_NONE_SAVED_VARIANTS,
   GOAL_NOT_SAVED_VARIANTS,
   hasExplicitGoalIntent,
   hasExplicitGoalIntentInContext,
   reconcileGoalIdentityReply,
   shouldCreatePhotoFoodPlaceholder,
-  STRENGTH_OBJECTIVE_NONE_SAVED_VARIANTS,
   STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS,
   STRENGTH_OBJECTIVE_UNVERIFIED_VARIANTS,
 } from "../dist/chatTurns.js";
@@ -1984,10 +1982,11 @@ test("reconcileGoalIdentityReply: a lock claim over a dropped write is replaced;
   );
   assert.equal(corrected, pickDayVariant(GOAL_NOT_SAVED_VARIANTS, today, "chat-goal-not-saved"));
 
-  // A neutral reply over a dropped write gets the quiet for-the-record line appended.
-  const noted = reconcileGoalIdentityReply("Sounds like a strong plan.", ["goal_weight_lb"], null);
-  assert.match(noted, /^Sounds like a strong plan\./);
-  assert.equal(noted.includes(pickDayVariant(GOAL_NONE_SAVED_VARIANTS, today, "chat-goal-none-saved")), true);
+  // A neutral reply claimed nothing, so it owes no note about a goal that was not saved.
+  assert.equal(
+    reconcileGoalIdentityReply("Sounds like a strong plan.", ["goal_weight_lb"], null),
+    "Sounds like a strong plan."
+  );
 
   // An applied goal gets an exact receipt under the model's prose.
   const receipt = reconcileGoalIdentityReply("Great — that's the plan.", [], {
@@ -2302,12 +2301,6 @@ const REFUSAL_VARIANT_SITES = [
     set: STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS,
     key: "chat-objective-not-saved",
     invariant: /your existing objective is unchanged/i,
-  },
-  {
-    name: "STRENGTH_OBJECTIVE_NONE_SAVED",
-    set: STRENGTH_OBJECTIVE_NONE_SAVED_VARIANTS,
-    key: "chat-objective-none-saved",
-    invariant: /no strength objective was saved/i,
   },
   {
     name: "STRENGTH_OBJECTIVE_UNVERIFIED",

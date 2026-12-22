@@ -28,7 +28,7 @@ import {
 } from "../domain/person/index.js";
 import { classifyChatRoute } from "../chatRouting.js";
 import { frameFoodCaptureMessage } from "../chat-intent.js";
-import { getFoodNote, hasRecentFoodNote } from "../domain/nutrition/index.js";
+import { getFoodNote, hasRecentFoodNote, recentFoodMeals } from "../domain/nutrition/index.js";
 import { UPLOADS_DIR } from "../uploadPaths.js";
 import { extForMime, isAcceptedMime } from "../uploadMime.js";
 import { withChangeReceipts } from "../repo/change-receipt.js";
@@ -143,7 +143,7 @@ chatRouter.post("/", (req, res) => {
   const settings = getSettings();
   const routing =
     settings.chat_routing_mode === "adaptive"
-      ? classifyChatRoute({ message: turnMessage, has_image: !!imagePath, recent_food_capture: hasRecentFoodNote() })
+      ? classifyChatRoute({ message: turnMessage, has_image: !!imagePath, recent_food_capture: hasRecentFoodNote(), recent_food_meals: recentFoodMeals() })
       : null;
   let created: any;
   try {

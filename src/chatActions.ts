@@ -252,6 +252,8 @@ export interface LogFoodAction extends ChatActionBase {
 export interface UpdateFoodNoteAction extends ChatActionBase {
   type: "update_food_note";
   id: number | string;
+  // Take the whole entry off the log; honoured only when their own words ask for it.
+  remove?: unknown;
   meal?: unknown;
   summary?: unknown;
   items?: unknown;
@@ -756,7 +758,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "update_food_note", "id": <existing id from DATA.day_intake.entries>,
       "meal": "breakfast|lunch|dinner|snack|meal", "summary": "<corrected dish name>",
-      "ingredients": [ ${FOOD_INGREDIENT_SCHEMA} ]|omit, "remove_items": ["<item name exactly as logged>"]|omit,
+      "ingredients": [ ${FOOD_INGREDIENT_SCHEMA} ]|omit, "remove_items": ["<item name exactly as logged>"]|omit, "remove": true|omit,
       "kcal": <number|null>, "protein_g": <number|null>, "carbs_g": <number|null>, "fat_g": <number|null>, "fiber_g": <number|null>, "notes": <string|null>,
       "date": "YYYY-MM-DD|omit", "eaten_at": "HH:MM (24h, local)|null|omit" }`,
     guidance: [
@@ -764,6 +766,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `Amend in ROWS, and only the rows that change: "ingredients" carries a new row with its own estimate, or an existing row (its item name exactly as logged) with the new "amount" — omit its macros when only the amount moved in the SAME unit ("1 slice" → "2 slices", "100 g" → "150 g") and the server scales the stored estimate, or INCLUDE row-level kcal/protein_g/carbs_g/fat_g/fiber_g on that ingredient row whenever the unit changes ("1 bar" → "1 square") or the stored row had a mis-estimated portion ("not the whole bar, just one piece"). "remove_items" names rows that were not there. Every row you do not name stays as logged. When you send ingredients or remove_items, OMIT kcal/protein_g/carbs_g/fat_g/fiber_g at the top level — the server rebuilds the meal totals from the rows.`,
       `An amended meal does NOT get the full receipt card — only a one-line chip naming the meal with its new calories and protein ("Lunch updated · 780 kcal · 65g protein"). So the prose may briefly name what changed, in words: the corrected item or amount ("made it two slices", "took the cheese off"). If the entry was mis-slotted by the clock (e.g. coffee and a square of chocolate logged as "breakfast"), pass "meal": "snack" so the chip and log reflect that it is a snack. Still no macro list, bullets or calorie/gram tally — the day's fuel line carries the new totals.`,
       `update_food_note also corrects WHEN something was eaten: "that was actually yesterday" moves the entry to that day, and "that was more like 9" fixes the time. Send "eaten_at": null to clear a time that turned out to be wrong. Omit both fields when only the food itself is being corrected.`,
+      `"remove": true takes the WHOLE entry off the log, only when they ask for that ("delete the plum", "I never ate that", "that's a duplicate"). One item out of a bigger meal is remove_items.`,
     ],
   },
   log_weight: {
@@ -779,7 +782,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "log_blood_pressure", "systolic": <mmHg, the first/higher number>, "diastolic": <mmHg, the second/lower number>, "pulse": <bpm|null>, "measured_at": "YYYY-MM-DD|YYYY-MM-DDTHH:mm (24h, local)|omit", "position": "<seated|standing|lying|null>", "note": "<optional brief note|null>" }`,
     guidance: [
-      `log_blood_pressure records one stated cuff reading ("log blood pressure 125/75", "bp 118 over 76, pulse 60") into the blood-pressure history — the same store the Records screen and the connected brain read. Never file it as log_activity or log_health. Include pulse only when they gave one. Set measured_at only when they said WHEN it was taken ("this morning at 7:10" → today's date with 07:10); omit it for a reading taken now, and never invent a future time. Log only what they read off the cuff: do not interpret the number clinically in the capture, and log each stated reading as its own action. For “118/72, 116/70 this morning” emit two log_blood_pressure actions, preserving their order and any stated times. A pair on one day is one occasion.`,
+      `log_blood_pressure records one stated cuff reading ("log blood pressure 125/75", "bp 118 over 76, pulse 60") into the blood-pressure history — the same store You → Health and the connected brain read. Never file it as log_activity or log_health. Include pulse only when they gave one. Set measured_at only when they said WHEN it was taken ("this morning at 7:10" → today's date with 07:10); omit it for a reading taken now, and never invent a future time. Log only what they read off the cuff: do not interpret the number clinically in the capture, and log each stated reading as its own action. For “118/72, 116/70 this morning” emit two log_blood_pressure actions, preserving their order and any stated times. A pair on one day is one occasion.`,
     ],
   },
   plan_update: {
@@ -839,10 +842,10 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       "markers": [ { "name": "Ferritin", "value": 45, "unit": "ng/mL", "flag": "low|high|normal|null" } ] }`,
     guidance: [
       `log_health records lab/bloodwork/DEXA/ECG results the user reports in chat — transcribe EVERY marker verbatim with its value, unit and a low/high/normal flag vs the usual range, plus a short plain-language summary.`,
-      `Do NOT curate to "the interesting ones": an in-range/normal/boring marker (the full CBC differential, electrolytes, the whole urinalysis, omega sub-fractions, every hormone) is just as required as a flagged one — if it has a name and a value, include it. Lands straight in their health Records (Stand → Records) and feeds the marker trends. Never invent a value.`,
+      `Do NOT curate to "the interesting ones": an in-range/normal/boring marker (the full CBC differential, electrolytes, the whole urinalysis, omega sub-fractions, every hormone) is just as required as a flagged one — if it has a name and a value, include it. Lands straight in their health records (You → Health) and feeds the marker trends. Never invent a value.`,
       `Preserve source units exactly as reported; do not convert US/SI/EU units yourself. Informational, not medical advice.`,
-      `Do NOT use log_health for MRI, CT, X-ray, ultrasound, radiology, or any other imaging study. Direct the athlete to Stand → Records to upload the report or scan through the first-class imaging draft and confirmation flow.`,
-      `NOTE: for a big pasted panel (dozens of markers), the paste box on Stand → Records is the more reliable, complete path — you may mention it in passing.`,
+      `Do NOT use log_health for MRI, CT, X-ray, ultrasound, radiology, or any other imaging study. Direct the athlete to You, then + Add, to upload the report or scan and confirm the draft.`,
+      `NOTE: for a big pasted panel (dozens of markers), the paste box in You, then + Add, is the more reliable, complete path — you may mention it in passing.`,
     ],
   },
   add_context_event: {
@@ -852,7 +855,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       "detail": "<optional>", "start_date": "YYYY-MM-DD|null", "end_date": "YYYY-MM-DD|null",
       "meta": { "area": "<injuries: knee / lower back>", "severity": "mild|moderate|severe", "location": "<trips>", "member": "<family_event: who>", "recurrence": "<family_event: e.g. Tue 17:00>" } }`,
     guidance: [
-      `add_context_event records a trip, injury/niggle, major life event, or family commitment onto their timeline (Me → Life) so the plan adapts around it — ease off an injured area, plan travel-friendly weeks, dial volume back during a stressful stretch, keep family days shorter/more flexible.`,
+      `add_context_event records a trip, injury/niggle, major life event, or family commitment onto their timeline (You → Life) so the plan adapts around it — ease off an injured area, plan travel-friendly weeks, dial volume back during a stressful stretch, keep family days shorter/more flexible.`,
       `A lasting condition that does NOT hurt (scoliosis, hypermobility, a leg-length difference) is NOT an injury — use set_movement_considerations for it, never add_context_event.`,
       `Use "injury" for any pain/niggle they mention, "trip" for travel, "family_event" for a recurring family/kids commitment (meta {member, recurrence}, e.g. "Tue 17:00 soccer"), "life_event" otherwise.`,
       `Set start/end dates ONLY when the user actually gave them. NEVER guess or approximate a date (don't turn "in November" into a specific day) — leave start_date/end_date null when you don't know. If the exact date matters (e.g. a race they're training for), record the event with null dates and ask them once, in one brief line, for the real date rather than inventing a placeholder.`,

@@ -1,4 +1,4 @@
-import { foodRowsFromWords, mealLabelLead, startsWithFoodQuantity } from "./foodCapture.js";
+import { foodRowsFromWords, mealLabelLead, startsWithFoodQuantity, statedMealSlot } from "./foodCapture.js";
 
 export const CHAT_ROUTING_POLICY_VERSION = "chat-routing-v1" as const;
 
@@ -42,6 +42,8 @@ export interface ChatRoutingInput {
   capture_confirmation?: boolean;
   /** A food note was captured recently, so a bare "add/also X" is likely a meal amendment. */
   recent_food_capture?: boolean;
+  /** The meal labels already on today's log or just captured, when the caller knows them. */
+  recent_food_meals?: readonly string[];
 }
 
 // Mirrors ReasoningLevel in agents.ts (kept a standalone literal so this policy
@@ -383,13 +385,13 @@ export function chatMessageIsNarrative(message: unknown): boolean {
 // 75g of it", "no, not the snack, this is lunch") belongs to the agent, which can see it.
 const MEAL_LABEL = /\b(?:breakfast|brunch|lunch|dinner|supper|snack|meal)\b/i;
 const CONCRETE_FOOD =
-  /\b(?:eggs?|toast|bread|bagels?|oats?|oatmeal|porridge|cereal|granola|milk|cheese|butter|avocado|apples?|pears?|peach(?:es)?|oranges?|grapes?|strawberr(?:y|ies)|blueberr(?:y|ies)|raspberr(?:y|ies)|fruits?|watermelon|melon|mango|pineapple|kiwi|salad|soup|steaks?|beef|pork|bacon|sausages?|ham|turkey|tuna|shrimp|prawns?|fish|wings?|burgers?|fries|chips|noodles?|quinoa|beans?|lentils?|tofu|hummus|nuts?|almonds?|peanuts?|jam|honey|sugar|chocolate|lindt|candy|ice\s*cream|cake|bars?|gel|whey|juice|tea|water|beer|wine|soda|cola|kefir|skyr|cottage|wraps?|burritos?|sushi|curry|stew|sauce|dressing|pancakes?|waffles?|muffins?|croissants?|donuts?|doughnuts?|pie|ribs|lamb|sprouts|spinach|carrots?|tomato(?:es)?|cucumbers?|peppers?|onions?|mushrooms?|corn|vegetables?|veggies|treat|sweets?|crackers?|popcorn|pretzels?|cookies?|brownies?|espresso|latte|cappuccino|flat\s+white|americano|matcha|creatine|whey)\b/i;
+  /\b(?:eggs?|toast|bread|bagels?|oats?|oatmeal|porridge|cereal|granola|milk|cheese|butter|avocado|apples?|pears?|peach(?:es)?|oranges?|grapes?|strawberr(?:y|ies)|blueberr(?:y|ies)|raspberr(?:y|ies)|fruits?|watermelon|melon|mango(?:e?s)?|plums?|nectarines?|apricots?|clementines?|mandarins?|tangerines?|cherries|cherry|grapefruits?|figs?|walnuts?|cashews?|pistachios?|pecans?|pineapple|kiwis?|salad|soup|steaks?|beef|pork|bacon|sausages?|ham|turkey|tuna|shrimp|prawns?|fish|wings?|burgers?|fries|chips|noodles?|quinoa|beans?|lentils?|tofu|hummus|nuts?|almonds?|peanuts?|jam|honey|sugar|chocolate|lindt|candy|ice\s*cream|cake|bars?|gel|whey|juice|tea|water|beer|wine|soda|cola|kefir|skyr|cottage|wraps?|burritos?|sushi|curry|stew|sauce|dressing|pancakes?|waffles?|muffins?|croissants?|donuts?|doughnuts?|pie|ribs|lamb|sprouts|spinach|carrots?|tomato(?:es)?|cucumbers?|peppers?|onions?|mushrooms?|corn|vegetables?|veggies|treat|sweets?|crackers?|popcorn|pretzels?|cookies?|brownies?|espresso|latte|cappuccino|flat\s+white|americano|matcha|creatine|whey)\b/i;
 // Food-sized units only: kg/lb/l read as body weight or distance, never as a meal.
 const QUANTITY_UNIT =
   /\b\d+(?:[.,/]\d+)?\s*(?:g|gr|grams?|ml|oz|kcal|cals?|calories|tbsp|tsp|cups?|slices?|pieces?|scoops?|servings?|bowls?)\b/i;
 // "I had a great run", "had a rough night", "had a call": the object is not food.
 const NON_FOOD_OBJECT =
-  /\b(?:had|have)\s+(?:(?:a|an|the|my|some|one|two|three|four|five|six|several|a\s+few|a\s+couple\s+of|\d+)\s+)?(?:(?:great|good|bad|rough|long|hard|tough|nice|fun|easy|terrible|awful|short|busy|solid|decent|weird|quick|slow|back[- ]to[- ]back)\s+)*(?:run|ride|walk|hike|swim|workout|session|night|day|week|weekend|time|sleep|nap|meeting|call|chat|talk|class|review|interview|appointment|headache|cold|fever|cramp|pain|idea|question|problem|feeling|thought|look|go|trouble|stomach|issue|injury|surgery|massage|shower|bath|physio|lift|race|game|match|moment|chance|laugh)(?:s|es)?\b|\bhad\s+a\s+bit\s+of\s+a\b|\bonly\s+slept\b|\bslept\b/i;
+  /\b(?:had|have)\s+(?:(?:a|an|the|my|some|one|two|three|four|five|six|several|a\s+few|a\s+couple\s+of|\d+)\s+)?(?:(?:great|good|bad|rough|long|hard|tough|nice|fun|easy|terrible|awful|short|busy|solid|decent|weird|quick|slow|back[- ]to[- ]back)\s+)*(?:run|ride|walk|hike|swim|workout|session|night|day|week|weekend|time|sleep|nap|meeting|call|chat|talk|class|review|interview|appointment|headache|cold|fever|cramp|pain|idea|question|problem|feeling|thought|look|go|trouble|stomach|issue|injury|surgery|massage|shower|bath|physio|blood\s*(?:drawn|taken|work|draw|tests?)|bloodwork|bloods|labs|scan|dexa|mri|x-?ray|checkup|haircut|lift|race|game|match|moment|chance|laugh)(?:s|es)?\b|\bhad\s+a\s+bit\s+of\s+a\b|\bonly\s+slept\b|\bslept\b/i;
 // Eating NOTHING is not eating: "had no lunch", "had nothing for breakfast", "didn't eat",
 // "skipped lunch", "no breakfast". The negation is read before anything else.
 const INTAKE_NEGATED =
@@ -420,8 +422,16 @@ export function hasFoodEvidence(message: unknown): boolean {
   return CONCRETE_FOOD.test(text) || FOOD_ITEM.test(text) || FOOD_NOUN.test(text) || QUANTITY_UNIT.test(text) || MEAL_LABEL.test(text);
 }
 
+/** Every food word the text names, lower case ("2 eggs and a pear" → eggs, pear). */
+export function concreteFoodWords(text: unknown): string[] {
+  const s = String(text ?? "");
+  return [CONCRETE_FOOD, FOOD_ITEM].flatMap((re) =>
+    [...s.matchAll(new RegExp(re.source, "gi"))].map((m) => m[0].toLowerCase())
+  );
+}
+
 /** The message names a food of its own (not just a meal label, a quantity or a pronoun). */
-function namesConcreteFood(text: string): boolean {
+export function namesConcreteFood(text: string): boolean {
   return CONCRETE_FOOD.test(text) || FOOD_ITEM.test(text);
 }
 
@@ -516,6 +526,32 @@ export function readsAsMealList(message: unknown): boolean {
   return rows.some((row) => namesConcreteFood(String(row.item))) || rows.every((row) => !!row.amount);
 }
 
+// ---- An added food that names its own meal -----------------------------------------------
+// "Add one pear as snack" carries the amendment verb, but the meal it goes to is its own. Read
+// as a correction it reached an agent told to amend an existing row, which had none to amend.
+// A snack always stands alone. A main meal stands alone only when the caller knows that meal
+// is not on the log yet; otherwise "add 2 eggs for breakfast" is more of that breakfast.
+const OWN_ENTRY_LEAD =
+  /^(?:(?:please|pls|also|plus|and|oh|ok(?:ay)?|then|hey|now)[\s,]+)*(?:(?:can|could)\s+you\s+(?:please\s+)?)?(?:add|include|log|track|record|save|enter)\b|^(?:(?:oh|ok(?:ay)?|and)[\s,]+)*(?:also|plus)\b/i;
+const MORE_OF_A_MEAL =
+  /\b(?:more|extra|rest\s+of|other\s+half|again|to\s+(?:my|the|that|this|today'?s)|with\s+(?:my|the|that|it)|on\s+(?:the|my)\s+(?:side|plate|top))\b/i;
+
+export function isOwnMealEntry(
+  message: unknown,
+  recentFoodCapture = false,
+  recentFoodMeals?: readonly string[]
+): boolean {
+  const text = String(message ?? "").trim();
+  if (!OWN_ENTRY_LEAD.test(text) || (!namesConcreteFood(text) && !QUANTITY_UNIT.test(text))) return false;
+  const lead = /^[^:\n]{0,40}\bsnack\s*:/i.test(text);
+  const slot = statedMealSlot(text) ?? (lead ? "snack" : null);
+  if (!slot || CORRECTION_VERB.test(text) || MORE_OF_A_MEAL.test(text)) return false;
+  if (foodLogDoubtCue(text) || foodIntakeNegated(text) || messageNeedsPriorTurn(text)) return false;
+  if (ACTIVITY_NOUN.test(text) || WEIGHT_NOUN.test(text) || SUPPLEMENT_NOUN.test(text)) return false;
+  if (slot === "snack" || !recentFoodCapture) return true;
+  return !!recentFoodMeals && !recentFoodMeals.some((meal) => String(meal).toLowerCase() === slot);
+}
+
 /** How many DIFFERENT meals are headed in one message ("morning snack: … breakfast: …"). */
 export function mealHeadingCount(message: unknown): number {
   const labels = new Set<string>();
@@ -560,7 +596,8 @@ function captureReasons(
   message: string,
   hasImage: boolean,
   confirmation: boolean,
-  recentFoodCapture: boolean
+  recentFoodCapture: boolean,
+  recentFoodMeals?: readonly string[]
 ): ChatRoutingReasonCode[] {
   const reasons = new Set<ChatRoutingReasonCode>();
   const hasCaptureVerb =
@@ -621,8 +658,12 @@ function captureReasons(
   // "Do the actual search and find what is happening", 2026-11-22: both were read as a
   // capture correction because "add" and "that" rode beside a fresh food note).
   const notAMeal = !hasFoodEvidence(message) && (NOT_A_MEAL_TOPIC.test(message) || chatMessageNeedsCurrentInfo(message));
+  // "Add one pear as snack" names its own meal: it is a new entry, not more of the last one.
+  const ownEntry = isOwnMealEntry(message, recentFoodCapture, recentFoodMeals);
+  if (ownEntry) addReason(reasons, "explicit_food_log");
   if (
     recentFoodCapture &&
+    !ownEntry &&
     !notAMeal &&
     (AMENDMENT_VERB.test(message) ||
       ADDITION_PHRASE.test(message) ||
@@ -689,7 +730,7 @@ export function decideChatRouting(input: ChatRoutingInput): ChatRoutingDecision 
   const captures =
     sessionAsk && !besideAsk
       ? []
-      : captureReasons(besideAsk, hasImage, input?.capture_confirmation === true, input?.recent_food_capture === true);
+      : captureReasons(besideAsk, hasImage, input?.capture_confirmation === true, input?.recent_food_capture === true, input?.recent_food_meals);
   if (sessionAsk && !captures.includes("explicit_food_log") && foodBesideSessionAsk(besideAsk)) {
     captures.unshift("explicit_food_log");
   }
@@ -1191,6 +1232,7 @@ export function classifyChatRoute(input: {
   message?: string | null;
   has_image?: boolean;
   recent_food_capture?: boolean;
+  recent_food_meals?: readonly string[];
 }): ChatRoutingDecision {
   return decideChatRouting(input);
 }

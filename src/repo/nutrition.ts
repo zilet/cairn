@@ -2279,6 +2279,17 @@ export function hasRecentFoodNote(hours = 6): boolean {
     .get(`-${Math.max(1, Math.floor(hours))} hours`);
 }
 
+/** The meal labels on today's log or captured in the last hours: which meals an added food could belong to. */
+export function recentFoodMeals(hours = 6): string[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT lower(meal) AS meal FROM food_notes
+        WHERE meal IS NOT NULL AND (date = ? OR created_at >= datetime('now', ?))`
+    )
+    .all(localDateISO(), `-${Math.max(1, Math.floor(hours))} hours`) as Array<{ meal: string }>;
+  return rows.map((row) => row.meal);
+}
+
 export function getFoodNote(id: number) {
   return hydrate(db.prepare(`SELECT * FROM food_notes WHERE id = ?`).get(id));
 }
