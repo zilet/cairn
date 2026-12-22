@@ -84,7 +84,7 @@ for a move that ships with new icon bytes, since its version bump asks iOS insta
 - **Hanken Grotesk** (`--font-ui`, variable 100–900): all UI. Body is 15px (`--text-body`).
 - **Martian Mono** (`--font-mono`, 400 / 500): eyebrows, labels, dates — small, uppercase,
   `letter-spacing:var(--tracking-mono)` (.09em). Classes: `.lbl` (v1 name) and `.eyebrow`.
-- **Scale** (`--text-*`): `2xs` .62rem (mono labels) · `xs` .74 · `sm` .8 · `md` .88 · `base`
+- **Scale** (`--text-*`): `2xs` .6875rem (mono labels) · `xs` .74 · `sm` .8 · `md` .88 · `base`
   .94 (≈15px) · `lead` 1.05 · `lg` 1.15 · `xl` 1.4 · `2xl` 1.72 (h1, `.voice`) · `3xl` 2.4. Secondary
   copy lives in `xs`–`md`. Inputs on touch devices stay at 16px so iOS never zooms. On Today the
   Brief headline is the ONE display-size line; everything below it speaks at `lg` or smaller.

@@ -60,6 +60,7 @@
 /* a logged non-run activity (a ride, a paddle): a small filled diamond */
 .tstrip-moved{display:flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:9px}
 .tstrip-act{display:block;width:6px;height:6px;margin:0 1px;transform:rotate(45deg);background:var(--s-endurance);border-radius:var(--radius-3xs)}
+.tstrip-cross{color:var(--d-endurance);font-size:var(--text-2xs);line-height:var(--leading-snug)}
 .tstrip-rest{color:var(--faint);font-size:var(--text-lead);line-height:var(--leading-none)}
 .tstrip-now{display:flex;flex-direction:column;gap:var(--space-1);margin-top:var(--space-4)}
 .tstrip-swap{font-size:var(--text-xs);color:var(--muted)}

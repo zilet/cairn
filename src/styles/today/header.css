@@ -8,7 +8,7 @@
   font-size:var(--text-xl);line-height:1;color:var(--ink);font-variant-numeric:lining-nums;
   white-space:nowrap;
 }
-.stat-l{display:block;font-family:var(--font-ui);font-size:.54rem;font-weight:var(--weight-semibold);
+.stat-l{display:block;font-family:var(--font-ui);font-size:var(--text-2xs);font-weight:var(--weight-semibold);
   text-transform:uppercase;letter-spacing:var(--tracking-widest);color:var(--muted);margin-top:var(--space-2);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 

@@ -60,7 +60,7 @@
 
 /* --- Body & recovery (today-main-shell-client.ts + today-week-client.ts). The week's
    days and counts are the "What's ahead" strip's (today/day-detail.css): one week view. --- */
-.today-wrap .tweek{margin-top:var(--today-gap);display:grid;gap:var(--space-6)}
+.today-wrap .tweek{margin-top:var(--today-gap);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6)}
 .tweek-mast{display:flex;justify-content:space-between;align-items:flex-end;gap:var(--space-5);min-height:44px;
   padding-bottom:var(--space-3);border-bottom:1px solid var(--line)}
 .tweek-mast .lbl{color:var(--muted)}

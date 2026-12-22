@@ -119,6 +119,22 @@ type TodayBriefActionsDayRead = import("../contracts/client.js").ClientDayRead &
     }
   }
 
+  // The same sync every other surface runs; calm while it goes and calm when it fails.
+  async function syncFromBrief(button: HTMLButtonElement, deps: ClientTodayBriefActionsDeps): Promise<void> {
+    if (button.disabled || typeof CairnCardioSync === "undefined") return;
+    const note = button.nextElementSibling;
+    button.disabled = true;
+    if (note) note.textContent = "Asking your watch for the latest…";
+    const result = await CairnCardioSync.sync({ api: deps.api });
+    button.disabled = false;
+    if (!result?.ok) {
+      if (note) note.textContent = "The sync didn't come through just now. Your read is unchanged.";
+      return;
+    }
+    if (note) note.textContent = "Synced.";
+    if (deps.state.tab === "today") await deps.renderToday();
+  }
+
   async function resetBriefRead(brief: Element, steerReset: HTMLElement, deps: ClientTodayBriefActionsDeps): Promise<void> {
     if (brief.classList.contains("is-thinking")) return;
     brief.querySelectorAll<HTMLButtonElement>(".brief-steer-opt").forEach((chip) => { chip.disabled = true; });
@@ -257,6 +273,12 @@ type TodayBriefActionsDayRead = import("../contracts/client.js").ClientDayRead &
         void tradeRestTomorrow(button, deps);
       })
     );
+
+    // Delegated: a fresher read repaints the stamp's own markup (patchBriefStamp).
+    brief.addEventListener("click", (event) => {
+      const button = (event.target as Element | null)?.closest?.<HTMLButtonElement>("[data-briefsync]");
+      if (button) void syncFromBrief(button, deps);
+    });
 
     const steerReset = brief.querySelector<HTMLElement>("[data-steerreset]");
     if (steerReset) steerReset.addEventListener("click", () => {
