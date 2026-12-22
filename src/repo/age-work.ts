@@ -225,17 +225,36 @@ const LOW_HOPS: AgeWorkItem = {
   detail: "Small two-foot hops beside a support, landing softly. A few short sets, if they feel good.",
 };
 
-export function ageWork(input: AgeWorkInput): AgeWorkBlock | null {
-  const age = typeof input.age === "number" && Number.isFinite(input.age) && input.age > 0 ? input.age : null;
-  if (age == null) return null;
-
-  const statements = (input.statements ?? [])
+const clean = (statements: AgeWorkInput["statements"]): string[] =>
+  (statements ?? [])
     .map((s) =>
       String(s ?? "")
         .replace(/[’‘]/g, "'")
         .trim()
     )
     .filter(Boolean);
+
+/**
+ * What the athlete's own sentences say about their footing and their bones, at any age. A
+ * cracked vertebra or a fragility fracture speaks for the bones as plainly as the word
+ * osteoporosis does. False means nothing said, never a clean bill.
+ */
+export function statedFooting(statements: AgeWorkInput["statements"]): { falls: boolean; low_bone_density: boolean } {
+  const said = clean(statements);
+  return {
+    falls: mention(said, FALLS, { adds: true }).found,
+    low_bone_density:
+      mention(said, BONE, { adds: true }).found ||
+      mention(said, VERTEBRAL, { adds: false }).found ||
+      mention(said, FRAGILITY, { adds: false }).found,
+  };
+}
+
+export function ageWork(input: AgeWorkInput): AgeWorkBlock | null {
+  const age = typeof input.age === "number" && Number.isFinite(input.age) && input.age > 0 ? input.age : null;
+  if (age == null) return null;
+
+  const statements = clean(input.statements);
   const bone = mention(statements, BONE, { adds: true }).found;
   const falls = mention(statements, FALLS, { adds: true }).found;
   const reasons: AgeWorkReason[] = [];

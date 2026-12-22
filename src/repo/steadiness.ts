@@ -6,6 +6,8 @@
 // other lift are what they would be for anyone. The answer is no at 65 and over, when the
 // age is not known, and when falls or low bone density have been stated.
 // ============================================================================
+import { statedFooting } from "./age-work.js";
+import { ownStatements } from "./own-words.js";
 import { getProfile } from "./profile.js";
 import { requestMemo } from "./request-memo.js";
 import { localDateISO } from "./shared.js";
@@ -27,9 +29,14 @@ export interface SteadinessFlags {
 
 export const UNKNOWN_STEADINESS: Readonly<SteadinessFlags> = Object.freeze({ falls: null, low_bone_density: null });
 
-/** The stated flags in force on a date. The ONE place a reader of their words answers. */
-export function steadinessFlags(_date: string = localDateISO()): SteadinessFlags {
-  return { ...UNKNOWN_STEADINESS };
+/** What their own words say (own-words.ts, matched by age-work.ts). Nothing said is unknown. */
+export function steadinessFlags(date: string = localDateISO()): SteadinessFlags {
+  try {
+    const said = statedFooting(ownStatements(date));
+    return { falls: said.falls || null, low_bone_density: said.low_bone_density || null };
+  } catch {
+    return { ...UNKNOWN_STEADINESS };
+  }
 }
 
 /** The rule itself. An unknown flag changes nothing; an unknown AGE keeps to steady rungs. */
