@@ -286,7 +286,7 @@ const BALANCE: AgeWorkItem[] = [
 const QUICK_INTENT: AgeWorkItem = {
   key: "quick_intent_lift",
   kind: "power",
-  title: "One leg lift with quick intent",
+  title: "Quick intent on a lower-body lift",
   detail:
     "On one lower-body lift you already have, drive up briskly and lower slowly. The weight and sets stay as they are.",
 };

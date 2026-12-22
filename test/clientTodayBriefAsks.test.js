@@ -126,7 +126,7 @@ test("the optional balance block is closed, escaped, and leaving it out answers 
   const { w, calls } = load({ answer: { ok: true, message: "Left out." } });
   const html = w.CairnTodayBriefAsks.balanceSlotHtml(WORK, "2026-10-22");
   assert.match(html, /^<div data-brief-asks="2026-10-22" data-balance-only><details/);
-  assert.doesNotMatch(html, /<details[^>]*\bopen\b|<bone>/);
+  assert.doesNotMatch(html, /<details[^>]*\bopen\b|<bone>|read-contrib/);
   assert.match(html, /Leave it out/);
   assert.equal(w.CairnTodayBriefAsks.balanceSlotHtml(undefined, "2026-10-22"), "");
   assert.equal(calls.length, 0, "it asks nothing by itself");
