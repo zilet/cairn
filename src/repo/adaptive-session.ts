@@ -22,6 +22,7 @@ import { selectedPlanDayForDate } from "./plan-selection.js";
 import { recoveryCycleAt } from "./recovery-cycles.js";
 import { recoveryEasedItem, recoverySessionLine, speaksOfEndedAdaptation, withoutUndoWords } from "./recovery-voice.js";
 import { getOrCreateSessionRow } from "./session-core.js";
+import { sessionWhyRotation } from "./session-why.js";
 import { meaningfulSessionReasons, SESSION_STARTED_COUNTS } from "./session-started.js";
 import {
   unstartedChosenCard,
@@ -45,15 +46,8 @@ const SESSION_WHY_OVERRIDE = [
   "You picked this one yourself.",
   "Switched by you, not the usual order.",
 ] as const;
-// The calm default when the plan simply held its normal rotation slot with
-// nothing materially different to explain — selectAdaptivePlanDay() (in
-// plan-selection.ts) returns a null `reason` in exactly that case, which used
-// to fall through to a bare "Adaptive plan selection for {date}." literal.
-const SESSION_WHY_ROTATION = [
-  "Today's regular spot in the rotation.",
-  "Right on track with your usual order.",
-  "Following the plan the way it normally runs.",
-] as const;
+// The calm default when the plan simply held its normal rotation slot lives in
+// session-why.ts, shared with the daily decision's own fallback.
 
 export const DAILY_SESSION_SOURCES = ["adaptive_plan", "agent_suggest", "manual_plan", "athlete_override"] as const;
 export const DAILY_SESSION_SUGGESTION_NORMALIZATION = "daily_session_v1";
@@ -914,7 +908,7 @@ function planSnapshot(date: string, dayNumber?: number | null) {
           dayNumber != null
             ? pickDayVariant(SESSION_WHY_OVERRIDE, date, "adaptive-session:why:override")
             : boundedProse(selected?.selection?.reason, 600) ||
-              pickDayVariant(SESSION_WHY_ROTATION, date, "adaptive-session:why:rotation"),
+              sessionWhyRotation(date),
         items: day.items,
       },
       false
@@ -1288,6 +1282,8 @@ function compositionEasedByRecovery(source: unknown, provenance: unknown, items:
 function hydrate(row: any) {
   if (!row) return null;
   const { items_json, constraints_json, provenance_json, request_fingerprint: _requestFingerprint, ...rest } = row;
+  // Rows written before the calm rotation line held a bare "Day 2." here.
+  if (/^\s*Day \d+\.?\s*$/.test(String(rest.why ?? ""))) rest.why = sessionWhyRotation(String(row.date));
   const provenance = parseJson(provenance_json);
   const rawItems = parseJson(items_json);
   const decisionIds = Array.isArray(rawItems)
