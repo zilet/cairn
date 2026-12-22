@@ -28,7 +28,6 @@ import {
   muscleLoadPayload,
   raceBuild,
   runZones,
-  setEquipmentProfile,
   setProposalStatus,
   supportWorkRead,
   testWeekDue,
@@ -37,6 +36,7 @@ import {
   weeklyRunPlan,
 } from "../../domain/training/index.js";
 import { raceDays } from "../../domain/training/race-days.js";
+import { saveEquipmentForm } from "../../domain/training/stated-equipment.js";
 import { programBalanceRead } from "../../repo/program-balance-read.js";
 import { asText, type McpToolRegistrar } from "./shared.js";
 import { capabilityWithLadder, flexibleTrainingAgenda } from "../../repo.js";
@@ -221,7 +221,7 @@ export function registerProgramTools(server: McpToolRegistrar) {
     "set_equipment",
     "Set the user's available equipment / training-preference free text (e.g. 'full gym', 'dumbbells + pull-up bar at home'). Variation suggestions rank by it. Pass empty to clear.",
     { equipment: z.string().nullable().optional() },
-    async ({ equipment }) => asText(setEquipmentProfile(equipment ?? null))
+    async ({ equipment }) => asText(saveEquipmentForm(equipment ?? null))
   );
 
   server.tool(

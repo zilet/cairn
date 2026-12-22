@@ -11,6 +11,7 @@ import {
 } from "../domain/brain/index.js";
 import { dexaTargeting } from "../domain/health/index.js";
 import { raceDays } from "../domain/training/race-days.js";
+import { saveEquipmentForm } from "../domain/training/stated-equipment.js";
 import {
   advanceBlockWeek,
   applyProposal,
@@ -31,7 +32,6 @@ import {
   programAdjustments,
   muscleLoadPayload,
   runZones,
-  setEquipmentProfile,
   setProposalStatus,
   supportWorkRead,
   testWeekDue,
@@ -118,7 +118,7 @@ programRouter.post("/program/compose-week", async (req, res, next) => {
 programRouter.get("/program/equipment", (_req, res) => res.json(getEquipmentProfile()));
 programRouter.put("/program/equipment", (req, res) => {
   const eq = (req.body ?? {}).equipment;
-  res.json(setEquipmentProfile(eq === undefined ? null : eq));
+  res.json(saveEquipmentForm(eq === undefined ? null : eq));
 });
 
 // Periodization blocks (the mesocycle model the coach periodizes toward).

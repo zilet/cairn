@@ -15,17 +15,28 @@ import { recordDecision, saveBrainRollback } from "../../repo/brain-decisions.js
 import { invalidateDayRead } from "../../repo/day-read-cache.js";
 import {
   type EquipmentCapability,
+  equipmentWithLimits,
   equipmentWords,
   parseEquipmentCapability,
   standingCapability,
 } from "../../repo/equipment-capability.js";
 import { equipmentBar } from "../../repo/equipment-fit.js";
-import { equipmentOn, equipmentStatedOn, getEquipmentProfile, setEquipmentProfile, stateEquipment } from "../../repo/equipment.js";
+import {
+  equipmentOn,
+  equipmentStatedOn,
+  getEquipmentProfile,
+  setEquipmentProfile,
+  standingEquipment,
+  stateEquipment,
+} from "../../repo/equipment.js";
+import type { LimitedImplement } from "../../repo/load-limit-words.js";
 import { addContextEvent, deleteContextEvent, getContextEvent, updateContextEvent } from "../../repo/health.js";
 import { getPlan } from "../../repo/plan.js";
 import { WEEKDAY_NAMES } from "../../repo/profile.js";
 import { addDaysISO, joinList, localDateISO } from "../../repo/shared.js";
+import { athleteUnits } from "../../repo/settings.js";
 import { bumpTrainingDataVersion } from "../../repo/training-cache.js";
+import { type FittedLoad, fitPlanToTheirLoads, unfitPlanLoads } from "./plan-load-fit.js";
 import { UNDO_UNAVAILABLE, UndoRefusal } from "../brain/undo-refusal.js";
 
 export type StatedEquipmentResult =
@@ -33,30 +44,44 @@ export type StatedEquipmentResult =
   | { ok: false; error: string };
 
 type EquipmentRollback =
-  | { version: 1; applied: string | null; previous: string | null; previous_on?: string | null }
-  | { version: 1; event_id: number; applied_detail: string; previous: { detail: string | null; end_date: string | null } | null };
+  | { version: 1; applied: string | null; previous: string | null; previous_on?: string | null; loads?: FittedLoad[] }
+  | {
+      version: 1;
+      event_id: number;
+      applied_detail: string;
+      previous: { detail: string | null; end_date: string | null } | null;
+    };
 
 const TODAY_ONLY = /\b(?:today|tonight|right now|this (?:morning|afternoon|evening)|tomorrow)\b/i;
-const TRAVEL = /\b(?:hotels?|travel(?:l?ing)?|trip|holidays?|vacation|airbnb|away|visiting|abroad|on the road|my (?:parents|in-laws))\b/i;
+const TRAVEL =
+  /\b(?:hotels?|travel(?:l?ing)?|trip|holidays?|vacation|airbnb|away|visiting|abroad|on the road|my (?:parents|in-laws))\b/i;
 const FOR_NOW =
   /\b(?:(?:this|next) (?:week(?:end)?|month)|until|till|for (?:the next |a |an? few |a couple of |(?:one|two|three|four|\d+) )?(?:days?|weeks?|months?|while)|for now|while i'?m|at the moment|temporar\w+|(?:gym|it)(?:'s| is) (?:closed|shut))\b/i;
-const LASTING = /\b(?:from now on|for good|permanently|any ?more|joined|always|these days|i just do|cancell?ed|quit)\b/i;
+const LASTING =
+  /\b(?:from now on|for good|permanently|any ?more|joined|always|these days|i just do|cancell?ed|quit)\b/i;
 const ADDS = /\b(?:bought|got (?:a|an|some|myself|two|new)|picked up|added|also|new|as well|too)\b/i;
 const HOME = /\b(?:at|back) (?:home|my place)\b|\bin (?:the|my) (?:garage|flat|house|apartment)\b/i;
 const HOME_IS_ALL =
   /\b(?:no gym|without a gym|only train at home|train(?:ing)? (?:only )?at home|home (?:only|gym|workouts?)|don'?t (?:go to|have) (?:a|the) gym|(?:all|everything) i have now)\b/i;
-const GO_AHEAD = /\b(?:yes|yeah|yep|yup|correct|right|sure|home|from now on|for good|that'?s (?:all|it|everything)|(?:all|everything) i(?:'ve got| have| own))\b/i;
+const GO_AHEAD =
+  /\b(?:yes|yeah|yep|yup|correct|right|sure|home|from now on|for good|that'?s (?:all|it|everything)|(?:all|everything) i(?:'ve got| have| own))\b/i;
 const NOT_THAT = /\b(?:no|nope|nah|not|don'?t|still)\b/i;
 /** The longest a temporary setup may run before they would have to say so again. */
 const MAX_DAYS = 90;
 
-const clean = (text: unknown, max: number) => String(text ?? "").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim().slice(0, max);
+const clean = (text: unknown, max: number) =>
+  String(text ?? "")
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
 
 /** Their own words about equipment: the quote when it really is one, else the sentences that say something. */
 export function ownEquipmentWords(quote: unknown, message: unknown): string | null {
   const said = clean(message, 4000);
   const quoted = clean(quote, 400);
-  if (quoted && said.toLowerCase().includes(quoted.toLowerCase()) && parseEquipmentCapability(quoted).recognized) return quoted;
+  if (quoted && said.toLowerCase().includes(quoted.toLowerCase()) && parseEquipmentCapability(quoted).recognized)
+    return quoted;
   const sentences = (said.match(/[^.!?;\n]+[.!?;]?/g) ?? [])
     .map((s) => s.trim())
     .filter((s) => !s.endsWith("?") && parseEquipmentCapability(s).recognized);
@@ -79,7 +104,9 @@ function logSaysMore(capability: EquipmentCapability, today: string): boolean {
         WHERE s.date > ? AND s.date <= ?`
     )
     .all(addDaysISO(today, -42)!, today) as Array<{ date: string; name: string; weight: number | null }>;
-  const days = new Set(rows.filter((r) => equipmentBar(r.name, capability, { target_weight: r.weight })).map((r) => r.date));
+  const days = new Set(
+    rows.filter((r) => equipmentBar(r.name, capability, { target_weight: r.weight })).map((r) => r.date)
+  );
   return days.size >= 2;
 }
 
@@ -87,7 +114,11 @@ function logSaysMore(capability: EquipmentCapability, today: string): boolean {
 function sentenceOf(words: string, message: string): string {
   const at = message.toLowerCase().indexOf(words.toLowerCase());
   if (at < 0) return words;
-  const before = message.slice(0, at).split(/[.!?;]\s/).at(-1) ?? "";
+  const before =
+    message
+      .slice(0, at)
+      .split(/[.!?;]\s/)
+      .at(-1) ?? "";
   const after = message.slice(at + words.length).split(/[.!?;](?:\s|$)/)[0] ?? "";
   return `${before}${words}${after}`;
 }
@@ -97,7 +128,7 @@ function setupWords(capability: EquipmentCapability): string {
     return capability.prohibited.length ? `a gym without ${equipmentWords(capability.prohibited)}` : "a full gym";
   if (capability.statement === "none") return "bodyweight only";
   return capability.allowed.length
-    ? equipmentWords(capability.allowed)
+    ? equipmentWithLimits(capability, athleteUnits().weight)
     : `everything but ${equipmentWords(capability.prohibited)}`;
 }
 
@@ -109,7 +140,12 @@ function whatChanges(capability: EquipmentCapability): string {
     for (const item of day?.items ?? []) {
       if (!item?.exercise) continue;
       lifts++;
-      if (equipmentBar(item.exercise, capability, { equipment: item.equipment ?? null, target_weight: item.target_weight }))
+      if (
+        equipmentBar(item.exercise, capability, {
+          equipment: item.equipment ?? null,
+          target_weight: item.target_weight,
+        })
+      )
         out.add(String(item.exercise));
     }
   if (!lifts) return "";
@@ -119,7 +155,21 @@ function whatChanges(capability: EquipmentCapability): string {
   return ` ${joinList(shown)} ${names.length === 1 ? "needs" : "need"} more than that, so on the day each gives way to the closest version you can do.`;
 }
 
-function record(title: string, explanation: string, words: string, today: string, payload: EquipmentRollback): number | null {
+/** What that did to the loads on the plan, said once. */
+function loadsBroughtDown(fitted: readonly FittedLoad[]): string {
+  const names = [...new Set(fitted.map((change) => change.exercise))];
+  if (!names.length) return "";
+  const shown = names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return ` ${joinList(shown)} ${names.length === 1 ? "comes" : "come"} down to the weight you have, with the reps to match.`;
+}
+
+function record(
+  title: string,
+  explanation: string,
+  words: string,
+  today: string,
+  payload: EquipmentRollback
+): number | null {
   const at = new Date().toISOString();
   const { decision } = recordDecision({
     effective_date: today,
@@ -169,9 +219,15 @@ function tripOver(date: string): any | null {
   );
 }
 
-const dayWords = (iso: string) => `${WEEKDAY_NAMES[new Date(`${iso}T00:00:00Z`).getUTCDay()]} ${iso.slice(5).replace("-", "/")}`;
+const dayWords = (iso: string) =>
+  `${WEEKDAY_NAMES[new Date(`${iso}T00:00:00Z`).getUTCDay()]} ${iso.slice(5).replace("-", "/")}`;
 
-function forAWhile(words: string, message: string, input: { from?: unknown; until?: unknown }, today: string): StatedEquipmentResult {
+function forAWhile(
+  words: string,
+  message: string,
+  input: { from?: unknown; until?: unknown },
+  today: string
+): StatedEquipmentResult {
   const nextWeek = /\bnext week\b/i.test(message);
   const monday = mondayOf(today);
   const asked = isoDate(input.from);
@@ -181,7 +237,11 @@ function forAWhile(words: string, message: string, input: { from?: unknown; unti
   const said = isoDate(input.until);
   const sunday = addDaysISO(mondayOf(start), 6)!;
   const until =
-    said && said >= start ? (said > last ? last : said) : (trip?.end_date ?? (/\b(?:this|next) week\b/i.test(message) ? sunday : addDaysISO(start, 6)!));
+    said && said >= start
+      ? said > last
+        ? last
+        : said
+      : (trip?.end_date ?? (/\b(?:this|next) week\b/i.test(message) ? sunday : addDaysISO(start, 6)!));
   let id: number;
   let payload: EquipmentRollback;
   if (trip) {
@@ -189,12 +249,22 @@ function forAWhile(words: string, message: string, input: { from?: unknown; unti
     const detail = [trip.detail, words].filter(Boolean).join(". ");
     updateContextEvent(trip.id, { detail, end_date: trip.end_date ?? until });
     id = Number(trip.id);
-    payload = { version: 1, event_id: id, applied_detail: detail, previous: { detail: trip.detail ?? null, end_date: trip.end_date ?? null } };
+    payload = {
+      version: 1,
+      event_id: id,
+      applied_detail: detail,
+      previous: { detail: trip.detail ?? null, end_date: trip.end_date ?? null },
+    };
   } else {
     const away = TRAVEL.test(message);
     // Still at home: what they named joins what they have there, unless it is all there is.
     const own = getEquipmentProfile().equipment;
-    if (!away && own && parseEquipmentCapability(own).statement === "partial" && !parseEquipmentCapability(words).strict)
+    if (
+      !away &&
+      own &&
+      parseEquipmentCapability(own).statement === "partial" &&
+      !parseEquipmentCapability(words).strict
+    )
       words = `${own}. ${words}`;
     const row = addContextEvent({
       kind: away ? "trip" : "life_event",
@@ -213,7 +283,12 @@ function forAWhile(words: string, message: string, input: { from?: unknown; unti
   const back = "After that your usual equipment is back by itself.";
   const setup = setupWords(capability);
   const decision_id = record(`${span}: training with ${setup}`, back, words, today, payload);
-  return { ok: true, until, decision_id, sentence: `Saved. ${span} your training goes by ${setup}.${whatChanges(capability)} ${back}` };
+  return {
+    ok: true,
+    until,
+    decision_id,
+    sentence: `Saved. ${span} your training goes by ${setup}.${whatChanges(capability)} ${back}`,
+  };
 }
 
 export function recordStatedEquipment(input: {
@@ -233,36 +308,68 @@ export function recordStatedEquipment(input: {
   const confirmed = !words && all.length <= 120 && !all.includes("?") && GO_AHEAD.test(all) && !NOT_THAT.test(all);
   if (confirmed) words = ownEquipmentWords(input.equipment, input.earlier?.());
   const message = input.quoted_only && words ? sentenceOf(words, all) : all;
-  if (!words) return { ok: false, error: "I couldn't tell what you have to train with from that, so your equipment stays as it was." };
+  if (!words)
+    return {
+      ok: false,
+      error: "I couldn't tell what you have to train with from that, so your equipment stays as it was.",
+    };
   const lasting = confirmed || LASTING.test(message);
   const dated = !!isoDate(input.until) || !!isoDate(input.from);
   if (!lasting && TODAY_ONLY.test(message) && !FOR_NOW.test(message) && !TRAVEL.test(message))
     return { ok: false, error: "That is about one day, so the equipment you have on file stays as it was." };
-  if (!lasting && (dated || FOR_NOW.test(message) || TRAVEL.test(message))) return forAWhile(wordsForNow(words), message, input, today);
+  if (!lasting && (dated || FOR_NOW.test(message) || TRAVEL.test(message)))
+    return forAWhile(wordsForNow(words), message, input, today);
 
   const previous = getEquipmentProfile().equipment;
   const next = joinedStatement(previous, words);
-  const capability = standingCapability(parseEquipmentCapability(next));
+  const unit = athleteUnits().weight;
+  const capability = standingCapability(parseEquipmentCapability(next, unit));
   // What is at home is not all they have while the log shows them lifting somewhere else.
-  if (!lasting && HOME.test(message) && !HOME_IS_ALL.test(message) && capability.statement !== "gym" && logSaysMore(capability, today))
+  if (
+    !lasting &&
+    HOME.test(message) &&
+    !HOME_IS_ALL.test(message) &&
+    capability.statement !== "gym" &&
+    logSaysMore(capability, today)
+  )
     return {
       ok: false,
       error: `You have been lifting with more than that, so your training still goes by the gym. If home is where you train from now on, say so and I'll switch it to ${setupWords(capability)}.`,
     };
-  if (next === previous) return { ok: true, until: null, decision_id: null, sentence: `That is already what I have: ${setupWords(capability)}.` };
-  // A thing added to a list leaves the rest of it as old as it was; new words are said today.
+  if (next === previous)
+    return {
+      ok: true,
+      until: null,
+      decision_id: null,
+      sentence: `That is already what I have: ${setupWords(capability)}.`,
+    };
+  // A thing added to a list leaves the rest of it as old as it was; new words are said today,
+  // and how heavy a weight goes is always today's word: an older, heavier set is not newer than it.
   const previous_on = equipmentStatedOn();
-  stateEquipment(next, previous && next !== words ? previous_on : today);
+  stateEquipment(next, previous && next !== words && !parseEquipmentCapability(words).limits ? previous_on : today);
   settle(today);
   const setup = setupWords(capability);
-  const change = whatChanges(capability);
-  const decision_id = record(`Your training now goes by ${setup}`, change.trim() || "Every session is built with that from here on.", words, today, {
-    version: 1,
-    applied: getEquipmentProfile().equipment,
-    previous,
-    previous_on,
-  });
-  return { ok: true, until: null, decision_id, sentence: `Saved: from now on your training goes by ${setup}.${change}` };
+  const loads = fitPlanToTheirLoads();
+  const change = whatChanges(capability) + loadsBroughtDown(loads);
+  const decision_id = record(
+    `Your training now goes by ${setup}`,
+    change.trim() || "Every session is built with that from here on.",
+    words,
+    today,
+    {
+      version: 1,
+      applied: getEquipmentProfile().equipment,
+      previous,
+      previous_on,
+      ...(loads.length ? { loads } : {}),
+    }
+  );
+  return {
+    ok: true,
+    until: null,
+    decision_id,
+    sentence: `Saved: from now on your training goes by ${setup}.${change}`,
+  };
 }
 
 /** The standing words after this statement: replaced by a closed list or a gym, joined by anything smaller. */
@@ -274,7 +381,48 @@ export function joinedStatement(previous: string | null, words: string): string 
   const closed = now.strict && !ADDS.test(words);
   // From nothing at all, whatever they have now is the whole list.
   if (closed || (before.statement === "none" && now.named.length)) return words;
-  return `${previous}. ${words}`;
+  return `${ADDS.test(words) ? previous : withoutOldLimits(previous, now)}. ${words}`;
+}
+
+/** How heavy the same thing goes, said again: the newer word replaces the older, the rest of the list stays. */
+function withoutOldLimits(previous: string, now: EquipmentCapability): string {
+  const again = Object.keys(now.limits ?? {});
+  if (!again.length) return previous;
+  let only = false;
+  const kept = previous.split(/(?<=[.;])\s+/).flatMap((sentence) => {
+    const said = parseEquipmentCapability(sentence);
+    if (!again.some((implement) => said.limits?.[implement as LimitedImplement])) return [sentence];
+    only ||= said.strict;
+    // The rest of that sentence keeps its say, each with how heavy it goes.
+    const others = said.named.filter((implement) => !again.includes(implement) && implement !== "bodyweight");
+    return others.length ? [equipmentWithLimits({ ...said, allowed: others })] : [];
+  });
+  const rest =
+    kept
+      .join(". ")
+      .replace(/\.\.+/g, ".")
+      .replace(/[.;\s]+$/, "") || equipmentWords(now.named);
+  return only ? `Only ${rest}` : rest;
+}
+
+/** The equipment form: the words as typed, and a plan past them brought down with an Undo of its own. */
+export function saveEquipmentForm(equipment: string | null): ReturnType<typeof setEquipmentProfile> {
+  const previous = getEquipmentProfile().equipment;
+  const previous_on = equipmentStatedOn();
+  const saved = setEquipmentProfile(equipment);
+  if (saved.equipment === previous) return saved;
+  const loads = fitPlanToTheirLoads();
+  if (!loads.length) return saved;
+  const today = localDateISO();
+  settle(today);
+  record(
+    `Your training now goes by ${setupWords(standingEquipment(today))}`,
+    loadsBroughtDown(loads).trim(),
+    saved.equipment ?? "",
+    today,
+    { version: 1, applied: saved.equipment, previous, previous_on, loads }
+  );
+  return saved;
 }
 
 /** Undo (inside the autonomy service's revert savepoint). A newer word always stands. */
@@ -291,6 +439,7 @@ export function revertStatedEquipment(payload: unknown): void {
     if (getEquipmentProfile().equipment !== p.applied)
       throw new UndoRefusal("Your equipment has changed since, so your newer word stands.");
     setEquipmentProfile(p.previous, p.previous_on ?? null);
+    if (p.loads) unfitPlanLoads(p.loads);
   }
   settle(localDateISO());
 }

@@ -264,7 +264,7 @@ export function buildProgramEvolutionPrompt(userInstruction?: string, state?: an
     : "";
   // The user's persisted equipment, so any rotated/introduced movement is one they
   // can actually load. Empty → no constraint.
-  const equipBlock = capability.restricted
+  const equipBlock = capability.restricted || capability.limits
     ? `\n${equipmentPromptBlock(capability, { steady: steadyRungsOnly(), refused: [...refusedRungs()] })} Only rotate in movements that follow this.\n`
     : equip.length
     ? `\nAVAILABLE EQUIPMENT: ${equip.join(", ")}. Only rotate in movements the user can load with this; bias toward heavier compound options for progressive overload.\n`
@@ -452,7 +452,7 @@ export function buildWeekComposePrompt(userInstruction?: string): string {
   // hard constraint on movement selection, so it leads rather than trails.
   const equip = (() => { try { return availableEquipment(); } catch { return []; } })();
   const capability = standingEquipment();
-  const equipBlock = capability.restricted
+  const equipBlock = capability.restricted || capability.limits
     ? `\n${equipmentPromptBlock(capability, { steady: steadyRungsOnly(), refused: [...refusedRungs()] })}\n`
     : equip.length
     ? `\nAVAILABLE EQUIPMENT: ${equip.join(", ")}. Every movement in this week must be one they can load with this. Bias the main lifts toward heavier compound options they can progress on.\n`

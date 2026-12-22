@@ -5,6 +5,7 @@ import {
   RECOVERY_WEEK_ACTIVE_DAYS,
 } from "./recovery-week-ledger.js";
 import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
+import { easedOnTheirs } from "./load-ceiling.js";
 import { easedLoad } from "./load-grid.js";
 import { recoveryItemNote } from "./recovery-voice.js";
 import { afterSqliteCommit } from "./sqlite-savepoint.js";
@@ -461,7 +462,8 @@ function recoveryLoad(value: unknown, item: { exercise?: unknown; muscle_group?:
   const load = Number(value);
   if (!Number.isFinite(load)) return null;
   const group = item.muscle_group == null ? null : String(item.muscle_group);
-  return easedLoad(load, RECOVERY_INTENSITY_FACTOR, item.exercise, group, { assistFactor: RECOVERY_ASSIST_FACTOR });
+  const eased = easedLoad(load, RECOVERY_INTENSITY_FACTOR, item.exercise, group, { assistFactor: RECOVERY_ASSIST_FACTOR });
+  return easedOnTheirs(item.exercise, load, eased);
 }
 
 // A timed hold's seconds are its intensity, the way a load is a lift's: the set count

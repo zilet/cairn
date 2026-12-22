@@ -29,6 +29,7 @@ import {
   normalizeExerciseName,
   resolveExerciseName,
 } from "./exercise-canon.js";
+import { heavierThan, standingLoadLimit } from "./load-ceiling.js";
 import { effectiveVolumeByGroup, type VolumeSet } from "./exercise-variations.js";
 import { primaryMuscleGroup } from "./muscle-credit.js";
 import { movementRegionKey } from "./movement-region.js";
@@ -556,7 +557,14 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   }
   const recent = points.slice(-REPS_RECENT);
   const base = recent[0].date;
-  const slopeDay = lsqSlopePerDay(recent.map((p) => ({ x: dayIndex(p.date, base), y: p.best1rm })));
+  // At the heaviest weight they have (load-ceiling.ts) the load CANNOT move, so a flat one
+  // says nothing about them: the reps carry the lift. An easier day in between was a lighter
+  // weight on purpose, so the trend is read on the days at the full one.
+  const limit = standingLoadLimit(name, through);
+  const full = limit ? recent.filter((p) => p.topWeight > 0 && !heavierThan(limit, p.topWeight)) : [];
+  const topWeight = full.length > 0 && recent.slice(-2).some((p) => full.includes(p));
+  const judged = topWeight ? full : recent;
+  const slopeDay = lsqSlopePerDay(judged.map((p) => ({ x: dayIndex(p.date, base), y: p.best1rm })));
   const trendWk = slopeDay == null ? null : Math.round(slopeDay * 7 * 10) / 10;
   const latest = recent[recent.length - 1];
   const est1rm = Math.round(latest.best1rm);
@@ -607,11 +615,12 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   const stall_signals: string[] = [];
   if (enough && staticCount >= STATIC_STALL_SESSIONS) stall_signals.push(`same top load ${staticCount} sessions running`);
   if (enough && grinding) stall_signals.push("top sets grinding (RIR 0–1) without the load moving");
+  if (topWeight) stall_signals.length = 0;
   let status: LiftStatus;
   if (!enough) status = "new";
   else if (trendWk != null && trendWk >= 0.5) status = "progressing";
   else if (trendWk != null && trendWk <= -0.75) status = "regressing";
-  else if (staticCount >= STATIC_STALL_SESSIONS || grinding) status = "plateaued";
+  else if (!topWeight && (staticCount >= STATIC_STALL_SESSIONS || grinding)) status = "plateaued";
   else status = "maintaining";
 
   let suggested_action: LiftAction;
@@ -623,7 +632,9 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
       // top load 6 sessions running" read as a contradiction on one card; say what
       // actually moved and what the next step is.
       why =
-        staticCount >= STATIC_STALL_SESSIONS && grinding
+        topWeight
+          ? "More reps at the heaviest weight you have — that is the progress here."
+          : staticCount >= STATIC_STALL_SESSIONS && grinding
           ? "More reps at the same load, but the top sets are grinding — take the weight step, then leave a rep in reserve."
           : staticCount >= STATIC_STALL_SESSIONS
             ? `More reps at the same load (~${trendWk} lb/wk on the estimate) — the next clean session takes the weight step.`
@@ -643,7 +654,9 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
       break;
     case "maintaining":
       suggested_action = "overload";
-      why = "Holding steady — a small, deliberate push is in order.";
+      why = topWeight
+        ? "Steady at the heaviest weight you have — the next step is reps, then a slower, harder version."
+        : "Holding steady — a small, deliberate push is in order.";
       break;
     default:
       suggested_action = "hold";
@@ -660,7 +673,7 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
     trend_per_wk: trendWk,
     status,
     stall_signals,
-    weeks_static: weeksStatic,
+    weeks_static: topWeight ? null : weeksStatic,
     suggested_action,
     why,
   };

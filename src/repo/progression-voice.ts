@@ -858,6 +858,50 @@ export const BODYWEIGHT_RUNG_DEEPEN: VoiceSet = [
   "The range is yours at bodyweight. Slow it down, pause where it is hardest, or add a rep where it is there.",
 ];
 
+// ---- the heaviest weight they have ------------------------------------------
+// They said how heavy their weights go (load-ceiling.ts) and this lift is there. The reps
+// carry it, then the way it is done; nobody is told to buy anything.
+export const TOP_WEIGHT_REP_RANGE: VoiceSet = [
+  "This is the heaviest you have for it, so the reps climb from here instead of the load.",
+  "Every set reached the top at your heaviest weight. The range moves up and the lift keeps getting harder that way.",
+  "You own this range at the most weight you have, so the next step is a higher one.",
+];
+export const TOP_WEIGHT_REP_STAGE: VoiceSet1 = [
+  (top) => `The reps are the progress at your heaviest weight: bring every set toward ${top}.`,
+  (top) => `Another rep where it is there, up to ${top} on every set. The weight stays, and the work still grows.`,
+  (top) => `You are at the most weight you have, so chase the reps: ${top} on each set.`,
+];
+export const TOP_WEIGHT_NEXT_ONE: VoiceSet = [
+  "You've earned the next weight you have. It is a real jump, so the reps come down with it.",
+  "The reps are high enough to take the next weight up, at fewer of them to start.",
+  "Time for the heavier one: fewer reps at first, and they climb again from there.",
+];
+export const TOP_WEIGHT_DEEPEN: VoiceSet = [
+  "You own this range at your heaviest weight. Make the same lift harder: a slow way down, or a pause where it is hardest.",
+  "The weight and the reps are both at the top here. Slow the lowering, or hold a pause at the bottom of each rep.",
+  "Same weight, same reps, done slower. Take your time on the way down and pause before you come back up.",
+];
+export const TOP_WEIGHT_HOLD: VoiceSet = [
+  "This is the heaviest you have for it, so bring every set to the top of the range before the reps move up.",
+  "Your weight stops here for this lift, and the reps have room: fill the range on every set.",
+  "Stay at your heaviest and finish the range on each set. The reps carry it from there.",
+];
+export const NO_LIGHTER_WEIGHT_EASE: VoiceSet = [
+  "This one could go easier and you have no weight just under it, so keep the load and stop a few reps early.",
+  "Same weight today, but leave a few reps in hand on every set. That is the lighter day here.",
+  "Keep the weight and cut each set short by a few reps, so it stays easy.",
+];
+export const TIMED_TOP_WEIGHT: ReadonlyArray<(seconds: number) => string> = [
+  (seconds) => `This is the heaviest you have for it, so the time carries on up, to ${seconds}s.`,
+  (seconds) => `No heavier weight to go to, so stay a little longer: ${seconds}s.`,
+  (seconds) => `Your heaviest is steady now. Take it to ${seconds}s.`,
+];
+export const TIMED_TOP_WEIGHT_OWNED: VoiceSet = [
+  "You own this at the heaviest you have. Keep it, and make it steadier or slower.",
+  "The time and the weight are both at the top here. Hold it, with a stiller, slower version.",
+  "This one is yours at your heaviest weight. Keep it where it is and make every second cleaner.",
+];
+
 // ---- after a recovery week --------------------------------------------------
 // The latest session was the recovery week's lighter dose. It is not a test of this
 // load, so nothing is stepped or cut off it; the card stays where the work was.
@@ -964,10 +1008,17 @@ export function progressionVoicePhrases(): string[] {
     BODYWEIGHT_RUNG_SETTLING,
     BODYWEIGHT_RUNG_DEEPEN,
     RECOVERY_WEEK_RESUME_HOLD,
+    TOP_WEIGHT_REP_RANGE,
+    TOP_WEIGHT_NEXT_ONE,
+    TOP_WEIGHT_DEEPEN,
+    TOP_WEIGHT_HOLD,
+    NO_LIGHTER_WEIGHT_EASE,
+    TIMED_TOP_WEIGHT_OWNED,
   ];
   const one: Array<[VoiceSet1, string | number]> = [
     [PLATEAU_VARY_OPEN, 4],
     [REP_STAGE_OVERLOAD, 12],
+    [TOP_WEIGHT_REP_STAGE, 12],
     [TOP_SET_ONLY_HOLD, 12],
     [PUSH_TOP_SET_OVERLOAD, 12],
     [REP_STAGE_OVERLOAD_REPS, 12],
