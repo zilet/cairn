@@ -38,8 +38,9 @@
       "via": "system_file",
       "args": ["--append-system-prompt-file", "{prefix_file}"],
       "probe": ["-p", "--append-system-prompt-file", "{prefix_file}", "probe"],
+      "blocks": { "args": ["--input-format", "stream-json"] },
       "verified": "claude 2.1.355, 2026-12-22",
-      "note": "Chat's unchanging instructions, handed over as a file for the system prompt so the provider serves them from its cache on the next turn; a single user message is never cached across runs. The probe names a file that does not exist: a CLI that knows the flag answers 'Error: Append system prompt file not found: <path>' within a second and calls no model, an older one answers \"error: unknown option\", and then the whole prompt goes on stdin as before. A run with this file always sends the rest on stdin, never in argv."
+      "note": "Chat's unchanging instructions, handed over as a file for the system prompt so the provider serves them from its cache on the next turn; a single user message is never cached across runs. The probe names a file that does not exist: a CLI that knows the flag answers 'Error: Append system prompt file not found: <path>' within a second and calls no model, an older one answers \"error: unknown option\", and then the whole prompt goes on stdin as before. A run with this file always sends the rest on stdin, never in argv. `blocks`: with --input-format stream-json the CLI takes the message as content blocks and passes a block's cache_control through unchanged (request captured against a local stand-in for the API, 2.1.355: four marks in all, the most a request may hold, with and without the read tools and on a second round), so the standing facts are cached apart from the instructions."
     },
     "structured_output": {
       "flag": ["--json-schema", "{schema}"],

@@ -2,6 +2,7 @@
 // (test/_chatRealShape.js), and where each thing it dropped can still be found: a coach read
 // the prompt names, or the same facts in a block of the same prompt.
 import { test } from "node:test";
+import { chatDataOf } from "./_chatData.js";
 import assert from "node:assert/strict";
 import { LIFTS, chatBytes, db, repo, seedRealShapedChat } from "./_chatRealShape.js";
 import { renderCheckedOutcomes, signalEvidence } from "../dist/prompt/chat-blocks.js";
@@ -17,9 +18,9 @@ function coachPrompt() {
   const at = parts.tail.lastIndexOf("\nDATA:\n");
   return {
     prefix: parts.head,
-    state: parts.tail.slice(0, at),
-    data: JSON.parse(parts.tail.slice(at + "\nDATA:\n".length)),
-    bytes: chatBytes(parts.head + parts.tail, parts.head),
+    state: parts.standing + parts.tail.slice(0, at),
+    data: chatDataOf(parts.standing + parts.tail),
+    bytes: chatBytes(parts.head + parts.standing + parts.tail, parts.head),
   };
 }
 const read = (tool, args = {}) =>

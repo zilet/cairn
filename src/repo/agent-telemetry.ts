@@ -50,7 +50,7 @@ export function pruneAgentRuns(now = Date.now(), force = false): void {
 }
 
 /** The parts a chat prompt's size is kept by. They add up to its prompt_bytes; `photo` is 0 or 1. */
-export const CHAT_PROMPT_PARTS = ["prefix", "reads_contract", "state", "history", "data"] as const;
+export const CHAT_PROMPT_PARTS = ["prefix", "reads_contract", "standing", "state", "history", "data"] as const;
 export type ChatPromptSizes = Partial<Record<(typeof CHAT_PROMPT_PARTS)[number] | "photo", number>>;
 
 function promptPartsJson(parts: ChatPromptSizes | null | undefined): string | null {

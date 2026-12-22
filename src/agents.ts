@@ -36,6 +36,12 @@ import {
   noteStablePrefixRefused,
   peekStablePrefix,
   probeStablePrefix,
+  blockCacheLife,
+  blockMessage,
+  blocksRefused,
+  noteBlocksRefused,
+  noteCacheLife,
+  type CacheLife,
   stablePrefixArgs,
   stablePrefixFile,
   stablePrefixRefused,
@@ -1747,6 +1753,10 @@ export interface RunOpts {
   // through its system prompt instead. It is kept on disk between runs, so it must hold
   // nothing about the person. Ignored when the prompt does not begin with it.
   stablePrefix?: string;
+  // What follows it that is ABOUT the person and rarely moves, when the prompt has that. A
+  // CLI that takes its message in blocks gets it as a cached block of its own; for any
+  // other it is simply the next part of the prompt. Never written to disk.
+  standingFacts?: string;
   // Called once, the moment this run holds its spawn permit (after any queue wait, before
   // the spawn). The native coach-read listener re-arms its TTL here, so a long permit
   // wait can never close the listener under a run that has only just started. Never
@@ -2225,6 +2235,8 @@ export function buildAgentLaunch(
      * is then mostly DATA, so it never goes in argv, whatever its size.
      */
     prefixArgs?: string[];
+    /** Facts that go as a cached block of their own ahead of the prompt, on stdin. */
+    facts?: PrefixedPrompt["facts"];
   } = {}
 ): AgentLaunch {
   const profile = { model: opts.model, reasoning: opts.reasoning };
@@ -2267,6 +2279,10 @@ export function buildAgentLaunch(
     opts.structuredArgs,
     { dropPromptFlag, promptFile, extraArgs, webTools: opts.webTools === true }
   );
+  if (opts.facts && via === "stdin") {
+    args.push(...opts.facts.args);
+    stdin = blockMessage(opts.facts.text, prompt, opts.facts.life);
+  }
   return { args: opts.prefixArgs ? [...args, ...opts.prefixArgs] : args, stdin, promptDir, via };
 }
 
@@ -3077,6 +3093,8 @@ interface PrefixedPrompt {
   prompt: string;
   file: string;
   args: string[];
+  /** The facts taken out of `prompt` to go as a cached block ahead of it. */
+  facts?: { text: string; life: CacheLife; args: string[] };
 }
 
 /**
@@ -3084,7 +3102,12 @@ interface PrefixedPrompt {
  * what is left, exactly as it leads a whole prompt, so the CLI's no-tools and web flags
  * (keyed on that lead) and the rule's place at the top of the message are unchanged.
  */
-function prefixedPrompt(name: string, rawPrompt: string, opts: Pick<RunOpts, "stablePrefix" | "tools">): PrefixedPrompt | null {
+function prefixedPrompt(
+  name: string,
+  rawPrompt: string,
+  opts: Pick<RunOpts, "stablePrefix" | "standingFacts" | "tools">,
+  streamed = false
+): PrefixedPrompt | null {
   const prefix = opts.stablePrefix;
   if (!prefix || !rawPrompt.startsWith(prefix)) return null;
   const def = loadAgents()[name];
@@ -3092,18 +3115,35 @@ function prefixedPrompt(name: string, rawPrompt: string, opts: Pick<RunOpts, "st
   const rest = rawPrompt.slice(prefix.length).replace(/^\n+/, "");
   const file = rest ? stablePrefixFile(prefix) : null;
   if (!file) return null;
-  return { prompt: applyToolPolicy(rest, opts.tools), file, args: stablePrefixArgs(def.stable_prefix, file) };
+  const args = stablePrefixArgs(def.stable_prefix, file);
+  const whole = { prompt: applyToolPolicy(rest, opts.tools), file, args };
+  const text = opts.standingFacts?.trim();
+  // The CLI reads blocks only where it also streams its answer.
+  const life = streamed && inferLargePromptVia(def) === "stdin" ? blockCacheLife(def.command, def.stable_prefix) : null;
+  if (!text || !life || !rest.startsWith(text)) return whole;
+  return {
+    ...whole,
+    prompt: applyToolPolicy(rest.slice(text.length).replace(/^\n+/, ""), opts.tools),
+    facts: { text, life, args: def.stable_prefix.blocks!.args },
+  };
 }
 
 /** Spawn the split form, and once more with the whole prompt when the CLI refused the file or its flag. */
 async function spawnPrefixed(
   def: AgentDef,
   prefixed: PrefixedPrompt | null,
-  spawnForm: (form: PrefixedPrompt | null) => Promise<AgentResult>
+  spawnForm: (form: PrefixedPrompt | null) => Promise<AgentResult>,
+  /** The same split with the message in one piece, for a CLI that would not take blocks. */
+  inOnePiece?: () => PrefixedPrompt | null
 ): Promise<AgentResult> {
   const result = await spawnForm(prefixed);
   if (!prefixed || !def.stable_prefix || result.code === 0) return result;
   const said = `${result.stderr}\n${result.raw}\n${result.error_text ?? ""}`;
+  if (prefixed.facts && inOnePiece && !said.includes(prefixed.file) && blocksRefused(def.stable_prefix, said)) {
+    noteBlocksRefused(def.command);
+    log.info(`[agents] stable_blocks_unsupported: ${def.command} would not take its message in blocks; it goes in one piece`);
+    return spawnPrefixed(def, inOnePiece(), spawnForm);
+  }
   if (stablePrefixRefused(def.stable_prefix, said)) {
     noteStablePrefixRefused(def.command);
     log.info(`[agents] stable_prefix_unsupported: ${def.command} does not take a prefix file; prompts go whole`);
@@ -3837,7 +3877,7 @@ export async function runAgentStreaming(
     // Resolved once here (not inside spawnAgentStream) so the refused-pin retry can
     // hand the spawn an explicitly EMPTY pin that a profile resolver cannot refill.
     const pin = withResolvedProfile(name, opts);
-    const prefixed = prefixedPrompt(name, rawPrompt, opts);
+    const prefixed = prefixedPrompt(name, rawPrompt, opts, true);
     return await runWithModelAccessFallback(name, pin, opts.op, opts.signal, (chosen) =>
       spawnPrefixed(def, prefixed, (form) =>
         spawnAgentStream(
@@ -3846,7 +3886,8 @@ export async function runAgentStreaming(
           rawPrompt,
           { ...opts, profile: undefined, model: chosen.model, reasoning: chosen.reasoning },
           form
-        )
+        ),
+        () => prefixedPrompt(name, rawPrompt, opts)
       )
     );
   } finally {
@@ -3882,6 +3923,7 @@ function spawnAgentStream(
       forceLarge,
       webTools: runsWithWebTools(opts.tools),
       prefixArgs: prefixed?.args,
+      facts: prefixed?.facts,
     });
   let launch = openLaunch();
   const MAX_OUT = 4 * 1024 * 1024;
@@ -3982,6 +4024,7 @@ function spawnAgentStream(
       if (err.length < MAX_OUT) err += errDecoder.end();
       if (buf.trim()) consume(buf); // flush a trailing line with no newline
       const usage = extractAgentUsage(`${meta}\n${err}`);
+      if (def.stable_prefix?.blocks) noteCacheLife(def.command, meta);
       // Chat's success is non-empty text (not JSON); log stderr when the stream
       // came back empty or the process exited non-zero so a failure is diagnosable.
       if (code !== 0 || !text.trim()) debugAgentStderr(name, code, err);

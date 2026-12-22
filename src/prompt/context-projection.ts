@@ -1961,6 +1961,55 @@ function compactMealPlanKey(key: string, value: unknown): unknown {
   }
 }
 
+// ---------- chat's standing facts ----------
+/**
+ * The lean core's keys that move only when someone changes them (a write, or a nightly
+ * job that found something new), never because a set was logged or a day went by. Chat
+ * sends them as a block of their own ahead of the turn, so a provider that caches a
+ * prompt by its unchanged start can serve them again (src/stablePrefix.ts).
+ */
+export const CHAT_STANDING_KEYS = [
+  "profile",
+  "memory",
+  "learnings",
+  "family",
+  "supplements",
+  "health_review",
+  "directives",
+  "plan",
+] as const satisfies readonly PromptContextKey[];
+
+/**
+ * The projected chat core in two parts. Nothing is lost between them: what moves inside a
+ * standing key stays with the turn under the same key. That is the weight, which follows
+ * every weigh-in, and a directive whose words count days or follow the watch. Rows go in
+ * id order, because the read's own order follows when each was last used.
+ */
+export function splitChatStanding(core: PartialCoachContext): {
+  standing: Record<string, unknown>;
+  turn: Record<string, unknown>;
+} {
+  const turn: Record<string, unknown> = { ...(core as Record<string, unknown>) };
+  const standing: Record<string, unknown> = {};
+  const byId = (rows: unknown) =>
+    Array.isArray(rows) ? [...rows].sort((a, b) => Number(b?.id ?? 0) - Number(a?.id ?? 0)) : rows;
+  for (const key of CHAT_STANDING_KEYS) {
+    if (!Object.hasOwn(turn, key)) continue;
+    const value = turn[key];
+    delete turn[key];
+    if (key === "profile" && value && typeof value === "object") {
+      const { weight_lb, ...rest } = value as Record<string, unknown>;
+      standing.profile = rest;
+      if (weight_lb != null) turn.profile = { weight_lb };
+    } else if (key === "directives" && Array.isArray(value)) {
+      const moves = (row: any) => !!row?.stale_measurement || row?.role === "recovery_context";
+      standing.directives = value.filter((row) => !moves(row));
+      if (value.some(moves)) turn.directives = value.filter(moves);
+    } else standing[key] = key === "memory" || key === "learnings" ? byId(value) : value;
+  }
+  return { standing, turn };
+}
+
 // ---------- the helper every prompt uses ----------
 
 /**

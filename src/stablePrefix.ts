@@ -22,6 +22,13 @@ export interface AgentStablePrefixDef {
    * the flag. Only the first counts as support.
    */
   probe: string[];
+  /**
+   * The CLI also takes its message as blocks (`args`), and hands a block's cache mark on to
+   * the provider. What is on file about the person (RunOpts.standingFacts) then goes as a
+   * block of its own ahead of the turn, cached apart from the instructions: a new fact
+   * writes that block again and nothing else. It travels on stdin and is never on disk.
+   */
+  blocks?: { args: string[] };
   verified?: string;
   note?: string;
 }
@@ -163,13 +170,54 @@ export function dropStablePrefixFile(file: string): void {
   }
 }
 
+// ---------- the message in blocks ----------
+export type CacheLife = "5m" | "1h";
+// How long the CLI keeps its own cache, as its last run reported it. A provider refuses a
+// prompt whose marks disagree about it, and it depends on the account, so it is read, never
+// assumed: until a run has said, the message goes as one piece. "refused" ends the asking.
+const cacheLives = new Map<string, CacheLife | "refused">();
+
+/** The life to mark a block with, or null while the message has to go as one piece. */
+export function blockCacheLife(command: string, def: AgentStablePrefixDef | undefined): CacheLife | null {
+  const life = def?.blocks?.args?.length ? cacheLives.get(command) : undefined;
+  return life && life !== "refused" ? life : null;
+}
+
+/** Read the life off a run's own usage report (`cache_creation`), when it wrote anything. */
+export function noteCacheLife(command: string, printed: string): void {
+  if (cacheLives.get(command) === "refused") return;
+  const wrote = (life: CacheLife) => new RegExp(`"ephemeral_${life}_input_tokens"\\s*:\\s*[1-9]`).test(printed);
+  if (wrote("1h") !== wrote("5m")) cacheLives.set(command, wrote("1h") ? "1h" : "5m");
+}
+
+export function noteBlocksRefused(command: string): void {
+  cacheLives.set(command, "refused");
+}
+
+/** Did the run fail over the blocks or their cache mark? */
+export function blocksRefused(def: AgentStablePrefixDef, output: string): boolean {
+  return (
+    /\bcache_control\b|\bttl\b/i.test(output) ||
+    (!!def.blocks?.args.some((arg) => arg.startsWith("--") && output.includes(arg)) && /\b(?:error|unknown|invalid|requires?)\b/i.test(output))
+  );
+}
+
+/** One user message, as the line the CLI reads: the facts marked for the cache, then the turn. */
+export function blockMessage(facts: string, turn: string, life: CacheLife): string {
+  const content = [
+    { type: "text", text: facts, cache_control: { type: "ephemeral", ttl: life } },
+    { type: "text", text: turn },
+  ];
+  return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
+}
+
 export function noteStablePrefixRefused(command: string): void {
   supported.set(command, false);
 }
 
 export function forgetStablePrefix(command?: string): void {
   epoch++;
-  for (const known of [supported, probing, askAgain]) {
+  for (const known of [supported, probing, askAgain, cacheLives]) {
     if (command === undefined) known.clear();
     else known.delete(command);
   }

@@ -160,7 +160,7 @@ test("the stats say what was sent, how much came from the cache, and a chat prom
     {
       lane: "coach",
       runs: 2,
-      p50_bytes: { prefix: null, reads_contract: null, state: null, history: null, data: 3000 },
+      p50_bytes: { prefix: null, reads_contract: null, standing: null, state: null, history: null, data: 3000 },
     },
   ]);
   assert.equal(stats.recent[0].tokens_sent, 700);

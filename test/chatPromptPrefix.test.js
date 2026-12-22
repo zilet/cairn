@@ -133,7 +133,9 @@ if (file && mode === "lost" && !probing && nth === 1) { fs.rmSync(file); }
 if (file && (mode === "old" || (mode === "changed" && !probing))) fail("error: unknown option '--append-system-prompt-file'");
 if (file && !fs.existsSync(file)) fail("Error: Append system prompt file not found: " + file);
 if (mode === "broken") fail("the provider is down");
-process.stdout.write(JSON.stringify({ type: "result", subtype: "success", result: "fine" }) + "\\n");
+if (mode === "unmarked" && stdin.includes("cache_control")) fail("API Error: 400 messages.0.content.1.cache_control.ttl: a 1h block must not come after a 5m block");
+const cache_creation = { ephemeral_1h_input_tokens: mode === "short" ? 0 : 900, ephemeral_5m_input_tokens: mode === "short" ? 900 : 0 };
+process.stdout.write(JSON.stringify({ type: "result", subtype: "success", result: "fine", usage: { input_tokens: 2, cache_creation } }) + "\\n");
 `,
     { mode: 0o755 }
   );
@@ -328,3 +330,58 @@ test("a second process shares the file, and a data directory that cannot be writ
   fs.writeFileSync(blocked, "");
   assert.equal(inChild(blocked), "null");
 });
+
+// ---------- the standing facts, as a cached block of their own ----------
+const FACTS = '\n\nON FILE: {"blood":"type"}';
+const TURN = "\n\nWhat about tomorrow?";
+const factsTurn = (options = {}) =>
+  runAgentStreaming("fake", HEAD + FACTS + TURN, {
+    timeoutMs: 10_000,
+    stablePrefix: HEAD,
+    standingFacts: FACTS,
+    onDelta: () => {},
+    ...options,
+  });
+
+for (const [mode, ttl] of [["new", "1h"], ["short", "5m"]])
+  test(`once a run has said its cache lasts ${ttl}, the facts go as a block marked the same, on stdin only`, () =>
+    withCli(mode, async ({ runs }) => {
+      await warmStablePrefix("fake");
+      await factsTurn();
+      const [first] = runs();
+      assert.ok(first.stdin.indexOf("ON FILE") < first.stdin.indexOf("What about tomorrow?"), "the first goes in one piece");
+      assert.ok(!first.argv.includes("--input-format"));
+      await factsTurn();
+      const { argv, stdin, text } = runs()[1];
+      assert.equal(argv[argv.indexOf("--input-format") + 1], "stream-json");
+      const { message } = JSON.parse(stdin);
+      assert.deepEqual(message.content[0], { type: "text", text: FACTS.trim(), cache_control: { type: "ephemeral", ttl } });
+      assert.match(message.content[1].text, /What about tomorrow\?$/);
+      assert.match(message.content[1].text.split("\n")[0], /tools/i, "the tool policy still leads the turn");
+      assert.equal(message.content[1].cache_control, undefined);
+      assert.equal(text, HEAD, "nothing about the person is in the file");
+      assert.ok(!argv.some((arg) => arg.includes("blood")), "or in argv");
+      assert.ok(argv.includes("--tools"), "and the tool flags still expand");
+    }));
+
+test("a refused block costs one more run, in one piece, and is not tried again", () =>
+  withCli("unmarked", async ({ runs }) => {
+    await warmStablePrefix("fake");
+    await factsTurn();
+    const res = await factsTurn();
+    assert.equal(res.code, 0);
+    assert.equal(runs().length, 3);
+    assert.equal(runs()[2].text, HEAD, "the instructions still go as the file");
+    assert.match(runs()[2].stdin, /ON FILE[^]*What about tomorrow/);
+    await factsTurn();
+    assert.equal(runs().length, 4);
+    assert.ok(!runs()[3].argv.includes("--input-format"));
+  }));
+
+test("a CLI with no file, and a run that is not streamed, read the same words in one piece", () =>
+  withCli("old", async ({ runs }) => {
+    await warmStablePrefix("fake");
+    await factsTurn();
+    await runAgent("fake", HEAD + FACTS + TURN, { timeoutMs: 10_000, stablePrefix: HEAD, standingFacts: FACTS });
+    for (const { argv, stdin } of runs()) assert.ok(`${argv.join(" ")}${stdin}`.includes(HEAD + FACTS + TURN));
+  }));

@@ -27,7 +27,7 @@ import { getFoodNote, listFoodNotes, mealPlanConstraintSnapshot } from "../repo/
 import type { ChatLane } from "../chatRouting.js";
 import { renderChatLinkedPagesBlock, type ChatLinkedPage } from "../chatLinks.js";
 import { renderCheckedOutcomes, renderOtherActivities, signalEvidence } from "./chat-blocks.js";
-import { promptData } from "./context-projection.js";
+import { projectCoachContext, promptData, splitChatStanding } from "./context-projection.js";
 import {
   CONTEXT_GUARDRAILS,
   CONTEXT_GUARDRAILS_LEAN,
@@ -324,6 +324,11 @@ export interface ChatPromptParts {
   head: string;
   /** `head` is the unchanging instruction text alone (chatLeanHead): cacheable, and nothing about the person. */
   stable: boolean;
+  /**
+   * What is on file about them and rarely moves (splitChatStanding), between the
+   * instructions and the turn. Empty outside the lean coach/deep prompt.
+   */
+  standing: string;
   tail: string;
   /** Bytes of the conversation and of DATA inside those halves, and whether a photo rides along (telemetry). */
   sizes: { history: number; data: number; photo: 0 | 1 };
@@ -543,7 +548,7 @@ export function buildChatPrompt(
   options: BuildChatPromptOptions = {}
 ): string {
   const parts = buildChatPromptParts(history, message, imagePath, options);
-  return parts.head + parts.tail;
+  return parts.head + parts.standing + parts.tail;
 }
 
 // The coach/deep instruction text around the actions. `lean` picks the wording for the
@@ -773,6 +778,7 @@ USER'S MESSAGE: ${message}${foodCareTurn()}
 
 CAPTURE DATA (bounded; no training or clinical history):
 ${captureData}`,
+      standing: "",
       tail: "",
       stable: false,
       sizes: sizes(captureData),
@@ -790,8 +796,13 @@ ${captureData}`,
   // The gated actions the caller left out this turn: each gets one NOT ON OFFER line in
   // place of its shape and guidance (renderOmittedGatedActions).
   const omittedTypes = CHAT_PROMPT_ACTION_TYPES.filter((type) => !actionTypes.includes(type));
-  const stateBlocks = `${renderSignalState(ctx, lean ? signalEvidence : undefined)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${lean ? renderReactionModel(ctx, true, renderCheckedOutcomes(ctx)) : renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat", lean ? renderOtherActivities(ctx) : "")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
-  const dataJson = localizeStampsJson(promptData(data, lean ? "chat_core" : "chat", { aboutFood: aboutFood(message) }));
+  const stateBlocks = `${renderSignalState(ctx, lean ? signalEvidence : undefined)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${lean ? "" : renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat", lean ? renderOtherActivities(ctx) : "")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
+  const parts = lean
+    ? splitChatStanding(projectCoachContext(data, "chat_core", { aboutFood: aboutFood(message) }))
+    : null;
+  const dataJson = localizeStampsJson(
+    parts ? JSON.stringify(parts.turn) : promptData(data, "chat", { aboutFood: aboutFood(message) })
+  );
   const closing = `CONVERSATION SO FAR:
 ${conversation}
 
@@ -819,6 +830,7 @@ ${claims}
 ${chatOutputContract(actionTypes)}
 ${photoBlock}${linkedBlock}
 ${closing}`,
+      standing: "",
       tail: "",
       stable: false,
       sizes: sizes(dataJson),
@@ -827,6 +839,13 @@ ${closing}`,
   return {
     head: chatLeanHead(webBlock),
     stable: !webBlock,
+    // Dates, never "3 days ago": these bytes must be the same tomorrow if nothing changed.
+    standing: `
+
+ON FILE ABOUT THEM (the standing part of DATA; it is as true now as the rest. The rest of DATA is at the end, and a key found in both is one key: read both parts):
+${renderReactionModel(ctx, true, renderCheckedOutcomes(ctx))}
+STANDING DATA:
+${localizeStampsJson(JSON.stringify(parts?.standing ?? {}))}`,
     // Everything that moves turn to turn, kept together just ahead of the conversation.
     tail: `
 

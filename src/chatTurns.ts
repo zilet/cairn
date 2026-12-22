@@ -2345,13 +2345,13 @@ export function chatReadPromptSuffix(
  * blocks; the prompt loop's contract (and its results, or its no-reads rule) follows DATA.
  */
 export function composeChatAttemptPrompt(
-  parts: { head: string; tail: string },
+  parts: { head: string; standing: string; tail: string },
   native: boolean,
   promptLoopSuffix: string
 ): string {
   return native
-    ? `${parts.head}${chatNativeReadContract()}${parts.tail}`
-    : `${parts.head}${parts.tail}${promptLoopSuffix}`;
+    ? `${parts.head}${chatNativeReadContract()}${parts.standing}${parts.tail}`
+    : `${parts.head}${parts.standing}${parts.tail}${promptLoopSuffix}`;
 }
 
 /**
@@ -2371,7 +2371,7 @@ export function chatPromptSizes(parts: ChatPromptParts, native: boolean, promptL
   const { history, data, photo } = parts.sizes;
   const prefix = parts.stable ? bytes(parts.head) : 0;
   const state = bytes(parts.head) + bytes(parts.tail) - prefix - history - data;
-  return { prefix, reads_contract, state, history, data, photo };
+  return { prefix, reads_contract, standing: bytes(parts.standing), state, history, data, photo };
 }
 
 // A completed agent turn that is a bounded-read PROTOCOL turn (not the reply). A reply
@@ -2745,6 +2745,7 @@ export async function runChatCompletion(
   // The size of the prompt the current attempt was handed, part by part (promptFor).
   let promptSizes: repo.ChatPromptSizes | null = null;
   let stablePrefix: string | undefined;
+  let standingFacts: string | undefined;
 
   // Same pattern as listing a health-export folder: fetch pasted URLs HERE so a
   // headless CLI never reaches for curl (agy auto-denies `command` and exits
@@ -2996,6 +2997,7 @@ export async function runChatCompletion(
       const suffix = readSuffix(transport, lane);
       promptSizes = chatPromptSizes(parts, native, suffix);
       stablePrefix = chatStablePrefix(parts, native);
+      standingFacts = stablePrefix ? parts.standing : undefined;
       return composeChatAttemptPrompt(parts, native, suffix);
     };
 
@@ -3038,7 +3040,7 @@ export async function runChatCompletion(
               // The athlete is watching this stream: it takes the spawn cap's reserved
               // interactive permit rather than queueing behind batch lanes.
               priority: "interactive",
-              ...(stablePrefix ? { stablePrefix } : {}),
+              ...(stablePrefix ? { stablePrefix, standingFacts } : {}),
               op: lane ? `chat:${lane}` : "chat",
               ...(profile.execution ?? {}),
               onProgress: stream.progress,
@@ -3246,7 +3248,7 @@ export async function runChatCompletion(
             ...(extras.mcpConfigArgs ? { mcpConfigArgs: extras.mcpConfigArgs } : {}),
             ...(extras.onPermit ? { onPermit: extras.onPermit } : {}),
             priority: "interactive",
-            ...(stablePrefix ? { stablePrefix } : {}),
+            ...(stablePrefix ? { stablePrefix, standingFacts } : {}),
             op: lane ? `chat:${lane}` : "chat",
             ...(profile.execution ?? {}),
           });

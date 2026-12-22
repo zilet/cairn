@@ -5,6 +5,7 @@
 // that every key the core leaves out maps to a catalog read that actually returns it —
 // so adding a key to the chat site forces a decision. Deterministic + offline.
 import { test } from "node:test";
+import { chatDataOf } from "./_chatData.js";
 import assert from "node:assert/strict";
 import "./_seed.js";
 import { seedDemo } from "../dist/demoSeed.js";
@@ -25,7 +26,7 @@ function dataOf(prompt) {
   const at = prompt.lastIndexOf("\nDATA:\n");
   assert.ok(at >= 0);
   const text = prompt.slice(at + "\nDATA:\n".length);
-  return { text, parsed: JSON.parse(text) };
+  return { text, parsed: chatDataOf(prompt) };
 }
 
 const CORE_REQUIRED = [
@@ -259,7 +260,7 @@ test("lean prompt text never names a DATA key the lean core does not carry (unle
   const prompt = buildChatPrompt([], "How did my week go?", undefined, { lane: "coach" });
   const at = prompt.lastIndexOf("\nDATA:\n");
   const text = prompt.slice(0, at);
-  const data = JSON.parse(prompt.slice(at + "\nDATA:\n".length));
+  const data = chatDataOf(prompt);
   const contextKeys = new Set([...PROMPT_CONTEXT_SITES.chat.keys, "dated_week"]);
   const missing = [];
   for (const line of text.split("\n")) {

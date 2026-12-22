@@ -3,6 +3,7 @@
 // demo alone is a third of what a real coach turn carries, so a cut measured on it lies.
 // Every word, number and date here is invented.
 // First: it points DATA_DIR/DB_PATH at a throwaway before anything in dist opens a database.
+import { chatDataOf } from "./_chatData.js";
 import { db, repo } from "./_seed.js";
 import { seedDemo } from "../dist/demoSeed.js";
 import { setAppState } from "../dist/repo/app-state.js";
@@ -321,7 +322,7 @@ export function chatBytes(prompt, prefix) {
   const at = prompt.lastIndexOf("\nDATA:\n");
   const data = prompt.slice(at + "\nDATA:\n".length);
   const state = prompt.slice(prefix.length, prompt.indexOf("\nCONVERSATION SO FAR:"));
-  const keys = Object.fromEntries(Object.entries(JSON.parse(data)).map(([key, value]) => [key, size(value)]));
+  const keys = Object.fromEntries(Object.entries(chatDataOf(prompt)).map(([key, value]) => [key, size(value)]));
   return { total: size(prompt), prefix: size(prefix), state: size(state), data: size(data), keys };
 }
 

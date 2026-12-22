@@ -4643,7 +4643,7 @@ input figures apart; agy and codex count cached tokens inside their input, so th
 report wins over any partial event, and a repair's row carries both runs. A run cut off before it (a timeout)
 adds up the model rounds it had begun and is marked `usage_partial`: a floor, shown with a "+". The figures
 travel on the thrown error (`usageOfThrownRun`). A turn the person stops writes no row, as before. `prompt_bytes` is recorded for
-every op; chat rows also keep `prompt_parts_json`, the prompt's bytes by part (`CHAT_PROMPT_PARTS`: prefix,
+every op; chat rows also keep `prompt_parts_json`, the prompt's bytes by part (`CHAT_PROMPT_PARTS`: prefix, standing,
 reads contract, state, history, data, which add up to `prompt_bytes`; `photo` is 0 or 1), never any text.
 `getAgentStats` adds `tokens_sent` (the three input figures), `tokens_cached_share` (over runs whose
 provider reports a cache) and the median prompt size per agent and per op, plus `chat_prompt_parts` and
@@ -4702,8 +4702,22 @@ the flags keyed on it are unchanged. Only chat names a prefix; every other op la
   messages in a row): 29,046 tokens came from the cache on every turn after the first, of about 52,000 in a
   turn with no read. The API-equivalent cost was $0.42 for the first message and about $0.20 for each one after.
   About 8,400 of those tokens are the launch itself (the CLI's own prompt and the read tools' definitions).
-- The CLI writes this cache with a one-hour life, and writes the turn's own 22,000 to 25,000 tokens (state,
-  thread, DATA) into it too. The next turn cannot use that part, and it is now most of a warm turn's cost.
+- **What is on file about the person is a second cached part** (`splitChatStanding`, `RunOpts.standingFacts`,
+  `stable_prefix.blocks`): profile, memory, learnings, family, supplements, the health review, directives, the
+  plan, how they respond and what has worked. It sits between the instructions and the turn. claude appends every
+  prefix file into ONE cached block, so facts in the file would re-write the instructions each time one changed;
+  instead they go as their own content block on stdin (`--input-format stream-json`), with a cache mark the CLI
+  passes through. Nothing about the person is on disk. A changed fact re-writes that block and nothing else.
+- The standing part is the same bytes until a fact changes: no clock, rows in id order, and what moves inside a
+  standing key (the weight, a directive that counts days or follows the watch) stays in the turn's DATA under the
+  same key. `test/chatStandingFacts.test.js` holds it through a day of logging and past midnight, and holds that a
+  changed fact is in the next prompt. Every other CLI reads the same words in one piece.
+- The mark must carry the life the CLI's own marks carry, or the provider refuses the prompt. It depends on the
+  account, so it is read off a run's usage report (`noteCacheLife`); the first streamed run after a start goes in
+  one piece. A run refused over the blocks is sent once more in one piece and they are not tried again
+  (`stable_blocks_unsupported`). A request holds at most four marks and this uses all four.
+- Measured the same way: about 7,200 tokens moved into that block, and a warm turn with nothing changed fell from
+  about $0.20 to $0.15. The other 17,000 or so (today's state, the thread, DATA) are still written every turn.
 - A read is a second round inside the same launch: it sends everything again, but the first round's tokens
   come from the cache and only the answer to the read is new (3,400 and 9,600 tokens in the two measured).
 - The prompt loop's read contract stays after DATA, where its results follow it; the agents that use it
