@@ -2444,7 +2444,10 @@ dimension rather than the day's whole posture.
 
 **The conductor reads the WEEK; today is a day state.** A completed day (`posture: done`) is not a
 lever: it rides on `coaching_focus.day_state` and the week's lever leads (rest / easy still own the
-card — they are protective — and also report themselves on `day_state`). The headline is the week's
+card — they are protective — and also report themselves on `day_state`). One exception: an illness
+active on a trained day (`illnessAfterTraining`, read off the health evidence as the injury
+work-around is) leads with "Protect recovery today" in its own voice (`illness_after_training`) and
+the levers wait, while the day's posture, the Brief and the pick stay `done`. The headline is the week's
 through-line anchored in ONE clock — the race countdown when a race is within 16 weeks ("26 days to …:
 your overhead press leads this week, with … alongside"), else the lifting block's week ("Lifting block
 week 2 of 5: …"); two bare clocks side by side read as one, and the block line names its clock too
@@ -5739,7 +5742,7 @@ place of the generic evidence fingerprint: a set logged since is no reason to ho
 withdraws it quietly (never a question); a failed read waits a day at the boundary. The gap is
 judged on the STANDING plan as written against the intent alone (`readPlanCoverage`); everything that
 varies week to week is a HOLD instead — a light window the floor stands aside for, a block's
-realization week, the post-race window, a trip, an affirmed cut, every PROTECTIVE REDUCTION still
+realization week, the post-race window, a trip, an illness (`illnessActiveOn`, context-effect.ts), an affirmed cut, every PROTECTIVE REDUCTION still
 in force (`protectiveHold`: the fuel read protecting training, cut pressure refusing a set increase
 or sliding anchors, a volume restore still owed, a plan adaptation — the same predicates
 `setCatchUp` refuses on: `fuelReadLeavesTrainingAlone`, `cutPressureRefusesSetIncrease`,
@@ -7403,10 +7406,21 @@ and at the boundary, so sessions logged in between never park a server draft; a 
   before`)` and within twenty. The next step waits until the last was trained twice with every
   written set carried at a held-or-risen load (`step_not_carried` otherwise). It is held by
   everything coverage holds for — an affirmed cut above all: in a deficit volume is never added —
-  plus a recovery week drafted, coming or running, deload-due, pain, an injury, a constraint note,
+  plus an illness, a recovery week drafted, coming or running, deload-due, pain, an injury, a constraint note,
   an untested slot or a session composed on the day; a no (Undo, Hold, discard) is remembered per
   group until the intent changes or six weeks pass. Quiet with Undo under lead, announced under
   announce_first, one held draft under review_everything.
+- **Whose illness, and is it one.** `contextEventReadsAsIllness` (context-effect.ts) is one reading
+  for the signal state, the daily decision, the expenditure and energy-deficiency reads and these
+  holds: the weather's "cold", a cold plunge, a relative's, friend's or pet's illness, and a tweak
+  told as a life event (`injury_words_only`, a health constraint) are not their illness; anything
+  unclear is. No reader of a context event keeps an illness word list of its own. One left
+  open eases load for five days from its start (from the day it was told, when undated:
+  `load_until`), while the lab and fuelling reads keep it fourteen (`decays_on`, `illnessTailOn`);
+  a stated end or a close always wins. `illnessActiveOn(date)` answers that for any day, past ones included, from one
+  read of the events a request: the run morning's floor, a past week's harm (`run-capacity.ts`) and
+  a session's outcome all ask it, never the row's `kind` (the app files an illness as a `life_event`). The set catch-up (`setCatchUp`) waits for it to end
+  too; an earned load step does not.
 
 ## Progress by movement unit and muscle (2026-11-25)
 
@@ -9383,7 +9397,9 @@ ordinary autonomy with Undo and a registered premise. Bounds: `MAX_UNITS_PER_WEE
 change per unit per block, never a compound anchor's rotation (left to the redraw), no
 rep-range move on the day's anchor or below `AUTONOMOUS_REP_SCHEME_MIN_REP_LOW`, never a slot
 the engine is re-grounding, never a lift on more than one plan day, never a lift with pain, an
-injury, an adaptation, a constraint note or a fresh prescription. At landing the premise holds
+injury, an adaptation, a constraint note or a fresh prescription. An active illness
+(`illnessActiveOn`) holds what asks for more, the higher rep range and a harder bodyweight rung,
+never a rung back or a like-for-like rotation. At landing the premise holds
 when the incoming lift became protected and is gone when the ladder's candidate changed. Undo,
 Hold or discard is a remembered no for that plateau. **One server-owned structural change per
 lift per week** (`src/repo/lift-structural-change.ts`): the volume step and the ladder each

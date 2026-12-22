@@ -1883,7 +1883,8 @@ function signalStateCandidates(input: CoachingFocusInput): Candidate[] {
 
   // A protective day (rest / easy) still owns the card: it is a safety posture and the
   // week's levers wait in Later for the next ready day. A COMPLETED day is not a
-  // lever at all — it is a day state (`day_state`), and the week's lever leads.
+  // lever at all — it is a day state (`day_state`), and the week's lever leads, unless an
+  // illness is active: then what is left of the day is protected in the same words.
   if (action.posture === "rest" || action.posture === "easy") {
     const posture = action.posture;
     out.push({
@@ -1898,6 +1899,27 @@ function signalStateCandidates(input: CoachingFocusInput): Candidate[] {
         move: DAY_STATE_MOVES[posture],
         based_on: evidence("Unified daily planning state"),
         day_posture: posture,
+      },
+    });
+  }
+
+  const illness = illnessAfterTraining(input);
+  if (illness) {
+    out.push({
+      key: "signal-daily-posture",
+      leverage: 6,
+      slot: "lead",
+      noun: "recovery",
+      item: {
+        domain: "recovery",
+        title: DAY_STATE_TITLES.rest,
+        why: clip(
+          spoken({ key: "illness_after_training", subject: illness.voice?.subject }, SIGNAL_VOICE_KEYS.protect),
+          220
+        ),
+        move: DAY_STATE_MOVES.rest,
+        based_on: cleanEvidence([`Unified planning posture: ${action.posture}`, illness.summary, ...reasons]),
+        day_posture: "rest",
       },
     });
   }
@@ -1987,6 +2009,18 @@ function dayState(input: CoachingFocusInput): FocusDayState | null {
   return { posture, title: DAY_STATE_TITLES[posture], line, move: `${DAY_STATE_MOVES[posture]}${fuel}` };
 }
 
+// The illness on a day already trained, or null. `done` outranks it in the day's posture (the
+// work IS in, and the Brief says so), so it is read off the health evidence here, the way
+// activeInjuryWorkaround reads an injury whatever the posture.
+function illnessAfterTraining(input: CoachingFocusInput) {
+  if (input.signalState?.action?.posture !== "done") return null;
+  return (
+    input.signalState.dimensions?.health_constraints?.evidence?.find(
+      (item) => item.field === "illness" && item.direction === "constraint" && item.freshness !== "stale"
+    ) ?? null
+  );
+}
+
 function activeInjuryWorkaround(input: CoachingFocusInput): string | null {
   const injury = input.signalState?.dimensions?.health_constraints?.evidence?.find(
     (item) => item.field === "active_injury" && item.freshness !== "stale"
@@ -2014,8 +2048,8 @@ function applySignalStateConstraints(candidates: Candidate[], input: CoachingFoc
   const trainingFamily = (candidate: Candidate) =>
     candidate.item.domain === "training" || candidate.item.domain === "running";
   // A COMPLETED day protects nothing further: the work is in, and the week's lever is
-  // what the card is for (the day itself rides on `day_state`).
-  const protectsDay = action.posture === "rest" || action.posture === "easy";
+  // what the card is for (the day itself rides on `day_state`) — but not through an illness.
+  const protectsDay = action.posture === "rest" || action.posture === "easy" || illnessAfterTraining(input) != null;
 
   // A canonical recovery posture owns the day. Training ideas remain in Later for
   // block continuity, but cannot appear as an actionable lead/parallel beside a

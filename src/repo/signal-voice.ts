@@ -483,6 +483,17 @@ export const SIGNAL_VOICE = {
       "Recovery comes first while {} is going on.",
     ],
   },
+  // The same titled event on a day already trained: the work is in, so it speaks only of
+  // what is left of the day and never says the training should not have happened.
+  illness_after_training: {
+    concept: /\b(?:recover|recovering|recovery|gentle)\b/i,
+    sample: "something",
+    variants: [
+      "With {} going on, the rest of today is for recovering.",
+      "The work is in. While {} is going on, recovery comes first.",
+      "{} is reason enough to keep what's left of today gentle.",
+    ],
+  },
   health_constraint: {
     concept: /\b(?:ease|easing|around|health)\b/i,
     variants: [

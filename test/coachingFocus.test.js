@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { coachingFocus, splitWholeSentences, wholeSentences } from "../dist/repo/coaching-focus.js";
-import { SIGNAL_VOICE_KEYS, spokenSignalVoice } from "../dist/repo/signal-state.js";
+import { SIGNAL_VOICE_KEYS, signalVoice, spokenSignalVoice } from "../dist/repo/signal-state.js";
 
 // A rich, multi-domain athlete: a stalled shoulder lift, an act-now lipid finding,
 // a build-phase run plan, a DEXA leg-lean flag, stale retests. An elite coach leads
@@ -1183,4 +1183,74 @@ test("whole-sentence budgeting never splits after e.g. or vs.", () => {
   );
   // A text with no terminal punctuation survives whole.
   assert.equal(wholeSentences("Hold 187.5 lb", 5), "Hold 187.5 lb");
+});
+
+// ---- an illness on a day the work is already done ----
+
+const illnessEvidence = (over = {}) => ({
+  field: "illness",
+  direction: "constraint",
+  freshness: "fresh",
+  summary: "an illness is worth easing load for",
+  voice: { key: "illness", subject: "Head cold" },
+  ...over,
+});
+const doneState = (evidence = [], over = {}) =>
+  unifiedState({
+    posture: "done",
+    readiness: "complete",
+    reason: "Today's planned work is already complete.",
+    voice: "completed_today",
+    dims: { health_constraints: { status: evidence.length ? "constrained" : "steady", evidence } },
+    ...over,
+  });
+
+test("an illness on a trained day: recovery leads and names it, and the week's levers wait", () => {
+  const out = coachingFocus({ signalState: doneState([illnessEvidence()]), ...stalledShoulders() });
+  assert.equal(out.lead.title, "Protect recovery today");
+  assert.equal(out.lead.day_posture, "rest");
+  assert.equal(out.lead.why, spokenOn("illness_after_training", "Head cold"));
+  assert.match(out.lead.why, /Head cold/);
+  assert.match(out.headline, /^Today belongs to recovery/);
+  assert.ok(!out.parallel.some((p) => p.domain === "training" || p.domain === "running"), "no lever beside it");
+  const waiting = out.later.find((l) => l.domain === "training");
+  assert.match(waiting.why, /next ready day/);
+  assert.deepEqual(
+    out.day_state,
+    coachingFocus({ signalState: doneState(), ...stalledShoulders() }).day_state,
+    "the day itself still reads as done, in the Brief's own words"
+  );
+  assert.equal(out.day_state.posture, "done");
+});
+
+test("the illness words for a trained day never tell them to skip what they did", () => {
+  for (const subject of ["Head cold", undefined]) {
+    for (const text of signalVoice({ key: "illness_after_training", subject })) {
+      assert.match(text, /\b(?:recover|recovering|recovery|gentle)\b/i);
+      assert.doesNotMatch(text, /rather than training|\{\}/i);
+    }
+  }
+});
+
+test("a trained day with no current illness keeps the week's lever, whatever else was felt", () => {
+  const plain = coachingFocus({ signalState: doneState(), ...stalledShoulders() });
+  assert.equal(plain.lead.day_posture, undefined);
+  assert.equal(plain.lead.domain, "training");
+  const stale = coachingFocus({
+    signalState: doneState([illnessEvidence({ freshness: "stale" })]),
+    ...stalledShoulders(),
+  });
+  assert.deepEqual(stale, plain, "an old illness row says nothing");
+  const tapped = coachingFocus({
+    signalState: doneState([], {
+      dims: {
+        recovery_capacity: {
+          status: "constrained",
+          evidence: [{ field: "felt_energy", direction: "constraint", freshness: "fresh", summary: "low energy" }],
+        },
+      },
+    }),
+    ...stalledShoulders(),
+  });
+  assert.deepEqual(tapped, plain, "a tired tap after work is expected");
 });

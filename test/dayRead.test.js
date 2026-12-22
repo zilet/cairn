@@ -2787,7 +2787,7 @@ test("a quiet stretch with an injury never prescribes what the work-around just 
 // the third quiet day the Brief dropped the illness entirely and argued "a gentle walk
 // today would do more for you than another full stop".
 test("an illness keeps its guidance through the quiet-streak escalation", () => {
-  repo.addContextEvent({ kind: "illness", title: "Head cold", detail: "Chesty cough", start_date: localDaysAgo(6) });
+  repo.addContextEvent({ kind: "illness", title: "Head cold", detail: "Chesty cough", start_date: localDaysAgo(4) });
   const reads = liveConsecutiveDays(4, { has_data: false, recovery: {} }).map((entry) => entry.read);
 
   for (const read of reads) {

@@ -57,6 +57,7 @@ import {
   pressSlotKey,
 } from "./plan-quality.js";
 import { resolvedBlockPhase } from "./block-phase.js";
+import { illnessActiveOn } from "./context-effect.js";
 import { cutReaffirmation } from "./cut-target.js";
 import { painBandForMovement } from "./pain-band.js";
 import { activePlanAdaptations } from "./plan-adaptations.js";
@@ -107,6 +108,7 @@ export type CoverageHoldReason =
   | "realization_phase"
   | "post_race"
   | "trip"
+  | "illness"
   | "affirmed_cut"
   // A protective reduction still in force (protectiveHold): never refilled.
   | "fuel_protection"
@@ -308,8 +310,8 @@ function protectiveHold(today: string): CoverageHoldReason | null {
 }
 
 // A hold on the whole week: every light window the floor stands aside for, then the
-// windows the floor context does not carry — the days after a race, a trip, an affirmed
-// cut (where the set count holds) — and every protective reduction still in force. Each
+// windows the floor context does not carry — the days after a race, a trip, an illness, an
+// affirmed cut (where the set count holds) — and every protective reduction still in force. Each
 // read FAILS CLOSED: a read that throws throws, and readPlanCoverage answers
 // "unavailable", so nothing changes on a safety input nobody could read.
 function weekHold(today: string, ctx: VolumeFloorContext): CoverageHoldReason | null {
@@ -320,6 +322,7 @@ function weekHold(today: string, ctx: VolumeFloorContext): CoverageHoldReason | 
   if (cutReaffirmation(today).reaffirmed === true) return "affirmed_cut";
   if (inRaceRecovery(today)) return "post_race";
   if (tripEventOn(today) != null) return "trip";
+  if (illnessActiveOn(today)) return "illness";
   return protectiveHold(today);
 }
 
@@ -420,6 +423,7 @@ const HOLD_WORDS: Record<CoverageHoldReason | CoverageElementHold | "injury", st
   realization_phase: "this is the block's peaking week",
   post_race: "these are the recovery days after a race",
   trip: "the athlete is travelling",
+  illness: "the athlete is unwell",
   affirmed_cut: "an affirmed cut holds the set count",
   fuel_protection: "fuelling is protecting their training right now",
   cut_pressure: "the cut is asking for no extra sets right now",
