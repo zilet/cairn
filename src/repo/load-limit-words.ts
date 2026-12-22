@@ -3,11 +3,15 @@
 // what they have in ("dumbbells up to 25 lb", "one 16 kg kettlebell").
 //
 // Pure. An answer only when the words give one: a number that could be a bodyweight, a rep
-// count, a set's total or an age says nothing. Loads are in stored pounds and in the way they
+// count, a set's total or an age says nothing, and neither does a weight that is somebody else's,
+// once lifted, wished for or set by a sore shoulder (equipment-said.ts). A limit missed costs a
+// sentence; a wrong one cuts a plan, so whatever could be read higher is.
+// Loads are in stored pounds and in the way they
 // are logged: a dumbbell or a kettlebell by itself, a barbell loaded with everything on it.
 // What reads this is equipment-capability.ts; what holds a prescription to it, load-ceiling.ts.
 // ============================================================================
 import { LB_PER_KG, type WeightUnit } from "./display-words.js";
+import { whatTheySayTheyHave } from "./equipment-said.js";
 
 export type LimitedImplement = "dumbbell" | "kettlebell" | "barbell" | "machine" | "cable";
 
@@ -34,16 +38,45 @@ const NUM = "\\d{1,3}(?:\\.\\d{1,2})?";
 const Q = `(${NUM})(?:\\s*(${UNIT})\\b|('?s)\\b|(?![\\d.]|\\s*x\\s*\\d))`;
 const LIST = new RegExp(`(?:\\d\\s*(?:x|×)\\s*)?${Q}`, "g");
 const RANGE = new RegExp(
-  `(?:between\\s+(${NUM})\\s*(${UNIT})?\\s*and|(?:from\\s+)?(${NUM})\\s*(${UNIT})?\\s*(?:-|–|to|through))\\s*(${NUM})\\s*(${UNIT})?`
+  `(?:between\\s+(${NUM})\\s*(${UNIT})?\\s*and|(?:from\\s+)?(${NUM})\\s*(${UNIT})?\\s*(?:-|–|to|through|thru|till|up to))\\s*(${NUM})\\s*(${UNIT})?`
 );
-const UP_TO =
-  "(?:up to|to|max(?:imum)?(?: weight)?(?: of| is)?|no (?:more|heavier) than|heaviest(?: (?:pair|one|ones|set))?(?: is| are| i have is)?|tops? out at|as (?:heavy|high) as)";
-const TOP = new RegExp(`\\b${UP_TO}[:\\s]+(${NUM})\\s*(${UNIT})?`);
+/** Words that make a number the top of what there is, never the only weight there is. */
+const CEILING = new RegExp(
+  [
+    "up to",
+    "\\b(?:max(?:es|imum)?|ceiling|the most|limit)\\b",
+    "\\b(?:heaviest|biggest|largest|highest)\\b",
+    "\\b(?:tops?|max(?:es)?) out\\b",
+    "\\b(?:stops?|ends?|caps?) (?:out )?at\\b",
+    "\\b(?:no|nothing|anything|not|none|don'?t|doesn'?t|can'?t|never)\\b[^,;]*\\b(?:over|above|past|beyond|heavier|bigger|more) ?(?:than)?\\b",
+    "\\bas (?:heavy|high) as\\b",
+    "\\bto (?=\\d)",
+  ].join("|")
+);
+/** "In 5 lb jumps", "every 5 lb": which weights there are between the two ends. */
+const STEPS = new RegExp(
+  `(?:\\b(?:in|by|with)\\s+(${NUM})\\s*(${UNIT})?\\s*(?:jumps?|steps?|increments?|intervals?)|\\bevery\\s+(${NUM})\\s*(${UNIT})?)`
+);
+/** "20 lb for curls and 50 lb for rows": weights by lift, so the lighter one is not the heaviest there is. */
+const FOR_A_LIFT =
+  /\bfor (?:my |the |doing )?(?:\w+ )?(?:curls?|rows?|rowing|press(?:es|ing)?|bench\w*|squats?|lunges?|raises?|laterals?|swings?|deadlifts?|legs?|arms?|shoulders?|chest|back|biceps|triceps|upper body|lower body)\b/;
+const A_GYM = /\b(?:my|our|the|this|local|office|work|hotel|apartment|building) (?:\w+ )?gym\b/;
+const NEXT_WORDS_OWN = new RegExp(
+  `(?:,|\\band\\b|&|\\+|\\bplus\\b|\\bwith\\b)\\s*(?:a |an |one |two |my )?(?:pair of )?${NUM}\\s*(?:${UNIT})\\s*$`
+);
+/** "Dumbbells: 10, 15 and 25 lb", "are 15 kg each": the weights themselves. After any other verb it is a top. */
+const NAMES_THEM =
+  /^[\s:;,(\-–]*(?:(?:of|is|are|in|like|just|only|weigh|weighs|at|about|around|both|all|each|a|i have|and)[\s,:]+)*(?:\d\s*(?:x|×)\s*)?\d/;
+/** Something else's weight. */
+const OTHER_THINGS = new RegExp(
+  `${NUM}\\s*(?:${UNIT})?\\s*(?:ankle|wrist|weight(?:ed)? vest|vest|med(?:icine)? ball|slam ball|ball|sandbag|backpack|resistance|bands?)[a-z]*|\\bnot \\d+ ?(?:${UNIT})?|\\b(?:from|starting (?:at|from)|lightest(?: is)?) ${NUM}(?![\\d.])\\s*(?:${UNIT}(?![a-z]))?(?!\\s*(?:[-–]|to\\b|thru|through|till|up\\b|${UNIT}))|\\b(?:lost|gained|down|dropped|weigh) \\d+ ?(?:${UNIT})?`,
+  "g"
+);
 // A number that is something else.
 const NOT_A_WEIGHT =
-  /^\s*(?:-|–|to )?\s*\d*\s*(?:reps?|sets?|years?|yrs?|months?|weeks?|days?|minutes?|mins?|times|%|inch|in\b|feet|ft|cm|m\b|km|dollars?|euros?)/;
+  /^\s*(?:-|–|to )?\s*\d*\s*(?:reps?|sets?|years?|yrs?|months?|weeks?|days?|minutes?|mins?|times|%|inch|in\b(?!\s*(?:\d|total|all\b|my\b|the\b|each\b))|feet|ft|cm|m\b|km|dollars?|euros?|plates?|sides?|handles?|more\b)/;
 const NOT_MINE =
-  /\b(?:i weigh|i am|i'm|weigh(?:ing|t)?(?: is)?|i (?:bench|squat|deadlift|press|curl|lift|row)|used to|total|altogether|combined|worth|for (?:curls?|rows?|presses|pressing|squats?|legs|arms))\b/;
+  /\b(?:i weigh|i am|i'm|weigh(?:ing|t)?(?: is)?|i (?:bench|squat|deadlift|press|curl|lift|row)|used to|altogether|combined|worth)\b/;
 
 const inLb = (value: string | number, unit: string | undefined, fallback: WeightUnit): number => {
   const kg = unit ? unit.startsWith("k") : fallback === "kg";
@@ -70,7 +103,9 @@ const read = (limit: LoadLimit | null, end: number): Read | null => (limit ? { l
 
 /** "10s, 15s and 25s" / "5, 10 and 15 lb": the last unit said covers the ones before it. */
 function listed(text: string, unit: WeightUnit, keep?: number): Read | null {
-  const found = [...text.matchAll(LIST)].slice(0, keep);
+  const found = [...text.matchAll(LIST)]
+    .filter((m) => m[2] || !NOT_A_WEIGHT.test(text.slice(m.index + m[0].length)))
+    .slice(0, keep);
   const last = found[found.length - 1];
   if (!last || !found.some((m) => m[2] || m[3])) return null;
   const loads: number[] = [];
@@ -82,14 +117,34 @@ function listed(text: string, unit: WeightUnit, keep?: number): Read | null {
   return read(exactly(loads), last.index + last[0].length);
 }
 
-function topOf(text: string, unit: WeightUnit): Read | null {
+/** "From 5 to 25 lb": the top of it, and each weight between when they said how far apart. */
+function rangeIn(text: string, unit: WeightUnit): Read | null {
   const range = RANGE.exec(text);
-  const rangeEnd = range ? range.index + range[0].length : 0;
-  if (range && !NOT_A_WEIGHT.test(text.slice(rangeEnd)) && Number(range[5]) > Number(range[1] ?? range[3]))
-    return read(upTo(inLb(range[5], range[6] ?? range[2] ?? range[4], unit)), rangeEnd);
-  const top = TOP.exec(text);
-  const topEnd = top ? top.index + top[0].length : 0;
-  return top && !NOT_A_WEIGHT.test(text.slice(topEnd)) ? read(upTo(inLb(top[1], top[2], unit)), topEnd) : null;
+  if (!range) return null;
+  const end = range.index + range[0].length;
+  const [from, to] = [Number(range[1] ?? range[3]), Number(range[5])];
+  if (!(to > from) || NOT_A_WEIGHT.test(text.slice(end))) return null;
+  const said = range[6] ?? range[2] ?? range[4];
+  const steps = STEPS.exec(text.slice(end));
+  const top = inLb(to, said ?? steps?.[2] ?? steps?.[4], unit);
+  if (!steps) return read(upTo(top), end);
+  const by = Number(steps[1] ?? steps[3]);
+  const stepUnit = steps[2] ?? steps[4];
+  const count = Math.round((to - from) / by);
+  const even = (!stepUnit || !said || stepUnit[0] === said[0]) && count >= 1 && count <= 60 && from + count * by === to;
+  const all = even
+    ? exactly(Array.from({ length: count + 1 }, (_, i) => inLb(from + i * by, said ?? stepUnit, unit)))
+    : upTo(top);
+  return read(all, end + steps.index + steps[0].length);
+}
+
+/** The highest weight in words that name a top: "my heaviest dumbbell is 35", "they stop at 30 kg". */
+function topOf(text: string, unit: WeightUnit): Read | null {
+  const weights = [...text.matchAll(LIST)].filter((m) => !NOT_A_WEIGHT.test(text.slice(m.index + m[0].length)));
+  const last = weights[weights.length - 1];
+  if (!last) return null;
+  const said = weights.map((m) => m[2]).find(Boolean);
+  return read(upTo(Math.max(...weights.map((m) => inLb(m[1], m[2] ?? said, unit)))), last.index + last[0].length);
 }
 
 /** A barbell goes by its plates; the bar counts when its weight, or that it is included, was said. */
@@ -104,12 +159,25 @@ function platesOn(clause: string, unit: WeightUnit): LoadLimit | null {
   return upTo(Math.round(sum * 100) / 100);
 }
 
+/** Every weight named for a lift: the highest, and nothing when only one lift was named. */
+function byLift(text: string, unit: WeightUnit): LoadLimit | null {
+  const weights = [...text.matchAll(new RegExp(`(${NUM})\\s*(${UNIT})?`, "g"))];
+  if (weights.length < 2) return null;
+  const said = weights.map((m) => m[2]).find(Boolean);
+  return said || CEILING.test(text) ? upTo(Math.max(...weights.map((m) => inLb(m[1], m[2] ?? said, unit)))) : null;
+}
+
 /** The limits a statement puts on what they can load. Null when it says none. */
 export function loadLimitsIn(words: string, unit: WeightUnit = "lb"): LoadLimits | null {
-  const text = words.toLowerCase().replace(/[\u2018\u2019]/g, "'");
-  if (!/\d/.test(text)) return null;
+  if (!/\d/.test(words)) return null;
+  const text = whatTheySayTheyHave(words)
+    ?.toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(OTHER_THINGS, " ");
+  if (!text) return null;
   const limits: LoadLimits = {};
   for (const sentence of text.split(/[;!?\n]|\.(?!\d)/)) {
+    const gym = A_GYM.test(sentence);
     const mentions = (Object.keys(WORD) as LimitedImplement[])
       .flatMap((implement) =>
         [...sentence.matchAll(new RegExp(`\\b(?:${WORD[implement]})(?![a-z])`, "g"))].map((m) => ({
@@ -130,22 +198,35 @@ export function loadLimitsIn(words: string, unit: WeightUnit = "lb"): LoadLimits
       if (m.implement === "barbell" && /\bplates?\b/.test(after)) {
         found = platesOn(before + sentence.slice(m.from, m.to) + after, unit);
         used = next;
+      } else if (FOR_A_LIFT.test(before + after)) {
+        found = byLift(before + after, unit);
+        used = next;
       } else {
-        const mine = (part: string) => /\d/.test(part) && !NOT_MINE.test(part);
         // Weights by the piece are dumbbells and kettlebells; a bar or a machine has a top.
         const pieces = m.implement === "dumbbell" || m.implement === "kettlebell";
+        const mine = (part: string) =>
+          /\d/.test(part) && !NOT_MINE.test(part) && !(pieces && /\btotal\b/.test(part));
+        // "My heaviest dumbbell is 35": the word that makes it a top may stand on either side.
+        const lead = /\b(?:heaviest|biggest|largest|highest|max(?:imum)?)\b[^\d]*$/.test(before);
+        const isTop = (part: string) => lead || CEILING.test(part) || (part !== before && !NAMES_THEM.test(part));
+        const top = (part: string) => rangeIn(part, unit) ?? (isTop(part) ? topOf(part, unit) : null);
         const say = (part: string, keep?: number) =>
-          (keep == null ? topOf(part, unit) : null) ?? (pieces ? listed(part, unit, keep) : null);
+          (keep == null ? top(part) : null) ?? (pieces ? listed(part, unit, keep) : null);
         // The weight right before the word is its own; a set's weight is every piece of it.
         const own = mine(before) && !/^\s*sets?\b/.test(after) ? say(before) : null;
-        const beside = own && /^[\sa-z-]*$/.test(before.slice(own.end)) ? own : null;
-        const later = beside || !mine(after) ? null : say(after);
+        const beside = own && /^(?:[\s-]*[a-z]+){0,2}[\s-]*$/.test(before.slice(own.end)) ? own : null;
+        // "Dumbbells up to 40 lb and a 24 kg kettlebell": the second weight is the next word's.
+        const next_own = mentions[i + 1] && NEXT_WORDS_OWN.exec(after);
+        const rest = next_own && /\d/.test(after.slice(0, next_own.index)) ? after.slice(0, next_own.index) : after;
+        const later = beside || !mine(rest) ? null : say(rest);
         // "a kettlebell and 10 lb dumbbells": a weight right before the next word is that
         // word's, unless this one was only just named ("dumbbells 10 kg and a 16 kg kettlebell").
         const shared = later?.limit.loads && mentions[i + 1] && /^\s*$/.test(after.slice(later.end));
         const kept = !shared ? later : /^\s*(?:,|and\b|&|\+|plus\b)/.test(after) ? null : say(after, -1);
         found = beside?.limit ?? kept?.limit ?? null;
         if (kept) used = m.to + kept.end;
+        // A gym has more than the pair they name; only a top speaks for all of it.
+        if (gym && found?.loads && !/\bonly\b/.test(before + after)) found = null;
       }
       const already = limits[m.implement];
       if (found) limits[m.implement] = already ? both(already, found) : found;

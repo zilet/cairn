@@ -16,6 +16,7 @@ import {
 import { hasFoodEvidence } from "./chatRouting.js";
 import { foodNumbersGuardedNow, withoutOwnBusiness } from "./chatServerClaims.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
+import { withoutOwnQuestions } from "./repo/food-care-ask.js";
 import type { StoredRun } from "./repo/run-edit.js";
 import { proteinInsistWords } from "./repo/protein-origin.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
@@ -742,7 +743,9 @@ function reconcilePlanReplyCore(
     const lines = told.map((entry) => String(entry.error ?? recordOrNull(entry.result)?.sentence ?? "")).filter(Boolean);
     const others = applied.filter((entry) => !told.includes(entry));
     const rest = reconcilePlanReplyCore(withoutPlanSuccessClaims(reply), message, others, drafts, false);
-    return lines.reduce((out, line) => (out.trim() ? appendReceipt(out, line) : line), rest);
+    // A question of the server's own is the one a "yes" answers, so the reply asks nothing beside it.
+    const asks = lines.some((line) => line.endsWith("?"));
+    return lines.reduce((out, line) => (out.trim() ? appendReceipt(out, line) : line), asks ? withoutOwnQuestions(rest) : rest);
   }
   const restructureDraft = drafts.some((draft: any) => Array.isArray(draft?.parsed?.days));
 

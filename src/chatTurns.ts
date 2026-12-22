@@ -121,7 +121,7 @@ import { describeLandingDay, requestStructureRedraw } from "./domain/brain/struc
 import { hearRungAnswers } from "./domain/training/rung-answers.js";
 import { setTrainingDrive } from "./domain/training/training-drive.js";
 import { moveTraining } from "./domain/training/lift-move.js";
-import { recordStatedEquipment } from "./domain/training/stated-equipment.js";
+import { answerEquipmentQuestion, recordStatedEquipment } from "./domain/training/stated-equipment.js";
 import { recordRunWeekMove, recordStatedRunWeek } from "./domain/training/stated-input.js";
 import { applyChatStartSession, applyChatTodaySession } from "./domain/training/chat-today-session.js";
 import { addDaysISO, mondayOf } from "./lib/dates.js";
@@ -3757,6 +3757,16 @@ export function applyChatActions(
   for (const note of misfiled) {
     log.info(`[chat] log_activity ${note.outcome === "dropped" ? "dropped" : `rerouted to ${note.outcome}`} (${note.reason})`);
   }
+  // "Is 25 lb the most you have now?" was the server's question, so its answer is read here,
+  // whatever the model made of it.
+  const aboutEquipment = answerEquipmentQuestion(
+    message,
+    (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).message
+  );
+  if (aboutEquipment?.result) {
+    const { result } = aboutEquipment;
+    applied.push(result.ok ? { type: "set_equipment", result } : { type: "set_equipment", error: result.error });
+  }
   for (const a of actions) {
     try {
       switch (a.type) {
@@ -3954,6 +3964,7 @@ export function applyChatActions(
           break;
         }
         case "set_equipment": {
+          if (aboutEquipment) break;
           const earlier = () => (ctx.recentAthleteMessages ?? recentAthleteStatements(ctx.userMessageId)).at(-1);
           const stated = recordStatedEquipment({ ...a, message, earlier });
           applied.push(stated.ok ? { type: a.type, result: stated } : { type: a.type, error: stated.error });

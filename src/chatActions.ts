@@ -723,8 +723,8 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "set_equipment", "equipment": "<their own words about what they have or lack, verbatim>", "from": "YYYY-MM-DD|null", "until": "YYYY-MM-DD|null" }`,
     guidance: [
-      `Use set_equipment when they say what they have to train with: "I only have two dumbbells and a band", "I joined a gym", "I just do bodyweight in the park", "I sold my barbell". For a stretch that ends ("at a hotel until Thursday, no gym") give "until" (and "from" when it has not started); it ends by itself, so add no context event for the same trip. When they gave no end date leave it null and the server picks one and says it.`,
-      `Not for today alone ("the rack was taken", "no gym today"): that is today_session or just talk. Not for a question, a wish ("thinking about buying a kettlebell"), someone else's gym, or what they used in a session they did.`,
+      `Use set_equipment when they say what they have to train with: "I only have two dumbbells and a band", "I joined a gym", "I just do bodyweight in the park", "I sold my barbell", or how heavy theirs go: "my dumbbells stop at 40 lb". Quote the whole sentence. For a stretch that ends ("at a hotel until Thursday, no gym") give "until" (and "from" when it has not started); it ends by itself, so add no context event for the same trip. When they gave no end date leave it null and the server picks one and says it.`,
+      `Not for today alone ("the rack was taken", "no gym today"): that is today_session or just talk. Not for a question, a wish ("thinking about buying a kettlebell"), someone else's gym, what they used in a session they did, or a weight their body or a doctor sets.`,
       `The server says what it understood and what changes in their training, so do not list it yourself.`,
     ],
   },

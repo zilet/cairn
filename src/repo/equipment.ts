@@ -5,18 +5,20 @@
 // and outranks everything here for its day (daily-decision.ts).
 // ============================================================================
 import { db } from "../db.js";
+import { getAppState, setAppState } from "./app-state.js";
 import { isoDaysAgo } from "../lib/dates.js";
 import {
   type EquipmentCapability,
   exerciseNeeds,
-  EXTERNAL_LOADS,
+  type ExerciseNeeds,
+  loadImplements,
   parseEquipmentCapability,
   type SessionEquipment,
   standingCapability,
   withLoggedEquipment,
 } from "./equipment-capability.js";
 import { type Equipment, parseEquipment } from "./exercise-variations.js";
-import type { LimitedImplement, LoadLimits } from "./load-limit-words.js";
+import type { LimitedImplement, LoadLimit, LoadLimits } from "./load-limit-words.js";
 import { getProfile } from "./profile.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { athleteUnits } from "./settings.js";
@@ -38,6 +40,23 @@ function statedText(): string | null {
   }
 }
 
+/** The last set on file when the words were said: on that day, only a set logged after it is news. */
+const SAID_AFTER_SET_KEY = "equipment_said_after_set";
+
+function saidAfterSet(statedOn: string): number | null {
+  try {
+    const kept = JSON.parse(getAppState(SAID_AFTER_SET_KEY) ?? "null");
+    return kept?.on === statedOn && Number.isInteger(kept.set) ? kept.set : null;
+  } catch {
+    return null;
+  }
+}
+
+function markSaidNow(on: string): void {
+  const last = db.prepare(`SELECT MAX(id) AS id FROM logged_sets`).get() as { id: number | null };
+  setAppState(SAID_AFTER_SET_KEY, JSON.stringify({ on, set: last.id ?? 0 }));
+}
+
 /** The day the standing words were said; null when that was never kept. */
 export function equipmentStatedOn(): string | null {
   return (getProfile() as any)?.equipment_stated_on ?? null;
@@ -50,41 +69,43 @@ interface LoggedLift {
   weight: number | null;
 }
 
-// What was lifted since the words were said. Only a lift that takes ONE thing says anything
-// about what they have: a "bench press" could be three.
+// What was lifted since the words were said, and what each lift takes.
 function liftedSince(
   asOf: string,
   statedOn: string | null,
   back: number
-): Array<{ implement: SessionEquipment[]; lift: LoggedLift }> {
+): Array<{ needs: ExerciseNeeds | null; lift: LoggedLift }> {
+  const after = statedOn ? saidAfterSet(statedOn) : null;
   const window = isoDaysAgo(asOf, back);
   const rows = db
     .prepare(
       `SELECT e.name AS name, e.equipment AS equipment, s.date AS date, MAX(ls.weight) AS weight
          FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id JOIN exercises e ON e.id = ls.exercise_id
-        WHERE s.date >= ? AND s.date <= ?
+        WHERE s.date >= ? AND s.date <= ? AND (s.date <> ? OR ls.id > ?)
         GROUP BY e.id, s.date`
     )
-    .all(window, asOf) as unknown as LoggedLift[];
-  // What they say now outranks what they lifted before saying it. The day itself is left
-  // out: its session may have come first. With no day on record the words are at least as
+    .all(window, asOf, after == null ? "" : statedOn, after ?? 0) as unknown as LoggedLift[];
+  // What they say now outranks what they lifted before saying it. On the day itself only a set
+  // logged after the words counts, and none when that order was not kept.
+  // With no day on record the words are at least as
   // old as this rule, so the last two weeks they trained show what they still use; a
   // break from training is measured from its last session and takes nothing away.
   const latest = rows.reduce((max, row) => (row.date > max ? row.date : max), window);
-  const counts = (on: string) => (statedOn ? on > statedOn : on > isoDaysAgo(latest, UNDATED_STATEMENT_DAYS));
+  const counts = (on: string) =>
+    statedOn ? on > statedOn || (after != null && on === statedOn) : on > isoDaysAgo(latest, UNDATED_STATEMENT_DAYS);
   return rows.flatMap((lift) => {
     if (!counts(lift.date)) return [];
-    const needs = exerciseNeeds(lift.name, lift.equipment);
-    return needs?.length === 1 ? [{ implement: needs[0], lift }] : [];
+    return [{ needs: exerciseNeeds(lift.name, lift.equipment), lift }];
   });
 }
 
-// The implements recent sets were really done with.
+// The implements recent sets were really done with. Only a lift that takes ONE thing says
+// anything about what they have: a "bench press" could be three.
 function loggedEquipment(asOf: string, statedOn: string | null): SessionEquipment[] {
   const days = new Map<SessionEquipment, Set<string>>();
   try {
-    for (const { implement, lift } of liftedSince(asOf, statedOn, LOGGED_EQUIPMENT_DAYS))
-      for (const one of implement) {
+    for (const { needs, lift } of liftedSince(asOf, statedOn, LOGGED_EQUIPMENT_DAYS))
+      for (const one of needs?.length === 1 ? needs[0] : []) {
         if (!days.has(one)) days.set(one, new Set());
         days.get(one)!.add(lift.date);
       }
@@ -102,21 +123,37 @@ export function theirCapability(words: string | null | undefined): EquipmentCapa
   return parseEquipmentCapability(words, /\d/.test(words ?? "") ? athleteUnits().weight : "lb");
 }
 
+/** A weight they said they have, or one under a top they gave. */
+export const withinLimit = (limit: LoadLimit, weight: number): boolean =>
+  limit.loads ? limit.loads.some((load) => Math.abs(load - weight) <= 0.5) : weight <= limit.max + 0.5;
+
 /** Past this many times what they said, one set may be a slip of the thumb: it takes a second day. */
 const IMPLAUSIBLE_JUMP = 2;
 /** A weight once lifted is still theirs months later. */
 const LOGGED_LOAD_DAYS = 365;
 
+/** Weight hung from a belt or put on a back is not one of the things they listed. */
+const OWN_LOAD = /\b(?:backpack|weighted|vest|pull[- ]?ups?|chin[- ]?ups?|dips?|push[- ]?ups?|planks?)\b/i;
+
+// The limit a set speaks to, found the way a prescription finds the one that holds it
+// (load-ceiling.ts): of the things they have that could have loaded it, the heaviest.
+function limitItSpeaksTo(needs: ExerciseNeeds | null, name: string, capability: EquipmentCapability) {
+  if (OWN_LOAD.test(name)) return null;
+  const could = loadImplements(needs, capability) as LimitedImplement[];
+  if (!could.length || could.some((one) => !capability.limits?.[one])) return null;
+  return could.reduce((a, b) => (capability.limits![b]!.max > capability.limits![a]!.max ? b : a));
+}
+
 // "Up to 25 lb", and then a set of 35: they have more than they said, so the limit follows.
+// Among fixed weights a lighter one they lifted is one they have, too.
 function withLoggedLoads(capability: EquipmentCapability, asOf: string, statedOn: string | null): EquipmentCapability {
   const limits = capability.limits;
   if (!limits) return capability;
   const heavier: Partial<Record<LimitedImplement, number[]>> = {};
   try {
-    for (const { implement, lift } of liftedSince(asOf, statedOn, LOGGED_LOAD_DAYS)) {
-      const [loaded, other] = implement.filter((one) => EXTERNAL_LOADS.includes(one)) as LimitedImplement[];
-      const limit = loaded && !other ? limits[loaded] : undefined;
-      if (limit && lift.weight != null && lift.weight > limit.max + 0.5) (heavier[loaded] ??= []).push(lift.weight);
+    for (const { needs, lift } of liftedSince(asOf, statedOn, LOGGED_LOAD_DAYS)) {
+      const loaded = lift.weight != null && lift.weight > 0 ? limitItSpeaksTo(needs, lift.name, capability) : null;
+      if (loaded && !withinLimit(limits[loaded]!, lift.weight!)) (heavier[loaded] ??= []).push(lift.weight!);
     }
   } catch {
     return capability;
@@ -127,7 +164,7 @@ function withLoggedLoads(capability: EquipmentCapability, asOf: string, statedOn
     const far = weights.filter((weight) => weight > said.max * IMPLAUSIBLE_JUMP).sort((a, b) => b - a);
     const theirs = [...weights.filter((weight) => weight <= said.max * IMPLAUSIBLE_JUMP), ...far.slice(1)];
     if (!theirs.length) continue;
-    const max = Math.max(...theirs);
+    const max = Math.max(said.max, ...theirs);
     raised[implement] = said.loads
       ? { max, loads: [...new Set([...said.loads, ...theirs])].sort((a, b) => a - b) }
       : { max };
@@ -215,6 +252,7 @@ export function setEquipmentProfile(
   const val = equipment == null ? null : String(equipment).trim().slice(0, 1000) || null;
   // The same words saved again (a settings form) were not said again.
   if (val && val === statedText()) on = equipmentStatedOn();
+  else if (val && on === localDateISO()) markSaidNow(on);
   const existing = db.prepare(`SELECT id FROM profile WHERE id = 1`).get();
   if (existing) db.prepare(`UPDATE profile SET equipment = ?, equipment_stated_on = ? WHERE id = 1`).run(val, val && on);
   else db.prepare(`INSERT INTO profile (id, equipment, equipment_stated_on) VALUES (1, ?, ?)`).run(val, val && on);
