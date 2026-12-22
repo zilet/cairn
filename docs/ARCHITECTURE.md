@@ -6897,7 +6897,16 @@ its kind) and `stageKeyOfBlockPhase` names a week with no race. `weekStage(date)
 headline ("26 days to Cambridge Half"), the line ("Sharpen · block week 6 of 6 · push through Nov
 15") and Today's one glance into Horizon. Day detail's `week.race.word`, the look-ahead's rung
 marker, the race build's `weeks[].stage_word`, Today's path `week.phase` and the conductor's
-`block_line` (input `weekStage`) all read it (`test/oneStageWord.test.js`).
+`block_line` (input `weekStage`) all read it (`test/oneStageWord.test.js`). A week the athlete is living as a recovery week
+says so everywhere: `asLivedStage` lets an applied recovery week outrank the race rung or block phase
+for the days it covers, so no surface prints "Base week" beside "Recovery week".
+
+**Today's doses have one source.** `GET /api/daily-session/preview` carries the composed `items` and
+one `eased_line`, and `src/domain/training/day-card.ts` hands the composed session to the day detail
+and the look-ahead for today, so the Brief, Train and the Session screen print the same sets and load.
+What an eased lift SAYS is `src/repo/recovery-voice.ts`: a recovery week retires that lift's
+progression note, the session says why once, and an adaptation that has ended is cleaned out of the
+words at read time (`adaptationWordsAreOver`), with Undo named only where it still exists.
 
 **One weight trend.** `weightTrendRead()` (`src/repo/weight-trend.ts`) is the rate (goal pace's
 21-day slope read off one 90-day window, rounded once to a tenth), the ask, the on-pace verdict
@@ -8419,6 +8428,21 @@ resume and resize (debounced) on soft-keyboard devices. When `viewportAnomalies(
 per code per 60 s, 6 per page life. The probe never changes layout, scroll, focus, classes or styles.
 A Session repaint requested while a field is being typed in is held at PAINT time
 (`CairnSessionEntry.typing`), not only when it was requested.
+The rest-bar check measures against the TRUE visible height, so an iOS viewport left at its keyboard
+size reports `viewport_stuck` alone, not a second, false `rest_bar_adrift`.
+
+**A set logged offline is never refused by this device's own prepare.** A queued
+`daily_session_prepare` in this outbox is ours: later sets queue behind it (`depends_on`), leaving
+and returning reopens the staged session, and `swrInvalidate` keeps a `_staged_offline` entry unless
+forced. Only another tab's or another device's session holds a log back. The queued start drops
+the preview fingerprint; replay accepts the day when it holds the same lifts whatever the doses
+(`sameLifts`, `outbox-replay.ts`). An adaptive start that comes back as other lifts is resent once as
+the frozen card the sets were logged on; a chosen plan day whose lifts changed waits for the athlete.
+Undo on a waiting set withdraws it from the queue (`CairnOutbox.withdraw`).
+
+**The lift in progress owns the filled Log button.** `currentCard()` (`today-session-repeat-client.ts`)
+marks one card `.ex-now`: the last lift logged while it is open, its pair partner in turn, then the
+next open one. It only moves emphasis; every card still logs in any order.
 
 ### Runs are not plan items (client)
 
