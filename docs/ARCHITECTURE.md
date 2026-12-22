@@ -2329,7 +2329,8 @@ truth — `identityChanged` replaced it, with a row written before the pin exist
 its stored `baseline_kind` rather than churning every cached read on deploy. A drift with the call
 unchanged re-stamps the row inline (same prose, live evidence) instead of writing floor prose and
 arming another agent run; completion / work / load / trained / fuel / prose-contradiction remain
-fact changes. A stale-marked row takes the same two branches, and a true miss (no row at all)
+fact changes. A floor row the live read would say again word for word is never a contradiction, so
+`computed_at` stays when the read was made, not when it was last opened. A stale-marked row takes the same two branches, and a true miss (no row at all)
 serves the deterministic floor at once and arms the self-heal re-warm — the Brief GET never
 awaits an agent; only `?reset=1` and a steered read still compute inline. The self-heal backs off
 after a failed agent attempt: `computeDayRead` notes a contract rejection, timeout or process
@@ -8480,7 +8481,7 @@ guard is a no-op, exactly as before.
   `test/twoProcesses.test.js` compares the process that lived through every kind of save with one
   started cold on a copy of the database, which also sees a cache the recomputing audit does not know:
   a new kind of save belongs in it. Its second test is one scripted day of saves, corrections and
-  requests that fail.
+  requests that fail, in two fixed orders (`TWO_PROCESSES_SEEDS=1-60` sweeps others).
 - **A write retires answers, not tables** (`src/readTracking.ts`): each SELECT a listed read ran is
   kept with a digest of what it answered. When its table is written it is asked once more, whoever
   wants to know, and only a changed answer retires what was built on it: one more set of one lift
