@@ -720,7 +720,9 @@ heaviest files. `CAIRN_TEST_SLOWEST=<n>` prints more, on any run. The RSS sample
 (`/proc` on Linux); where an OS sandbox refuses `ps` (agent and fleet sandboxes do), each test
 process watches its own RSS from a worker thread instead and the run says so — grandchildren are
 then covered only by the heap cap and the timeout. A runner killed outright (even `kill -9`) leaves
-nothing behind: each file's process notices and takes its own process group down. These are
+nothing behind: each file's process notices and takes its own process group down. A test process started
+any other way (bare `node --test`) watches itself from a thread, `test/_watchdog.mjs`: 120 s, 2 GB, or its
+parent gone, and it is killed; `--test-timeout` alone never stops a synchronous loop. These are
 CPU-, memory- and IO-bound node processes — there is nothing for a GPU to do.
 
 `test/realSizeStatements.test.js` counts the SQL statements of the heavy reads on nine invented months
