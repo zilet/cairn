@@ -1,3 +1,4 @@
+import { CARE_FLAGS, type CareFlag } from "./repo/food-care-learn.js";
 import {
   FOOD_INGREDIENT_SCHEMA,
   FOOD_NUTRITION_PATTERN_SCHEMA,
@@ -77,6 +78,7 @@ export const CHAT_ACTION_TYPES = [
   "add_session_note",
   "today_session",
   "start_session",
+  "flag_food_care",
 ] as const;
 
 export type ChatActionType = (typeof CHAT_ACTION_TYPES)[number];
@@ -503,6 +505,16 @@ export interface StartSessionAction extends ChatActionBase {
   type: "start_session";
 }
 
+// Something they said about THEMSELVES that changes how food is set (pregnant, an allergy, kidney
+// disease). The server's own reader comes first; this catches what it missed, and can only ever
+// add protection (raiseCareFlag, src/repo/food-care-learn.ts).
+export interface FlagFoodCareAction extends ChatActionBase {
+  type: "flag_food_care";
+  flag: CareFlag;
+  foods?: string[];
+  age?: number;
+}
+
 export type ChatAction =
   | LogActivityAction
   | LogSetAction
@@ -540,7 +552,8 @@ export type ChatAction =
   | RevertDecisionAction
   | AddSessionNoteAction
   | TodaySessionAction
-  | StartSessionAction;
+  | StartSessionAction
+  | FlagFoodCareAction;
 
 const CHAT_ACTION_TYPE_SET = new Set<string>(CHAT_ACTION_TYPES);
 
@@ -984,6 +997,14 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `start_session when they say to start or open today's session: the server opens what Today serves (from the plan when nothing is built yet) and puts a start button under your reply. Never answer "let's start" with prose alone.`,
     ],
   },
+  flag_food_care: {
+    type: "flag_food_care",
+    applyMode: "immediate",
+    shape: `{ "type": "flag_food_care", "flag": "pregnant|breastfeeding|eating_disorder|kidney_disease|dialysis|under_18|allergy", "foods": ["<allergy only: each food they named>"], "age": <under_18 only, from their school year if that is all they gave> }`,
+    guidance: [
+      `Emit flag_food_care when THIS message says one of these is true of the athlete themselves now, however it is spelled or put, one action per flag. Never for someone else, a pet, a question about the topic, a joke, something over or ruled out, or a food they dislike. An eating disorder counts even when it is long past, and so does a food that just made them react. The server then drops any calorie cut and tells them so itself: do not say it was saved, do not quote the calorie or protein target in DATA, and do not offer to change their goal.`,
+    ],
+  },
 } as const satisfies { [K in ChatActionType]: ChatActionPromptSpec<K> };
 
 export function chatActionPromptSpecs(): ChatActionPromptSpec[] {
@@ -1034,6 +1055,7 @@ const OMITTED_GATED_ACTION_LINES: Readonly<Partial<Record<ChatActionType, string
   flag_training_structure: `flag_training_structure: a question never asks for it. If they want a different shape of training, ask "Want me to flag that for you?"`,
   plan_restructure: `plan_restructure: a question never rebuilds the plan. Describe the new split and ask "Want me to set it up?" — their "yes, do it" lands it.`,
   today_session: `today_session: only their ask builds a session for today. If one fits, lay it out and ask "Want me to set that up as today's session?"`,
+  flag_food_care: `flag_food_care: only when they say it of themselves. Do not go looking for it.`,
   start_session: `start_session: only their ask opens today's session. If it fits, ask "Want me to open today's session?"`,
 };
 
@@ -1522,6 +1544,13 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
         date: chatCheckinDate(value.date),
         note,
       };
+    }
+    case "flag_food_care": {
+      const flag = CARE_FLAGS.find((name) => name === value.flag);
+      if (!flag) return null;
+      const foods = Array.isArray(value.foods) ? value.foods.filter(nonBlank).slice(0, 8) : [];
+      const age = Number(value.age);
+      return { type: "flag_food_care", flag, ...(foods.length ? { foods } : {}), ...(age > 0 ? { age } : {}) };
     }
     case "flag_training_structure": {
       // The athlete's words are the payload: an empty or whitespace request has

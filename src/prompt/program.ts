@@ -30,7 +30,8 @@ const ONBOARD_FIELDS = `
   "supplements": [ { "name": "Creatine monohydrate", "dose": "5 g", "frequency": "daily", "category": "performance", "related_markers": ["eGFR"] } ],
   "memories": [ { "content": "<durable preference or fact, e.g. trains fasted in the mornings>", "kind": "preference|constraint|decision|goal|observation" } ],
   "context_events": [ { "kind": "injury|trip|life_event", "title": "<short>", "detail": "<optional>", "meta": { "area": "<injury area>", "severity": "mild|moderate|severe" } } ],
-  "movement_considerations": [ { "label": "<their condition in a few words, e.g. mild scoliosis>", "detail": "<optional: what they said about it>", "wants_addressed": <true only if they asked for the program to help with it> } ]`;
+  "movement_considerations": [ { "label": "<their condition in a few words, e.g. mild scoliosis>", "detail": "<optional: what they said about it>", "wants_addressed": <true only if they asked for the program to help with it> } ],
+  "food_care_flags": [ { "flag": "pregnant|breastfeeding|eating_disorder|kidney_disease|dialysis|under_18|allergy", "foods": ["<allergy only: the foods they named>"], "age": <under_18 only: their age> } ] (only what they said is true of THEMSELVES now; [] otherwise)`;
 const ONBOARD_SCHEMA = `{${ONBOARD_FIELDS}
 }`;
 

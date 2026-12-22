@@ -388,6 +388,7 @@ const NON_PLAN_WRITE_ACTIONS: ReadonlySet<ChatActionType> = new Set<ChatActionTy
   "log_measurement",
   "log_checkin",
   "log_mobility_check",
+  "flag_food_care",
   "log_health",
   "add_memory",
   "update_memory",

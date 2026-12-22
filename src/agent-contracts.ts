@@ -1279,6 +1279,19 @@ export const ONBOARD_SCHEMA: JsonSchema = {
         weekly_sessions: { type: ["integer", "null"] },
       },
     },
+    // Protections the patterns may have missed (raiseCareFlag, food-care-learn.ts).
+    food_care_flags: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: true,
+        properties: {
+          flag: { type: "string" },
+          foods: { type: ["array", "null"], items: { type: "string" } },
+          age: { type: ["integer", "null"] },
+        },
+      },
+    },
     // The first-run welcome's own fields (buildOnboardPrompt(text, { welcome: true })).
     // Optional here so the plain onboard contract is unchanged; named so constrained
     // decoding never drops them.

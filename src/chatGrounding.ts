@@ -718,6 +718,7 @@ const CAPTURE_TYPES: ReadonlySet<string> = new Set<string>([
   "log_mobility_check",
   "log_context_tag",
   "set_activity_effort",
+  "flag_food_care",
   "report_training_symptom",
   "resolve_training_symptom",
   "add_context_event",
