@@ -1587,17 +1587,34 @@ const CHAT_CHECKIN_FIELDS = ["date", "mood", "energy", "sleep_feel", "soreness",
 // with. The card's items (what was prescribed and why a lift changed) and the day's decision,
 // stored on it three times over, are read_today_session's for that date.
 const CHAT_CARD_FIELDS = ["title", "focus", "why", "eased_line"] as const;
+// Today's card, until it is finished, also keeps its lifts and their dose: "how should I
+// train today" is asked every day, and with only a title here the plan's template day was
+// read out in its place. Why a lift changed stays one read away.
+const CHAT_CARD_LIFT_FIELDS = ["exercise", "sets", "rep_low", "rep_high", "target_weight", "target_seconds", "superset_group"] as const;
+
+function chatCardLifts(card: unknown): unknown[] {
+  const items = (card as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) return [];
+  return items.map((item) => {
+    const lift = pickPresent(item, CHAT_CARD_LIFT_FIELDS) as Record<string, unknown>;
+    // null is bodyweight on a counted lift, so it is said, never dropped.
+    if (item?.mode !== "timed" && lift) lift.target_weight = item?.target_weight ?? null;
+    return lift;
+  });
+}
 
 // A logged session minus its row ids and write stamp (its `date` says when); an empty
 // garmin blob goes. What was DONE stays whole: the sets (already projected by
 // compactSessions), the ratings, the notes and the skips.
-function compactChatSessions(sessions: unknown): unknown {
+function compactChatSessions(sessions: unknown, today: unknown): unknown {
   if (!Array.isArray(sessions)) return sessions;
   return sessions.map((session) => {
     if (!session || typeof session !== "object" || Array.isArray(session)) return session;
     const { id: _id, plan_day_id: _planDay, created_at: _created, ...rest } = session as Record<string, unknown>;
     if (rest.garmin == null) delete rest.garmin;
     const card = pickPresent(rest.daily_session, CHAT_CARD_FIELDS) as Record<string, unknown> | null;
+    const lifts = today && rest.date === today && !rest.finished_at ? chatCardLifts(rest.daily_session) : [];
+    if (card && lifts.length) card.lifts = lifts;
     if (card && Object.keys(card).length) rest.daily_session = card;
     else delete rest.daily_session;
     // A reps set's empty duration and note, and its default mode, say nothing; `weight:
@@ -1970,7 +1987,7 @@ export function projectCoachContext(
     if (site === "chat_core") {
       const compacted =
         key === "recent_sessions"
-          ? compactChatSessions(compactSessions(value, spec.sessions, "full"))
+          ? compactChatSessions(compactSessions(value, spec.sessions, "full"), (source.now as { date?: unknown } | undefined)?.date)
           : compactChatCore(key, value);
       if (compacted !== undefined) {
         out[key] = compacted;

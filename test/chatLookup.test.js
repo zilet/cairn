@@ -84,6 +84,7 @@ test("dates are the person's own days, and an exchange over midnight stays whole
   const on = (zone, date) => runWithTimeZone(zone, () => read({ from_date: date, to_date: date }));
   assert.deepEqual(said(on("America/New_York", "2026-01-09")), ["Late thought about hills"]);
   assert.equal(on("America/New_York", "2026-01-09").data.exchanges[0].said_at, "2026-01-09 22:30");
+  assert.equal(on("America/New_York", "2026-01-09").data.exchanges[0].weekday, "Friday", "their day, not UTC's");
   assert.equal(on("America/New_York", "2026-01-10").data.found, false);
   assert.deepEqual(said(on("Asia/Tokyo", "2026-01-10")), ["Late thought about hills"]);
   const eve = on("America/New_York", "2026-01-11");
@@ -199,6 +200,13 @@ test("only a chat turn has it: no other job is offered it or may call it, nor is
   assert.ok(named(chatReadPromptSuffix(state, false, "full", "coach")));
   assert.ok(named(chatNativeReadContract()));
   assert.ok(!named(chatReadPromptSuffix(state, false, "full", "capture")));
+  // A filing turn keeps the reads that file ("same lunch as Monday"), not the whole catalogue.
+  const filing = chatReadPromptSuffix(state, false, "full", "capture", true);
+  for (const tool of ["read_nutrition_window", "read_training_window", "read_exercise_history", "read_activity_detail"])
+    assert.ok(filing.includes(`"name":"${tool}"`), tool);
+  for (const tool of ["read_marker_history", "read_decision_history", "read_chat_history"])
+    assert.ok(!filing.includes(`"name":"${tool}"`), tool);
+  assert.ok(filing.length < 5_000, `${filing.length}`);
 });
 
 // ---------- whole turns, both transports ----------

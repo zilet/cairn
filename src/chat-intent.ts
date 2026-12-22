@@ -767,6 +767,20 @@ export function hasExplicitPlanEditIntentInContext(
   return priorAssistantDrafted || readsAsSessionProposal(priorAssistantMessage);
 }
 
+// "Swap the third one", "drop #5", straight after the coach laid the lifts out: an instruction
+// in full, whose object is a place in that list. Only their edit verb and a position count, only
+// over a list of doses not yet done, so a list of meals or a finished session is never edited.
+const LISTED_LIFT_RE =
+  /^(?:(?:ok(?:ay)?|yes|please|and|actually|hey|then|just)[\s,]+)*(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:let'?s\s+)?(?:swap|replace|change|switch|drop|remove|delete|skip|lose|take\s+out)\s+(?:out\s+)?(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|\d{1,2}(?:st|nd|rd|th)|(?:number\s+|#\s?)\d{1,2})(?:\s+(?:one|lift|exercise|movement))?(?:\s+(?:out|for|with|please|today|tonight|to)\b.*)?[\s.!?]*$/i;
+const LISTED_DOSE_RE = /\b\d{1,2}\s*(?:[x×*]\s*\d{1,3}|sets?\b)/i;
+
+export function editsListedLift(message: string | null | undefined, priorCoachMessage: () => string | null | undefined): boolean {
+  if (!LISTED_LIFT_RE.test(normalizePlanIntentText(message))) return false;
+  const prior = String(priorCoachMessage() ?? "");
+  if (COMPLETED_SESSION_READBACK_RE.test(prior)) return false;
+  return prior.split(/\r?\n/).filter((line) => LISTED_DOSE_RE.test(line)).length >= SESSION_PRESCRIPTION_MIN_LINES;
+}
+
 // Today's session in the athlete's own words: the `startSession` gate (open what Today
 // has — "let's start today's session", "open my workout") and the `todaySession` gate
 // (build or change it — "make it a full upper body today", "can you make today's session

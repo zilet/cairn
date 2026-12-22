@@ -78,6 +78,39 @@ test("a session in the prompt is what was done; the card it was built from is on
   assert.ok(bytes.keys.recent_sessions < 8_000, `recent_sessions is ${bytes.keys.recent_sessions} bytes`);
 });
 
+test("today's card keeps its lifts and doses until it is finished", () => {
+  const { dates, sessions } = seedRealShapedChat();
+  const cards = () => coachPrompt().data.recent_sessions.map((session) => session.daily_session);
+  assert.ok(
+    cards().every((card) => !card.lifts),
+    "done sessions say what was done"
+  );
+  db.prepare("DELETE FROM logged_sets WHERE session_id = ?").run(sessions[0]);
+  db.prepare("UPDATE sessions SET finished_at = NULL WHERE id = ?").run(sessions[0]);
+  resetCoachContextMemo();
+  const [today, earlier] = cards();
+  assert.equal(earlier.lifts, undefined, dates[1]);
+  assert.deepEqual(
+    today.lifts.map((lift) => [lift.exercise, lift.sets, lift.rep_low, lift.rep_high, lift.target_weight]),
+    LIFTS.map(([exercise, weight]) => [exercise, 3, 8, 12, weight + 5])
+  );
+  assert.ok(JSON.stringify(today.lifts).length < 1_000);
+  assert.ok(!JSON.stringify(today).includes("The last three times"), "the reason stays with the read");
+
+  // Bodyweight is said as such; a hold carries its seconds.
+  const row = db.prepare("SELECT id, items_json FROM daily_session_compositions WHERE date = ?").get(dates[0]);
+  const items = JSON.parse(row.items_json);
+  items[0].target_weight = null;
+  Object.assign(items[1], { mode: "timed", target_seconds: 45, target_weight: null, rep_low: null, rep_high: null });
+  db.prepare("UPDATE daily_session_compositions SET items_json = ? WHERE id = ?").run(JSON.stringify(items), row.id);
+  resetCoachContextMemo();
+  const [bodyweight, hold] = cards()[0].lifts;
+  assert.equal(bodyweight.target_weight, null);
+  assert.equal(hold.target_seconds, 45);
+  assert.ok(!("rep_low" in hold));
+  for (const contract of contracts()) assert.match(contract, /Today's session is the card[^\n]*daily_session\.lifts/);
+});
+
 test("a decision keeps its id, its words and its status, and the start of its reason", () => {
   const { decisions } = seedRealShapedChat();
   const { data, bytes } = coachPrompt();

@@ -4217,7 +4217,9 @@ targets, the schedules, the run plan's kinds per day, the agenda, the week's loa
 action names (memory, food entries, context events, decisions still pending or undoable; activity ids are
 in the runs and cardio lines).
 A session carries what was DONE (every set, rating, note and skip) and its card's title, focus and why;
-what was PRESCRIBED, and why a lift on it changed, is `read_today_session` for that date. A decision's
+what was PRESCRIBED, and why a lift on it changed, is `read_today_session` for that date. Today's own card
+is the exception until it is finished: its lifts and doses stay (`daily_session.lifts`), because with only a title
+there a model answered "how should I train today" from the plan's template day. A decision's
 rationale is cut to its first 300 characters, with an ellipsis; `read_decision_history` has all of it.
 **What a block above DATA says is not repeated inside it** (`CHAT_CORE_RENDERED_KEYS`): the planning state,
 what they respond to, the checked outcomes, the runs and every other recent activity are lines only. What
@@ -9094,7 +9096,13 @@ what the coach heard (`disputesTheLog`: "you logged it twice", "no, I said I had
 something with no question mark (`asksBesideFood`: "had soup, does that fit"). Their food reason stays on the
 turn, so the coach still logs the meal. French bread is taken out before the clinical words are read
 (`withoutFrenchBread`), so "deux tranches de pain" is not a pain while "du pain, but the knee pain is back" is.
-`test/chatFoodLane.test.js` pins the table and that a routed change lands on the right entry.
+A capture turn is offered only the reads that filing needs (`FILING_READS`, `src/chatTurns.ts`); a wider question
+is the coach's. `test/chatFoodLane.test.js` pins the table and that a routed change lands on the right entry.
+
+**A place in the coach's list is an instruction.** "Swap the third one" straight after the coach laid out lifts
+and doses (`editsListedLift`, `src/chat-intent.ts`) counts as their own explicit edit, and as today's when the
+list was today's. Without it the model's correct swap was read as a background signal and queued for the next day.
+Meals, finished sessions, questions and an older stretch of talk never count.
 
 **Outside-world turns run on the web.** A chat turn about the outside world runs with web search on, on an agent that can. `chatMessageWantsCurrentResearch` (`src/chatRouting.ts`) is the deterministic layer, shared by the adaptive router (`current_research`) and the single-profile path. It catches an explicit ask to search, and a dated real-world question (an event asked about as a discovery or at a place; a gym, pool, class, camp or clinic only under an explicit "find / are there any / where can I … near <place>"; registration, prices or hours beside a place, a time or an event; weather, forecast or news only in a question about the world). Precision beats recall, because a false positive drops the athlete's own data reads and puts a coaching question on the web leash: it never fires on a noun the athlete owns ("my race", "my latest run"), a noun pointed at as known ("during the race", "at the hotel gym"), or a statement about their own day ("the weather was brutal on my run, legs felt dead"). What it misses, the model escalates: an ordinary coach or deep prompt offers `{"web_search":{"query","why"}}` (bare JSON, no reply marker), always honoured. A reply's content escalates (`outsideWorldReplyNeedsWeb`) only when it says it answered from memory ("I can't browse", "I don't have live access", "as of my knowledge"), or when the athlete's MESSAGE was an outside-world one and the reply states unsourced dated specifics; lines naming the athlete's own races (the live race goal and `completed_races`, passed in by `chatTurnOwnRaces`) never count, so a coaching reply about their own goal race is never thrown away. Either re-runs the turn exactly once as a web turn. A web turn orders `web_access` agents first (`chatWebProviderOrder`) and runs them with `tools:"web"` (see "Tool policy"). Its prompt leads with today's date, the athlete's area and the sourcing rules (`renderChatWebBlock`), and it drops the coach_read contract (`chatWebTurnReadNote`). A non-web agent reached only after every web agent failed says plainly it couldn't search. The leash is `chatWebTurnTimeoutMs` (at least 240 s); the escalated re-run gets what is left of it, with a 120 s floor. A turn whose only research signal is a pasted link stays off the web: Cairn fetched the page. `groundReply`'s outside-world pass appends one calm caveat line to a reply that states dated outside-world specifics with no plausible source link, under the same gate (a web turn, an outside-world message, or a from-memory disclaimer) and the same own-race exclusion. The web block and the escalation offer both tell the model that a search query names only the outside-world thing, the place and the time, never the athlete's name, health, labs, body data or injuries (`CHAT_WEB_QUERY_PRIVACY_LINE`).
 

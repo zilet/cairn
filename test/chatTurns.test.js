@@ -2374,6 +2374,30 @@ test("no two chat refusal sites rotate in lockstep on the same day", () => {
   assert.equal(new Set(keys).size, keys.length, "every refusal site needs its OWN stable key");
 });
 
+test("\"swap the third one\" after today's list lands today", () => {
+  repo.setSettings({ lead_mode: "lead" });
+  repo.savePlanDay(1, "Upper", "push", [
+    { exercise: "Overhead Press", sets: 3, rep_low: 8, rep_high: 10, target_weight: 80 },
+    { exercise: "Lateral Raise", sets: 3, rep_low: 10, rep_high: 12, target_weight: 15 },
+  ]);
+  const action = {
+    type: "plan_update",
+    summary: "Swap today's raise",
+    changes: [{ day_number: 1, swap: { from: "Lateral Raise", to: "Upright Row" }, sets: 3, rep_low: 12, rep_high: 15 }],
+  };
+  const list = "Here is today:\n1. Overhead Press 3x10\n2. Lateral Raise 3x12";
+  const say = (message, prior) =>
+    applyChatActions({ actions: [structuredClone(action)] }, { agent: "stub", message, priorAssistant: { message: prior } });
+  const { explicitPlanEdit, applied } = say("swap the second one", list);
+  assert.equal(explicitPlanEdit, true);
+  assert.equal(applied[0].result.today_scoped, true);
+  assert.equal(applied[0].result.persisted, true, JSON.stringify(applied[0].result).slice(0, 400));
+  assert.ok(repo.getPlan().some((day) => day.items.some((item) => item.exercise === "Upright Row")), "the plan has it");
+  const unlisted = say("swap the second one", "Salmon or beans, both work.");
+  assert.equal(unlisted.explicitPlanEdit, false, "nothing it could point at");
+  assert.equal(applied[0].result.scheduled, false);
+});
+
 // 2026-09-17, live. The athlete designed today's session with the coach and wrote:
 // "Ok apply it to my program for today. .I am heading to the gym now". The ask read as a
 // background signal, nothing changed today, the bubble kept prose describing today's

@@ -173,6 +173,7 @@ import {
   foodCaptureWords,
   hasExplicitGoalIntentInContext,
   hasExplicitPlanEditIntent,
+  editsListedLift,
   hasExplicitPlanEditIntentInContext,
   readsAsSessionProposal,
   hasExplicitRunEditIntent,
@@ -2290,7 +2291,17 @@ export function newChatReadState(): ChatReadState {
   return { rounds: 0, calls: 0, bytes: 0, completed: [], log: [] };
 }
 
-function chatReadContract(maxCalls: number, chat: boolean): string {
+// What a turn that files something may need to look up: what they ate, did or lifted before
+// ("the same lunch as Monday"). Anything wider is the coach's question, and the lane hands it
+// over; the whole catalogue was a third of a food turn's prompt.
+const FILING_READS: ReadonlySet<string> = new Set([
+  "read_nutrition_window",
+  "read_training_window",
+  "read_exercise_history",
+  "read_activity_detail",
+]);
+
+function chatReadContract(maxCalls: number, chat: boolean, filing = false): string {
   return `\n\n=== OPTIONAL: LOOK SOMETHING UP FIRST ===
 The DATA above is your authoritative baseline. Use a read ONLY when a specific unanswered question about the athlete's own history would materially change your reply. Do not fish — reply directly when DATA already answers it.
 To look something up, return ONLY this JSON object this turn — no reply marker, no prose, nothing else:
@@ -2298,7 +2309,7 @@ To look something up, return ONLY this JSON object this turn — no reply marker
 The server runs the reads and calls you again with the verified results; THEN write your normal reply using the OUTPUT CONTRACT above (the reply marker, then prose). Otherwise, just reply now.
 At most ${maxCalls} reads across at most ${COACH_READ_MAX_ROUNDS} rounds. Never request SQL, files, exports, settings, secrets, writes, or another agent/job.
 Available reads (the server validates every name and argument against this catalog):
-${JSON.stringify(coachReadToolList({ chat }))}`;
+${JSON.stringify(coachReadToolList({ chat }).filter((tool) => !filing || FILING_READS.has(tool.name)))}`;
 }
 
 function chatReadResultsBlock(completed: CompletedCoachRead[], callsRemaining: number): string {
@@ -2319,10 +2330,11 @@ export function chatReadPromptSuffix(
   state: ChatReadState,
   exhausted: boolean,
   mode: ChatContextMode = "full",
-  lane: ChatLane | null = null
+  lane: ChatLane | null = null,
+  filing = false
 ): string {
   if (exhausted) return mode === "lean" ? chatLeanNoReadsRule() : "";
-  const contract = mode === "lean" ? chatLeanPromptLoopContract(CHAT_READ_MAX_CALLS) : chatReadContract(CHAT_READ_MAX_CALLS, lane !== "capture");
+  const contract = mode === "lean" ? chatLeanPromptLoopContract(CHAT_READ_MAX_CALLS) : chatReadContract(CHAT_READ_MAX_CALLS, lane !== "capture", filing);
   if (!state.completed.length) return contract;
   return `${contract}${chatReadResultsBlock(state.completed, CHAT_READ_MAX_CALLS - state.calls)}`;
 }
@@ -2827,7 +2839,7 @@ export async function runChatCompletion(
     // athlete's own history on a question about the outside world.
     if (webTurn) return chatWebTurnReadNote();
     const mode: ChatContextMode = leanReadsOn(lane) ? "lean" : "full";
-    return chatReadPromptSuffix(readState, readExhausted, mode, lane);
+    return chatReadPromptSuffix(readState, readExhausted, mode, lane, lane === "capture" && contextMode === "lean");
   };
   // Whether a completed run is a coach-read protocol turn. On a web turn the prompt offers
   // no reads, so a coach_read request is never run: it is re-asked once for a plain reply,
@@ -3939,8 +3951,11 @@ export function applyChatActions(
   // instruction ("apply it to my program for today") never touches the chat log; a bare
   // go-ahead ("apply it", "go ahead") reads the coach's previous message to find out what
   // it is agreeing to, and grants nothing unless that message PROPOSED a session.
+  // "Swap the third one" after the coach listed the lifts: the list is what it points at.
+  const listed = () => (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).message;
+  const listedLiftEdit = editsListedLift(message, listed);
   const explicitPlanEdit = ((): boolean => {
-    if (hasSelfContainedPlanEditIntent(message)) return true;
+    if (hasSelfContainedPlanEditIntent(message) || listedLiftEdit) return true;
     const plainYes = !carriesPlanApplyAffirmation(message);
     if (plainYes && !carriesDriveAffirmation(message)) return false;
     const prior: { message?: string | null; drafted?: boolean; restated?: boolean } = ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId);
@@ -3951,7 +3966,10 @@ export function applyChatActions(
   // A yes to an offer from before this stretch of talk acts on nothing (chatStaleOffer).
   const staleOffer = ctx.priorAssistant ? null : chatStaleOffer(ctx, gates);
   // Scoped to today in the athlete's own words: this change happens today or not at all.
-  const planUpdateTodayScoped = planUpdateTargetsToday(message, explicitPlanEdit);
+  // An edit to the list of today's lifts is today's too, though only the list said the day.
+  const planUpdateTodayScoped =
+    planUpdateTargetsToday(message, explicitPlanEdit) ||
+    (listedLiftEdit && !PLAN_NAMED_OTHER_DAY_RE.test(String(message ?? "")) && planUpdateTargetsToday(listed(), true));
   const inheritedClinical = inheritedClinicalLineage({
     turnId: ctx.turnId,
     userMessageId: ctx.userMessageId,

@@ -205,6 +205,11 @@ export const CHAT_LOOKUP_BYTES = 11_500;
 const THEN_NOT_NOW =
   "This is what was said then. Targets, loads, plans, pain and lab values may have changed since: DATA and the other reads hold what is true now.";
 
+const dayName = (iso: string): string | null => {
+  const at = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(at.getTime()) ? null : at.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+};
+
 function render(exchange: Exchange, needles: Needle[], max: number, opened?: { id: number; max: number }) {
   const load = db.prepare(
     `SELECT content, archived_at, CASE WHEN json_valid(meta) THEN json_extract(meta, '$.image') END AS image FROM chat_messages WHERE id = ?`
@@ -219,6 +224,8 @@ function render(exchange: Exchange, needles: Needle[], max: number, opened?: { i
   return {
     message_id: start.id,
     said_at: start.created_at,
+    // Said, not left to be worked out: a bare date came back in a reply as the wrong day.
+    weekday: dayName(stampLocalDay(start.created_at)),
     conversation: (load.get(start.id) as any)?.archived_at ? "an earlier one" : "this one",
     athlete: text(exchange.said),
     coach: text(exchange.answered),

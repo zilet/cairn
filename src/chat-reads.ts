@@ -44,7 +44,7 @@ function lookItUpGuidance(where: "above" | "below"): string {
 - When the question turns on a specific the core does not hold (a past session, a trend, a lab value, a number), LOOK IT UP before you answer. Answer from what the read returned.
 - ${NEVER_CLAIM_MISSING} without having read for it first.
 - What was said before the messages shown, in this conversation or an older one, is read_chat_history: a few telling words, dates, or a message number. Read it before you say you don't remember; when it finds nothing, say so. It tells what was said then: what is true now is in DATA and the other reads.
-- What a session PRESCRIBED, today's or a past day's (each lift's sets, reps and load, and why one changed), is read_today_session with its date: DATA.recent_sessions holds only what was done. Read it before you say what is left today or whether they hit the plan.
+- Today's session is the card in DATA.recent_sessions with today's date: its daily_session.lifts are the lifts and doses they see, whatever DATA.plan or DATA.dated_week calls the day. Why one of those changed, and what a past day PRESCRIBED, is read_today_session with that date: a past session here holds only what was done. Read it before you say why a load moved or whether they hit the plan.
 - A reason in DATA.recent_decisions that ends in "…" is only its start: read_decision_history has all of it, with what the change expects and when it is looked at again.
 - Do not read for what the core or the blocks ${where} already answer — today's activities, today's food, this week's days are already here.`;
 }
