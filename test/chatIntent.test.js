@@ -285,3 +285,10 @@ test("hasExplicitSymptomResolveIntent closes a note only on the athlete's word",
     ["Don't close the knee note yet.", false],
   ]);
 });
+
+test("taking a lift out of the plan is a plan edit; telling of one taken out is not", () => {
+  for (const text of ["take squats out of my plan", "Please take the pistol squats off my plan", "take nordics out of the program"])
+    assert.equal(hasExplicitPlanEditIntent(text), true, text);
+  for (const text of ["I took squats out of my plan last year", "I take creatine off and on", "take care of yourself"])
+    assert.equal(hasExplicitPlanEditIntent(text), false, text);
+});

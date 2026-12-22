@@ -521,6 +521,9 @@ export function asksToMoveTrainingInContext(message: string | null | undefined, 
 
 const PLAN_EDIT_VERB_RE =
   /\b(adjust|update|change|edit|fix|make|move|restructure|reshape|rebuild|switch|optimi[sz]e|remove|delete|drop|skip|replace|swap|add)\b/i;
+// "Take squats out of my plan": said of the plan itself, never "I took a set off".
+const PLAN_TAKE_OUT_RE =
+  /(?<!\bi\s)\btake\b[^.!?\n]{1,60}\b(?:out\s+of|off|from)\s+(?:my|the)\s+(?:\w+\s+)?(?:plan|program|programme|split|rotation)\b/i;
 const PLAN_EDIT_OBJECT_RE =
   /\b(plan|program|split|session|workout|today['’]?s|today|tonight|exercise|movement|sets?|reps?|bench|press|squat|deadlift|row|run|ride|cardio|lift)\b/i;
 
@@ -604,6 +607,7 @@ export function hasSelfContainedPlanEditIntent(message: string | null | undefine
   if (isLeadingQuestion(text)) return false;
   const objects = withoutPlanAsVerb(text);
   if (PLAN_EDIT_VERB_RE.test(objects) && PLAN_EDIT_OBJECT_RE.test(objects)) return true;
+  if (PLAN_TAKE_OUT_RE.test(objects)) return true;
   return planIntentClauses(objects).some(clauseNamesPlanApply);
 }
 

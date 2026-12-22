@@ -9010,9 +9010,13 @@ the record AFTER the turn, so what the server did by itself (a food-care fact th
 movement, an equipment change) makes a sentence true with no action behind it. `serverMark()` is taken before
 the message is read, so a target or recovery week that moved is seen; `earlier` carries the writes of the turns just
 before, for "did you move it?" and "thanks". A figure is held to every figure the server states: today's target and the
-week's average. In a turn where nothing landed and nothing moved, a first-person change verb over one of these
-subjects is untrue however it is worded (`idleClaim`), and a plain request that nothing carried out gets one line
-saying so (`askedAndNotDone`), unless the reply asks, offers or declines. Phrasing has a long tail, so this narrows
+week's average. A claim check corrects claims
+and never comments on a request: a refusal, queued work, a yes that is owed or a plain "Okay." passes as it is, whatever
+the message asked for. "I changed my mind", "I've replaced nothing" and "last month I changed your split" are no claim
+about now (`withoutOwnBusiness`). The line for a target that did not move says what holds; someone whose food numbers
+are hidden, whose cut rests (pregnancy, under 18) or whose protein is limited is never invited to pick a number
+(`foodNumbersGuarded`). The state and the week are read at most once a reply, and only once a sentence claims something.
+Phrasing has a long tail, so this narrows
 false claims and cannot rule them out. Add a phrasing to `test/fixtures/chat-claims-150.json` with its server state
 before tuning; `CLAIMS_FILE=<json>` runs another set through the same chain.
 

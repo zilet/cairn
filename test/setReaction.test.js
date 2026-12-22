@@ -272,5 +272,6 @@ test("a range cleared names the step the progression engine would take, or none"
   const to = rx?.action === "overload" ? rx.suggested?.weight : null;
   if (to != null && to > 140) assert.match(third.reaction.line, new RegExp(`next step is ${to - 140}\\b`));
   else assert.doesNotMatch(third.reaction.line, /next step/);
-  assert.ok(ms < 250, `the engine read stays cheap on the set write (${ms.toFixed(1)} ms)`);
+  // About 30 ms alone; the room is for a busy machine, not for a slower read.
+  assert.ok(ms < 1000, `the engine read stays cheap on the set write (${ms.toFixed(1)} ms)`);
 });

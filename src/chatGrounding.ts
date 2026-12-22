@@ -33,6 +33,7 @@
 import {
   ACTIVITY_NOT_LOGGED_VARIANTS,
   GOAL_NOT_SAVED_VARIANTS,
+  GOAL_UNCHANGED_LINE,
   PLAN_LIFTING_UNCHANGED_RUN_SAVED_VARIANTS,
   PLAN_NO_CHANGE_APPENDED_VARIANTS,
   SESSION_FINISHED_VARIANTS,
@@ -50,7 +51,8 @@ import {
   negatesToday,
 } from "./chatRouting.js";
 import {
-  askedAndNotDone,
+  foodNumbersGuarded,
+  foodNumbersGuardedNow,
   readServerClaims,
   readServerState,
   type ServerClaim,
@@ -58,6 +60,7 @@ import {
   type ServerClaimKind,
   type ServerMark,
   type ServerState,
+  withoutOwnBusiness,
 } from "./chatServerClaims.js";
 import { datedWeek, type DatedWeek, type DatedWeekDay } from "./domain/training/dated-week.js";
 import { foodRowsFromWords } from "./foodCapture.js";
@@ -65,8 +68,11 @@ import { addDaysISO, mondayOf } from "./lib/dates.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import { isPlausibleSourceUrl } from "./evidenceGovernance.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
+import { noFoodNumbers } from "./repo/food-care.js";
+import { proteinInsistWords } from "./repo/protein-origin.js";
 import { liftingStatement } from "./repo/lifting-words.js";
 import { finishedSessionOn, openSessionOn } from "./repo/open-session.js";
+import { getProfile } from "./repo/profile.js";
 import { localDateISO } from "./repo/shared.js";
 import { doesNotLift, statesNoLifting } from "./repo/training-intent.js";
 
@@ -135,6 +141,10 @@ export type GroundReplyContext = {
   earlier?: readonly AppliedEntry[];
   /** Test seam: the server's state once the turn's writes are done (readServerState). */
   serverState?: ServerState | null;
+  /** Test seam: how that state is read. */
+  readState?: typeof readServerState;
+  /** Test seam: how the dated week is read (dated-week.ts datedWeek). */
+  readWeek?: (date: string) => DatedWeek | null;
   /** Test seam: the day's intake as the server reads it (repo flexedDayIntake). */
   readDay?: (date: string) => any;
   /** Test seam: the dated week (dated-week.ts datedWeek); null = no calendar week. */
@@ -243,14 +253,27 @@ export const UNDO_CLAIM_UNGROUNDED_VARIANTS = [
   "That change still stands. Tell me which one to undo and I will.",
 ] as const;
 export const RECORD_CLAIM_UNGROUNDED_VARIANTS = [
-  "I haven't changed your record from this. Tell me what's different now and I'll put it down.",
-  "Your record is as it was. Say what has changed and I'll update it.",
+  "I haven't changed your record from this.",
+  "Your record is as it was.",
 ] as const;
 export const TARGET_CLAIM_UNGROUNDED_VARIANTS = [
-  "Your food targets haven't changed yet. Tell me what you'd like them to be and I'll set them.",
-  "I haven't changed your food targets yet. Say what you want and I'll do it.",
-  "Your food targets are as they were. Tell me what to change and I will.",
+  "Your food targets are as they were.",
+  "Your food targets haven't changed.",
 ] as const;
+/** The line for a target that did not move: what holds, and for someone free to choose, how to insist. */
+export function targetHoldsLine(claim: Pick<ServerClaim, "about" | "figure">, state: ServerState | null, message: string | null | undefined, today: string, moved = false): string {
+  const plain = pickDayVariant(TARGET_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-target");
+  const guarded = foodNumbersGuarded(state);
+  const held = state && !state.numbers_off ? (claim.about === "protein" ? state.protein_g[0] : claim.about === "kcal" ? state.kcal[0] : null) : null;
+  if (held == null || !state) return guarded || !state ? plain : `${plain} If you want a change there, tell me.`;
+  const amount = claim.about === "protein" ? `${Math.round(held)} g` : `${Math.round(held).toLocaleString("en-US")} a day`;
+  const stands = `${claim.about === "protein" ? "Protein" : "Your calorie target"} ${moved ? "is" : "stays at"} ${amount} for now.`;
+  // Only a number they said themselves is ever said back to them.
+  const own = claim.about === "protein" && claim.figure != null && new RegExp(`(?<!\\d)${claim.figure}(?!\\d)`).test(String(message ?? ""));
+  return guarded || !own ? stands : `${stands} ${proteinInsistWords(claim.figure as number)}`;
+}
+export const ALLERGY_CLAIM_UNGROUNDED = `I haven't added an allergy to your record. If you have one, say "I'm allergic to" and the food, and I'll keep it out of your meals.`;
+export const MEAL_PLAN_CLAIM_UNGROUNDED = "Your meal plan is as it was; I haven't changed it.";
 export const RECOVERY_WEEK_NONE_VARIANTS = [
   "There's no recovery week on your plan right now. If you want one, say so and we'll look at it.",
   "No recovery week is planned yet. Tell me if you want one and we'll work it out.",
@@ -344,8 +367,8 @@ function verbForms(past: string, ing: string | null): VerbForms {
   return { asserted, lead: new RegExp(`${LEAD}(?:${past})\\b${LEAD_OBJECT}${NOT_DEVICE}${NOT_LABEL}`, "i") };
 }
 
-const PLAN_PAST = String.raw`locked\s+in|moved|swapped|added|removed|replaced|decoupled|shifted|rescheduled|pushed|updated|changed|adjusted|dropped|lightened|trimmed|scaled\s+(?:back|down)|cut|reshuffled|rearranged|put(?!\s+together)|switched|lowered|bumped|reduced|tweaked|modified|restructured|applied|saved|edited|slotted|deloaded`;
-const PLAN_ING = String.raw`moving|swapping|adding|removing|replacing|decoupling|shifting|rescheduling|pushing|updating|changing|adjusting|dropping|lightening|trimming|putting|switching|lowering|reducing|restructuring|applying|saving|slotting`;
+const PLAN_PAST = String.raw`locked\s+in|moved|swapped|added|removed|replaced|decoupled|shifted|rescheduled|pushed|updated|changed|adjusted|dropped|lightened|trimmed|scaled\s+(?:back|down)|cut|reshuffled|rearranged|put(?!\s+together)|switched|lowered|bumped|reduced|tweaked|modified|restructured|applied|saved|edited|slotted|deloaded|(?:sent|put)\s+through`;
+const PLAN_ING = String.raw`moving|swapping|adding|removing|replacing|decoupling|shifting|rescheduling|pushing|updating|changing|adjusting|dropping|lightening|trimming|putting|switching|lowering|reducing|restructuring|applying|saving|slotting|(?:sending|putting)\s+through`;
 const PLAN_NOUN =
   /\b(?:plans?|program(?:me)?|sessions?|workouts?|split|week|today|tomorrow|tonight|calendar|schedule|app|deload|runs?|ride|lifts?|exercises?|sets?|reps?|push|pull|legs|upper|lower|full[- ]body|(?:mon|tues|wednes|thurs|fri|satur|sun)day|day\s+\d)\b/i;
 const PLAN_CLAIM = verbForms(PLAN_PAST, PLAN_ING);
@@ -584,13 +607,19 @@ function foodsMissedByLanding(text: string, message: string | null | undefined, 
 // The one food the message named, in their words ("Add one pear as snack" → "pear").
 function namedFood(message: string | null | undefined): string {
   const rows = foodRowsFromWords(message);
-  const item = rows.length === 1 ? String(rows[0].item).trim().replace(/^(?:an?|the|one|two|three|four|some|my)\s+/i, "") : "";
+  const item = rows.length === 1 ? String(rows[0].item).trim().replace(/^(?:i|we)\s+(?:just\s+|also\s+)?[a-z]+\s+/i, "").replace(/^(?:an?|the|one|two|three|four|some|my)\s+/i, "") : "";
   return item && item.split(/\s+/).length <= 3 && namesConcreteFood(item) && !/\d/.test(item) ? item.toLowerCase() : "food";
 }
 
 const LOG_PAST = String.raw`logged|recorded|saved|tracked|captured|entered|noted\s+down|filed|stored`;
 const LOG_ING = String.raw`logging|recording|saving|tracking`;
 const LOG_CLAIM = verbForms(LOG_PAST, LOG_ING);
+// "Saved your blood pressure.", "Your weigh-in is saved." to someone who just gave the reading.
+const READING = String.raw`(?:weigh-?in|(?:body\s*)?weight|blood\s+pressure|bp)`;
+const READING_SAVED = new RegExp(
+  String.raw`${LEAD}(?:${LOG_PAST})\s+(?:your|the|that|today['’]s)\s+${READING}\b|\b(?:your|the|today['’]s)\s+${READING}\s+(?:is|has\s+been)\s+(?:now\s+)?(?:${LOG_PAST})\b`,
+  "i"
+);
 
 // "I've added that to today's session notes": a note is a capture, never a plan change,
 // even though it names the session.
@@ -747,7 +776,7 @@ const GOAL_CLAIM = [
   // "Your goal is now set" / "has been updated" — never a bare "your goal is set at 165
   // lb", which describes the goal already on file.
   new RegExp(
-    String.raw`\b${GOAL_NOUN}\b[^.!?\n]{0,30}\b(?:(?:is|['’]s)\s+now|(?:has|['’]s)\s+been)\s+(?:set|saved|updated|changed|locked(?:\s+in)?|live)\b|\bnew\s+goal\s*(?:is\b|['’]s\b|:)`,
+    String.raw`\b${GOAL_NOUN}\b[^.!?\n]{0,30}\b(?:(?:is|['’]s)\s+now|(?:has|['’]s)\s+been)\s+(?:set|saved|updated|changed|locked(?:\s+in)?|live)\b|\bnew\s+goal\s*(?:is\b(?!\s+(?:yours|up\s+to|a\b|something))|['’]s\b|:)`,
     "i"
   ),
   // "Locking in 154 lb" — the lock is a goal claim only beside a goal or a body weight.
@@ -819,7 +848,7 @@ function messageCarriesNumber(message: string | null | undefined, n: string): bo
 /** Which state-change claims (if any) one sentence makes. Questions are never claims. */
 export function classifySentence(sentence: string, message?: string | null): StateClaim | null {
   // "I added it up" is arithmetic.
-  const text = sentence.trim().replace(/\badded\s+(?:(?:it|that|them|those|this|everything)\s+(?:all\s+)?)?up\b/gi, "summed");
+  const text = withoutOwnBusiness(sentence.trim()).replace(/\badded\s+(?:(?:it|that|them|those|this|everything)\s+(?:all\s+)?)?up\b/gi, "summed");
   if (!text || /\?\s*["'”)]*\s*$/.test(text)) return null;
   const classes: ClaimClass[] = [];
   let goal: string | null = null;
@@ -874,7 +903,7 @@ export function classifySentence(sentence: string, message?: string | null): Sta
         (claimAt(text, PLAN_CLAIM, message) || assertedAt(text, firstMatchIndex(text, [PLAN_NOW_DAY])))))
   )
     classes.push("plan");
-  if (claimAt(text, LOG_CLAIM, message) || (aboutRecord && claimAt(text, NOTE_CLAIM, message))) classes.push("log");
+  if ((/\d/.test(String(message ?? "")) && assertedAt(text, firstMatchIndex(text, [READING_SAVED]))) || claimAt(text, LOG_CLAIM, message) || (aboutRecord && claimAt(text, NOTE_CLAIM, message))) classes.push("log");
   if (assertedAt(text, firstMatchIndex(text, [MEMORY_CLAIM]))) classes.push("memory");
 
   return classes.length ? { sentence: text, classes, goal, ...(foodRecord ? { foodRecord } : {}) } : null;
@@ -882,9 +911,9 @@ export function classifySentence(sentence: string, message?: string | null): Sta
 
 // ── splitting a reply into judgeable units ───────────────────────────────────
 // Same shape as the intake reconciler: a list item, heading or table row is one unit;
-// prose lines split at a sentence end after a real word (so "5.5k" and "e.g." hold).
+// prose lines split at a sentence end after a real word (so "5.5k" and "e.g." hold), and after "175 g."
 const BLOCK_LINE = /^\s*(?:[-*•>]|\d+[.)]|#{1,6}\s|\|)/;
-const SENTENCE_BREAK = /(?<=\b\w{2,}[.!?])\s+(?=[A-Z"'“(])/;
+const SENTENCE_BREAK = /(?<=(?:\b\w{2,}|\d ?g)[.!?])\s+(?=[A-Z"'“(])/;
 
 function unitsOf(line: string): string[] {
   return BLOCK_LINE.test(line) ? [line] : line.split(SENTENCE_BREAK);
@@ -1239,6 +1268,9 @@ function classAlreadySpoken(
         has(GOAL_NOT_SAVED_VARIANTS) ||
         has(STRENGTH_OBJECTIVE_NOT_SAVED_VARIANTS)
       );
+    // reconcileNutritionTargetReply said what holds.
+    case "target":
+      return applied.some((entry) => entry.type === "set_nutrition_target") && /\bYour daily target is now \d|\bcalorie target (?:did not change|is unchanged):/.test(reply);
     case "log":
     case "food":
       return has(ACTIVITY_NOT_LOGGED_VARIANTS);
@@ -1283,6 +1315,7 @@ function honestSentence(
     case "memory":
       return pickDayVariant(MEMORY_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-memory");
     case "goal":
+      if (foodNumbersGuardedNow(today)) return GOAL_UNCHANGED_LINE;
       return pickDayVariant(GOAL_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-goal")(claim.goal);
     case "undo":
       return pickDayVariant(UNDO_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-undo");
@@ -1301,6 +1334,8 @@ const SERVER_CLAIM_CLASS: Readonly<Record<ServerClaimKind, ClaimClass>> = {
   exercise: "plan",
   food_gone: "food",
   care: "memory",
+  allergy: "memory",
+  meal_plan: "plan",
 };
 // The readings a true server claim also settles: "I've taken Nordic curls out of your plan"
 // reads as a plan change, and is so when their own no took them out.
@@ -1478,7 +1513,9 @@ function readDayTruth(ctx: GroundReplyContext, today: string): (DayTruth & { lin
   const targetKcal = num(day?.target?.kcal);
   const targetProtein = num(day?.target?.protein_g);
   let line: string;
-  if (!entries.length && kcal === 0) {
+  if (noFoodNumbers(today)) {
+    line = "What you've logged today is in Intake.";
+  } else if (!entries.length && kcal === 0) {
     line = pickDayVariant(INTAKE_NOTHING_LOGGED_VARIANTS, today, "chat-ground-intake-empty");
   } else {
     const fmt = (n: number) => n.toLocaleString("en-US");
@@ -1760,7 +1797,7 @@ const WEEK_MOVING_TYPES: ReadonlySet<string> = new Set<string>([
 function readWeek(ctx: GroundReplyContext, today: string): DatedWeek | null {
   if (ctx.week !== undefined) return ctx.week;
   try {
-    return datedWeek(today);
+    return (ctx.readWeek ?? datedWeek)(today);
   } catch {
     return null;
   }
@@ -2075,11 +2112,30 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   };
   // What the server holds, read once and only when a sentence speaks of it.
   let heldState: ServerState | null | undefined;
-  const serverState = () =>
-    (heldState ??=
-      ctx.serverState !== undefined
-        ? ctx.serverState
-        : withHeard(readServerState(ctx.before, ctx.rungsAsked ?? [], today), ctx.factKept === true || ctx.rungsRefused === true));
+  const serverState = (): ServerState | null => {
+    if (heldState === undefined)
+      heldState =
+        ctx.serverState !== undefined
+          ? ctx.serverState
+          : withHeard((ctx.readState ?? readServerState)(ctx.before, ctx.rungsAsked ?? [], today), ctx.factKept === true || ctx.rungsRefused === true);
+    return heldState;
+  };
+  let heldWeek: DatedWeek | null | undefined;
+  const week = (): DatedWeek | null => {
+    if (heldWeek === undefined) heldWeek = readWeek(ctx, today);
+    return heldWeek;
+  };
+  let heldAllergies: string | null | undefined;
+  const allergies = (): string | null => {
+    if (heldAllergies === undefined) {
+      try {
+        heldAllergies = getProfile()?.allergies ?? null;
+      } catch {
+        heldAllergies = null;
+      }
+    }
+    return heldAllergies ?? null;
+  };
   const asksIfDone = ASKS_IF_DONE.test(String(ctx.message ?? "").trim()) || ONLY_THANKS.test(String(ctx.message ?? "").trim());
   const appliedFor = (text: string): readonly AppliedEntry[] =>
     ctx.earlier?.length && (asksIfDone || SPEAKS_OF_EARLIER.test(text)) ? [...applied, ...ctx.earlier] : applied;
@@ -2088,7 +2144,8 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       applied: appliedFor(text),
       landed,
       state: serverState,
-      week: () => readWeek(ctx, today),
+      week,
+      allergies,
       logHolds: (named) => {
         try {
           foodRead ??= (ctx.readDay ?? ((date: string) => flexedDayIntake(date)))(today);
@@ -2132,8 +2189,16 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   let intakeDropped = false;
   let changed = false;
   let topic: ServerClaimKind | null = null;
+  const targetMoved = () =>
+    serverState()?.target_changed === true && !applied.some((entry) => (entry.result as Record<string, unknown> | undefined)?.protein_held === true);
   const untrueLine = (one: ServerClaim, cls: ClaimClass, sentence: string): string =>
-    one.kind === "care"
+    one.kind === "allergy"
+      ? ALLERGY_CLAIM_UNGROUNDED
+      : one.kind === "meal_plan"
+      ? MEAL_PLAN_CLAIM_UNGROUNDED
+      : one.kind === "target"
+      ? targetHoldsLine(one, serverState(), ctx.message, today, targetMoved())
+      : one.kind === "care"
       ? pickDayVariant(RECORD_CLAIM_UNGROUNDED_VARIANTS, today, "chat-ground-record")
       : one.kind === "recovery" && one.off
       ? pickDayVariant(RECOVERY_WEEK_STANDS_VARIANTS, today, "chat-ground-recovery-stands")
@@ -2277,17 +2342,6 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
         .replace(/\n{3,}/g, RECEIPT_JOIN)
         .trim()
     : reply;
-  // They asked for a change, nothing made it, and the reply does not say so.
-  if (out && !notes.length && (ctx.drafts?.length ?? 0) === 0 && proposed != null && proposed.trim() === reply.trim()) {
-    const owed = askedAndNotDone(ctx.message, out, { applied, landed, state: serverState });
-    if (owed) {
-      const cls = SERVER_CLAIM_CLASS[owed.kind];
-      const line = untrueLine({ kind: owed.kind, text: "", so: false, off: owed.off }, cls, "");
-      notes.push({ kind: "claim", class: cls, sentence: line });
-      out = `${out}${RECEIPT_JOIN}${line}`;
-      changed = true;
-    }
-  }
   // A removal that fits two entries: nothing was removed, and the reply asks which one.
   const which = applied.map((entry) => (entry.result as any)?.which).find((ask) => typeof ask === "string");
   if (which) {
@@ -2307,7 +2361,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   }
   const day = intakeDropped ? truth() : null;
   if (day) out = out ? `${out}${RECEIPT_JOIN}${day.line}` : day.line;
-  const schedule = groundSchedule(out, applied, ctx, today, modelAuthored);
+  const schedule = groundSchedule(out, applied, ctx, today, modelAuthored, week);
   if (schedule.notes.length) {
     notes.push(...schedule.notes);
     out = out ? `${out}${RECEIPT_JOIN}${schedule.line}` : schedule.line;
@@ -2333,14 +2387,15 @@ function groundSchedule(
   applied: readonly AppliedEntry[],
   ctx: GroundReplyContext,
   today: string,
-  modelAuthored: (unit: string) => boolean
+  modelAuthored: (unit: string) => boolean,
+  readTheWeek: () => DatedWeek | null
 ): { notes: GroundingNote[]; line: string } {
   const none = { notes: [] as GroundingNote[], line: "" };
   // The week is read only for a reply that actually pairs a weekday with something.
   if (!new RegExp(SCHEDULE_HEAD.source, "i").test(reply)) return none;
   if (applied.some((entry) => WEEK_MOVING_TYPES.has(entry.type) && landed(entry))) return none;
   if ((ctx.drafts ?? []).some((draft: any) => Array.isArray(draft?.parsed?.days))) return none;
-  const week = readWeek(ctx, today);
+  const week = readTheWeek();
   if (!week?.days.length) return none;
   const found = scheduleContradictions(reply, week, modelAuthored).slice(0, MAX_SCHEDULE_CORRECTIONS);
   if (!found.length) return none;

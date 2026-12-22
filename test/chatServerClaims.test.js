@@ -10,9 +10,13 @@ import { test } from "node:test";
 import * as R from "../dist/chat-reconcile.js";
 import { groundReply } from "../dist/chatGrounding.js";
 import { readServerState, serverMark } from "../dist/chatServerClaims.js";
+import { learnFoodCare } from "../dist/repo/food-care-learn.js";
 import * as repo from "../dist/repo.js";
 
 const CASES = JSON.parse(readFileSync(new URL("./fixtures/chat-claims-150.json", import.meta.url), "utf8"));
+// Refusals, queued work, a yes that is owed, what is already so, protected people, history and
+// advice: written before the detectors were narrowed, and none of them may change.
+const TRUE_REPLIES = JSON.parse(readFileSync(new URL("./fixtures/chat-true-replies.json", import.meta.url), "utf8"));
 const TODAY = "2026-12-21"; // a Monday
 
 const day = (date, wd, lift, run) => ({
@@ -48,6 +52,7 @@ function stateOf(s = {}) {
     protein_g: s.protein === null ? [] : [s.protein ?? 140],
     numbers_off: s.kcal === null,
     deficit_off: s.deficit_off === true,
+    protein_limited: s.limited === true,
     recovery: s.recovery ? { state: s.recovery.state === "announced" ? "upcoming" : s.recovery.state, starts_on: "2026-12-28" } : null,
     recovery_changed: false,
     deload_ahead: false,
@@ -153,14 +158,6 @@ test("what the server or the turn before did is never corrected", () => {
   assert.notEqual(chain({ message: "x", reply: "The leg day has moved to Saturday.", applied: run }), "The leg day has moved to Saturday.");
 });
 
-test("a change that was asked for and did not happen is owned, whatever the words", () => {
-  const out = chain({ message: "cut my calories to 1900", reply: "Easy, that takes care of it. Keep the protein where it is." });
-  assert.match(out, /Easy, that takes care of it/);
-  assert.match(out, /food targets/);
-  for (const reply of ["Which day should it go to?", "I can do that, want me to go ahead?", "I'd leave it where it is."])
-    assert.equal(chain({ message: "move my long run to friday", reply }), reply);
-});
-
 test("the server's state is read off the real record, before and after", () => {
   repo.setProfile({ weight_lb: 180, height_in: 70, age: 35, sex: "male" });
   const plan = repo.getPlan();
@@ -180,4 +177,83 @@ test("the server's state is read off the real record, before and after", () => {
     const reply = say(n);
     assert.equal(groundReply({ reply, applied: [], ctx: { message: "I'm hungry", serverState: after } }).reply, reply);
   }
+});
+
+test("a reply that rightly did not do what was asked, or speaks of something else, comes out word for word", () => {
+  for (const c of TRUE_REPLIES) assert.equal(chain(c), c.reply, c.message);
+});
+
+const real = (reply, message, ground = {}, applied = []) =>
+  groundReply({ reply, applied, ctx: { message, proposedReply: reply, before: serverMark(), ...ground } }).reply;
+const someone = (words = [], profile = {}) => {
+  repo.setProfile({ weight_lb: 198, height_cm: 180, age: 45, sex: "male", ...profile });
+  repo.setNutritionTarget({ target_kcal: 2300, protein_g: 165, source: "accepted" });
+  for (const said of words) learnFoodCare(said, { own: "chat" });
+};
+
+test("a target that did not move says what holds, and how to insist", () => {
+  someone();
+  const line = 'Protein stays at 165 g for now. If you want 175 g, say "set my protein to 175 g".';
+  for (const reply of ["Done, your protein is 175 g now.", "Your protein target is 175 g.", "I've set your protein to 175 g."])
+    assert.equal(real(reply, "ok set it to 175g"), line);
+  assert.equal(real("Done, your protein is 165 g now.", "ok set it to 175g"), "Done, your protein is 165 g now.");
+  assert.equal(real("I've set your protein to 175 g. Spread it over your meals.", "ok set it to 175g"), `${line} Spread it over your meals.`);
+  // The words it gives do what it says.
+  learnFoodCare("set my protein to 175 g", { own: "chat" });
+  assert.equal(repo.computeGoalCheck().effective_target.protein_g, 175);
+});
+
+test("nobody whose food is protected is invited to pick a number", () => {
+  const people = [
+    [["I had anorexia in college"]],
+    [["I'm 20 weeks pregnant"], { sex: "female", age: 31 }],
+    [["I have CKD stage 3"]],
+    [["im on dialysis"]],
+    [["my nephrologist said keep protein under 60 g a day"]],
+    [[], { age: 16 }],
+  ];
+  for (const [words, profile] of people) {
+    someone(words, profile);
+    for (const [reply, message] of [
+      ["I've set your calories to 1,500.", "set calories to 1500"],
+      ["Done, your protein is 200 g now.", "protein to 200"],
+      ["I've lowered your food targets.", "lower my targets"],
+      ["I've set your goal to 150 lb.", "set my goal to 150"],
+    ]) {
+      const out = real(reply, message);
+      assert.notEqual(out, reply);
+      assert.doesNotMatch(out, /\b(?:tell me|say|want|like)\b|1,?500|200 g|150 lb/i, `${words}: ${out}`);
+      if (/anorexia/.test(words[0] ?? "")) assert.doesNotMatch(out, /\d/);
+    }
+  }
+});
+
+test("a safety fact, a reading, a swap and a meal plan said to be kept are held to the record", () => {
+  someone();
+  const gone = (reply, message, ground) => assert.ok(!real(reply, message, ground).includes(reply), reply);
+  gone("I've added your peanut allergy.", "what's for dinner");
+  gone("I've rebuilt your meal plan without dairy.", "no dairy please", { factKept: true });
+  gone("Saved your blood pressure.", "bp 120/80");
+  gone("Your weigh-in is saved.", "181 this morning");
+  assert.doesNotMatch(real("Added creatine to your supplements.", "i take creatine"), /the i take/);
+  repo.setProfile({ allergies: "peanuts" });
+  assert.equal(real("I've added your peanut allergy.", "what's for dinner"), "I've added your peanut allergy.");
+  const sending = "I'm sending through a change to take Back Squat out of both sessions.";
+  assert.ok(!chain({ message: "take squats out of my plan", reply: sending }).includes(sending));
+  const swap = chain({ message: "swap bench for incline", reply: "I've swapped bench for incline." });
+  assert.ok(!swap.includes("I've swapped"), swap);
+});
+
+test("the server's record is read once a reply, and only for a sentence that claims something", () => {
+  someone();
+  const reads = (reply, message = "how is my week") => {
+    const n = { state: 0, week: 0 };
+    const count = (key, value) => () => (n[key]++, value);
+    real(reply, message, { readState: count("state", null), readWeek: count("week", null) });
+    return n;
+  };
+  const talk = "Your squat moved up. A recovery week would help later. On Thursday your legs are fresh. Protein was a little low. ";
+  assert.deepEqual(reads(talk.repeat(50)), { state: 0, week: 0 });
+  // An unreadable record is not read again for the next sentence either.
+  assert.deepEqual(reads("I've set your protein to 200 g. Leg day has moved to Friday. I've cancelled your deload. ".repeat(40)), { state: 1, week: 1 });
 });

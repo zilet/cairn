@@ -14,8 +14,10 @@ import {
   messageAsksForAnswer,
 } from "./chat-intent.js";
 import { hasFoodEvidence } from "./chatRouting.js";
+import { foodNumbersGuardedNow, withoutOwnBusiness } from "./chatServerClaims.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import type { StoredRun } from "./repo/run-edit.js";
+import { proteinInsistWords } from "./repo/protein-origin.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
 import { distanceUnitSaid, distanceWords } from "./repo/display-words.js";
 import { weeklyRunPlan } from "./repo/run-progression.js";
@@ -46,6 +48,11 @@ export function describeRun(run: StoredRun | null | undefined): string {
 }
 
 function replyClaimsPlanSuccess(reply: string): boolean {
+  // "I've changed my view", "I added a day back in October": no claim about the plan now.
+  return String(reply ?? "").split(CLAIM_SENTENCE_BREAK).some((sentence) => claimsPlanSuccess(withoutOwnBusiness(sentence)));
+}
+
+function claimsPlanSuccess(reply: string): boolean {
   return /\b(?:i(?:['’]ve| have)?\s+(?:now\s+)?(?:updated|adjusted|saved|applied|pushed|changed|removed|added)|(?:updated|adjusted|saved|applied|pushed|changed)\s+(?:your|today['’]?s|the)\s+(?:live\s+)?(?:plan|program|session|workout)|(?:plan|program|session|workout)\s+is\s+(?:now\s+)?(?:updated|saved|live))\b/i.test(
     reply
   );
@@ -244,6 +251,9 @@ export const GOAL_NOT_SAVED_VARIANTS = [
   `That didn't reach your saved goal, so it is unchanged. "Set my goal to X lb by DATE" or You → Profile will save it.`,
   `I haven't changed your goal, so the one on file is unchanged. Say "set my goal to X lb by DATE" or use You → Profile.`,
 ] as const;
+
+// For someone food numbers are kept from, or whose cut rests: the fact, with no number asked for.
+export const GOAL_UNCHANGED_LINE = "Your goal on file is unchanged.";
 
 export const TRAINING_STRUCTURE_NOT_FLAGGED_VARIANTS = [
   "Nothing was actually flagged to the coach lane there, so your plan and its structure are unchanged.",
@@ -1161,7 +1171,9 @@ export function reconcileNutritionTargetReply(
     held && !(protein > 0)
       ? ` I haven't set ${asked} g of protein: that number is your care team's to give.`
       : held && Number.isFinite(protein)
-        ? ` Protein stays at ${Math.round(protein)} g, not ${asked} g.`
+        ? foodNumbersGuardedNow()
+          ? ` Protein stays at ${Math.round(protein)} g, not ${asked} g.`
+          : ` Protein stays at ${Math.round(protein)} g for now. ${proteinInsistWords(asked)}`
         : "";
   return appendReceipt(
     said,
@@ -1252,6 +1264,7 @@ export function reconcileGoalIdentityReply(
     return appendReceipt(reply, receipt);
   }
   if (!droppedGoalFields.length) return reply;
+  if (replyClaimsGoalSaved(reply) && foodNumbersGuardedNow(today)) return GOAL_UNCHANGED_LINE;
   return replyClaimsGoalSaved(reply) ? pickDayVariant(GOAL_NOT_SAVED_VARIANTS, today, "chat-goal-not-saved") : reply;
 }
 
