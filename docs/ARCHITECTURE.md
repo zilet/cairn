@@ -8253,6 +8253,19 @@ guard is a no-op, exactly as before.
   their TEMP counter rows (`src/repo/plan.ts`, a table nothing read before it existed) — a write any
   memoized read can see must never go through it. The Intake and Today fan-ins hand the day read's
   guides to the ideas (`dayCarbsRoom`, `src/repo/fuel-ideas-day.ts`), so one open derives them once.
+- **Reads kept across writes** (`src/readTracking.ts`, `OUTLIVES_WRITES` in `request-memo.ts`): a save
+  used to retire every memoized read, so a check-in recomputed the whole lift history. SQLite's
+  authorizer (`setAuthorizer`, Node 24.10+) names the tables each statement reads and writes, views,
+  triggers and cascades included, so a LISTED read is served until one of ITS tables is written, the
+  calendar day turns (when it asked for today), the device zone changes, or an instant it declared
+  passes. A write that cannot be placed (`db.exec` outside a plain transaction, a ROLLBACK, DDL,
+  another process) retires everything, and a runtime without the authorizer keeps the old behaviour.
+  Listing a read is a claim: its answer is a function of its key, the database and a declared clock,
+  and it reads no in-memory state outside them. A read that compares with the time of day declares it
+  through `shared.ts` (`daysSinceInstant`, `localDateDaysAgo`, `sameUntil(instant)`); one that calls
+  `Date.now()` directly is not listable. `keptRead` (`src/repo/kept-read.ts`) gives single-slot caches
+  the same rule. `test/rememberedReads.test.js` recomputes every remembered answer from nothing after
+  each kind of save and compares, and counts the plan's progression passes per Today open.
 - **Fan-ins** (`src/routes/today-responses.ts`, `src/routes/screen-responses.ts`):
   `/today?surface=today` carries `responses` — the exact body of every other GET a Today
   open makes, keyed by path — and `/today?surface=session` (Session), `/horizon-race?dates=`
@@ -8279,6 +8292,11 @@ guard is a no-op, exactly as before.
   for 1.5 s without the wire (any answer from Cairn, or the device coming online, clears
   it), and a failed early fetch is a network failure, never a second request. A timeout
   or an HTTP error is not proof of an outage: those reads still ask for themselves.
+- **Today's instant paint** (`src/client/today-instant-paint-client.ts`): the hydrated screen is kept per
+  tab (sessionStorage), and the bare frame of the last real write (no health slot filled) on disk
+  beside the SWR reads, so a closed app opens on today's last frame instead of a blank page. Both are
+  dated: another day's never paints. Sets the page saw saved, and a food day Intake refreshed, are laid
+  on it at once; a Start tapped before the screen is live is answered when it is.
 - **Early fetch**: `index.html`'s one inline script starts `/today-read`,
   `/daily-session/preview` and `/today?surface=today` before the bundles parse; its CSP
   hash is computed at boot from the served file (`src/earlyFetch.ts`), and api() takes

@@ -109,7 +109,7 @@ function decisionProposalId(decision: {
 export function athleteRestructureLandingDate(today = localDateISO()): string {
   let livedToday = false;
   try {
-    const session = getSessionByDate(today) as { finished_at?: unknown; sets?: unknown } | null;
+    const session = getSessionByDate(today, { reactions: false }) as { finished_at?: unknown; sets?: unknown } | null;
     livedToday = !!session && ((Array.isArray(session.sets) && session.sets.length > 0) || session.finished_at != null);
   } catch {
     livedToday = false;

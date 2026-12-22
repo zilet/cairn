@@ -1,4 +1,5 @@
 import { bpSeries } from "./bp-series.js";
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { SETTLED_MIN_DAYS } from "./blood-pressure-read.js";
 import fs from "node:fs";
 import { db } from "../db.js";
@@ -1679,7 +1680,7 @@ export function labSeriesTrend(
 // test/_isolate.mjs wipes ALL tables directly (bypassing these repo functions) before
 // every test, and rowids can COLLIDE across a wipe — so the SQL signature alone can
 // serve a stale cache from a prior test. The wipe therefore calls resetMarkerHistoryCache().
-let markerHistoryCache: { key: string; value: { markers: any[]; groups: any[] } } | null = null;
+let markerHistoryCache: KeptRead<{ markers: any[]; groups: any[] }> | null = null;
 
 // Bumped by every marker-data write path (add/update/delete health docs, BP insert/
 // delete). Also drops the cached value eagerly so memory doesn't hold a stale copy.
@@ -1752,23 +1753,17 @@ export function isHomeReadingFinding(marker: unknown): boolean {
 // in computeMarkerHistory below.
 export function getMarkerHistory(): { markers: any[]; groups: any[] } {
   // Request-memoized over the process memo below: one Today open reads the marker
-  // history about eighteen times, each paying the signature and a structuredClone. The
-  // key carries the in-process marker version the signature folds in, and the local date.
+  // history about eighteen times, each paying the signature and a structuredClone.
   return requestMemo(
-    `marker_history:${currentMarkerDataVersion()}:${localDateISO()}`,
+    "marker_history",
     getMarkerHistoryCached,
     copyDeep
   );
 }
 
 function getMarkerHistoryCached(): { markers: any[]; groups: any[] } {
-  const key = markerHistorySignature();
-  if (markerHistoryCache && markerHistoryCache.key === key) {
-    return structuredClone(markerHistoryCache.value);
-  }
-  const value = computeMarkerHistory();
-  markerHistoryCache = { key, value };
-  return structuredClone(value);
+  markerHistoryCache = keptRead(markerHistoryCache, "", markerHistorySignature, computeMarkerHistory);
+  return structuredClone(markerHistoryCache.value);
 }
 
 function computeMarkerHistory() {

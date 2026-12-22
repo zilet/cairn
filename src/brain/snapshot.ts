@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { noteUnwatchedRead } from "../readTracking.js";
 
 type SignalKey = string;
 
@@ -31,6 +32,9 @@ export function runWithFreshBrainSnapshot<T>(fn: () => T): T {
 export function brainSignal<T>(key: SignalKey, compute: () => T): T {
   const scope = als.getStore();
   if (!scope) return compute();
+  // A signal is held for the whole request, whatever is written meanwhile, and is often
+  // built from other signals handed in: no read that consults one may outlive the request.
+  noteUnwatchedRead();
   if (scope.values.has(key)) return scope.values.get(key) as T;
   scope.computes.set(key, (scope.computes.get(key) ?? 0) + 1);
   const value = compute();

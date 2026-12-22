@@ -13,7 +13,7 @@ import {
 } from "./propagation.js";
 import { listWeight } from "./profile.js";
 import { dailyManualWeighIns } from "./bodyweight.js";
-import { localDateISO, addDaysISO, stampLocalDay } from "./shared.js";
+import { localDateISO, addDaysISO, sameUntil, stampLocalDay } from "./shared.js";
 import { injuryClosuresOn } from "./injury-symptom-link.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { presentMarkerRow, renderLabQuantities } from "./lab-display.js";
@@ -228,7 +228,11 @@ function healthFocusRead(): HealthFocus {
       ms.every((m) => {
         if (!isAcuteMarker(m?.name)) return false;
         const dt = m?.latest?.date ? Date.parse(String(m.latest.date)) : Number.NaN;
-        return Number.isFinite(dt) && (Date.now() - dt) / 864e5 > ACUTE_DIRECTIVE_STALE_DAYS;
+        if (!Number.isFinite(dt)) return false;
+        const staleAt = dt + ACUTE_DIRECTIVE_STALE_DAYS * 864e5;
+        if (Date.now() > staleAt) return true;
+        sameUntil(staleAt);
+        return false;
       });
 
     // PAST ITS WINDOW: the same treatment, generalized per marker class — a group whose

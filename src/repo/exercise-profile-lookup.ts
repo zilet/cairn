@@ -15,6 +15,7 @@
 // exercise write bumps it, as does a profile write), and it carries an EPOCH that moves only
 // when the indexed CONTENT changed, so a memo keyed on the epoch (the muscle-credit cache)
 // survives the thousands of ordinary writes that never touched a profile.
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
 import { normalizeExerciseName } from "./exercise-canon.js";
 import { currentTrainingDataVersion, registerTrainingCacheClear } from "./training-cache.js";
@@ -29,13 +30,13 @@ export interface AppliedExerciseProfile {
   confidence: "high" | "medium";
 }
 
-let builtAtVersion = -1;
+let built: KeptRead<true> | null = null;
 let epoch = 0;
 let signature = "";
 let index = new Map<string, AppliedExerciseProfile>();
 
 registerTrainingCacheClear(() => {
-  builtAtVersion = -1;
+  built = null;
 });
 
 function parseSecondary(raw: unknown): Array<readonly [string, number]> {
@@ -108,10 +109,10 @@ function rebuild(): void {
 }
 
 function refresh(): void {
-  const version = currentTrainingDataVersion();
-  if (version === builtAtVersion) return;
-  builtAtVersion = version;
-  rebuild();
+  built = keptRead(built, "", () => String(currentTrainingDataVersion()), () => {
+    rebuild();
+    return true as const;
+  });
 }
 
 /** Moves only when the indexed profiles changed. Memos over profile-aware answers key on it. */

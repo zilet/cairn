@@ -35,8 +35,9 @@ import { getActiveBlock, type ProgramBlock } from "./program-blocks.js";
 import {
   ENDURANCE_CHRONIC_FLOOR_KM,
   type EnduranceState,
-  getProgramState,
   type ProgramState,
+  type RunWeekState,
+  runWeekState,
   strengthBlockPeaking,
   weeklyKm as recordedWeeklyKm,
 } from "./program-state.js";
@@ -1797,7 +1798,7 @@ function weeklyRunPlanRead(
         return null;
       }
     })();
-  const programState = opts?.programState ?? getProgramState(d, recovery);
+  const programState: RunWeekState = opts?.programState ?? runWeekState(d);
   const es: EnduranceState | null = programState.endurance;
   const runState: EnduranceState | null = es?.sport === "run" ? es : null;
   const compliance =
@@ -2207,7 +2208,8 @@ function weeklyRunPlanRead(
   const statusWord = String(recovery?.recovery?.training_status ?? "").toLowerCase();
   const statusStrained = statusFresh && /strain|overreach|unproductive/.test(statusWord);
   const recoveryDown = hrvDown || rhrUp || sleepDown || readinessLow || statusStrained;
-  const recoveryWeek = programState.mesocycle?.phase === "deload" && programState.recovery_week?.state === "applied";
+  // (An active recovery week IS the mesocycle's "deload" phase, and nothing else is.)
+  const recoveryWeek = programState.recovery_week?.state === "applied";
   // A spike is read TWICE, and either one holds the week (2026-10-04). The live status is
   // a trailing-7-day ratio with no week boundary, so on the week's Monday its window IS
   // the closed week, and by Wednesday it has slid off it: a 35.8 km week after ~21 km
@@ -2224,7 +2226,7 @@ function weeklyRunPlanRead(
       !(opts?.programState && opts?.volumeAnchorDate) &&
       (() => {
         try {
-          return getProgramState(volumeAnchor).endurance?.status === "spiking";
+          return runWeekState(volumeAnchor).endurance?.status === "spiking";
         } catch {
           return false;
         }

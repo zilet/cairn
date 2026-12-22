@@ -29,6 +29,7 @@
 // can never take the tier meant for one lift's load nudge.
 import { db } from "../db.js";
 import { normalizeExerciseName, resolveExerciseName } from "./exercise-canon.js";
+import { requestMemo } from "./request-memo.js";
 
 // WHY the volume came off, recorded at the moment of the cut. A restore trigger
 // speaks about the thing that cleared, so it may only act on the debt IT created:
@@ -163,7 +164,13 @@ export function changesReduceSets(changes: unknown): boolean {
 }
 
 // The most recent applied decisions that carry volume bookkeeping, newest first.
+// Memoized (request-memo.ts): every plan day's pass asks, and SQLite reads the whole ledger
+// to find them. Read-only to both callers.
 function recentVolumeRestoreRows(limit = 200): VolumeRestoreItem[][] {
+  return requestMemo(`volume_restore_rows:${limit}`, () => volumeRestoreRowsRead(limit), (rows) => rows);
+}
+
+function volumeRestoreRowsRead(limit: number): VolumeRestoreItem[][] {
   let rows: Array<{ action_json: string | null }> = [];
   try {
     rows = db

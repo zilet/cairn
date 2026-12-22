@@ -78,7 +78,7 @@ export function riskReadingContext(profile: any, age: number | null): RiskReadin
   return {
     vo2,
     fitness: vo2 ? safe(() => fitnessComparison(vo2, profile, age), null) : null,
-    bodyFat: safe(() => bodyFatReading(markers, profile, rec, { weights }), null),
+    bodyFat: safe(() => bodyFatReading(markers, profile, rec, { weights, nowISO: "" }), null),
     bloodworkAge: safe(() => bloodworkAgeReading(markers, age), null),
     bp: bpRead(safe(() => bloodPressureHistory() as any[], [] as any[])),
     imaging: safe(() => cardiovascularImagingOnFile(), [] as CardiovascularImagingFact[]),
