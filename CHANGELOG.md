@@ -3,6 +3,23 @@
 All notable changes to Cairn are documented here. The project follows [Semantic
 Versioning](https://semver.org/) for tagged releases.
 
+## [2.7.1] — 2026-12-22
+
+Today is ready almost as soon as you save something.
+
+### Changed
+
+- **Today loads several times faster after a save.** Saving something now refreshes only the answers it changed, and Cairn gets Today ready in the background before you open it. Saving a set no longer waits for the day to be worked out again. An open in the very same moment as a save or a restart still takes longer.
+- **Once you have trained, the whole app says so.** The coaching focus could still say "keep today easy" after the Brief had moved on to "today's already covered". The focus, the cards beside it and what the coach is told now all start from the day being done. On a day you trained while ill or run-down, the focus no longer leads with protecting recovery; tomorrow's read still does.
+
+### Fixed
+
+- **One protein number, whatever the timing.** A weigh-in saved just before or just after a restart could settle a different target for the next weeks. A new target now counts only what was measured before that day, and one you already have stays as it is.
+
+### For contributors
+
+- A browser test or perf run that is stopped or killed takes its Chrome and its server with it, and the offline session tests really cut the connection.
+
 ## [2.7.0] — 2026-12-22
 
 Cairn fits itself to the person: food and protein targets that follow their body, health and habits, training that fits their equipment and week, a team that answers from what it recorded, and one answer per fact on every screen.
