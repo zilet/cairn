@@ -387,3 +387,53 @@ test("today's demand follows the day read: a rested run, then a rest read, leave
   seedTrainingDay(today);
   assert.notEqual(dayFuelDemand(today, { today, runPlan: week(null) }).demand, "light");
 });
+
+// ---------- one day, one voice: the lifting day Today and Train name ----------
+const FRIDAY = "2026-04-24";
+const HEAVY = "heavy lower-body strength day";
+const heavyOn = (date) => dayFuelDemand(date, { today: MONDAY, runPlan: null }).drivers.includes(HEAVY);
+
+// Mon, Wed, Fri lifting: the map lays Lower, Pull, Press.
+function seedLiftingWeek() {
+  seedSplit();
+  repo.savePlanDay(3, "Press", "Press", [{ exercise: "Overhead Press", sets: 3, rep_low: 5, rep_high: 8 }]);
+  repo.setProfile({ strength_schedule: { days: [{ dow: 1 }, { dow: 3 }, { dow: 5 }] } });
+}
+const planDayId = (n) => repo.getPlan().find((day) => day.day_number === n).id;
+
+test("today's legs follow a swap, and the leg day is fuelled where the week moved it", () => {
+  seedLiftingWeek();
+  assert.equal(heavyOn(MONDAY), true);
+  repo.getOrCreateSession(MONDAY, planDayId(2));
+  repo.logSetByName({ date: MONDAY, exercise: "Lat Pulldown", weight: 100, reps: 10 });
+  assert.equal(heavyOn(MONDAY), false, "Monday went to Pull");
+  const moved = [WEDNESDAY, FRIDAY].filter(heavyOn);
+  assert.equal(moved.length, 1, "Lower lands once later in the week");
+  const week = fuelDemandWeek(MONDAY, 7, { today: MONDAY, runPlan: null });
+  assert.deepEqual(
+    week.days.filter((day) => day.drivers.includes(HEAVY)).map((day) => day.date),
+    moved
+  );
+});
+
+test("a logged leg session is named on the day it happened", () => {
+  seedLiftingWeek();
+  repo.getOrCreateSession(MONDAY, planDayId(2));
+  repo.logSetByName({ date: MONDAY, exercise: "Lat Pulldown", weight: 100, reps: 10 });
+  repo.getOrCreateSession(TUESDAY, planDayId(1));
+  repo.logSetByName({ date: TUESDAY, exercise: "Back Squat", weight: 225, reps: 6 });
+  assert.equal(dayFuelDemand(TUESDAY, { today: TUESDAY, runPlan: null }).drivers.includes(HEAVY), true);
+});
+
+test("a traded rest day takes the lift out of today's fuel", () => {
+  seedLiftingWeek();
+  repo.addContextEvent({
+    kind: "note",
+    title: "Rest day — traded",
+    start_date: MONDAY,
+    end_date: MONDAY,
+    meta: { claims_day: true, rest_trade: true },
+  });
+  assert.equal(heavyOn(MONDAY), false);
+  assert.notEqual(dayFuelDemand(MONDAY, { today: MONDAY, runPlan: null }).demand, "big");
+});
