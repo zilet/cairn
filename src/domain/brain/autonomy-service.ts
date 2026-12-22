@@ -159,6 +159,9 @@ import { revertGarminReconcile } from "../../repo/activities.js";
 import { revertTrainingStance } from "../training/training-drive.js";
 import { revertFoodRemoval } from "../nutrition/food-removal.js";
 import { revertStatedRunWeek } from "../training/stated-input.js";
+import { revertLiftMove } from "../training/lift-move.js";
+import { revertStatedEquipment } from "../training/stated-equipment.js";
+import { lostLiftingDays, lostLiftingDaysReason } from "./lost-lifting-days.js";
 import { revertChatTodaySession } from "../training/chat-today-session.js";
 import { revertBuildLevers } from "../../repo/build-levers.js";
 import { afterSqliteCommit, withSqliteSavepoint } from "../../repo/sqlite-savepoint.js";
@@ -408,6 +411,8 @@ function volumeFloorHoldReason(proposal: any): string | null {
     ? proposal.parsed.volume_floor_unresolved.map(String)
     : [];
   if (!unresolved.length) {
+    const lost = registeredOwner(proposal) ? null : lostLiftingDays(proposal);
+    if (lost) return lostLiftingDaysReason(lost);
     const rungs = registeredOwner(proposal) ? [] : riskyRungsBrought(proposal?.parsed);
     return rungs.length ? `This brings in ${rungs.join(" and ")}, a bigger step that is yours to say yes to.` : null;
   }
@@ -892,6 +897,7 @@ function waitsForTheirYes(proposal: any, explicitUserRequest: boolean, said: { a
   if (owner) return owner.needs_yes?.(proposal) === true;
   const theirs = explicitUserRequest || isAthleteRequestedRestructure(proposal);
   if (theirs && said.tapped_yes === true) return false;
+  if (lostLiftingDays(proposal, theirs ? said.asked_in : null)) return true;
   const asked = theirs
     ? new Set([...rungsAskedFor(said.asked_in), ...rungsAskedFor(requestFromInstruction(proposal?.instruction))])
     : new Set<string>();
@@ -4758,6 +4764,12 @@ export function revertDecision(
         // The session the athlete asked chat for today. Ownership-guarded inside: a newer
         // session or a started one stands, and the Undo refuses.
         revertChatTodaySession(rollback.payload);
+      } else if (rollback?.kind === "strength_schedule" && rollback.payload?.version === 1) {
+        // A session or a lift the athlete moved to another weekday.
+        revertLiftMove(rollback.payload, localDateISO());
+      } else if (rollback?.kind === "equipment" && rollback.payload?.version === 1) {
+        // What they said they have to train with.
+        revertStatedEquipment(rollback.payload);
       } else if (rollback?.kind === "food_note" && rollback.payload?.version === 1) {
         // A food entry the athlete took off the log: the row goes back exactly as it was.
         revertFoodRemoval(rollback.payload);

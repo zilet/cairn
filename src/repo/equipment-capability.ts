@@ -73,9 +73,9 @@ const IMPLEMENT_WORDS: ReadonlyArray<readonly [SessionEquipment, RegExp]> = [
 ];
 
 const GYM_WORDS =
-  /\b(full(?:y)? equipped|(?:full|commercial|regular|normal|big|proper|well[- ]equipped) gym|everything|globo|gym member(?:ship)?)\b/;
+  /\b(full(?:y)? equipped|(?:full|commercial|regular|normal|big|proper|well[- ]equipped) gym|everything(?! (?:i|we)(?:'ve| have| own| got)\b(?! need))|globo|gym member(?:ship)?|(?:joined|joining|signed up (?:to|for|at)|have access to|back (?:at|in|to)) (?:a|the|my)(?: new| local)? gym)\b/;
 const NOTHING_WORDS =
-  /\b(?:no|without|zero|don'?t have(?: any)?|do not have(?: any)?|haven'?t(?: got)?(?: any)?) (?:any )?(?:equipment|gear|kit|weights?|gym)\b|\bequipment[- ]?free\b|^(?:none|nothing)\b(?! (?:but|except|else))|^(?:no|n\/a)\.?$|\bnothing at all\b/;
+  /\b(?:no|without|zero|don'?t have(?: any)?|do not have(?: any)?|haven'?t(?: got)?(?: any)?) (?:any )?(?:equipment|gear|kit|weights?|gym)\b|\bequipment[- ]?free\b|^(?:none|nothing)\b(?! (?:but|except|else))|^(?:no|n\/a)\.?$|\bnothing at all\b|\bnothing (?:here )?to (?:train|lift|work ?out) with\b/;
 const PORTABLE_WORDS = /\b(hotel|travel|travelling|traveling|minimal(?: equipment| setup)?)\b/;
 const ONLY_WORDS = /\b(only|just|nothing (?:but|except)|nothing else|that'?s (?:it|all))\b/;
 // "no barbell or machines": the refusal covers the words joined to it, up to a comma, a stop

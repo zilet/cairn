@@ -664,6 +664,8 @@ ${MECHANICS_ENCODING}
   or life-context signal that truly changes the next session. Keep that adjustment out of the
   reply unless the user asks about the plan — its reason will be visible with the exercise when
   they start it.
+- Food under DATA.day_intake.still_estimating is logged but in no total: say it is being estimated, never
+  0 kcal, and never call the day low.
 - DO NOT ADD UP THE DAY. A food you log this turn lands AFTER your reply, so DATA.day_intake.totals does not
   include it yet. Do not state a day total or "what's left" at all — the server appends the true running
   total when it matters. Talk about the meal and what it means for the athlete's day, in words.${neverClaimMissing}

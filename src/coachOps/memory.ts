@@ -3,6 +3,7 @@
 // layer (consolidation, about-me growth, reaction narrative).
 // Split out of the former single-file src/coachOps.ts — behavior-preserving.
 
+import { recordStatedEquipment } from "../domain/training/stated-equipment.js";
 import { fingerprint, getAiCache, saveAiCache, saveDistilledMemories } from "../repo/chat.js";
 import { addContextEvent } from "../repo/health.js";
 import { insightIntentCorpus, isDuplicateInsightIntent, resolveInsightIntent } from "../repo/insight-intent.js";
@@ -533,6 +534,8 @@ export interface OnboardApplied {
   lift_days: number[];
   /** The split they named for the lifting week ("upper/lower"), when one landed. */
   lift_split: string | null;
+  /** What they said they have to train with, when it landed. */
+  equipment?: string;
   /** The weekdays they named for running (0 = Sunday), when they landed. */
   run_days: number[];
   supplements: number;
@@ -697,6 +700,15 @@ export function applyOnboardParsed(p: any, applied: OnboardApplied, opts: { raw?
     } catch (err) { log.warn("[onboard] could not store the stated split", { error: err }); }
   }
   applyStatedLifting(p, applied, opts.raw ?? "");
+  // What they have to train with, in their words, so the first week is built for it.
+  let awaySaved = false;
+  if (typeof p.equipment === "string" && p.equipment.trim() && opts.raw) {
+    try {
+      const stated = recordStatedEquipment({ equipment: p.equipment, message: opts.raw, quoted_only: true });
+      if (stated.ok) applied.equipment = p.equipment.trim().slice(0, 200);
+      awaySaved = stated.ok && stated.until != null;
+    } catch (err) { log.warn("[onboard] could not store the stated equipment", { error: err }); }
+  }
   // Weekdays they NAMED for running are the stated endurance schedule — the same fact
   // chat's set_endurance_schedule records — so the run engine places the runs where they
   // said. Without it the engine fits the runs around the lifting week, and a first week
@@ -764,6 +776,8 @@ export function applyOnboardParsed(p: any, applied: OnboardApplied, opts: { raw?
     }
   if (Array.isArray(p.context_events))
     for (const ev of p.context_events) {
+      // The same time away, already kept above with its dates.
+      if (awaySaved && ev?.kind === "trip" && !ev.start_date) continue;
       if (ev?.title || ev?.kind) {
         try {
           addContextEvent({

@@ -79,6 +79,8 @@ export function standingEquipment(asOf: string = localDateISO()): EquipmentCapab
   );
 }
 
+// A stretch without the usual setup that is no journey ("the gym is closed until Friday") is
+// a dated life event marked `equipment` (stated-equipment.ts), read the same way.
 // A trip changes what they have only when its own words say so. "Travel" or a hotel on its
 // own says nothing about a gym.
 const TRIP_SPEAKS_OF_EQUIPMENT =
@@ -88,8 +90,9 @@ function tripEquipment(date: string): EquipmentCapability | null {
   try {
     const rows = db
       .prepare(
-        `SELECT title, detail, start_date, end_date, resolved_at FROM context_events
-          WHERE kind = 'trip' AND (archived IS NULL OR archived = 0)
+        `SELECT title, detail, start_date, end_date, resolved_at, meta_json FROM context_events
+          WHERE (kind = 'trip' OR (kind = 'life_event' AND meta_json LIKE '%"equipment":true%'))
+            AND (archived IS NULL OR archived = 0)
             AND start_date IS NOT NULL AND start_date <= ? AND (end_date IS NULL OR end_date >= ?)
             AND (resolved_at IS NULL OR resolved_at >= ?)
           ORDER BY start_date DESC, id DESC`
@@ -99,7 +102,8 @@ function tripEquipment(date: string): EquipmentCapability | null {
       const end = tripWindowEnd(row);
       if (end != null && end < date) continue;
       const text = [row.title, row.detail].filter(Boolean).join(". ");
-      if (!TRIP_SPEAKS_OF_EQUIPMENT.test(text)) continue;
+      // An event they made by saying what they have speaks of it, whatever the words.
+      if (!TRIP_SPEAKS_OF_EQUIPMENT.test(text) && !String(row.meta_json ?? "").includes('"equipment":true')) continue;
       const capability = parseEquipmentCapability(text);
       if (capability.recognized) return standingCapability(capability);
     }

@@ -1534,6 +1534,7 @@ runs it names.
 Undo). It sizes the easy runs of any week, one step past the running already shown at most, and a week
 that holds under it says so. A complaint about run length is this action, never an explanation. The chat
 receipt (`easyRunLengthReceipt`, `chat-reconcile.ts`) reads the week's plan back, so a held week says its real length.
+The receipt and the ledger title answer in the unit their own words used (`distanceUnitSaid`), else the setting's.
 
 **A hard cross-training day has an eve.** `hardCrossTrainingDays(asOf)` names the recurring non-run days
 that load the legs (ride, hike, ski, snow, court) or the pulling muscles (climb, paddle, row), stated and
@@ -1553,6 +1554,21 @@ and the plan holds as many days as they lift, plan day 1 is their first lifting 
 displaced, so no session of the week is lost. A cross-training day already stated when they asked does
 not reorder it (the eve trim answers); one said later does. `test/weekAroundThePerson.test.js`;
 `test/weekPlanGolden.test.js` holds the weeks that must not change.
+
+**A small request makes a small change.** Chat's `move_training` ("squats on Monday, not Tuesday") is
+`moveTraining` (`src/domain/training/lift-move.ts`): no agent, no rebuild. When the lift is its session's main
+compound, or they named a session or two days, the SESSION trades weekdays with the one it displaces and no plan
+row changes. The placement rides `strength_schedule_json.placement` (`src/repo/lift-placement.ts`), and
+`thisWeekPlanDayMap` lays the week around it: `standing` from its Monday on (the whole week when the plan holds no
+more sessions than they lift days, else the moved session alone while the ring deals the rest), `weeks` for one week
+only, after which the ring carries on as if nothing had moved. A weekday that already passed starts next week; a day
+they do not lift on takes the other's place, so the count of lifting days never changes. A placement ends when its
+plan day is renamed or gone, when they state other lifting weekdays, or when they ask for a new whole week. A smaller
+lift moves alone: its `plan_items` row changes day and nothing else. Each move is an observe-tier decision with Undo
+(rollback kind `strength_schedule`) and one server sentence naming a real cost (heavy legs beside a hard
+cross-training day, a key run or another leg day). `asksToMoveTraining` (`chat-intent.ts`) is the gate.
+A drafted week with fewer lifting days than the plan has waits for a yes unless their words asked for fewer
+(`lostLiftingDays`, `src/domain/brain/lost-lifting-days.ts`). `test/moveTraining.test.js`.
 
 ### Every logged activity is a dose (`endurance-sports.ts`, `heavy-load.ts`, 2026-10-04)
 
@@ -1891,7 +1907,9 @@ untouched, and the offline `stub` agent is unchanged. A test that needs its own 
   up to; `logged_extra_kcal` is what logged work added on its own days) and `sum_words` say so
   plainly. What was eaten rides along only as `logged_kcal` on a lived day whose log reads complete
   (`completedIntakeRange` → `classifyIntakeDay`, today included once it is): a partial or unlogged
-  day is null, absent and never low, and nothing is ever graded against the day's number. The line
+  day is null, absent and never low, and nothing is ever graded against the day's number. Food whose
+  estimate has not landed (`awaitsEstimate`) is in no total, keeps its day from reading complete and is
+  counted as `pending`; the coach is told `still_estimating` and that nothing is known to be left. The line
   above the strip (`words`) is composed from the numbers — the average, the day given most (with its
   work) and the day given least — and rotates through `pickDayVariant`. It costs the Intake open one
   statement (the week's food notes, read once).
@@ -8908,6 +8926,14 @@ log never overrides it. An open partial list gains an implement the log shows on
 days inside 42 days, never one the person ruled out (`standingEquipment`, `src/repo/equipment.ts`).
 `equipmentOn(date)` is the day's answer: a request for the session wins, then a trip whose own
 words speak of equipment, then the standing statement. Plan-level reads use the standing one.
+**What they say they have** (chat's `set_equipment`, the welcome's `equipment` field) goes through
+`recordStatedEquipment` (`src/domain/training/stated-equipment.ts`), which tells three reaches in time apart: about
+today only, nothing is stored; for a while, a dated `trip` event (or, when nobody travels, a `life_event` with
+`meta.equipment`) that always has an end and never touches the standing words; lasting, the standing words with a
+decision and Undo (rollback kind `equipment`). Only a closed list ("only", "just", nothing) or a gym replaces what
+was said before; something bought, something gone and an open list join it. What is "at home" never replaces a gym
+the log shows them using (two days in six weeks): the answer says so, and their next word ("yes, home from now on")
+can. `test/statedEquipment.test.js`.
 `stateEquipment(text)` is the setter for a capture surface, `equipmentPromptBlock` the prompt
 block, and `personFacts(date)` (`src/repo/person-facts.ts`) the read-only sheet that carries the
 capability beside age band and ambition. A pull-up bar or dip station an open list does not

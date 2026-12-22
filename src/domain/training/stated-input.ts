@@ -30,7 +30,7 @@ import {
   runDayWords,
   setProfile,
 } from "../../repo/profile.js";
-import { distanceWords } from "../../repo/display-words.js";
+import { distanceUnitSaid, distanceWords } from "../../repo/display-words.js";
 import { athleteUnits } from "../../repo/settings.js";
 import { localDateISO } from "../../repo/shared.js";
 import { mondayOf } from "../../lib/dates.js";
@@ -128,7 +128,8 @@ function qualityDay(schedule: EnduranceSchedule | null): string | null {
 
 function describe(
   before: CanonicalRunWeek | null,
-  after: EnduranceSchedule | null
+  after: EnduranceSchedule | null,
+  words: string | null
 ): { title: string; explanation: string } {
   const now = canonical(after);
   const weekday = qualityDay(after);
@@ -148,7 +149,7 @@ function describe(
   if (now && now.easy_km !== before?.easy_km) {
     return now.easy_km != null
       ? {
-          title: `Your easy runs now aim for about ${distanceWords(now.easy_km, athleteUnits().distance)}`,
+          title: `Your easy runs now aim for about ${distanceWords(now.easy_km, distanceUnitSaid(words) ?? athleteUnits().distance)}`,
           explanation:
             "The run engine aims every easy run at that distance. When your recent running or recovery calls for less, that week holds under it and says so.",
         }
@@ -195,7 +196,7 @@ export function recordStatedRunWeek(input: {
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 240) || null;
-  const { title, explanation } = describe(was, after);
+  const { title, explanation } = describe(was, after, words);
   try {
     const { decision } = recordDecision({
       effective_date: today,

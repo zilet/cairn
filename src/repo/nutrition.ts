@@ -29,7 +29,7 @@ import {
   projectMealPlanDayEnergy,
 } from "./meal-plan-day-energy.js";
 import { mealPlanDayFloor } from "./meal-plan-day-energy-compute.js";
-import { classifyIntakeDay, completedIntakeRange, type IntakeDayShape } from "./intake-window.js";
+import { classifyIntakeDay, completedIntakeRange, type IntakeDayShape, awaitsEstimate } from "./intake-window.js";
 import { canonicalHardDietKeys, mealPlanHardDietKeys, stampInstructionHardDiets } from "./dietary-constraints.js";
 import {
   localDateISO,
@@ -2420,7 +2420,7 @@ export function dayIntakeCoverage(date?: string): DayIntakeCoverage {
   const d = date || localDateISO();
   const rows = db
     .prepare(
-      `SELECT meal, eaten_at, parsed_json FROM food_notes
+      `SELECT meal, eaten_at, parsed_json, enrichment_status FROM food_notes
         WHERE COALESCE(date, substr(created_at, 1, 10)) = ? ORDER BY id ASC`
     )
     .all(d) as any[];
@@ -2431,7 +2431,7 @@ export function dayIntakeCoverage(date?: string): DayIntakeCoverage {
     } catch {
       parsed = null;
     }
-    return { meal: String(row.meal || "meal"), eaten_at: row.eaten_at ?? null, kcal: Number(parsed?.kcal) };
+    return { meal: String(row.meal || "meal"), eaten_at: row.eaten_at ?? null, kcal: Number(parsed?.kcal), pending: awaitsEstimate(row.enrichment_status) };
   });
   return { date: d, ...classifyIntakeDay(entries) };
 }
@@ -2661,7 +2661,9 @@ export function getDayIntake(date?: string) {
     /* profile incomplete → descriptive-only */
   }
 
-  return { date: d, totals, known, entries, count: entries.length, target, remaining };
+  // Food still waiting for its estimate: on the log, in no total, and never a zero.
+  const pending = entries.filter((e) => e.kcal == null && awaitsEstimate(e.enrichment_status)).length;
+  return { date: d, totals, known, entries, count: entries.length, pending, target, remaining };
 }
 
 // The fields that ARE the meal's estimate. Editing any of them is a person's

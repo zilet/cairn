@@ -22,7 +22,8 @@
 // a stated one and every surface says which it is holding.
 import { db } from "../db.js";
 import { mondayOf } from "../lib/dates.js";
-import { getStrengthSchedule, isoDow, type StrengthScheduleDay } from "./profile.js";
+import { weekPlacement } from "./lift-placement.js";
+import { getLiftPlacement, getStrengthSchedule, isoDow, type StrengthScheduleDay } from "./profile.js";
 import { localDateISO } from "./shared.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 
@@ -140,7 +141,23 @@ export function observedLiftDows(asOf?: string): { dows: number[]; weeks_seen: n
  * like unset, which is what every downstream gate already treats as "no opinion".
  */
 export function strengthScheduleRead(asOf?: string): StrengthScheduleRead {
-  return requestMemo(`strength_schedule_read:${asOf ?? ""}`, () => strengthScheduleReadUncached(asOf), copyDeep);
+  return requestMemo(
+    `strength_schedule_read:${asOf ?? ""}`,
+    () => {
+      const usual = strengthScheduleReadUncached(asOf);
+      // A session they moved for one week moves that week's lifting days with it.
+      const moved = weekPlacement(getLiftPlacement(), asOf || localDateISO());
+      if (!moved || !usual.days.length) return usual;
+      const days = moved.days.map((d) => ({ dow: d.dow as StrengthScheduleDay["dow"] })).sort((a, b) => a.dow - b.dow);
+      return { ...usual, days };
+    },
+    copyDeep
+  );
+}
+
+/** The lifting weekdays of an ordinary week, one-week moves aside. */
+export function usualLiftDows(asOf?: string): number[] {
+  return strengthScheduleReadUncached(asOf).days.map((d) => d.dow);
 }
 
 function strengthScheduleReadUncached(asOf?: string): StrengthScheduleRead {

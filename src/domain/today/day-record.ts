@@ -29,7 +29,7 @@ import { trainingOnDate } from "../../repo/activities.js";
 import { getCachedDayRead } from "../../repo/day-read-cache.js";
 import { canonicalEnduranceSport } from "../../repo/endurance-sports.js";
 import { listContextEvents } from "../../repo/health.js";
-import { classifyIntakeDay } from "../../repo/intake-window.js";
+import { awaitsEstimate, classifyIntakeDay } from "../../repo/intake-window.js";
 import { getDayIntake } from "../../repo/nutrition.js";
 import { RUN_KIND_LABELS } from "../../repo/run-edit.js";
 import { getSessionByDate } from "../../repo/sessions.js";
@@ -99,7 +99,7 @@ function intakeOf(date: string): DayRecordIntake | null {
   const entries: any[] = Array.isArray(intake?.entries) ? intake.entries : [];
   if (!entries.length) return null;
   const shape = classifyIntakeDay(
-    entries.map((e) => ({ meal: e.meal ?? null, eaten_at: e.eaten_at ?? null, kcal: num(e.kcal) ?? 0 }))
+    entries.map((e) => ({ meal: e.meal ?? null, eaten_at: e.eaten_at ?? null, kcal: num(e.kcal) ?? 0, pending: awaitsEstimate(e.enrichment_status) }))
   );
   // A nutrient sum is spoken only when every entry carried it (the `known` flags); a
   // partial sum would read as the day's total.

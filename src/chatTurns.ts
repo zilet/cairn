@@ -115,6 +115,8 @@ import { clinicalPlanProvenance, type ClinicalPlanProvenance } from "./domain/br
 import { describeLandingDay, requestStructureRedraw } from "./domain/brain/structure-request.js";
 import { hearRungAnswers } from "./domain/training/rung-answers.js";
 import { setTrainingDrive } from "./domain/training/training-drive.js";
+import { moveTraining } from "./domain/training/lift-move.js";
+import { recordStatedEquipment } from "./domain/training/stated-equipment.js";
 import { recordRunWeekMove, recordStatedRunWeek } from "./domain/training/stated-input.js";
 import { applyChatStartSession, applyChatTodaySession } from "./domain/training/chat-today-session.js";
 import { addDaysISO, mondayOf } from "./lib/dates.js";
@@ -161,6 +163,7 @@ import {
   hasSelfContainedPlanEditIntent,
   isFoodOnlyTurn,
   isInstantFoodCaptureDecision,
+  asksToMoveTrainingInContext,
   isLeadingQuestion,
   hasExplicitStartSessionIntent,
   todaySessionGoAhead,
@@ -3501,6 +3504,8 @@ export interface ChatActionGateInputs {
 
 export interface ChatActionGates {
   foodOnly: boolean;
+  /** One lift or one day moved: asked for, or their answer to the coach's own offer. A dinner is a reason, not a meal. */
+  moveTraining: boolean;
   trainingDrive: boolean;
   nutritionTarget: boolean;
   strengthObjective: boolean;
@@ -3533,6 +3538,7 @@ export function chatActionGates(inputs: ChatActionGateInputs): ChatActionGates {
       : null;
   return {
     foodOnly,
+    moveTraining: asksToMoveTrainingInContext(message, priorMessage),
     // The training drive is the athlete's own stance: only their sentence sets it — or
     // their plain "yes" right after the coach ASKED whether to push (the coach's previous
     // message offering it, e.g. relaying the open push offer). A bare "yes" with no such
@@ -3895,6 +3901,22 @@ export function applyChatActions(
             },
           });
           recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
+          break;
+        }
+        case "move_training": {
+          // One lift or one day, moved by the server alone; asked for, never inferred.
+          if (!gates.moveTraining) {
+            applied.push({ type: a.type, error: "Nothing moved. Say which lift or day you want where, and I'll move it." });
+            break;
+          }
+          const moved = moveTraining({ ...a, words: message });
+          applied.push(moved.ok ? { type: a.type, result: moved } : { type: a.type, error: moved.error });
+          break;
+        }
+        case "set_equipment": {
+          const earlier = () => (ctx.recentAthleteMessages ?? recentAthleteStatements(ctx.userMessageId)).at(-1);
+          const stated = recordStatedEquipment({ ...a, message, earlier });
+          applied.push(stated.ok ? { type: a.type, result: stated } : { type: a.type, error: stated.error });
           break;
         }
         case "set_strength_schedule": {

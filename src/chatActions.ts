@@ -48,6 +48,8 @@ export const CHAT_ACTION_TYPES = [
   "set_endurance_goal",
   "set_endurance_schedule",
   "set_strength_schedule",
+  "move_training",
+  "set_equipment",
   "set_movement_considerations",
   "set_strength_objective",
   "set_training_drive",
@@ -159,6 +161,23 @@ export interface SetEnduranceScheduleAction extends ChatActionBase {
   // carried into the move; an unmentioned standing long or quality day still ahead is).
   week?: "this" | "next";
   skip?: number[];
+}
+
+/** One lift or one day moved to another weekday (src/domain/training/lift-move.ts). */
+export interface MoveTrainingAction extends ChatActionBase {
+  type: "move_training";
+  what: string | null;
+  from: number | null;
+  to: number;
+  scope: "standing" | "this_week" | "next_week";
+}
+
+/** What they have to train with, in their words (src/domain/training/stated-equipment.ts). */
+export interface SetEquipmentAction extends ChatActionBase {
+  type: "set_equipment";
+  equipment: string;
+  from: string | null;
+  until: string | null;
 }
 
 export interface SetStrengthScheduleAction extends ChatActionBase {
@@ -516,6 +535,8 @@ export type ChatAction =
   | SetEnduranceGoalAction
   | SetEnduranceScheduleAction
   | SetStrengthScheduleAction
+  | MoveTrainingAction
+  | SetEquipmentAction
   | SetMovementConsiderationsAction
   | SetStrengthObjectiveAction
   | SetTrainingDriveAction
@@ -668,6 +689,28 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `A sentence can carry both halves: "gym Mon-Fri, weekends are the long run and MTB" states the lifting days (1-5) AND, separately, run days for set_endurance_schedule (6 and 0). Emit both actions. But "weekends are for the long run and mountain biking" ALONE says nothing about which weekdays they lift — never infer lifting days from what they said about running, resting, or the weekend.`,
       `Map only weekdays they actually named, and never fill in a day to round the week out. When they name a range ("Monday through Thursday"), every weekday in the range counts. When they revise ("actually I skip Wednesdays now"), send the full corrected list, not a delta. When they ask you to stop assuming, send days: [] to clear it.`,
       `The SPLIT is the week's shape in their words — DATA.strength_schedule.split holds the stated one, and every composed week is held to it. When they name a new one ("I'm moving to PPL", "switching to upper/lower", "full body from now on"), send "split" with their words ("PPL" → "push/pull/legs"); with no weekdays in the turn, omit "days" and the stored lifting days stay. When they drop it ("no set split any more", "you pick the split"), send "split": null. Never set a split they did not name, and never infer one from the plan's current day names. A changed split reshapes the week only through a plan redraw, which the athlete asks for or accepts as usual.`,
+    ],
+  },
+  move_training: {
+    type: "move_training",
+    applyMode: "immediate",
+    shape: `// from/to: 0=Sunday … 6=Saturday.
+    { "type": "move_training", "what": "<the lift as DATA.plan names it, or the session; null when they named only days>",
+      "from": <weekday|null>, "to": <weekday>, "scope": "standing|this_week|next_week" }`,
+    guidance: [
+      `move_training is the answer whenever they ask for ONE lift or ONE day somewhere else: "I want squats on Monday, not Tuesday", "swap my push and pull days", "can you put leg day on Friday this week?". The server moves just that, trades places with whatever was there, and keeps every other session, set and load. scope is "standing" unless they name one week. For two days traded, send one action: "what" null, "from" one day, "to" the other.`,
+      `Never answer such a request with flag_training_structure, plan_restructure, plan_update or set_strength_schedule: those change more than they asked. Those are for a really new week (another number of days, another split); then say first that the whole week is being rebuilt. A question about which day is better, or how a day went, moves nothing.`,
+      `The server writes the sentence about what moved and what it costs, so keep your reply to a few words and do not say what took its place.`,
+    ],
+  },
+  set_equipment: {
+    type: "set_equipment",
+    applyMode: "immediate",
+    shape: `{ "type": "set_equipment", "equipment": "<their own words about what they have or lack, verbatim>", "from": "YYYY-MM-DD|null", "until": "YYYY-MM-DD|null" }`,
+    guidance: [
+      `Use set_equipment when they say what they have to train with: "I only have two dumbbells and a band", "I joined a gym", "I just do bodyweight in the park", "I sold my barbell". For a stretch that ends ("at a hotel until Thursday, no gym") give "until" (and "from" when it has not started); it ends by itself, so add no context event for the same trip. When they gave no end date leave it null and the server picks one and says it.`,
+      `Not for today alone ("the rack was taken", "no gym today"): that is today_session or just talk. Not for a question, a wish ("thinking about buying a kettlebell"), someone else's gym, or what they used in a session they did.`,
+      `The server says what it understood and what changes in their training, so do not list it yourself.`,
     ],
   },
   set_movement_considerations: {
@@ -1310,6 +1353,25 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
         note: schedule.note,
         ...optionalLongRun,
         ...quality,
+      };
+    }
+    case "move_training": {
+      const dow = (v: unknown) => (Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 6 ? Number(v) : null);
+      const to = dow(value.to);
+      const from = dow(value.from);
+      const what = nonBlank(value.what) ? value.what.trim().slice(0, 120) : null;
+      if (to == null || (from == null && !what)) return null;
+      const scope = value.scope === "this_week" || value.scope === "next_week" ? value.scope : "standing";
+      return { type: "move_training", what, from, to, scope };
+    }
+    case "set_equipment": {
+      if (!nonBlank(value.equipment)) return null;
+      const date = (v: unknown) => (nonBlank(v) ? v.trim().slice(0, 10) : null);
+      return {
+        type: "set_equipment",
+        equipment: value.equipment.trim().slice(0, 400),
+        from: date(value.from),
+        until: date(value.until),
       };
     }
     case "set_strength_schedule": {
