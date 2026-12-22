@@ -2155,3 +2155,23 @@ test("a tap in the second row peeks in the same fold, holding room until the wor
   await slot.querySelector("[data-hwk-plan]").click();
   assert.deepEqual(opened, ["sheet"]);
 });
+
+test("no stage to name the week: the hero leads with the week's own dates", () => {
+  const win = load();
+  const read = twoWeeks();
+  read.frame = { stage: null, block: null, countdown: null, push: null, headline: null, line: null, glance: null };
+  const hero = landing(win, read).querySelector(".frameline");
+  assert.equal(hero.querySelector(".frameline-k").textContent, "This week");
+  assert.equal(hero.querySelector(".frameline-h").textContent, "Oct 5 – Oct 11");
+});
+
+test("a goal row's blank word or goal leaves no dot hanging", () => {
+  const win = load();
+  const row = { key: "weight", stone: "body", label: "Weight", now: "160 lb", goal: " ", word: " ", line: "Trending down.", fill: null, track: null, href: null };
+  const small = (over) =>
+    renderHtml(win.CairnGoalRow.listHtml([{ ...row, ...over }]), { document: win.document }).querySelector("small")?.textContent;
+  assert.equal(small({}), "Trending down.");
+  assert.equal(small({ goal: "154 lb" }), "Trending down. · goal 154 lb");
+  assert.equal(small({ word: "Fits", line: "  " }), "Fits");
+  assert.equal(small({ line: " " }), undefined);
+});

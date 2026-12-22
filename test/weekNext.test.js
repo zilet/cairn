@@ -11,6 +11,10 @@ import { dayDetail } from "../dist/domain/training/day-detail.js";
 import { runWithBrainSnapshot } from "../dist/brain/snapshot.js";
 import { datedSpansIn, tripsAhead } from "../dist/repo/travel-days.js";
 
+import { runQueuedChatTurn } from "../dist/chatTurns.js";
+import { weekSpans } from "../dist/domain/training/week-spans.js";
+import { activeContextEffect, contextEventReadsAsIllness } from "../dist/repo/context-effect.js";
+
 const ISO = /\b\d{4}-\d{2}-\d{2}\b/;
 
 function clear() {
@@ -227,4 +231,44 @@ test("a day away drops its usual optional session on every surface; a logged rid
   assert.ok(monday.activity?.label);
   assert.equal(monday.rest, false);
   assert.equal(monday.words, monday.activity.label);
+});
+
+test("a one-off planned day said in chat lands on the timeline and lies over its own day only", async (t) => {
+  seed(t);
+  const message = "On Saturday Oct 3 I'm planning a ski day";
+  const user = repo.addChatMessage("user", message, null);
+  const turn = repo.createChatTurn({ message, user_message_id: user.id, agent: "stub" });
+  const before = JSON.stringify(repo.getStandingEnduranceSchedule?.() ?? null);
+  let prompt = "";
+  await runQueuedChatTurn(turn.id, {
+    supportsStream: () => false,
+    resolveReadTransport: () => ({ transport: "prompt_loop" }),
+    runAgent: async (...args) => {
+      prompt += args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join("\n");
+      return {
+        code: 0,
+        raw: `===CAIRN_REPLY===\nSki day is on Saturday, Oct 3.\n===CAIRN_ACTIONS===\n${JSON.stringify({
+          actions: [{ type: "add_context_event", kind: "life_event", title: "Ski day", start_date: "2026-10-03", end_date: "2026-10-03" }],
+        })}`,
+        stderr: "",
+        usage: {},
+      };
+    },
+  });
+  assert.match(prompt, /one-off planned activity on a named date/);
+  const events = repo.listContextEvents();
+  assert.equal(events.length, 1);
+  assert.deepEqual(weekSpans("2026-09-28", "2026-10-04", "2026-09-22").map(cut), [
+    ["event", "Ski day", "2026-10-03", "2026-10-03"],
+  ]);
+  assert.deepEqual(weekRead().next_week.spans.map(cut), [["event", "Ski day", "2026-10-03", "2026-10-03"]]);
+  // It is not a weekly habit, not a trip and not an illness, and it is over the day after.
+  assert.equal(JSON.stringify(repo.getStandingEnduranceSchedule?.() ?? null), before);
+  assert.deepEqual(tripsAhead("2026-09-22"), []);
+  for (const title of ["Ski day", "Long ride", "Hike", "Climbing", "Padel with friends"]) {
+    const ev = { kind: "life_event", title, start_date: "2026-10-03", end_date: "2026-10-03" };
+    assert.equal(contextEventReadsAsIllness(ev), false, title);
+    assert.equal(activeContextEffect("2026-10-03", [ev]).any, false, title);
+  }
+  assert.deepEqual(repo.listContextEvents({ activeOnly: true, on: "2026-10-04" }), []);
 });

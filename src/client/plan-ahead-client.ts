@@ -18,7 +18,7 @@
     {
       key: "session",
       label: "A ride, ski day or other session",
-      hint: "Something of your own, on its day",
+      hint: "Shows on its day. The plan doesn't move around it yet.",
       prompt: "On … I'm planning a …",
     },
     { key: "move", label: "Move a session", hint: "A lift or a run to another day", prompt: "Move … to …" },
