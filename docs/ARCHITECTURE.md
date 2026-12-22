@@ -283,6 +283,23 @@ keeping the template's movement.
 split ring, not the highest-scoring day anywhere. That is how Monday's Lower B becomes Monday's
 Push after a Sunday long run, instead of Thursday's Upper mashed with Monday's bench.
 
+**A swap may not spoil the week.** The days clearing the bar are offered in order and the first legal one
+is taken, else the mapped day stands. `swapKeepsWeek` prices the week before and after with
+`weekPlacementCost`, the costing `crossTrainingAwarePlacement` uses (legs near a key run, legs beside legs,
+work on a hard cross-training eve, legs on or after a hard leg day), and no cost may rise. It prices both
+weeks a swap makes: the trade the strip shows, and the rest of the week as re-laid once the pick is logged.
+In a week the athlete asked for (`weekOrderAskedOn`, or a weekday they placed) the mapped day moves only
+when most of its groups are DEEP in the acute gate; anything less is eased where it stands. "Just trained"
+counts yesterday's session, or a group the gate does not yet read fresh. `test/askedWeekPick.test.js`.
+
+**The day's pick stands.** `selectAdaptivePlanDay` answers with the day the date was already given
+(`src/repo/day-pick.ts`, `app_state` key `day_pick`) while a digest of its evidence holds: logged sets and
+activities, plan days, stated schedules, symptoms. A meal, a check-in, a sync of sleep or an app update is
+not a reason to move it; a new read the athlete asks for (`discardDayRead`) is. A read whose evidence moved
+while the agent wrote holds nothing. Every surface reads that one selector; on the client
+`CairnTodayOneDay.settle` drops held answers and repaints once when two of them name different days, and
+Start compares the day it stood under (`shownDay`) before it opens one. `test/dayPickHeld.test.js`.
+
 **Only ONE challenge top set a session (up to `MAX_REACH_HOSTS` under an open push stance, never two on one
 movement pattern), whichever shape produces it.** An agent-authored nested
 `top_set` on a composed item now sets `reachHostConsumed` when it's inserted (`agentTopSetItemFor()`,
@@ -1551,7 +1568,8 @@ each lower accessory, load held, every stand-down of `key_run_eve`).
 **An order they asked for holds.** When the last applied whole-week rewrite was the athlete's own request
 and the plan holds as many days as they lift, plan day 1 is their first lifting weekday every week
 (`weekOrderAskedOn`), not the ring's phase. A session done out of order trades places with the one it
-displaced, so no session of the week is lost. A cross-training day already stated when they asked does
+displaced, so no session of the week is lost, and the rest of that week keeps its leg days apart where an
+order allows it. A cross-training day already stated when they asked does
 not reorder it (the eve trim answers); one said later does. `test/weekAroundThePerson.test.js`;
 `test/weekPlanGolden.test.js` holds the weeks that must not change.
 

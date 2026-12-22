@@ -12,6 +12,12 @@ Versioning](https://semver.org/) for tagged releases.
 - **Your no is remembered.** "No nordics" in chat stops Cairn offering them, and only a clear request counts as a yes to a riskier movement.
 - **A bodyweight ladder.** With no weight to add, two sessions at the top of the range earn a harder version of the movement, and two short ones step it back, with Undo. Riskier versions (upside down, anchored feet, pistol squats) always wait for your yes, and are not offered at 65 and over or when your age is not known.
 
+### Fixed
+
+- **The week you asked for stays the week you asked for.** Today's lift moves off its weekday only when most of that day's muscles are still deep in recovery, and no swap may put two leg days together or legs on the eve of a hard day.
+- **One day, one answer.** The day picked in the morning stands until you train, change the plan or ask again, and every screen names the same one.
+- **A session says why, or something calm.** "Day 2." is no longer given as a reason.
+
 ## [2.6.2] — 2026-12-20
 
 Updates Cairn's Gemini API model defaults, refreshes all four coaching CLI pins, and keeps live CLI model catalogs fresh on long-running servers.
