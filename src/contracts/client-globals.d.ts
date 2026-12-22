@@ -1646,6 +1646,10 @@ declare global {
     frameHtml(held: boolean): string;
     slotsHtml(): string;
     marksHtml(ahead: import("./client-api.js").ClientPlanLookAhead | null, label: string, kind?: string): string;
+    runHtml(run: import("./day-detail.js").DayDetail["run"] | null, fallback: string, titled?: boolean): string;
+    movesHtml(rows: string[], lifts: string): string;
+    doneHtml(words: string): string;
+    nextWeekHtml(ahead: import("./client-api.js").ClientPlanLookAhead | null): string;
   };
   // Every api() failure: `kind` says whether Cairn answered (http, invalid_json)
   // or could not be reached (network, timeout). See api-cache.ts.

@@ -40,5 +40,46 @@
       .join("");
   }
 
-  Object.assign(globalThis, { CairnTrainWeekFrame: { frameHtml, slotsHtml, marksHtml } });
+  /** The run in a line or two: distance · zone · pace band, then its structure when it has parts. */
+  function runHtml(run: NonNullable<TwkDetail["run"]> | null, fallback: string, titled = true): string {
+    if (!run) return fallback ? `<div class="twk-run"><span class="twk-run-t">${escHtml(fallback)}</span></div>` : "";
+    const M = CairnDayDetailModel;
+    const zone = run.zone ? [run.zone.key, run.zone.label].filter(Boolean).join(" · ") : "";
+    const meta = [M.distText(run.km, run.run_units), zone, M.paceText(run.pace, run.run_units)].filter(Boolean).join(" · ");
+    const segs = M.runSegments(run);
+    const structure =
+      segs.length > 1
+        ? segs.map((s) => (s.part === "main" && s.text ? s.text : [s.label, s.dist].filter(Boolean).join(" "))).join(" → ")
+        : "";
+    return `<div class="twk-run">
+      ${titled ? `<span class="twk-run-t">${escHtml(String(run.label ?? "").replace(/\s+/g, " ").trim() || "Run")}</span>` : ""}
+      ${meta ? `<span class="twk-run-m num">${escHtml(meta)}</span>` : ""}
+      ${structure ? `<span class="twk-run-s">${escHtml(structure)}</span>` : ""}
+      ${run.adjusted ? `<span class="twk-run-s">${escHtml(run.adjusted)}</span>` : ""}
+    </div>`;
+  }
+
+  /** The movements behind one row, closed until asked; before the detail lands, its key lifts in the same height. */
+  function movesHtml(rows: string[], lifts: string): string {
+    if (!rows.length) return lifts ? `<p class="twk-lifts">${escHtml(lifts)}</p>` : "";
+    const count = `${rows.length} movement${rows.length === 1 ? "" : "s"}`;
+    return `<details class="twk-moves"><summary class="twk-moves-sum"><span>${count}</span><span class="twk-moves-go" aria-hidden="true">›</span></summary><ol class="twk-exs">${rows.join("")}</ol></details>`;
+  }
+
+  /** The finished day in one line, the way into History. */
+  function doneHtml(words: string): string {
+    return `<button class="twk-logged" type="button" data-twk-history><span class="twk-logged-t">${escHtml(words)} · logged <span aria-hidden="true">✓</span></span><span class="twk-logged-go">In your history ›</span></button>`;
+  }
+
+  /** Next week, open, a compact row a day (weekday, lift, run) under its stage word; "" when the look-ahead has none. */
+  function nextWeekHtml(ahead: TwkAhead | null): string {
+    const view = CairnProgramWeekModel.programWeekModel(ahead);
+    const group = view?.mode === "calendar" ? view.groups.find((g) => g.label === "Next week") : null;
+    if (!group?.rows.length) return "";
+    const rows = group.rows.map((row) => CairnDayGlanceView.rowHtml(row.glance, { line: null })).join("");
+    return `<div class="pahead-group-head"><span class="pahead-group-k lbl">Next week</span>${marksHtml(ahead, "Next week")}</div>
+      <ol class="pahead-days" aria-label="Next week, day by day">${rows}</ol>`;
+  }
+
+  Object.assign(globalThis, { CairnTrainWeekFrame: { frameHtml, slotsHtml, marksHtml, runHtml, movesHtml, doneHtml, nextWeekHtml } });
 }

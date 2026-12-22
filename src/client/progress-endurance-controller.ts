@@ -161,7 +161,6 @@ async function renderProgressEndurance(deps: ProgressEnduranceControllerDeps): P
       deps.api(`/training-agenda?date=${encodeURIComponent(localISO())}`).catch(() => null),
       deps.api("/program-state").catch(() => null),
       deps.api(`/calibration/status?date=${encodeURIComponent(localISO())}`).catch(() => null),
-      // Every distance below is said in the athlete's units, so they are known before the paint.
       typeof CairnFmt !== "undefined" && typeof api === "function" ? CairnFmt.ready() : null,
     ]);
     stats = results[0];
@@ -262,9 +261,8 @@ function paintProgressEnduranceBody(
     prs.best_pace.length > 0
   );
   if (!hasWeek && !hasPRs) {
-    // A failed /stats fetch reads identically to "never logged anything" once it
-    // collapses to a null endurance row — never say that to the athlete. Paint a
-    // calm, retryable line instead of the settled empty-history copy.
+    // A failed /stats fetch collapses to a null endurance row, the same as "never logged": never
+    // say that to the athlete. A calm, retryable line instead of the empty-history copy.
     const example = CairnFmt.units().distance === "mi" ? "ran 5 mi easy" : "ran 8 km easy";
     const emptyMessage = statsFailed
       ? "Couldn't load your endurance stats just now - pull to refresh or check back in a moment."

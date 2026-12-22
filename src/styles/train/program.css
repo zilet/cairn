@@ -386,7 +386,7 @@ button.prow-name:hover{color:var(--accent)}
 .twk-ex:first-child{border-top:0;padding-top:0}
 .twk-ex-n{display:inline-flex;align-items:baseline;gap:var(--space-4);font-size:var(--text-base);color:var(--ink);min-width:0;overflow-wrap:anywhere}
 .twk-ex.is-anchor .twk-ex-n{font-weight:var(--weight-semibold)}
-.twk-anchor{color:var(--d-strength)}
+.twk-anchor{color:var(--d-strength);white-space:nowrap}
 .twk-ex-rx{font-size:var(--text-sm);color:var(--ink-2);white-space:nowrap}
 .twk-run{--c:var(--s-endurance);display:grid;grid-template-columns:8px minmax(0,1fr);column-gap:var(--space-4);
   align-items:baseline;row-gap:var(--space-2);min-width:0}

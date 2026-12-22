@@ -78,14 +78,9 @@ function racePace(secPerKm: unknown, units?: unknown): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-// The athlete's run units when the caller names none: never a km default under a miles athlete.
-function raceUnits(units?: unknown): unknown {
-  return units ?? (typeof CairnFmt !== "undefined" ? CairnFmt.units().distance : undefined);
-}
-
+const raceUnits = (units?: unknown): unknown => units ?? (typeof CairnFmt !== "undefined" ? CairnFmt.units().distance : undefined);
 function racePaceLine(secPerKm: unknown, units?: unknown): string {
-  const suffix = typeof fmtRunUnitSuffix === "function" ? fmtRunUnitSuffix(units) : "/km";
-  return `${racePace(secPerKm, units)} ${suffix}`;
+  return `${racePace(secPerKm, units)} ${typeof fmtRunUnitSuffix === "function" ? fmtRunUnitSuffix(units) : "/km"}`;
 }
 
 function raceDist(km: unknown, units?: unknown): string {
