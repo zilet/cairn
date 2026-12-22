@@ -177,11 +177,6 @@ export const PEOPLE = [
       scan: { age_days: 20, lean_soft_tissue_kg: 86, bone_mineral_kg: 4.3 },
     },
   },
-  {
-    name: "man 57, 85 kg, kidney condition, lifts",
-    about: 110,
-    p: { weight_kg: 85, height_cm: 178, age: 57, sex: "male", goal: "keep", lifts: true, kidney_disease: true },
-  },
 ];
 
 export { guess, kg, tape };

@@ -9,18 +9,22 @@
 //      sliding towards the energy-deficit range as the deficit grows, higher when lean.
 //   3. PLACE IN THE RANGE. It rests at the usual rate. A goal of more muscle, lean mass or
 //      strength being lost in a cut, or a fast cut move it up, never past the top.
-//   4. LIMITS, then rounding to 5 g with a dead band so a weigh-in never flips it.
+//   4. A LIMIT on a GLP-1 medicine, then rounding to 5 g with a dead band so a weigh-in never
+//      flips it.
+//
+// It answers one question: what would Cairn suggest? Whose number stands (a clinician's, their
+// own, kidneys, no number at all) is food-care.ts's; how today's number moves towards this
+// one is protein-target.ts's.
 //
 // A signal that is absent is absent: it never counts as low, bad or good.
 // UNITS. Rates are per kg of BODY WEIGHT or per kg of FAT-FREE MASS and never mixed: every
 // name carries its unit, and PAIRED_RATE is the only bridge between the two.
 // Informational, never medical advice.
 import { finite, round1, round5 } from "../lib/numbers.js";
-import { profileSex } from "./body-fat-estimate.js";
 import { LB_PER_KG } from "./display-words.js";
 import { LEAN_SAFE_LOSS_SHARE } from "./fuel-guide-why.js";
 import { VALIDITY_HORIZONS } from "./marker-validity.js";
-import type { ProteinOriginRead } from "./protein-origin.js";
+import { profileSex } from "./profile-sex.js";
 import { proteinReferenceWeightLb } from "./protein-reference.js";
 
 /** Stable ids for the evidence behind each figure; the evidence table joins on these. */
@@ -43,8 +47,6 @@ export const PROTEIN_EVIDENCE = {
   older: "protein.older.prot-age-2013",
   /** Older adults keep more lean mass on more protein while losing; about 25% of loss is lean. */
   older_deficit: "protein.older-deficit.kim-2016",
-  /** CKD: 0.8 g/kg suggested in G3-G5, above 1.3 avoided when at risk of progression. */
-  kidney: "protein.kidney.kdigo-2024",
   /** Published least significant change for whole-body lean mass: 0.73-2.08 kg by protocol. */
   scan_error: "body.dexa-lean-precision.zemski-2019",
 } as const;
@@ -76,7 +78,6 @@ export const PROTEIN_G_PER_KG_BODY_WEIGHT = {
 } as const satisfies Record<string, Range>;
 /** The advisory's range, and the intake it says to stay under for long stretches. */
 const GLP1_G_PER_KG_BODY_WEIGHT = { low: 1.2, rest: 1.6, limit: 2.0 } as const;
-const KIDNEY_G_PER_KG_BODY_WEIGHT = { low: 0.8, limit: 1.3 } as const;
 const BALANCE_CEILING_G_PER_KG_BODY_WEIGHT = 2.2;
 
 /** The 65+ evidence phases in across these ages, so a birthday changes nothing. */
@@ -101,8 +102,6 @@ export const PROTEIN_ROUND_G = 5;
 export const PROTEIN_CHANGE_G = 5;
 /** The most a target moves in one check-in. */
 export const PROTEIN_MAX_STEP_G = 10;
-/** Complete days needed before "what they usually eat" is a starting point. */
-export const PROTEIN_USUAL_MIN_COMPLETE_DAYS = 7;
 
 export type ProteinGoal = "build" | "keep" | "recomposition" | "lose" | "health";
 
@@ -139,8 +138,6 @@ export interface ProteinRecommendationInput {
   /** The scan the estimate is anchored to. Never a bioimpedance reading. */
   scan?: ProteinScan | null;
   glp1?: boolean;
-  /** A KNOWN kidney condition, never inferred from one lab value. */
-  kidney_disease?: boolean;
   signals?: {
     /** Movement units with enough sessions to judge (capabilityRead), and how many are slipping. */
     strength?: { units_judged: number; units_slipping: number } | null;
@@ -158,14 +155,6 @@ export interface ProteinRecommendationInput {
   } | null;
   /** This function's last recommendation, for the dead band. */
   previous_g?: number | null;
-  /** Average protein over COMPLETE logged days only. */
-  usual?: { protein_g: number; complete_days: number } | null;
-  /** The number in force today (accepted or formula). */
-  in_force_g?: number | null;
-  /** Who the number in force belongs to (proteinOrigin). */
-  protein_origin?: ProteinOriginRead | null;
-  /** Explicit numbers whose out-of-range note they have already had. */
-  noted_g?: readonly number[];
 }
 
 export interface ProteinReason {
@@ -175,7 +164,7 @@ export interface ProteinReason {
 }
 
 export interface ProteinRecommendation {
-  /** Null when there is nothing sound to count from: no usable weight, or under 18. */
+  /** Null when there is no usable weight to count from. */
   grams: number | null;
   low: number | null;
   high: number | null;
@@ -193,15 +182,6 @@ export interface ProteinRecommendation {
   };
   reasons: ProteinReason[];
   confidence: "low" | "moderate" | "high";
-  /** Whose number stands: clinician, then limits, then the person's own, then the recommendation. */
-  decision: {
-    grams: number | null;
-    source: "clinician" | "safety_limit" | "person" | "recommendation" | "none";
-    /** Said once, when their own number sits outside the range or over a limit. */
-    note: { key: string; text: string } | null;
-  };
-  /** The next target on the way to the recommendation; null when the number is not Cairn's to move. */
-  next_step: { from_g: number | null; grams: number; reached: boolean; start: "usual" | "in_force" | "none" } | null;
 }
 
 export type FatFreeMassSource =
@@ -268,11 +248,9 @@ export function recommendProtein(p: ProteinRecommendationInput): ProteinRecommen
   const E = PROTEIN_EVIDENCE;
   const weight = positive(p.weight_kg);
   const age = positive(p.age);
-  if (weight == null || weight < 30 || weight > 350 || (age != null && age < 18)) {
-    if (age != null && age < 18)
-      say("under_18", "These figures come from studies of adults, so there is no number here.");
-    else say("no_weight", "A body weight on file is needed before a number means anything.");
-    return finish(p, { grams: null, low: null, high: null, basis: NO_RECOMMENDATION, reasons, confidence: "low" });
+  if (weight == null || weight < 30 || weight > 350) {
+    say("no_weight", "A body weight on file is needed before a number means anything.");
+    return { grams: null, low: null, high: null, basis: NO_RECOMMENDATION, reasons, confidence: "low" };
   }
 
   // 1. Size.
@@ -376,28 +354,22 @@ export function recommendProtein(p: ProteinRecommendationInput): ProteinRecommen
     range.high * sizeKg,
     deficit
   );
-  const limits: number[] = [];
+  let limit: number | null = null;
   if (p.glp1) {
     // "At or above 2" is what the advisory avoids, so the limit sits just under it.
-    limits.push(GLP1_G_PER_KG_BODY_WEIGHT.limit * referenceKg - 0.5);
+    limit = floor5(GLP1_G_PER_KG_BODY_WEIGHT.limit * referenceKg - 0.5);
     say("glp1", "On this medicine, very high protein for long stretches is advised against.", E.glp1);
   }
-  if (p.kidney_disease) {
-    limits.push(KIDNEY_G_PER_KG_BODY_WEIGHT.limit * referenceKg);
-    say("kidney", "With a kidney condition this is held down. The right number is one for your clinician.", E.kidney);
-  }
-  const limit = limits.length ? floor5(Math.min(...limits)) : null;
   const held = (g: number) => (limit == null ? g : Math.min(g, limit));
   const exact = held(Math.min(rate_g_per_kg_body_weight * sizeKg, top));
-  const lowRate = p.kidney_disease ? Math.min(range.low, KIDNEY_G_PER_KG_BODY_WEIGHT.low) : range.low;
-  const low = held(floor5(Math.min(lowRate * sizeKg, top)));
+  const low = held(floor5(Math.min(range.low * sizeKg, top)));
   const high = held(Math.ceil(top / PROTEIN_ROUND_G - 1e-9) * PROTEIN_ROUND_G);
   const previous = positive(p.previous_g);
   const keepPrevious =
     previous != null && Math.abs(exact - previous) < PROTEIN_CHANGE_G && previous >= low && previous <= high;
   const grams = keepPrevious ? previous : held(round5(exact));
 
-  return finish(p, {
+  return {
     grams,
     low,
     high,
@@ -412,7 +384,7 @@ export function recommendProtein(p: ProteinRecommendationInput): ProteinRecommen
     },
     reasons,
     confidence: confidenceOf(p, age, scanShare, deficitKcal, losing),
-  });
+  };
 }
 
 /** How far the signals of a cut move the number up. Zero with no deficit, and zero when all is absent. */
@@ -465,7 +437,8 @@ function cutSignals(
   if (holdingWell) {
     fast = 0;
     say("holding", "Strength is holding while you lose weight, so there is no need to go higher.");
-  } else if (fast > 0) say("fast_loss", "The cut is a fast one, which is harder on muscle.", E.lean_deficit);
+  } else if (fast > 0)
+    say("fast_loss", "Your deficit is on the larger side, and more protein helps hold on to muscle.", E.lean_deficit);
 
   return deficit * (MOVE.strength * strength + MOVE.lean_mass * lean + MOVE.fast_loss * fast);
 }
@@ -477,80 +450,30 @@ function confidenceOf(
   deficitKcal: number | null,
   losing: boolean
 ): ProteinRecommendation["confidence"] {
-  if (p.kidney_disease || age == null || positive(p.height_cm) == null) return "low";
+  if (age == null || positive(p.height_cm) == null) return "low";
   // The trials left out people of 65+ above 1.6 g/kg, and GLP-1 users who lift are barely studied.
   const thinEvidence = p.glp1 || age >= 65;
   const deficitKnown = deficitKcal != null || !losing;
   return scanShare >= 0.5 && deficitKnown && !thinEvidence ? "high" : "moderate";
 }
 
-/** Precedence, the one-time note and the next step. */
-function finish(
-  p: ProteinRecommendationInput,
-  rec: Omit<ProteinRecommendation, "decision" | "next_step">
-): ProteinRecommendation {
-  const origin = p.protein_origin;
-  const own = positive(origin?.protein_g);
-  const limit = rec.basis.limit_g;
-  if (own != null && origin?.origin === "clinician")
-    return { ...rec, decision: { grams: own, source: "clinician", note: null }, next_step: null };
-  if (own != null && origin?.origin === "stated") {
-    const over = limit != null && own > limit;
-    const outside = rec.low != null && rec.high != null && (own < rec.low || own > rec.high);
-    const alreadySaid = (p.noted_g ?? []).some((g) => g === own);
-    let note: ProteinRecommendation["decision"]["note"] = null;
-    if (over && !alreadySaid) {
-      const why = p.kidney_disease ? "with a kidney condition" : "on this medicine";
-      note = {
-        key: `protein-own:${own}`,
-        text: `You chose ${own} g. More than about ${limit} g a day is advised against ${why}, so Cairn works to ${limit} g. If your clinician gave you ${own} g, say so and it stands.`,
-      };
-    } else if (outside && !alreadySaid) {
-      const why =
-        own > rec.high! ? "the case for going above that is thin" : "less than that makes muscle harder to keep";
-      note = {
-        key: `protein-own:${own}`,
-        text: `Your ${own} g stays. For you Cairn would suggest about ${rec.grams} g, because ${why}.`,
-      };
-    }
-    return {
-      ...rec,
-      decision: { grams: over ? limit : own, source: over ? "safety_limit" : "person", note },
-      next_step: null,
-    };
-  }
-  if (rec.grams == null) return { ...rec, decision: { grams: null, source: "none", note: null }, next_step: null };
-  return {
-    ...rec,
-    decision: { grams: rec.grams, source: "recommendation", note: null },
-    next_step: nextProteinStep({ recommended_g: rec.grams, limit_g: limit, usual: p.usual, in_force_g: p.in_force_g }),
-  };
-}
-
 /**
- * The next target on the way to the recommendation: at most PROTEIN_MAX_STEP_G from where they
- * are. Where they are is what they usually eat (complete days only) or the number in force,
- * whichever is nearer the recommendation, so a step never undoes the last one.
- * A limit is not approached in steps: the target never sits above it.
+ * The next target on the way to the recommendation: at most PROTEIN_MAX_STEP_G from the number
+ * in force. A limit is not approached in steps: the target never sits above it.
  */
-export function nextProteinStep(args: {
-  recommended_g: number;
-  limit_g?: number | null;
-  usual?: { protein_g: number; complete_days: number } | null;
-  in_force_g?: number | null;
-}): NonNullable<ProteinRecommendation["next_step"]> {
-  const goal = args.recommended_g;
-  const usual =
-    args.usual && args.usual.complete_days >= PROTEIN_USUAL_MIN_COMPLETE_DAYS ? positive(args.usual.protein_g) : null;
-  const inForce = positive(args.in_force_g);
-  const useUsual = usual != null && (inForce == null || Math.abs(usual - goal) <= Math.abs(inForce - goal));
-  const from = useUsual ? usual : inForce;
-  if (from == null) return { from_g: null, grams: goal, reached: true, start: "none" };
-  let grams = goal;
-  if (Math.abs(goal - from) > PROTEIN_MAX_STEP_G) {
+export function nextProteinStep(
+  recommended_g: number,
+  in_force_g: number,
+  limit_g: number | null = null
+): { grams: number; reached: boolean } {
+  let grams = recommended_g;
+  if (Math.abs(recommended_g - in_force_g) > PROTEIN_MAX_STEP_G) {
     // Rounded towards where they are, so a step is never more than the maximum.
-    grams = goal > from ? floor5(from + PROTEIN_MAX_STEP_G) : -floor5(-(from - PROTEIN_MAX_STEP_G));
+    grams =
+      recommended_g > in_force_g
+        ? floor5(in_force_g + PROTEIN_MAX_STEP_G)
+        : -floor5(-(in_force_g - PROTEIN_MAX_STEP_G));
   }
-  if (args.limit_g != null) grams = Math.min(grams, args.limit_g);
-  return { from_g: Math.round(from), grams, reached: grams === goal, start: useUsual ? "usual" : "in_force" };
+  if (limit_g != null) grams = Math.min(grams, limit_g);
+  return { grams, reached: grams === recommended_g };
 }

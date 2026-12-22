@@ -1,7 +1,9 @@
 // The protein number for one person (src/repo/protein-recommendation.ts). Everyone is invented.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import "./_seed.js";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   fatFreeMassKg,
   LEAN_DEFICIT_G_PER_KG_FAT_FREE_MASS,
@@ -27,7 +29,6 @@ for (const { name, about, p } of PEOPLE) {
     assert.equal(r.grams, about);
     assert.ok(r.low <= r.grams && r.grams <= r.high, `${r.low}-${r.high}`);
     assert.equal(r.grams % 5, 0);
-    assert.equal(r.decision.source, "recommendation");
     assert.ok(r.reasons.length > 0);
     const known = Object.values(PROTEIN_EVIDENCE);
     for (const reason of r.reasons) {
@@ -230,7 +231,7 @@ test("the signals of a cut say nothing when there is no cut", () => {
   assert.equal(exact({ ...keeper, deficit_kcal: 0, signals }), exact({ ...keeper, deficit_kcal: 0 }));
 });
 
-// ---- limits, precedence and the note ----
+// ---- limits ----
 
 const origin = (o, protein_g) => ({ origin: o, protein_g, since: "2031-01-01", why: "own_words" });
 
@@ -244,53 +245,19 @@ test("GLP-1 stays under 2 g per kg of reference weight whatever the signals", ()
   assert.ok(r.grams <= r.basis.limit_g);
 });
 
-test("precedence: clinician, then limits, then their own number, then the recommendation", () => {
-  const glp1 = person("man 44");
-  assert.deepEqual(recommendProtein({ ...glp1, protein_origin: origin("clinician", 230) }).decision, {
-    grams: 230,
-    source: "clinician",
-    note: null,
-  });
-  const over = recommendProtein({ ...glp1, protein_origin: origin("stated", 230) });
-  assert.equal(over.decision.source, "safety_limit");
-  assert.equal(over.decision.grams, over.basis.limit_g);
-  assert.match(over.decision.note.text, /230 g/);
-  const own = recommendProtein({ ...keeper, protein_origin: origin("stated", 150) });
-  assert.deepEqual(own.decision, { grams: 150, source: "person", note: null });
-  assert.equal(own.next_step, null);
-  const advised = recommendProtein({ ...keeper, protein_origin: origin("advised", 176), in_force_g: 176 });
-  assert.equal(advised.decision.source, "recommendation");
-  assert.equal(advised.next_step.grams, 170);
+test("with no usable weight there is no number", () => {
+  for (const weight_kg of [0, Number.NaN, 900]) assert.equal(recommendProtein({ ...keeper, weight_kg }).grams, null);
 });
 
-test("their own number outside the range stands, with one calm note", () => {
-  for (const g of [60, 230]) {
-    const r = recommendProtein({ ...keeper, protein_origin: origin("stated", g) });
-    assert.equal(r.decision.grams, g);
-    assert.equal(r.decision.source, "person");
-    assert.match(r.decision.note.text, new RegExp(`${g} g stays`));
-    assert.match(r.decision.note.text, new RegExp(`about ${r.grams} g`));
-    assert.equal(violatesReadingGrammar(r.decision.note.text), null);
-    assert.equal(
-      recommendProtein({ ...keeper, protein_origin: origin("stated", g), noted_g: [g] }).decision.note,
-      null
-    );
-  }
-});
-
-test("under 18, or with no usable weight, there is no number", () => {
-  for (const p of [
-    { ...keeper, age: 16 },
-    { ...keeper, weight_kg: 0 },
-    { ...keeper, weight_kg: Number.NaN },
-    { ...keeper, weight_kg: 900 },
-  ]) {
-    const r = recommendProtein(p);
-    assert.equal(r.grams, null);
-    assert.equal(r.next_step, null);
-    assert.equal(r.decision.source, "none");
-  }
-  assert.equal(recommendProtein({ ...keeper, age: 16, protein_origin: origin("stated", 120) }).decision.grams, 120);
+test("the module never opens the database", () => {
+  const seen = new Set();
+  const walk = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const [, dep] of readFileSync(file, "utf8").matchAll(/from "(\.[^"]+)"/g)) walk(join(dirname(file), dep));
+  };
+  walk(fileURLToPath(new URL("../dist/repo/protein-recommendation.js", import.meta.url)));
+  assert.ok(![...seen].some((f) => /\/db\.js$/.test(f)), [...seen].join("\n"));
 });
 
 // ---- the dead band and the step ----
@@ -309,35 +276,22 @@ test("weigh-in noise never flips the number", () => {
 });
 
 test("the next step is at most 10 g from where they are, up or down", () => {
-  const step = (recommended_g, usualG, in_force_g = null, days = 10) =>
-    nextProteinStep({
-      recommended_g,
-      usual: usualG == null ? null : { protein_g: usualG, complete_days: days },
-      in_force_g,
-    });
-  assert.deepEqual(step(150, 103), { from_g: 103, grams: 110, reached: false, start: "usual" });
-  assert.equal(step(150, 144).grams, 150);
-  assert.equal(step(140, 178).grams, 170);
-  assert.equal(step(140, null, 176).grams, 170);
-  assert.equal(step(140, 90, 176, 3).start, "in_force", "a few logged days are not a habit");
-  assert.equal(step(140, null).grams, 140);
+  assert.deepEqual(nextProteinStep(150, 103), { grams: 110, reached: false });
+  assert.deepEqual(nextProteinStep(150, 144), { grams: 150, reached: true });
+  assert.equal(nextProteinStep(140, 178).grams, 170);
   for (let from = 40; from <= 260; from++) {
-    const s = step(150, null, from);
+    const s = nextProteinStep(150, from);
     assert.ok(Math.abs(s.grams - from) <= 10);
     assert.ok(Math.abs(s.grams - 150) <= Math.abs(from - 150));
   }
 });
 
 test("steps arrive, and never turn back", () => {
-  let in_force_g = 210;
   const path = [];
-  for (let i = 0; i < 20 && in_force_g !== 145; i++) {
-    in_force_g = nextProteinStep({ recommended_g: 145, usual: { protein_g: 190, complete_days: 9 }, in_force_g }).grams;
-    path.push(in_force_g);
-  }
-  assert.deepEqual(path, [180, 170, 160, 150, 145]);
+  for (let g = 176; g !== 145 && path.length < 20; ) path.push((g = nextProteinStep(145, g).grams));
+  assert.deepEqual(path, [170, 160, 150, 145]);
 });
 
 test("a limit is not approached in steps", () => {
-  assert.equal(nextProteinStep({ recommended_g: 110, limit_g: 110, in_force_g: 200 }).grams, 110);
+  assert.equal(nextProteinStep(110, 200, 110).grams, 110);
 });
