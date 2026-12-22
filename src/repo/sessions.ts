@@ -1,7 +1,7 @@
 import { withoutGarminExportRetry } from "./garmin-export-retry.js";
 import { db } from "../db.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
-import { median, plausibleRir } from "../lib/numbers.js";
+import { median, plausibleRir, round1 } from "../lib/numbers.js";
 import { emitBrainEvent } from "../brainEvents.js";
 import { deficitOff } from "./food-care.js";
 import { learnFoodCare } from "./food-care-learn.js";
@@ -13,10 +13,8 @@ import { isStrengthGarminType } from "./activities.js";
 import { withoutShadowActivities } from "./activity-shadow.js";
 import { activitySportWhere, canonicalEnduranceSport } from "./endurance-sports.js";
 import {
-  bodyweightLadderKey,
   isPlaceholderExerciseName,
   MUSCLE_LANDMARKS,
-  progressionLineageIds,
   resolveExerciseName,
   sameLiftName,
 } from "./exercise-canon.js";
@@ -52,8 +50,9 @@ import {
 } from "./strength-objective-ledger.js";
 import { getActiveDailySessionForSession } from "./adaptive-session.js";
 import { getAuthoritativeSessionRow, getOrCreateSessionRow } from "./session-core.js";
-import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
-import { plannedWay } from "./lift-strength.js";
+import { copyDeep, requestMemo } from "./request-memo.js";
+import { estimateMax, isNewBest, liftStrength, plannedWay, type LiftStrengthPoint } from "./lift-strength.js";
+import { strengthSummary } from "./lift-strength-words.js";
 import { standingSetReactions } from "./set-reaction.js";
 
 // ---------- sessions ----------
@@ -555,10 +554,9 @@ export function setSessionFeedback(
 function setsWithReactions(sessionId: number, date: string) {
   const sets = setsForSession(sessionId) as Array<Record<string, unknown>>;
   if (!sets.length) return sets;
-  const standing = standingSetReactions(sessionId, date, (mode, set, prior) => {
-    if (mode === "timed") return (set.duration_sec ?? 0) > 0 && isTimedPr({ weight: set.weight, duration_sec: set.duration_sec! }, prior);
-    return (set.weight ?? 0) > 0 && (set.reps ?? 0) > 0 && epley1RM(set.weight!, set.reps!) > bestE1rm(prior);
-  });
+  const standing = standingSetReactions(sessionId, date, (set, prior) =>
+    (set.duration_sec ?? 0) > 0 && isTimedPr({ weight: set.weight, duration_sec: set.duration_sec! }, prior)
+  );
   if (!standing.size) return sets;
   return sets.map((row) => (standing.has(Number(row.id)) ? { ...row, reaction: standing.get(Number(row.id)) } : row));
 }
@@ -824,7 +822,7 @@ function insertSetByName(
     });
   }
 
-  // PR check. Reps exercises: a new all-time est-1RM (Epley). Timed exercises:
+  // PR check. Reps exercises: a new best of the lift done this way. Timed exercises:
   // load × time (isTimedPr); est_1rm stays null for timed.
   let pr = false;
   let est_1rm: number | null = null;
@@ -839,14 +837,9 @@ function insertSetByName(
       pr = isTimedPr({ weight: storedWeight, duration_sec: input.duration_sec! }, prev);
     }
   } else if ((storedWeight ?? 0) > 0 && (input.reps ?? 0) > 0) {
-    est_1rm = epley1RM(storedWeight!, input.reps!);
-    const prev = db
-      .prepare(`SELECT weight, reps FROM logged_sets WHERE exercise_id = ? AND id != ? AND weight > 0 AND reps > 0`)
-      .all(ex.id, info.lastInsertRowid) as any[];
-    // Shared with sessionHighlights' read-time PR recompute (best Epley est-1RM over
-    // loaded working sets) so the two paths can never drift subtly apart.
-    const prevBest = bestE1rm(prev);
-    pr = est_1rm > prevBest;
+    est_1rm = round1(estimateMax(storedWeight!, input.reps!, storedRir));
+    // One rule for every new best (lift-strength.ts); the very first set of a lift is one.
+    pr = isNewBest(Number(info.lastInsertRowid)) ?? true;
     if (emitEffects) completeStrengthObjectiveFromLoggedSet({ exercise: ex.name, est_1rm, date });
   } else if (emitEffects && (input.reps ?? 0) > 0) {
     // A set at bodyweight (or assisted) can close only a reps goal (strength-reps.ts).
@@ -1232,13 +1225,8 @@ export function getLastSet(exercise: string, before?: string) {
   return row ?? null;
 }
 
-// ---------- progress ----------
-function epley1RM(weight: number, reps: number): number {
-  return Math.round(weight * (1 + reps / 30) * 10) / 10;
-}
-
 // ---------- endurance PRs (v35; sport-aware) ----------
-// The endurance analogue to the Epley est-1RM: best efforts from the logged cardio
+// The endurance analogue to the est-1RM: best efforts from the logged cardio
 // (the `activities` table). Deterministic, null-safe — no agent. PLAIN numbers,
 // never a score.
 //
@@ -2173,114 +2161,30 @@ export function getTrainingCalendar(days = 84) {
 // and every "what is true now" caller (the REST route, the MCP tool, program-state,
 // muscle-trajectory, the exercise detail view) — the history stays unbounded, which
 // is what an all-time est-1RM and PR detection require.
-// Loaded sessions it takes before a lift's zero-load sets stop carrying a
-// bodyweight-scale est-1RM (getProgress).
-export const LOADED_HISTORY_MIN_SESSIONS = 2;
-
+//
+// One point a day, from the one read of a lift's strength (lift-strength.ts): `counts` false
+// is work left out of where they stand now (a recovery week, light on purpose, borrowed
+// equipment, done another way), with why in `excluded`. `strength` is that read.
 export function getProgress(exerciseName: string, opts: { through?: string } = {}) {
-  // Request-memoized: program state reads every lift's whole history once per date it
-  // is asked for, and a Today open asks for several dates (about five reads per lift).
-  const key = memoKey([exerciseName, opts]);
-  if (key == null) return getProgressRead(exerciseName, opts);
-  return requestMemo(`progress:${key}`, () => getProgressRead(exerciseName, opts), copyDeep);
-}
-
-function getProgressRead(exerciseName: string, opts: { through?: string }) {
-  const ex = findExercise(exerciseName);
-  if (!ex) return { exercise: exerciseName, found: false, points: [] };
-  const through = typeof opts.through === "string" && opts.through.trim() ? opts.through.trim() : null;
-
-  // For assisted lifts (negative weight = assist), we need the athlete's bodyweight
-  // to compute effective load = bodyweight - assist. Fetch it once.
-  // (The request's one profile read — the same row, every lift asked about shares it.)
-  const profRow = getProfile();
-  const bodyweightLb: number | null = profRow?.weight_lb != null ? Number(profRow.weight_lb) : null;
-
-  // Full, UNBOUNDED history on purpose: an all-time est-1RM and PR detection are only
-  // correct over every set ever logged for this lift — a window could miss the true max.
-  // The cost is contained by CALLERS, not here: getProgramState (the N+1 that hits this
-  // per distinct exercise) is memoized on the training-data version, so a page render
-  // pays this scan once per lift per data change, not on every read. Left unbounded.
-  // `through` is the ONE exception, and it is a horizon, not a window: everything ever
-  // logged up to that day, so the all-time max as of that day is still exact.
-  // On a bodyweight LADDER (pull-up / chin-up / push-up / dip) the series is the
-  // rung lineage — a row that replaced "Assisted Pull-Up" keeps that history — and a
-  // NULL weight is what bodyweight is (the encoding), so those sets count as the
-  // bodyweight rung below instead of vanishing. Every other lift reads exactly its
-  // own row with loaded sets only, as before: a null there is an unrecorded load.
-  const ladder = bodyweightLadderKey(String(ex.name)) != null;
-  const lineage = ladder ? progressionLineageIds(String(ex.name)) : [];
-  const ids: number[] = lineage.length ? lineage : [Number(ex.id)];
-  const rows = db
-    .prepare(
-      `SELECT s.date AS date, ls.weight AS weight, ls.reps AS reps, ls.rir AS rir
-       FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-       WHERE ls.exercise_id IN (${ids.map(() => "?").join(",")})
-         ${ladder ? "" : "AND ls.weight IS NOT NULL"} AND ls.reps IS NOT NULL
-       ${through ? "AND s.date <= ?" : ""}
-       ORDER BY s.date`
-    )
-    .all(...ids, ...(through ? [through] : [])) as any[];
-
-  // A zero-weight set on a LOADED lift (a Bulgarian split squat logged once with no
-  // dumbbells among months of 60–90 lb sets) is a different scale, not a bodyweight
-  // single: the loaded sets carry only the external load, so pricing the zero at the
-  // athlete's whole bodyweight read one bodyweight set as the lift's best ever, and
-  // every loaded session after it as a slide — "sliding, deload" on a lift climbing
-  // 60 → 70 → 90. Off a bodyweight ladder, once the lift has loaded history its zero
-  // sets carry no est-1RM. A pure bodyweight lift (never loaded) keeps its read.
-  // "Loaded history" is a PATTERN, not one set: a single loaded day (a lone weighted
-  // try, a typed slip) on a bodyweight lift must not strip every bodyweight set of its
-  // est-1RM. Two loaded sessions make the lift a loaded one.
-  const loadedDates = new Set(
-    rows.filter((r) => r.weight != null && Number(r.weight) > 0).map((r) => String(r.date))
-  );
-  const loadedHistory = !ladder && loadedDates.size >= LOADED_HISTORY_MIN_SESSIONS;
-
-  // Per-date: track the best set by its effective 1RM (or by reps for assisted
-  // sets where bodyweight is unknown). NEVER emit a negative best1rm.
-  const byDate = new Map<string, { topWeight: number; topReps: number; best1rm: number | null }>();
-  for (const r of rows) {
-    const w = r.weight == null ? 0 : Number(r.weight); // null reaches here only on a bodyweight ladder
-    const reps = Number(r.reps);
-    if (!Number.isFinite(w) || !Number.isFinite(reps) || reps <= 0) continue;
-
-    let best1rm: number | null;
-    if (w < 0) {
-      // Assisted movement: effective load = bodyweight − assist.
-      // If bodyweight is known, compute Epley on effective load (floor 0).
-      if (bodyweightLb != null && bodyweightLb > 0) {
-        const effectiveLoad = Math.max(0, bodyweightLb - Math.abs(w));
-        best1rm = epley1RM(effectiveLoad, reps);
-      } else {
-        // Bodyweight unknown — can't compute a meaningful 1RM; omit it.
-        best1rm = null;
-      }
-    } else if (w > 0) {
-      best1rm = epley1RM(w, reps);
-    } else {
-      // Bodyweight (weight === 0): the effective load IS the athlete's bodyweight, so a
-      // bodyweight movement DOES have a real est-1RM (and therefore a trend/status) when
-      // bodyweight is known — more reps at bodyweight is genuinely getting stronger.
-      // Unknown bodyweight → null (can't compute a meaningful number). This stops a
-      // pure-bodyweight lift from silently defaulting to "new"/null trend forever.
-      best1rm = !loadedHistory && bodyweightLb != null && bodyweightLb > 0 ? epley1RM(bodyweightLb, reps) : null;
-    }
-
-    const cur = byDate.get(r.date);
-    // Rank sets: a non-null 1RM always beats a null one; among non-nulls, higher wins.
-    const betterThan = (candidate: number | null): boolean => {
-      if (!cur) return true;
-      if (candidate === null) return false; // a null can't beat anything
-      if (cur.best1rm === null) return true; // anything beats null
-      return candidate > cur.best1rm;
-    };
-    if (betterThan(best1rm)) {
-      byDate.set(r.date, { topWeight: w, topReps: reps, best1rm });
-    }
+  const through = typeof opts.through === "string" && opts.through.trim() ? opts.through.trim() : undefined;
+  const read = liftStrength(exerciseName, through);
+  const ex = read.exercise_id == null ? null : findExercise(read.exercise);
+  if (!ex) return { exercise: exerciseName, found: false, points: [], strength: null };
+  const byDate = new Map<string, LiftStrengthPoint>();
+  for (const point of read.points) {
+    const held = byDate.get(point.date);
+    if (!held || (point.counts !== held.counts ? point.counts : (point.est ?? -1) > (held.est ?? -1))) byDate.set(point.date, point);
   }
-  const points = [...byDate.entries()].map(([date, v]) => ({ date, ...v }));
-  return { exercise: ex.name, found: true, unit: ex.unit, points };
+  const points = [...byDate.values()].map((point) => ({
+    date: point.date,
+    topWeight: point.weight,
+    topReps: point.reps,
+    best1rm: point.est,
+    counts: point.counts,
+    excluded: point.excluded,
+    variant_key: point.variant_key,
+  }));
+  return { exercise: ex.name, found: true, unit: ex.unit, points, strength: strengthSummary(read, through ?? localDateISO()) };
 }
 
 // ---------- motivational progress (session highlights + week wins) ----------
@@ -2289,20 +2193,6 @@ function getProgressRead(exerciseName: string, opts: { through?: string }) {
 // trained, hard sets, filled volume, and weight-trend pace. Constitution: factual,
 // calm, motivational-by-evidence — never a 0-100 score, never anxious/blaming.
 // Absent data → empty arrays / nulls, never a throw.
-
-// Best est-1RM (Epley) over LOADED working sets only (weight>0 && reps>0), mirroring
-// logSetByName's PR comparison — assisted/bodyweight sets don't generate an est-1RM
-// PR, and this is the ONE definition both the live-log path and the read-time
-// recompute share. Returns 0 when no loaded set qualifies.
-function bestE1rm(rows: Array<{ weight: any; reps: any }>): number {
-  let best = 0;
-  for (const r of rows) {
-    const w = Number(r.weight);
-    const reps = Number(r.reps);
-    if (w > 0 && reps > 0) best = Math.max(best, epley1RM(w, reps));
-  }
-  return best;
-}
 
 // Best (longest) hold over timed sets. Returns 0 when none.
 function bestDuration(rows: Array<{ duration_sec: any }>): number {
@@ -2406,11 +2296,13 @@ function trainedDays7(dateISO: string): number {
 }
 
 interface SessionSet {
+  id: number;
   exercise_id: number;
   exercise: string;
   mode: string | null;
   weight: number | null;
   reps: number | null;
+  rir: number | null;
   duration_sec: number | null;
 }
 interface ExerciseGroup {
@@ -2455,7 +2347,7 @@ function topRepsSet(sets: SessionSet[]): SessionSet | null {
     const reps = Number(s.reps);
     if (!(reps > 0)) continue;
     if (w != null && w > 0) {
-      const e = epley1RM(w, reps);
+      const e = estimateMax(w, reps, s.rir);
       if (e > loadedE) {
         loadedE = e;
         loaded = s;
@@ -2495,15 +2387,10 @@ function prsForSession(
         out.push({ exercise: name, kind: "duration", label: `${timedSetLabel(winner)} — new best` });
       }
     } else {
-      const sessionBest = bestE1rm(exSets);
-      if (sessionBest <= 0) continue; // no loaded working set this session
-      const prior = db
-        .prepare(`SELECT l.weight AS weight, l.reps AS reps FROM logged_sets l JOIN sessions s ON s.id = l.session_id
-                  WHERE l.exercise_id = ? AND s.date < ? AND l.weight > 0 AND l.reps > 0`)
-        .all(exId, date) as any[];
-      if (!prior.length) continue; // no baseline — first-ever loaded logging
-      if (sessionBest > bestE1rm(prior)) {
-        const win = topRepsSet(exSets);
+      // Against every earlier day, done the same way; a first-ever logging is no best.
+      const bests = exSets.filter((one) => isNewBest(Number(one.id), { against: "earlier_days" }) === true);
+      if (bests.length) {
+        const win = topRepsSet(bests);
         if (win && Number(win.weight) > 0) {
           out.push({
             exercise: name,

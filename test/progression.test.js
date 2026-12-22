@@ -2011,7 +2011,7 @@ test("push + hold_aggression keeps vary and introduce", () => {
 
   makeExercise("Back Squat", { muscle_group: "quads" });
   planWith(2, { exercise: "Back Squat", sets: 3, rep_low: 8, rep_high: 8, target_weight: 203, focus: "Legs" });
-  for (const [d, w] of [[98, 200], [70, 200], [42, 200], [21, 200], [2, 203]]) {
+  for (const [d, w] of [[98, 200], [84, 200], [70, 200], [56, 200], [42, 200], [28, 200], [14, 200], [2, 203]]) {
     logSet("Back Squat", isoDaysAgo(d), { weight: w, reps: 8, rir: 2 });
   }
 

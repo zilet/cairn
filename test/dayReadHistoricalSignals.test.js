@@ -94,16 +94,15 @@ test("the est-1RM trend cannot be read from sets logged after the day being read
     ).run(session.id, ex.id, weight);
   };
   // Trending DOWN as of REF...
-  logSet(shift(REF, -6), 200);
-  logSet(shift(REF, -2), 180);
-  // ...then a big PR four days LATER, which flips the all-time trend to up.
-  logSet(shift(REF, 4), 260);
+  for (const [ago, weight] of [[-24, 220], [-18, 215], [-12, 200], [-6, 190], [-4, 185], [-2, 180]]) logSet(shift(REF, ago), weight);
+  // ...then bests in the days AFTER, which turn the trend up.
+  for (const [ahead, weight] of [[2, 260], [4, 262.5], [6, 265]]) logSet(shift(REF, ahead), weight);
 
   const asOfRef = trainingSignals(undefined, REF).progression.find((item) => item.exercise === "Test Squat");
   assert.equal(asOfRef.est_1rm_trend, "down", "the read for REF may only see what REF could see");
 
-  const asOfNow = trainingSignals(undefined).progression.find((item) => item.exercise === "Test Squat");
-  assert.equal(asOfNow.est_1rm_trend, "up", "the live read still sees the whole history");
+  const later = trainingSignals(undefined, shift(REF, 6)).progression.find((item) => item.exercise === "Test Squat");
+  assert.equal(later.est_1rm_trend, "up", "a later read sees them");
 });
 
 test("expenditure is anchored to the day being read, not to today", () => {

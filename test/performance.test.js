@@ -39,7 +39,7 @@ test("benchmarks a strong bench against sex/age strength standards as a percenti
   const bench = (p.capacities || []).find((c) => c.key === "bench");
   assert.ok(bench, "bench is benchmarked");
   assert.equal(bench.age_band, "40s", "compared against the athlete's own age band");
-  assert.ok(bench.est_1rm >= 245 && bench.est_1rm <= 260, "est-1RM is the Epley read");
+  assert.ok(bench.est_1rm >= 260 && bench.est_1rm <= 275, "est-1RM is the lift's one read, its rated reserve included");
   assert.ok(
     ["beginner", "novice", "intermediate", "advanced", "elite"].includes(bench.level),
     "a recognized level, not a score"

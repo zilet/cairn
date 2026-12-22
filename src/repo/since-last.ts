@@ -2,6 +2,7 @@ import { db } from "../db.js";
 import { getAppState, setAppState } from "./app-state.js";
 import { recordedClientTimeZone } from "./client-tz.js";
 import { latestJourneyMilestoneSince } from "./journey.js";
+import { isNewBest } from "./lift-strength.js";
 import { memoNeutralWrite } from "./request-memo.js";
 import { localDateISO } from "./shared.js";
 import { withoutShadowActivities } from "./activity-shadow.js";
@@ -51,12 +52,6 @@ function parseSqlTs(s: string | null | undefined): number | null {
   const norm = String(s).trim().slice(0, 19).replace(" ", "T");
   const t = Date.parse(norm + "Z");
   return Number.isFinite(t) ? t : null;
-}
-
-// Epley est-1RM (mirrors sessions.ts's private helper — a one-liner, re-derived
-// here so we don't reach into a non-exported function).
-function epley1RM(weight: number, reps: number): number {
-  return Math.round(weight * (1 + reps / 30) * 10) / 10;
 }
 
 interface Change {
@@ -134,16 +129,13 @@ function resolvedDirectiveChange(stampSql: string): Change | null {
 // The cards are their own announcement; continuity covers what has no card.
 
 // ---- source: a strength PR set since the stamp ----
-// PRs aren't stored as a flag — they're derived at log time. We recompute
-// cheaply + conservatively: for any reps set logged after the stamp that beats
-// the best est-1RM the athlete had BEFORE that set (a true all-time PR at the
-// moment it was logged), surface it. Bounded to the few sets in the window, and
-// the "best prior" query excludes the set itself, so a re-log can't false-PR.
+// PRs aren't stored as a flag; the one rule for a new best (lift-strength.ts) is asked of
+// the few sets in the window, against the days before each.
 function recentPrChange(stampSql: string): Change | null {
   try {
     const sets = db
       .prepare(
-        `SELECT ls.id, ls.weight, ls.reps, ls.created_at, e.name AS exercise
+        `SELECT ls.id, e.name AS exercise
            FROM logged_sets ls
            JOIN exercises e ON e.id = ls.exercise_id
           WHERE ls.created_at > ? AND ls.weight > 0 AND ls.reps > 0
@@ -153,19 +145,7 @@ function recentPrChange(stampSql: string): Change | null {
       .all(stampSql) as any[];
     if (!sets.length) return null;
     for (const s of sets) {
-      const est = epley1RM(Number(s.weight), Number(s.reps));
-      if (!Number.isFinite(est) || est <= 0) continue;
-      // Best est-1RM for this lift from any OTHER set logged at or before this one.
-      const prior = db
-        .prepare(
-          `SELECT weight, reps FROM logged_sets
-            WHERE exercise_id = (SELECT exercise_id FROM logged_sets WHERE id = ?)
-              AND id != ? AND weight > 0 AND reps > 0
-              AND created_at <= ?`
-        )
-        .all(s.id, s.id, s.created_at) as any[];
-      const prevBest = prior.reduce((m, r) => Math.max(m, epley1RM(Number(r.weight), Number(r.reps))), 0);
-      if (est > prevBest && prevBest > 0) {
+      if (isNewBest(Number(s.id), { against: "earlier_days" }) === true) {
         const ex = String(s.exercise ?? "").trim() || "a lift";
         return {
           weight: 50,

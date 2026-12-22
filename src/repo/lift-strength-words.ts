@@ -113,3 +113,13 @@ export function strengthWords(read: LiftStrength, date: string): StrengthWords {
     direction: directionWords(read, date),
   };
 }
+
+/** The read as every surface, tool and prompt carries it: the values, why, and the words. No points. */
+export interface StrengthSummary extends Omit<LiftStrength, "points" | "exercise_id" | "goal"> {
+  words: StrengthWords;
+}
+
+export function strengthSummary(read: LiftStrength, date: string): StrengthSummary {
+  const { points: _points, exercise_id: _id, goal: _goal, ...rest } = read;
+  return { ...rest, words: strengthWords(read, date) };
+}

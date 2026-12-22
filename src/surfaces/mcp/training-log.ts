@@ -71,7 +71,7 @@ export function registerTrainingLogTools(server: McpToolRegistrar) {
 
   server.tool(
     "get_progress",
-    "Get logged history and estimated-1RM trend (Epley) for one exercise over time.",
+    "One lift over time: `strength` is where it stands now, its best and its direction, with why when that is not known; `points` is each day's best set (`counts` false = left out of now and direction, reason in `excluded`).",
     { exercise: z.string() },
     async ({ exercise }) => asText(getProgress(exercise))
   );

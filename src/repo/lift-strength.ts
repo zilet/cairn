@@ -18,6 +18,7 @@
 //
 // A LEAF: the DB, the resolver, the comparability rules and the carry. It must not import
 // program-state, coach, sessions or the profile (they read it).
+import { runWithBrainSnapshot } from "../brain/snapshot.js";
 import { db } from "../db.js";
 import { finite, median, plausibleRir, round1 } from "../lib/numbers.js";
 import {
@@ -31,7 +32,7 @@ import { executionTokensFor, joinTokens, sessionNoteTokens } from "./lift-varian
 import { WARMUP_LOAD_FRACTION } from "./outcome-comparability.js";
 import { recoveryWeekSpan } from "./recovery-week-ledger.js";
 import { requestMemo } from "./request-memo.js";
-import { addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
+import { addDaysISO, daysBetweenISO, LB_PER_KG, localDateISO } from "./shared.js";
 import { strengthObjectiveCarry } from "./strength-objective-carry.js";
 import { tripRows, tripWindowEnd } from "./trip-window.js";
 import { sessionWorkingLoad } from "./working-load.js";
@@ -62,10 +63,14 @@ export const RISING_CHANGE = 0.02;
 export const FALLING_CHANGE = -0.03;
 /** With no exposures six weeks back, the first three stand in when they are at least this old. */
 export const SHORT_HISTORY_DAYS = 21;
+/** Under this long from the first exposure to the last, nothing is a direction. */
+const EARLY_HISTORY_DAYS = 14;
 /** Sets this far from the limit all day are practice, not a test. */
 export const LIGHT_RIR = 4;
 /** Two loads this close are the same load: more reps there are simply more reps. */
 const SAME_LOAD = 0.025;
+/** ...so only a good session or a bad one has to be ruled out: more than a rep. */
+const SAME_LOAD_ERROR = 0.05;
 /** Estimates made this many reps apart are compared no finer than their own band. */
 const REP_RANGE_APART = 4;
 /** Loaded sessions it takes before a lift's zero-load sets stop carrying a bodyweight read. */
@@ -201,6 +206,8 @@ export function standingEstimate(points: readonly EstimatePoint[], asOf: string)
 }
 
 export interface StandingChange extends StrengthChange {
+  /** What it has to pass before a young lift's few sessions say anything. */
+  error: number;
   direction: Exclude<StrengthDirection, "unknown">;
 }
 
@@ -230,6 +237,7 @@ export function compareStandings(then: readonly EstimatePoint[], now: readonly E
     pct: round1(share * 100),
     from: then.at(-1)!.date,
     to: now.at(-1)!.date,
+    error: sameLoad ? SAME_LOAD_ERROR : Math.max(...[...then, ...now].map((p) => estimateBand(p.reps, p.rir))),
     direction:
       share >= Math.max(RISING_CHANGE, noise) - 1e-9
         ? "rising"
@@ -247,19 +255,27 @@ export function changeOver(
   opts: { shortHistory?: boolean } = {}
 ): StandingChange | null {
   const now = standingExposures(points, asOf);
-  if (now.length < NOW_EXPOSURES) return null;
   const then = standingExposures(points, back(asOf, days));
-  if (then.length >= NOW_EXPOSURES) return compareStandings(then, now);
-  if (!opts.shortHistory) return null;
-  // A lift younger than the window: its own first three, when they are three others and old enough.
-  const known = onOrBefore(points, asOf);
-  if (known.length < 2 * NOW_EXPOSURES) return null;
-  // A gap longer than a now-window means the first three are another season's, not a start.
-  const recent = known.filter((point) => point.date > back(asOf, 2 * NOW_WINDOW_DAYS));
-  const first = recent.slice(0, NOW_EXPOSURES);
-  if (recent.length < 2 * NOW_EXPOSURES || first.at(-1)!.date > back(now[0].date, 1)) return null;
-  if ((daysBetweenISO(now.at(-1)!.date, first.at(-1)!.date) ?? 0) < SHORT_HISTORY_DAYS) return null;
-  return compareStandings(first, now);
+  if (now.length >= NOW_EXPOSURES && then.length >= NOW_EXPOSURES) return compareStandings(then, now);
+  return opts.shortHistory ? youngChange(points, asOf) : null;
+}
+
+// A lift younger than the window is read against its own start: its first exposures against as
+// many of its last. Three and three, three weeks apart, are read like any other. With fewer, or
+// sooner, only a move past the estimate's own error is a direction; anything less is unknown.
+function youngChange(points: readonly EstimatePoint[], asOf: string): StandingChange | null {
+  // A gap longer than this means the first ones are another season's, not a start.
+  const known = onOrBefore(points, asOf).filter((point) => point.date > back(asOf, LONG_WINDOW_DAYS));
+  const side = Math.min(NOW_EXPOSURES, Math.floor(known.length / 2));
+  if (side < 2) return null;
+  const first = known.slice(0, side);
+  const last = known.slice(-side);
+  if (last[0].date <= back(asOf, NOW_WINDOW_DAYS)) return null;
+  const change = compareStandings(first, last);
+  if (!change) return null;
+  if (side === NOW_EXPOSURES && (daysBetweenISO(change.to, change.from) ?? 0) >= SHORT_HISTORY_DAYS) return change;
+  if ((daysBetweenISO(change.to, first[0].date) ?? 0) < EARLY_HISTORY_DAYS) return null;
+  return Math.abs(change.pct) / 100 > change.error && change.direction !== "holding" ? change : null;
 }
 
 /** A change as pounds a week, over the days it really spans. */
@@ -267,6 +283,18 @@ export function perWeek(change: StrengthChange | null): number | null {
   const days = change ? (daysBetweenISO(change.to, change.from) ?? 0) : 0;
   return change && days > 0 ? round1((change.lb / days) * 7) : null;
 }
+
+/** The counted days of a read, as the series the rules above take. */
+export function countedEstimates(read: LiftStrength): EstimatePoint[] {
+  return read.points.flatMap((point) =>
+    point.counts && point.est != null
+      ? [{ date: point.date, load: loadOf(point), reps: point.reps, rir: point.rir, est: point.est }]
+      : []
+  );
+}
+/** What the estimate was made from: the plates, or the body with its help taken off. */
+const loadOf = (point: Pick<LiftStrengthPoint, "est" | "reps" | "rir" | "weight">): number =>
+  point.weight > 0 ? point.weight : point.est! / estimateMax(1, point.reps, point.rir);
 
 // ---------- the log ----------
 
@@ -342,9 +370,15 @@ function setRows(lift: Lift): readonly SetRow[] {
 // The one bodyweight an assisted or bodyweight set is read at: today's, for every day of the
 // history, so a cut never reads as a weaker pull-up.
 function bodyweightLb(): number | null {
-  const row = db.prepare(`SELECT weight_lb FROM profile WHERE id = 1`).get() as { weight_lb: unknown } | undefined;
-  const lb = finite(row?.weight_lb);
-  return lb != null && lb > 0 ? lb : null;
+  return requestMemo(
+    "lift_bodyweight",
+    () => {
+      const row = db.prepare(`SELECT weight_lb FROM profile WHERE id = 1`).get() as { weight_lb: unknown } | undefined;
+      const lb = finite(row?.weight_lb);
+      return lb != null && lb > 0 ? lb : null;
+    },
+    asIs
+  );
 }
 
 /** The few session notes that name a way of doing something. */
@@ -434,7 +468,7 @@ export function plannedWay(exerciseId: number, exercise: string, planDayId: numb
 // ---------- away from home ----------
 
 const LB_GRID = 2.5;
-const KG_GRID = 1.25 * 2.2046226218;
+const KG_GRID = 1.25 * LB_PER_KG;
 const onGrid = (load: number, grid: number): boolean => {
   const steps = Math.abs(load) / grid;
   return Math.abs(steps - Math.round(steps)) * grid < 0.12;
@@ -576,15 +610,21 @@ function currentVariant(days: readonly Day[], planned: readonly string[] | undef
 const sameVariant = (a: Day, b: Day): boolean => a.way === b.way && a.scale === b.scale;
 
 function recoveryWeekRunning(day: string): boolean {
-  const applied = recoveryWeekSpan();
-  if (applied && day >= applied.from && day < applied.until) return true;
-  return (
-    db
-      .prepare(
-        `SELECT 1 FROM recovery_cycles WHERE effective_on <= ? AND exit_on > ? AND status <> 'canceled'
-           AND (completed_at IS NULL OR completed_at > ?) AND (canceled_at IS NULL OR canceled_at > ?) LIMIT 1`
-      )
-      .get(day, day, day, day) != null
+  return requestMemo(
+    `lift_recovery_week:${day}`,
+    () => {
+      const applied = recoveryWeekSpan();
+      if (applied && day >= applied.from && day < applied.until) return true;
+      return (
+        db
+          .prepare(
+            `SELECT 1 FROM recovery_cycles WHERE effective_on <= ? AND exit_on > ? AND status <> 'canceled'
+               AND (completed_at IS NULL OR completed_at > ?) AND (canceled_at IS NULL OR canceled_at > ?) LIMIT 1`
+          )
+          .get(day, day, day, day) != null
+      );
+    },
+    asIs
   );
 }
 
@@ -638,9 +678,9 @@ function read(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
   if (onlyLight) counted = own.filter((day) => day.excluded === "eased");
   const newest = counted.at(-1) ?? null;
   const alive = newest != null && newest.date >= dead;
-  // Quiet for longer than the window: the last three as they stood then, said with their date.
+  // Quiet for a month or more: the last three as they stood then, said with their date.
   const standing = alive
-    ? standingExposures(counted, newest.date > back(asOf, NOW_WINDOW_DAYS) ? asOf : newest.date)
+    ? standingExposures(counted, newest.date >= fresh ? asOf : newest.date)
     : [];
   const stale = !alive || newest.date < fresh;
   const other = all.some((day) => day.est != null && !sameVariant(day, current));
@@ -747,10 +787,13 @@ const dayOf = (asOf?: string): string => {
 };
 
 function strengthOf(name: string, asOf: string, loadedOnly: boolean): LiftStrength {
-  return requestMemo(
-    `lift_strength:${asOf}:${loadedOnly ? "load" : "all"}:${name}`,
-    () => frozen(read(name, asOf, loadedOnly)),
-    asIs
+  // In a scope of its own when no request is around it: a history asks one question per session.
+  return runWithBrainSnapshot(() =>
+    requestMemo(
+      `lift_strength:${asOf}:${loadedOnly ? "load" : "all"}:${name}`,
+      () => frozen(read(name, asOf, loadedOnly)),
+      asIs
+    )
   );
 }
 
@@ -764,11 +807,7 @@ export function liftStrength(exercise: string, asOf?: string): LiftStrength {
 
 /** Every lift the plan carries or a live goal names, plan order first. */
 export function liftStrengths(asOf?: string): LiftStrength[] {
-  const goals = db
-    .prepare(
-      `SELECT exercise FROM strength_objectives WHERE status = 'active' AND target_kind <> 'bodyweight_reps' ORDER BY id DESC`
-    )
-    .all() as Array<{ exercise: string }>;
+  const goals = [...liftGoals().values()].filter((row) => row.status === "active").reverse();
   const out = new Map<string, LiftStrength>();
   for (const name of [...planLifts().names, ...goals.map((row) => row.exercise)]) {
     const one = liftStrength(name, asOf);
@@ -826,15 +865,29 @@ export function goalStanding(objective: GoalObjective, asOf?: string): StrengthG
   };
 }
 
+/** The newest standing goal per lift that is a weight, by the lift's key. */
+function liftGoals(): ReadonlyMap<string, GoalObjective> {
+  return requestMemo(
+    "lift_goals",
+    () => {
+      const rows = db
+        .prepare(
+          `SELECT exercise, exercise_key, target_kind, target_est_1rm, status FROM strength_objectives
+            WHERE status <> 'superseded' ORDER BY id`
+        )
+        .all() as unknown as GoalObjective[];
+      const newest = new Map(rows.map((row) => [row.exercise_key, row]));
+      for (const [key, row] of newest)
+        if (row.status === "completed" || row.target_kind === "bodyweight_reps") newest.delete(key);
+      return newest;
+    },
+    asIs
+  );
+}
+
 function liftGoal(lift: LiftStrength, asOf: string): StrengthGoalRead | null {
-  const row = db
-    .prepare(
-      `SELECT exercise, exercise_key, target_kind, target_est_1rm, status FROM strength_objectives
-        WHERE exercise_key = ? AND status <> 'superseded' ORDER BY id DESC LIMIT 1`
-    )
-    .get(normalizedExerciseKey(lift.exercise)) as GoalObjective | undefined;
-  if (!row || row.status === "completed" || row.target_kind === "bodyweight_reps") return null;
-  return goalStanding(row, asOf);
+  const goal = liftGoals().get(normalizedExerciseKey(lift.exercise));
+  return goal ? goalStanding(goal, asOf) : null;
 }
 
 /** Does this day prove the goal? The weight itself was lifted, or the estimate clears it with room to spare. */
@@ -848,9 +901,9 @@ export function provesTarget(point: Pick<LiftStrengthPoint, "weight" | "est" | "
  * Is this logged set a new best of the lift, done the way it was done? Loaded work only. It
  * has to clear the best before it by more than half its own band, or simply be more: as heavy
  * for more reps, or heavier for as many. `against` keeps it to earlier days (a session read);
- * by default every other set speaks. Null with nothing before it.
+ * by default every set logged before it does. Null when the lift has nothing before it at all.
  */
-export function isNewBest(setId: number, opts: { against?: "earlier_days" | "every_set" } = {}): boolean | null {
+export function isNewBest(setId: number, opts: { against?: "earlier_days" | "earlier_sets" } = {}): boolean | null {
   const mine = db
     .prepare(
       `SELECT ls.id AS id, ls.weight AS weight, ls.reps AS reps, ls.rir AS rir, s.date AS date, e.name AS name
@@ -862,25 +915,42 @@ export function isNewBest(setId: number, opts: { against?: "earlier_days" | "eve
   const lift = mine && theLift(mine.name);
   if (!mine || !lift || !(Number(mine.weight) > 0) || !(Number(mine.reps) > 0)) return false;
   const rows = setRows(lift).filter((row) => Number(row.weight) > 0);
+  const notes = wayNotes();
   const wayOf = (row: SetRow) =>
     joinTokens([
       ...(row.variant_key ? row.variant_key.split("+") : []),
-      ...(wayNotes().has(row.session_id) ? sessionNoteTokens(lift.name, wayNotes().get(row.session_id)) : []),
+      ...(notes.has(row.session_id) ? sessionNoteTokens(lift.name, notes.get(row.session_id)) : []),
       ...executionTokensFor(lift.name, row.note),
     ]);
   const own = rows.find((row) => Number(row.id) === Number(setId));
   if (!own) return false;
   const way = wayOf(own);
-  const before = rows.filter(
-    (row) => row.id !== own.id && (opts.against === "earlier_days" ? row.date < own.date : true) && wayOf(row) === way
-  );
-  if (!before.length) return null;
-  const est = (row: SetRow) => estimateMax(Number(row.weight), row.reps, row.rir);
-  const top = before.reduce((best, row) => (est(row) > est(best) ? row : best));
+  const others = rows.filter((row) => (opts.against === "earlier_days" ? row.date < own.date : row.id < own.id));
+  if (!others.length) return null;
+  const before = others.filter((row) => wayOf(row) === way);
+  if (!before.length) return false;
+  return beats(own, before);
+}
+
+type Effort = { weight: number | null; reps: number; rir: number | null };
+function beats(own: Effort, before: readonly Effort[]): boolean {
+  const est = (set: Effort) => estimateMax(Number(set.weight), set.reps, set.rir);
+  const top = before.reduce((best, set) => (est(set) > est(best) ? set : best));
   const more = before.every(
-    (row) =>
-      Number(row.weight) < Number(own.weight) || (Number(row.weight) === Number(own.weight) && row.reps < own.reps)
+    (set) =>
+      Number(set.weight) < Number(own.weight) || (Number(set.weight) === Number(own.weight) && set.reps < own.reps)
   );
   if (more && own.reps >= top.reps && Number(own.weight) >= Number(top.weight)) return true;
   return est(own) - est(top) > (est(own) * estimateBand(own.reps, own.rir)) / 2;
+}
+
+/** The days a loaded lift set a new best by that rule, oldest first; its first day is none. */
+export function newBestDays(read: LiftStrength): string[] {
+  const loaded = read.points.filter((point) => point.weight > 0 && point.est != null);
+  return loaded
+    .filter((point, i) => {
+      const before = loaded.slice(0, i).filter((one) => one.variant_key === point.variant_key && one.date < point.date);
+      return before.length > 0 && beats(point, before);
+    })
+    .map((point) => point.date);
 }

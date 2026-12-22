@@ -62,7 +62,7 @@ import {
 } from "./capability-consumers.js";
 import { recentAppliedRotations } from "./brain-decisions.js";
 import { activeRecoveryWeek } from "./recovery-week.js";
-import { getProgress } from "./sessions.js";
+import { liftStrength, newBestDays } from "./lift-strength.js";
 
 // ============================================================================
 // 1) MUSCLE-GROUP TRAJECTORY
@@ -601,23 +601,10 @@ function pickKeyLifts(lifts: LiftState[]): string[] {
 function detectDeFactoTestWeek(keyLifts: string[], onOrBefore: string): string | null {
   if (keyLifts.length < 2) return null;
 
-  // PR events per lift: a session date whose best est-1RM strictly beats every
-  // earlier session's best for that lift.
+  // The days each lift set a new best (lift-strength.ts's one rule).
   const events: { lift: string; date: string }[] = [];
   for (const lift of keyLifts) {
-    const prog = getProgress(lift) as any;
-    const pts = (Array.isArray(prog.points) ? prog.points : [])
-      .filter((p: any) => p && p.best1rm != null && String(p.date).slice(0, 10) <= onOrBefore)
-      .sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)));
-    let max = Number.NEGATIVE_INFINITY;
-    let seen = false;
-    for (const p of pts) {
-      const v = Number(p.best1rm);
-      if (!Number.isFinite(v)) continue;
-      if (seen && v > max + 1e-9) events.push({ lift, date: String(p.date).slice(0, 10) });
-      if (!seen || v > max) max = v;
-      seen = true;
-    }
+    for (const date of newBestDays(liftStrength(lift, onOrBefore))) events.push({ lift, date });
   }
   if (events.length < 2) return null;
 

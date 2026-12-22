@@ -25,7 +25,6 @@ import { getActiveBlock } from "./program-blocks.js";
 import { coachBlockSummary, nextWeekScheduledDeloadRuns } from "./block-phase.js";
 import { goalPace } from "./goal-pace.js";
 import { getProgramState, programStateSignalKey, type ProgramState } from "./program-state.js";
-import { comparableLiftDates } from "./lift-comparability.js";
 import { capabilityPromptView } from "./capability-consumers.js";
 import { unitPlateauForCoach } from "./unit-plateau.js";
 import { getStrengthJourney } from "./strength-objectives.js";
@@ -108,7 +107,8 @@ import { sensorAgeDays } from "./sensor-freshness.js";
 import { sampleSd, STRESS_WINDOW_DAYS, trainingConstraintsRead } from "./recovery-science.js";
 import { readAdherenceModel, withMorningReadiness } from "./brain/read-adherence.js";
 import { readinessBand } from "./readiness-bands.js";
-import { getProgress, getRecentSessions, typicalTrainingHour, vouchedRunCompliance, weekWins } from "./sessions.js";
+import { liftStrength } from "./lift-strength.js";
+import { getRecentSessions, typicalTrainingHour, vouchedRunCompliance, weekWins } from "./sessions.js";
 import { sessionLogContradictsLowRating } from "./session-dose-log.js";
 import { recordSymptomReport } from "./symptom-reports.js";
 import { symptomAreaKey } from "./symptom-area.js";
@@ -453,18 +453,10 @@ export function trainingSignals(
           repHigh != null
             ? `${ready ? "hit" : "last"} ${topReps}/${repHigh} reps${rirTxt}${stale ? " (a while ago)" : ""}`
             : `last ${topReps} reps${rirTxt}`;
-        // Bounded to the day being read for the same reason the sessions above are:
-        // the trend is the last two points, so an unbounded history hands a read of
-        // last Tuesday a direction derived from sets logged after it.
-        const counted = comparableLiftDates(name, historical ? asOf : "9999-12-31");
-        const pts = (((getProgress(name, historical ? { through: asOf } : {}) as any).points || []) as any[]).filter((p) =>
-          counted.has(String(p.date))
-        );
-        if (pts.length >= 2) {
-          const a = pts[pts.length - 2].best1rm,
-            b = pts[pts.length - 1].best1rm;
-          trend = b > a * 1.005 ? "up" : b < a * 0.995 ? "down" : "flat";
-        }
+        // The one read's direction, bounded to the day being read; null while it cannot know.
+        trend = { rising: "up", falling: "down", holding: "flat", unknown: null }[
+          liftStrength(name, historical ? asOf : undefined).direction
+        ] as ProgressionSignal["est_1rm_trend"];
       }
     }
     return {

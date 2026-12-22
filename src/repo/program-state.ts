@@ -77,7 +77,7 @@ function completedOverlayWeek(date: string): CompletedRecoveryWeekLedger | null 
     weeks_since_completion: cycle.weeks_since_completion,
   };
 }
-import { getProgress } from "./sessions.js";
+import { changeOver, countedEstimates, liftStrength, perWeek, type LiftStrength } from "./lift-strength.js";
 import { comparableLiftDates, exposureCounts, steppedBackOn } from "./lift-comparability.js";
 import { nobodyAsks, recoveryAskState, weeksSinceAskClosed } from "./recovery-ask.js";
 import {
@@ -545,6 +545,13 @@ function sinceStepBack<P extends { date: string }>(
 // re-exported from here, where every caller and test has always found it.
 export { comparableLiftDates } from "./lift-comparability.js";
 
+// At the heaviest weight they own the days at it are the lift, never the lighter ones between
+// nor heavier work from before.
+function fullLoadChange(read: LiftStrength, limit: NonNullable<ReturnType<typeof standingLoadLimit>>, through: string) {
+  const full = countedEstimates(read).filter((p) => !heavierThan(limit, p.load) && p.load <= limit.max + 0.5);
+  return changeOver(full, through, undefined, { shortHistory: true });
+}
+
 function gradeRepsLift(name: string, mg: string | null, through: string): GradedLift | null {
   const key = memoKey([name, mg, through]);
   if (key == null) return gradeRepsLiftRead(name, mg, through);
@@ -552,20 +559,14 @@ function gradeRepsLift(name: string, mg: string | null, through: string): Graded
 }
 
 function gradeRepsLiftRead(name: string, mg: string | null, through: string): GradedLift | null {
-  // Bounded to the day being read — an unbounded history hands a historical read
-  // an est-1RM (and therefore a trend and a push/hold verdict) off sets that had
-  // not been logged yet. getProgress's `through` is a horizon, not a window, so
-  // the all-time best AS OF that day is still exact.
-  const prog = getProgress(name, { through }) as any;
-  // getProgress can now emit points with best1rm === null (a bodyweight/weight-0
-  // set, or an assisted lift logged before bodyweight was known). Those carry no
-  // 1RM trajectory, so drop them before grading — Math.round(null)/null-as-y would
-  // otherwise read as 0 / NaN. A lift left with too few real points falls to the
-  // "new" baseline path below, exactly like a lift that's only just been logged.
-  const comparableDates = comparableLiftDates(name, through);
-  const points: any[] = (Array.isArray(prog.points) ? prog.points : []).filter(
-    (p: any) => p.best1rm != null && comparableDates.has(String(p.date))
+  // The one read of a lift's strength (lift-strength.ts), as of the day being read. Only the
+  // days it counts are graded: one way of doing the lift, no lighter-on-purpose work.
+  const read = liftStrength(name, through);
+  const byDay = new Map(
+    read.points.filter((p) => p.counts).map((p) => [p.date, { date: p.date, topWeight: p.weight, est: p.est! }])
   );
+  const points = [...byDay.values()];
+  const now = read.now ? Math.round(read.now.est) : null;
   if (points.length < 2) {
     return points.length
       ? {
@@ -573,14 +574,17 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
           muscle_group: mg,
           mode: "reps",
           sessions: points.length,
-          est_1rm: Math.round(points[points.length - 1].best1rm),
+          est_1rm: now,
           best_seconds: null,
           trend_per_wk: null,
           status: "new",
           stall_signals: [],
           weeks_static: null,
           suggested_action: "hold",
-          why: "Just getting started — a couple more sessions and the trend reads clearly.",
+          why:
+            read.why === "variant_changed"
+              ? "A new way of doing it — a few more sessions and the trend reads clearly."
+              : "Just getting started — a couple more sessions and the trend reads clearly.",
         }
       : null;
   }
@@ -594,10 +598,10 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   const topWeight = full.length > 0 && recent.slice(-2).some((p) => full.includes(p));
   // …and never against what they lifted with heavier weights than they have now.
   const judged = topWeight && limit ? full.filter((p) => p.topWeight <= limit.max + 0.5) : recent;
-  const slopeDay = lsqSlopePerDay(judged.map((p) => ({ x: dayIndex(p.date, base), y: p.best1rm })));
-  const trendWk = slopeDay == null ? null : Math.round(slopeDay * 7 * 10) / 10;
+  const change = topWeight && limit ? fullLoadChange(read, limit, through) : null;
+  const direction = topWeight ? (change?.direction ?? "unknown") : read.direction;
+  const trendWk = direction === "unknown" ? null : perWeek(topWeight ? change : read.change);
   const latest = recent[recent.length - 1];
-  const est1rm = Math.round(latest.best1rm);
   const spanDays = dayIndex(latest.date, base);
 
   // Top-load stall: how many trailing sessions sit at (or below) the same top weight.
@@ -648,14 +652,15 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
   if (topWeight) stall_signals.length = 0;
   let status: LiftStatus;
   if (!enough) status = "new";
-  else if (trendWk != null && trendWk >= 0.5) status = "progressing";
-  else if (trendWk != null && trendWk <= -0.75) status = "regressing";
+  else if (direction === "rising") status = "progressing";
+  else if (direction === "falling") status = "regressing";
   else if (!topWeight && (staticCount >= STATIC_STALL_SESSIONS || grinding)) status = "plateaued";
-  else status = "maintaining";
+  // Too little to know which way it goes is said as that, never as holding.
+  else status = direction === "unknown" ? "new" : "maintaining";
 
-  // The slope still points down, yet the latest session matched the best of the run.
+  // The trend still points down, yet the latest session matched the best of the run.
   const backAtBest =
-    status === "regressing" && judged.length > 1 && latest.best1rm >= Math.max(...judged.map((p) => p.best1rm));
+    status === "regressing" && judged.length > 1 && latest.est >= Math.max(...judged.map((p) => p.est));
 
   let suggested_action: LiftAction;
   let why: string;
@@ -706,7 +711,7 @@ function gradeRepsLiftRead(name: string, mg: string | null, through: string): Gr
     muscle_group: mg,
     mode: "reps",
     sessions: points.length,
-    est_1rm: est1rm,
+    est_1rm: now,
     best_seconds: null,
     trend_per_wk: trendWk,
     status,
@@ -938,9 +943,9 @@ function liftStates(date: string): LiftState[] {
       ((authorship.untested && (graded.status === "plateaued" || graded.status === "regressing")) ||
         (authorship.fresh && graded.status === "plateaued"));
     // On the plan but stale: a stall or a slide read off old sessions is no present
-    // claim, so it awaits a fresh exposure. (A stale climb keeps its grade — the
-    // prescription already re-bases a lift that left the rotation, progression.ts.)
-    const awaiting = stale && !resting && (graded.status === "plateaued" || graded.status === "regressing");
+    // claim, and neither is a climb (lift-strength.ts: a layoff has no direction), so it
+    // awaits a fresh exposure. The prescription re-bases it either way (progression.ts).
+    const awaiting = stale && !resting && (graded.mode === "reps" || graded.status === "regressing");
     out.push({
       ...graded,
       ...(resting || awaiting

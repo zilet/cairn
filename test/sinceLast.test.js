@@ -81,8 +81,8 @@ test("a resolved directive since the stamp → continuity candidate", () => {
 
 test("a strength PR since the stamp → continuity candidate", () => {
   repo.setAppState(KEY, sqlAgo(2 * 60 * 60 * 1000));
-  // Prior baseline + a clear all-time best, both logged now (created_at > stamp).
-  repo.logSetByName({ exercise: "Bench Press", weight: 185, reps: 5 });
+  // A baseline from an earlier day and a clear best, both logged now (created_at > stamp).
+  repo.logSetByName({ exercise: "Bench Press", weight: 185, reps: 5, date: "2026-01-05" });
   repo.logSetByName({ exercise: "Bench Press", weight: 225, reps: 5 }); // new est-1RM best
 
   const c = repo.sinceLastLookedCandidate();
