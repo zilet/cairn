@@ -25,6 +25,7 @@ import { getAppState, setAppState } from "./app-state.js";
 import {
   answerOf,
   answerToLoosening,
+  answerToNotedByMistake,
   askCare,
   askCareAgain,
   askedBesides,
@@ -100,7 +101,7 @@ export interface CareNews {
   /** A number they mentioned does not replace the one from their care team, which is said again. */
   kept?: boolean;
   /** What was just taken off, said back so that a mistake can be seen (food-care-voice.ts). */
-  gone?: { topic: CareTopic; foods?: string[]; age?: number; ended?: boolean; mistake?: boolean }[];
+  gone?: { topic: CareTopic; foods?: string[]; age?: number; ended?: boolean; mistake?: boolean; loss?: boolean }[];
   /** The rows just written over older ones, for "that's not right": the older ones stand again. */
   undo?: { id: number; topic: CareTopic; was: number[] }[];
   /** What was just put back, said in one line (food-care-voice.ts). */
@@ -121,6 +122,8 @@ const lastRemoval = (): LastRemoval | null => {
 const keepRemoval = (last: LastRemoval | null): void => {
   if (last || getAppState(CARE_LAST_KEY)) setAppState(CARE_LAST_KEY, JSON.stringify(last));
 };
+/** How "should I take the pregnancy off your record?" was answered by the message being read. */
+let settledAs: { topic: CareTopic; mistake: boolean; loss: boolean } | null = null;
 /** A confirmed loosening was filed while the message being read was learned. */
 let loosened = false;
 
@@ -313,7 +316,6 @@ const NOTED_BY_MISTAKE: Partial<Record<CareTopic, string>> = {
   pregnancy: "should I take the pregnancy off your record?",
   breastfeeding: "should I take breastfeeding off your record?",
 };
-const IT_ENDED = /\b(?:stopped|finished|done|quit|ended|over|gone|no longer|any ?more)\b/;
 const IS_IT_LINE: Partial<Record<CareTopic, string>> = {
   pregnancy: "are you pregnant?",
   breastfeeding: "are you breastfeeding?",
@@ -429,17 +431,12 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   const question = questionJustAsked(coachSaid);
   if (!question) return [];
   const said = normalizeCareText(text).trim();
+  if (question.yes.never && NOTED_BY_MISTAKE[question.yes.topic]) return notedByMistake(said, String(coachSaid), question, date);
   const ending = question.yes.topic === "pregnancy" && question.yes.state === "off";
   let answer = question.loosens ? answerToLoosening(said, question.yes) : answerOf(said, question.yes.topic, ending);
   // "I'm not allergic to milk" opens like a no and says yes to "is it gone?": read as what it says.
   if (answer === "no" && careStatements(said, "first_person").some((s) => !s.unsure && sameThing(question.yes, s))) return [];
   let yes = question.yes;
-  // "Yes, I stopped", "yes, it's over": it was so and has ended, which is not a mistake.
-  if (yes.never && NOTED_BY_MISTAKE[yes.topic]) {
-    if (careStatements(said, "first_person").some((s) => !s.unsure && sameThing(yes, s))) return [];
-    if (answer === "yes" && IT_ENDED.test(said))
-      yes = { topic: yes.topic, state: "off", ...(yes.topic === "pregnancy" ? { ended_days: null } : {}) };
-  }
   // "No, 1,800" and "yes, 16" name the number themselves; one that loosens is asked about in turn.
   const n = Number(
     /^(?:(?:no|yes|yeah|yep|nope)[ ,.!]*)?(?:it's |its |i'm |she said |he said |they said )?(\d{1,2},\d{3}|\d{1,4})(?: ?(?:g|grams|calories|kcal|cals))?(?: a day)?[.! ]*$/
@@ -477,6 +474,39 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   // Under 18 with no number given counts as 17 until they say.
   const statement = answer === "yes" ? (yes.topic === "age" && !yes.age ? { ...yes, age: 17 } : yes) : question.no;
   return statement && learnOne(statement, date, true, true) ? [{ topic: statement.topic, state: statement.state }] : [];
+}
+
+/**
+ * "Should I take the pregnancy off your record?", asked after "that's not right". A yes with other
+ * words about it is an ending with the protection that goes with one, never a mistake, and the
+ * question is not put again.
+ */
+function notedByMistake(said: string, coachSaid: string, question: CareQuestion, date: string): LearnedCare[] {
+  const { topic } = question.yes;
+  const plain = careStatements(said, "first_person").filter((s) => !s.unsure && s.topic === topic).at(-1);
+  const answer = answerToNotedByMistake(said, topic);
+  // Dated or named as an end by the words themselves ("I had a miscarriage last week").
+  const named = plain?.state === "off" && plain.ended_days !== undefined ? plain : null;
+  let is = named && answer.yes ? "ended" : answer.is;
+  if (plain?.state === "on" && !answer.loss) return [];
+  // Said plainly with no yes before it, it is read as what it says.
+  if (plain && !answer.yes && is !== "mistake") return [];
+  if (plain?.never && is === "aside") is = "mistake";
+  if (is === "mistake" && !plain && askedBesides(coachSaid, question)) is = "aside";
+  if (is === "aside") askCareAgain(question.key);
+  if (!is || is === "aside") return [];
+  closeCareQuestions((q) => q.key === question.key, is === "no", date);
+  if (is === "no") return [];
+  let statement: CareStatement = question.yes;
+  if (is === "ended") {
+    const days = topic === "pregnancy" ? (named ? endedDays(named, date) : daysAgo(said)) : null;
+    // A day further back than the rest would drop it: with a pregnancy just noted, it rests from now.
+    const near = days != null && days <= AFTER_PREGNANCY_DAYS ? days : null;
+    statement = { topic, state: "off", ...(topic === "pregnancy" ? { ended_days: near } : {}) };
+  }
+  if (!learnOne(statement, date, true, true)) return [];
+  settledAs = { topic, mistake: is === "mistake", loss: answer.loss || named?.loss === true };
+  return [{ topic, state: "off" }];
 }
 
 /** Their answer carries a number, and it is not the one they were asked about. */
@@ -1007,6 +1037,7 @@ export function learnFoodCare(
   try {
     let restored: Gone[] = [];
     loosened = false;
+    settledAs = null;
     if (own) {
       const taken = opts.own === "chat" ? takeBackRemoval(words, date, opts.reply_to) : { back: [], restored: [] };
       restored = taken.restored;
@@ -1017,9 +1048,8 @@ export function learnFoodCare(
     }
     // "Yes, keep it at 60" answers about their care team's number and chooses none of their own.
     const answering = opts.own === "chat" && /^clinician_/.test(questionJustAsked(opts.reply_to)?.yes.topic ?? "");
-    const asked = opts.own === "chat" ? questionJustAsked(opts.reply_to)?.yes : null;
-    const mistaken = asked?.never ? asked.topic : null;
     if (opts.own === "chat") learned.push(...answered(words, opts.reply_to, date));
+    const settled = settledAs as { topic: CareTopic; mistake: boolean; loss: boolean } | null;
     if (words.trim()) {
       const chosen = opts.own === "chat" ? proteinAnswered(words, opts.reply_to) : null;
       const said: CareStatement[] = ours
@@ -1034,7 +1064,7 @@ export function learnFoodCare(
       // before what may start again after it.
       const last = (s: CareStatement) => (s.topic === "food_numbers" || s.topic === "cut" ? 1 : 0);
       for (const statement of [...said].sort((a, b) => last(a) - last(b))) {
-        if (before.has(JSON.stringify(statement))) continue;
+        if (before.has(JSON.stringify(statement)) || statement.topic === settled?.topic) continue;
         const described = opts.description === "written_for_them" || (opts.description && statement.soft);
         if (
           statement.topic === "own_protein" &&
@@ -1070,7 +1100,7 @@ export function learnFoodCare(
           if (topic === "age") {
             if (age >= 18) tookOff({ topic, age });
           } else if (state === "off" || topic === "food_numbers")
-            tookOff({ topic, ...(topic === "pregnancy" && ended ? { ended } : {}), ...(mistaken === topic && !IT_ENDED.test(words.toLowerCase()) ? { mistake: true } : {}) });
+            tookOff({ topic, ...(topic === "pregnancy" && ended ? { ended } : {}), ...(settled?.topic === topic ? { mistake: settled.mistake, loss: settled.loss } : {}) });
         }
         if (written.length) addNews({ undo: written });
       }

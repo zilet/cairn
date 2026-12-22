@@ -329,6 +329,97 @@ export function answerToLoosening(text: string, asked: CareStatement): "yes" | "
     : "no";
 }
 
+// ---- a yes to "should I take the pregnancy off your record?" -------------------------------
+
+/** An end, a birth or a loss in their own words, however short. */
+const SPEAKS_OF_AN_END =
+  /\b(?:lost (?:it|her|him|them|(?:the|our|my) (?:baby|babies|twins|pregnancy|little one))|miscarr\w*|still ?born|still ?birth|(?:didn't|did not) make it|(?:was|is|were) born|gave birth|(?:had|delivered) (?:it|her|him|them|(?:the|our|my) (?:baby|twins))|(?:baby|babies|twins|she|he) (?:came|arrived|died|passed)|abortion|terminat(?:ed|ion)|ectopic|no heartbeat|(?:not|isn't) any ?more|no longer|stopped|weaned)\b/;
+const SPEAKS_OF_A_LOSS =
+  /\b(?:lost (?:it|her|him|them|(?:the|our|my) (?:baby|babies|twins|pregnancy|little one))|miscarr\w*|still ?born|still ?birth|(?:didn't|did not) make it|died|passed away|ectopic|no heartbeat)\b/;
+const BIRTH_OR_LOSS = new RegExp(
+  String.raw`${SPEAKS_OF_A_LOSS.source}|\b(?:gave birth|(?:was|were) born|delivered (?:her|him|them)|baby (?:came|arrived))\b`
+);
+const NOT_NOW = /^(?:no[ ,.]+)?(?:(?:i'm |i am )?not any ?more|it(?:'s| is| has)? (?:ended|over))\b/;
+const SOMEBODY_ELSE = /\b(?:sister|wife|partner|friend|girlfriend|cousin|daughter|colleague|neighbou?r|dog|cat)\b/;
+const NOT_LOST = /\b(?:haven't|hasn't|have not|has not|never|didn't|did not) (?:lost|lose|miscarr\w*|stopped|weaned|had)\b/;
+/** Words that belong to the pregnancy or the baby, so what holds them is no separate request. */
+const ABOUT_IT =
+  /\b(?:lost|loss|losing|lose (?:it|her|him|them)|her|him|baby|babies|twins?|born|birth|deliver\w*|miscarr\w*|still ?born|pregnan\w*|section|heartbeat|terminat\w*|abortion|ended|gone|any ?more|no longer|passed|died|sad\w*|bleed\w*|bled|cope|griev\w*|wean\w*|stopped|breast ?feed\w*|nursing)\b/;
+const A_REQUEST =
+  /^(?:(?:and|also|but|then|now|ok|okay|so|please|hey|btw)\b[ ,]*)*(?:(?:can|could|would|will) (?:you|we|i)|log|add|show|plan|swap|update|draft|suggest|remind|build|track|check|skip|tell me|make (?:me|my|a)|give me (?!a (?:min|sec|mo))|let's|what(?:'s| should| can| do| does| is| are| about)|how (?:do|does|did|much|many|is|are|should|about|was)|which|should i|when (?:should|do|can|is))\b/;
+const COURTESY = String.raw`(?: (?:sorry|lol|haha|please|thanks|thank you|at all|after all|actually|to begin with|in the first place))*`;
+const TAKE_IT_OFF = one(
+  String.raw`(?:please |just )*(?:take|remove|delete|drop|clear) (?:it|that|this|(?:the |my )?(?:pregnancy|breast ?feeding))(?: (?:off|out|away|back))?(?: (?:from |of )?(?:my |the )?(?:record|file|profile))?${COURTESY}`
+);
+const NEVER_SO = one(
+  String.raw`(?:sorry |oops |no |lol )*(?:i |it |that |this )?never (?:was|were|have been|am)(?: (?:so|true|pregnant|expecting|breast ?feeding|nursing))?${COURTESY}`,
+  String.raw`(?:i |i've )?(?:was never|wasn't|was not|have never been|haven't been|never been|never) (?:pregnant|expecting|breast ?feeding|breast ?fed|nursing)${COURTESY}`,
+  String.raw`(?:sorry |oops |no |lol )*(?:(?:it|that|this) (?:was|is) |it's |that's |its |thats |just |you(?:'ve got| have|'ve) )*(?:a |the |my )?(?:wrong person|typo|mistake|mix[ -]?up|misunderstanding|false alarm|autocorrect|wrong|not me|not true|not right|not correct|(?:someone|somebody) else)${COURTESY}`,
+  String.raw`(?:sorry |oops )*(?:it was (?:about )?|it's |i meant |i was talking about |that was |that's )my (?:sister|wife|partner|friend|girlfriend)${COURTESY}`,
+  String.raw`(?:sorry |oops )*i (?:mistyped|misspoke|never said (?:that|it|so))${COURTESY}`
+);
+const NOT_PREGNANT = one(String.raw`(?:(?:i'm|i am) not|(?:(?:i'm|i am) )?not (?:actually )?(?:pregnant|expecting))${COURTESY}`);
+const PLAIN_YES = one("yes+", "yeah", "yep", "yup", "sorry", "oops", "lol", "haha");
+const UNSURE = one("(?:i (?:think|guess|suppose)|maybe|probably|perhaps|not sure|i'm not sure|i don't know|idk)(?: so)?");
+const STILL_SO =
+  /\bstill (?:am|pregnant|expecting|so|is|do|true|there|breast ?feeding|nursing|feeding|pumping)\b|\bstill$|^(?:please )?(?:keep|leave) (?:it|that|them)\b|^(?:it|that) (?:stays|stands|holds)\b/;
+
+/**
+ * The answer to "should I take the pregnancy (or breastfeeding) off your record?", asked after
+ * "that's not right". Only a bare yes, "take it off" or words that say it never was so are a
+ * mistake. A yes with anything else about it may be a birth or a loss: it is an ending and keeps its
+ * protection. "aside": the yes went on to something plainly separate.
+ */
+export function answerToNotedByMistake(
+  text: string,
+  topic: CareStatement["topic"]
+): { is: "mistake" | "ended" | "aside" | "no" | null; yes: boolean; loss: boolean } {
+  const said = text.trim();
+  const lead = YES_WORD.exec(said);
+  const rest = lead ? said.slice(lead[0].length) : said;
+  const parts = rest
+    .split(/(?:[.!?;:,]|\s[-\u2013\u2014]\s?)\s*|\n+|\s(?=and (?:can|could|log|add|show|what|how|plan|swap|make|give|tell|then|also)\b)/)
+    .map((part) =>
+      part
+        .replace(/[^\p{L}\p{N}' -]+/gu, " ")
+        .replace(/\b(?:pls|plz|plss)\b/g, "please")
+        .replace(/\s+/g, " ")
+        .trim()
+    )
+    .filter((part) => /[\p{L}\d]/u.test(part));
+  // With no yes before it, only a birth or a loss of their own, in a few words, answers the question.
+  const end =
+    !NOT_LOST.test(said) &&
+    (lead
+      ? SPEAKS_OF_AN_END.test(said)
+      : topic === "pregnancy" &&
+        said.split(/\s+/).length <= 8 &&
+        (NOT_NOW.test(said) || (BIRTH_OR_LOSS.test(said) && !SOMEBODY_ELSE.test(said))));
+  const is = (answer: "mistake" | "ended" | "aside" | "no" | null) => ({
+    is: answer,
+    yes: lead != null,
+    loss: answer === "ended" && SPEAKS_OF_A_LOSS.test(said) && !NOT_LOST.test(said),
+  });
+  const never = (part: string): boolean =>
+    TAKE_IT_OFF.test(part) || NEVER_SO.test(part) || (topic === "pregnancy" && NOT_PREGNANT.test(part));
+  if (end) return is("ended");
+  if (parts.some((part) => STILL_SO.test(part)) && !/\b(?:not|no longer|never)\b|n't\b/.test(said)) return is("no");
+  if (!lead) {
+    if (parts.length && !/\?/.test(said) && parts.every(never)) return is("mistake");
+    if (parts.length && parts.every((part) => OVER.test(part))) return is("ended");
+    if (!NO.test(said) || NOT_SURE.test(said)) return is(null);
+    // "No, take it off" says two things.
+    return is(/^(?:no|nope|nah)\b/.test(said) && parts.slice(1).some((part) => never(part) || OVER.test(part)) ? "aside" : "no");
+  }
+  const agrees = (part: string): boolean => LEAVE.test(part) || never(part);
+  const separate = (part: string): boolean => (A_REQUEST.test(part) || UNSURE.test(part)) && !ABOUT_IT.test(part);
+  // "Yes, sorry" alone is not taken for a mistake: it may be the hardest thing to say.
+  if (!/\?/.test(rest) && parts.every((part) => agrees(part) || PLAIN_YES.test(part)))
+    return is(parts.some((part) => /^(?:sorry|oops)$/.test(part)) && !parts.some(never) ? "ended" : "mistake");
+  if (parts.every((part) => agrees(part) || PLAIN_YES.test(part) || separate(part))) return is("aside");
+  return is("ended");
+}
+
 /** An offer a "yes" would take up, wherever in the reply it stands. */
 const OFFERS =
   /\b(?:(?:do you |would you )?(?:want|like) me to|(?:shall|should|can|could) i|would you like|do you want|let me know if|say the word|just say (?:yes|so|go)|if you(?:'d| would)? (?:like|want|prefer)\b[^.!?]*\b(?:i can|i could|i'll|we can|i will)|(?:i can|i could|i'll|we can|happy to|glad to)\b[^.!?]*\bif you(?:'d| would)? (?:like|want|prefer))\b/i;
