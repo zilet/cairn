@@ -652,7 +652,6 @@ declare global {
     revealSessionComposer(): unknown;
     askForSession(opts?: { minutes?: unknown; focus?: unknown; equipment?: unknown; constraints?: unknown; autoUse?: boolean }): unknown;
     thinkingCaption(el: Element | null | undefined, op: unknown): () => void;
-    appendOffPlanCard(name: any, mode: any): unknown;
     gotoChatWith(text: string): unknown;
     loadTodayReads(): unknown;
     todaySkeleton(): string;
@@ -727,7 +726,6 @@ declare global {
     invalidateTodayProgression(): void;
     refreshAdaptedRx(): Promise<void>;
     setupAddExercise(): Promise<void>;
-    appendOffPlanCard(name: any, mode: any): Promise<void>;
     garminSessionCard(value: unknown): string;
     loadWearable(isToday: unknown): Promise<void>;
     loadTableHint(): Promise<void>;
@@ -2560,7 +2558,6 @@ declare global {
   declare function healthDocHtml(doc: unknown, index?: number): string;
   declare function actArtText(activity: ClientActivity & Record<string, unknown>): string;
   declare function actEntryHtml(activity: ClientActivity & Record<string, unknown>): string;
-  declare function updateActEntry(el: Element, row: ClientActivity & Record<string, unknown>): void;
   declare function runOp(
     kind: string,
     body: Record<string, unknown>,
@@ -2600,7 +2597,7 @@ declare global {
   declare function primeArtManifest(): Promise<void>;
   declare function jobReconnect(opts?: { reuseWithinMs?: number }): Promise<void>;
   /** Names of the bundles index.html does NOT load eagerly (see build-client's BUNDLES). */
-  declare type ClientLazyBundleName = "changes" | "change-receipt" | "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
+  declare type ClientLazyBundleName = "add-exercise" | "energy" | "changes" | "change-receipt" | "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
   /** Inject a lazily-loaded app-shell bundle (and its dependencies) once; resolves after they have executed. */
   declare function ensureBundle(name: ClientLazyBundleName): Promise<void>;
   declare function bundleLoaded(name: ClientLazyBundleName): boolean;
@@ -4889,7 +4886,6 @@ declare global {
       ACT_ART_PHRASE: Record<string, string>;
       actArtText(activity: ClientActivity & Record<string, unknown>): string;
       actEntryHtml(activity: ClientActivity & Record<string, unknown>): string;
-      updateActEntry(el: Element, row: ClientActivity & Record<string, unknown>): void;
     };
 
     CairnTodayAgenda: {
@@ -4987,10 +4983,6 @@ declare global {
     CairnTodayPlanSelection: {
       planDayNumberForSession(
         session: ClientTodayPlanSelectionSession | null | undefined,
-        plan: ClientTodayPlanSelectionDay[] | null | undefined
-      ): number | null;
-      nextPlanDayNumber(
-        dayNumber: number | null | undefined,
         plan: ClientTodayPlanSelectionDay[] | null | undefined
       ): number | null;
       suggestedPlanDayNumber(
@@ -5598,12 +5590,7 @@ declare global {
         escapeHtml(value: unknown): string;
         escapeAttr(value: unknown): string;
         parseDur(value: string): number | null;
-      }): Promise<void>;
-      appendOffPlanCard(
-        name: string,
-        mode: string | null | undefined,
-        deps: Parameters<Window["CairnTodayAddExerciseController"]["setupAddExercise"]>[0]
-      ): Promise<void>;
+      }, opened?: boolean): Promise<void>;
     };
 
     CairnTodaySessionFeedback: {

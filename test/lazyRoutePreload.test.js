@@ -124,6 +124,8 @@ test("a preload names the exact url ensureBundle injects, and the worker precach
     LAZY_BUNDLE_SRC["session-ideate"],
     // A tapped exercise, and the result/follow-up cards that paint after their screen.
     LAZY_BUNDLE_SRC["exercise-detail"],
+    // The session's "+ Add exercise" form.
+    LAZY_BUNDLE_SRC["add-exercise"],
     LAZY_BUNDLE_SRC["health-arrival"],
   ]);
   // …and each bundle's own stylesheet (LAZY_BUNDLE_CSS), preloaded as a style beside it.
@@ -217,6 +219,8 @@ test("Train, Horizon, Ask, Settings and the week menu preload their closure and 
     // Train's deeper leaves start only the shell's reads; its landing is below.
     "/app/train/trend": TRAIN,
     "/app/train/sessions": TRAIN,
+    // The Energy read's own code, on top of the screen it fills.
+    "/app/train/energy": [...TRAIN, "/js/bundle-29-energy.js"],
     "/app/horizon": HORIZON,
     "/app/horizon/race": HORIZON,
     // Fuel is the lazy fuel bundle's; Ask's chat composer mounts the food composer, so it

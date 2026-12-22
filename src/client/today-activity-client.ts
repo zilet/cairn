@@ -38,31 +38,16 @@ function actEntryHtml(activity: ClientActivityLike): string {
     </div>`;
 }
 
-function updateActEntry(el: Element, row: ClientActivityLike): void {
-  const line = el.querySelector(".qlent-line");
-  if (line) line.textContent = activityLine(row);
-  const badge = el.querySelector(".qlent-badge");
-  if (badge) badge.innerHTML = enrichBadge(row.enrichment_status);
-  const tileEl = el.querySelector(".qlent-art");
-  if (tileEl) {
-    const tile = artImg("activity", actArtText(row), "artile-sm qlent-art", art("activity", String(row.type || "")));
-    if (tile) tileEl.outerHTML = tile;
-  }
-  if (row.enrichment_status === "done") el.classList.add("qlent-done");
-}
-
 const CAIRN_TODAY_ACTIVITY = {
   ACT_ART_PHRASE,
   actArtText,
   actEntryHtml,
-  updateActEntry,
 };
 
 Object.assign(globalThis, {
   CairnTodayActivity: CAIRN_TODAY_ACTIVITY,
   actArtText,
   actEntryHtml,
-  updateActEntry,
 });
 
 if (typeof window !== "undefined") {
@@ -70,7 +55,6 @@ if (typeof window !== "undefined") {
     CairnTodayActivity: CAIRN_TODAY_ACTIVITY,
     actArtText,
     actEntryHtml,
-    updateActEntry,
   });
 }
 })();

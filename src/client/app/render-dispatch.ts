@@ -73,6 +73,7 @@
     // Train leaf is the train bundle's.
     if (tab === "progress") {
       if (state.progressSeg === "intake") return lazy("fuel", () => renderIntake());
+      if (state.progressSeg === "energy") return lazy("energy", () => PROGRESS_HANDLERS.energy());
       return lazy("train", () => (PROGRESS_HANDLERS[defaultProgressSeg()] || renderHistory)());
     }
     if (tab === "chat") return lazy("ask", () => renderChat());
