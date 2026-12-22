@@ -14,9 +14,18 @@
     void withBundle("calendar", () => CairnDrill.open("day", date, { mode: "page" }));
   }
 
+  // Something they plan to do, opened the same way: `data-planned-open="<id>"` on a button.
+  function openPlannedFrom(target: Element | null): boolean {
+    const id = target?.closest("[data-planned-open]")?.getAttribute("data-planned-open");
+    if (!id) return false;
+    void withBundle("calendar", () => CairnPlannedSheet.open(id));
+    return true;
+  }
+
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : null;
+      if (openPlannedFrom(target)) return;
       const el = target?.closest<HTMLElement>("[data-open-day]");
       if (!el || el.hasAttribute("disabled")) return;
       event.preventDefault();

@@ -18,6 +18,7 @@ import type {
   PlannedActivity,
   PlannedActivityInput,
   PlannedActivityMatch,
+  PlannedActivityRead,
   PlannedActivityResult,
   PlannedEffort,
   PlannedRegion,
@@ -182,6 +183,24 @@ function describe(row: PlannedActivityRow, today: string, took: boolean): string
     parts.push(`Your lift${row.start_date === row.end_date ? " stays on that day" : "s stay on those days"} until it's certain.`);
   if (plan?.firm) parts.push(...plannedWeekWords(plan, today));
   return parts.join(" ");
+}
+
+/** One of them, opened. Null when there is no such row. */
+export function readPlannedActivity(id: number, today: string = localDateISO()): PlannedActivityRead | null {
+  const planned = getPlannedActivity(id, today);
+  const row = planned && getPlannedActivityRow(id);
+  if (!planned || !row) return null;
+  const outside = [
+    row.stay_start && row.stay_start < row.start_date ? `arrive ${dateWords(row.stay_start, today, "weekday")}` : null,
+    row.stay_end && row.stay_end > row.end_date ? `leave ${dateWords(row.stay_end, today, "weekday")}` : null,
+  ].filter(Boolean) as string[];
+  return {
+    ok: true,
+    planned,
+    title: planned.label,
+    when: `${row.shape === "loose" ? "Some time " : ""}${daysWords(row.start_date, row.end_date, today)}.${outside.length ? ` You ${joinList(outside)}.` : ""}`,
+    effects: plannedActivityEffects(planned, today),
+  };
 }
 
 // ---------- the trip that goes with a stay ----------

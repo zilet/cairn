@@ -199,7 +199,7 @@ type DayRecordDetail = import("../contracts/day-detail.js").DayDetail;
         <h2 class="dayrec-title" id="dayrecTitle">${escHtml(record.line)}</h2>
         ${caveatsHtml(record)}
       </div>
-      ${past ? `${trainingHtml(record)}${pastExtrasHtml(record)}` : `${planHtml(record)}${planFootHtml(record.date)}`}
+      ${past ? `${trainingHtml(record)}${pastExtrasHtml(record)}` : `${planHtml(record)}${record.planned ? CairnDayDetailRun.ownHtml(record.planned) : planFootHtml(record.date)}`}
     </article>`;
   }
 
@@ -215,7 +215,7 @@ type DayRecordDetail = import("../contracts/day-detail.js").DayDetail;
     return `<div class="dayrec dayrec-${past ? "past" : "future"} has-detail" aria-labelledby="dayrecTitle">
       ${topHtml(detail.date, detail.today, opts.backLabel)}
       ${CairnDayDetailView.dayDetailHtml(detail, { titleId: "dayrecTitle" })}
-      ${past ? (record ? pastExtrasHtml(record) : "") : planFootHtml(detail.date)}
+      ${past ? (record ? pastExtrasHtml(record) : "") : detail.planned ? "" : planFootHtml(detail.date)}
     </div>`;
   }
 

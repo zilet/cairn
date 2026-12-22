@@ -1058,7 +1058,7 @@ export interface ClientPlanWeekDay {
  */
 export interface ClientTodayStrengthLine {
   /** Something they may do today instead ("Ski day if there's snow. If not, Upper."), under the line. */
-  maybe?: string;
+  maybe?: { id: number; text: string };
   date: ISODateString | string;
   day_number: number | null;
   /** The plan day's NAME ("Pull"), or "Pull, reshaped" when most slots moved. */

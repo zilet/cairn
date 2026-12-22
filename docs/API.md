@@ -12,7 +12,7 @@ The OAuth 2.1 doors an AI app signs in through for `/mcp` (`/.well-known/oauth-*
 [OPERATIONS.md](OPERATIONS.md) "Connect an AI app (MCP)".
 See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 
-**439 routes** across 141 groups.
+**440 routes** across 141 groups.
 
 ## `/activities`
 
@@ -699,6 +699,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | GET | `/api/planned-activities` |  |
 | POST | `/api/planned-activities` |  |
 | DELETE | `/api/planned-activities/:id` |  |
+| GET | `/api/planned-activities/:id` |  |
 | PATCH | `/api/planned-activities/:id` |  |
 | POST | `/api/planned-activities/:id/cancel` |  |
 

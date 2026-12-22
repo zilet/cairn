@@ -2119,7 +2119,13 @@ declare global {
     planDay(date: string): Promise<void>;
     sheetHtml(coach: boolean): string;
     dayPrompt(date: string): string;
+    coachOn(): Promise<boolean>;
     ROWS: ReadonlyArray<{ key: string; label: string; hint: string; prompt: string }>;
+  };
+  /** LAZY "calendar" bundle (planned-activity-sheet-client.ts): reach only through withBundle("calendar"). */
+  declare const CairnPlannedSheet: {
+    open(id: unknown): Promise<void>;
+    sheetHtml(read: import("./planned-activity.js").PlannedActivityRead, coach: boolean): string;
   };
   /** LAZY "calendar" bundle (day-record-client.ts): reach only through withBundle("calendar"). */
   declare function renderDay(): Promise<void>;
@@ -2158,7 +2164,7 @@ declare global {
       units: unknown
     ): ClientDayGlance | null;
     abbr(name: string): string;
-    kicker(detail: Pick<import("./day-detail.js").DayDetail, "date" | "today" | "status">): string;
+    kicker(detail: Pick<import("./day-detail.js").DayDetail, "date" | "today" | "status" | "cross" | "planned">): string;
     distText(km: number | null | undefined, units: unknown): string;
     paceText(
       pace: { text?: string; slow_sec_per_km?: number; fast_sec_per_km?: number } | null | undefined,
@@ -2231,6 +2237,7 @@ declare global {
   };
   /** LAZY "calendar" bundle (day-detail-run-client.ts): the day's run section and its structure bar. */
   declare const CairnDayDetailRun: {
+    ownHtml(own: import("./day-detail.js").DayDetail["planned"]): string;
     runHtml(run: import("./day-detail.js").DayDetailRun | null, opts?: { hidePoint?: boolean }): string;
     stripHtml(run: import("./day-detail.js").DayDetailRun): string;
     factsHtml(run: import("./day-detail.js").DayDetailRun): string;
@@ -7662,6 +7669,8 @@ declare global {
     key_open: boolean;
     /** Planned work a past day did not get: drawn dashed. */
     missed: boolean;
+    /** Their own plan for the day, which may be called off: drawn dashed. */
+    maybe?: boolean;
     /** The bar's stone hues, bottom first. */
     stones: Array<"strength" | "endurance">;
     /** The server's relative dose, 0..1: a drawing aid, never printed. */
@@ -7673,7 +7682,9 @@ declare global {
   };
   /** A trip or an event over a week's columns (0-based, both ends in), named once. */
   type ClientWeekSpan = {
-    kind: "trip" | "event";
+    kind: "trip" | "event" | "activity";
+    /** Something they plan to do: its row, and whether it is certain. */
+    activity?: { id: number; firm: boolean };
     label: string;
     /** Its whole length in words. */
     when: string;

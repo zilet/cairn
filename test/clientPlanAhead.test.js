@@ -9,7 +9,7 @@ function load({ usable = 1, known = true } = {}) {
   const sent = [];
   const sheets = [];
   const model = { providers: [{}], usable: Array(usable).fill({}) };
-  const win = loadClientModule(["html-utils", "date-utils", "format-utils", "ui-format", "plan-ahead-client"], {
+  const win = loadClientModule(["html-utils", "date-utils", "format-utils", "ui-format", "plan-ahead-client", "planned-activity-sheet-client"], {
     globals: {
       Intl,
       localISO: () => "2027-01-12",
@@ -55,6 +55,51 @@ test("the sheet's four rows each start a sentence in Ask, with a gap to fill, an
     ]
   );
   assert.equal(sheets[0].opts.labelledBy, "planSheetTitle");
+});
+
+test("something planned opens with its own lines; both answers work with no coach, each undoable", async () => {
+  const { win, sent, sheets } = load({ usable: 0 });
+  const read = (over = {}) => ({
+    ok: true,
+    planned: { id: 7, firm: false, end_date: "2027-01-23", cancelled_on: null, words: "Skiing <b>if</b> there's snow", ...over },
+    title: "Ski, if there's snow",
+    when: "Jan 21 – Jan 23. You arrive Wed, Jan 20.",
+    effects: { before: null, during: "Your lift stays on those days.", after: null, if_not: "Nothing to undo." },
+  });
+  const calls = [];
+  let row = read();
+  Object.assign(win, {
+    api: async (path, init) => {
+      calls.push([init?.method ?? "GET", path, init?.body ? JSON.parse(init.body) : null]);
+      return init ? { ok: true, decision_id: 12 } : row;
+    },
+    toast: () => {},
+    CairnWriteInvalidation: { invalidateWrite: (name) => calls.push(["stale", name]) },
+    CairnDecisionUndoController: { offer: (words, id) => calls.push(["undo", words, id]) },
+  });
+  await win.CairnPlannedSheet.open("7");
+  const { sheet } = sheets[0];
+  assert.deepEqual(sheet.querySelectorAll("dt").map((el) => el.textContent), ["During", "If not"], "a line the server does not serve is not there");
+  assert.match(sheet.innerHTML, /&lt;b&gt;if/);
+  assert.equal(sheet.querySelector('[data-planned-do="change"]'), null, "its dates change in Ask, which needs a coach");
+  await sheet.querySelector('[data-planned-do="on"]').click();
+  await flush();
+  assert.deepEqual(calls.slice(1), [
+    ["PATCH", "/planned-activities/7", { maybe: false }],
+    ["stale", "planned_activity"],
+    ["undo", "It's on.", 12],
+  ]);
+  assert.deepEqual(sent.filter((s) => s[0] === "tab"), [["tab", "horizon"]], "the screen under it is read again");
+  row = read({ firm: true });
+  calls.length = 0;
+  await win.CairnPlannedSheet.open(7);
+  assert.equal(sheets[1].sheet.querySelector('[data-planned-do="on"]'), null);
+  await sheets[1].sheet.querySelector('[data-planned-do="off"]').click();
+  await flush();
+  assert.deepEqual(calls[1], ["POST", "/planned-activities/7/cancel", {}]);
+  // Behind them, there is nothing left to answer.
+  assert.doesNotMatch(win.CairnPlannedSheet.sheetHtml(read({ end_date: "2020-01-11" }), true), /data-planned-do/);
+  assert.match(win.CairnPlannedSheet.sheetHtml(read(), true), /data-planned-do="change"/);
 });
 
 test("no coach connected: only the trip, and it opens the timeline's form on a trip", async () => {

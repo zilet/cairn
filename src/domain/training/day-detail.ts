@@ -1724,8 +1724,10 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
   const week = weekFor(ctx, day);
   // A day inside a trip is named by the trip: home's usual cross-training is not its story.
   const away = awayTitleOn(day);
-  const planned = week?.days.find((d) => d.date === day) ?? null;
-  const cell = planned && away ? { ...planned, cross: undefined } : planned;
+  const laid = week?.days.find((d) => d.date === day) ?? null;
+  // What they planned to do that day is theirs to name, trip or not, until it is behind them unconfirmed.
+  const own = laid?.planned && (laid.planned.firm || day >= today) ? laid.planned : null;
+  const cell = laid && away && !own?.firm ? { ...laid, cross: undefined } : laid;
   const placed = !!week?.days.some((d) => d.date);
   const units = athleteUnits();
   const runUnits = units.distance;
@@ -1774,9 +1776,12 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
     placed,
     focus: focusLine(lift, run, status, cell?.cross?.label),
     ...(status === "rest" && cell?.cross ? { cross: crossDayName(cell.cross.label) } : {}),
-    headline: away && status !== "done" ? `Away: ${away}.` : headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
+    ...(own ? { planned: own } : {}),
+    headline: own && status !== "done" && (own.line || (own.firm && !hasLift && !hasRun)) ? (own.line ?? `${crossDayName(own.name)}.`) : away && status !== "done" ? `Away: ${away}.` : headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
     why:
-      status === "rest" && cell?.cross
+      own?.firm && status === "rest"
+        ? null
+        : status === "rest" && cell?.cross
         ? crossWhy(day, today)
         : whyLine(day, asOf, weekRead, lift, run, covered, build, liftSlot, runUnits),
     week: weekRead,

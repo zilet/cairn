@@ -42,7 +42,7 @@
   ): SegmentStatus {
     const state = stone === "strength" ? glance?.lift?.state : glance?.run?.state;
     if (day.done || state === "done") return "done";
-    if (state === "open" || day.missed) return "missed";
+    if (state === "open" || day.missed || day.maybe) return "missed";
     if (day.key_open) return "key";
     return "planned";
   }
@@ -152,7 +152,8 @@
 
   /**
    * The bands over a week: one lane each, over its own columns, its name said once. The
-   * columns' labels already say it, so the bands themselves are a picture.
+   * columns' labels already say it, so a trip's band is a picture; something they plan to do
+   * is a button that opens it, dashed while it may be called off.
    */
   function spansHtml(spans: ReadonlyArray<ClientWeekSpan>): string {
     if (!spans.length) return "";
@@ -160,12 +161,14 @@
       // U+FE0E keeps the plane a line glyph, never a colour emoji.
       const name = `${s.kind === "trip" ? "✈\uFE0E " : ""}${s.label}`;
       const side = spanSide(s, name);
-      const cls = ["wkshape-span", s.before ? "is-from-before" : "", s.after ? "is-going-on" : "", `is-name-${side}`]
+      const cls = ["wkshape-span", s.before ? "is-from-before" : "", s.after ? "is-going-on" : "", s.activity ? "is-activity" : "", s.activity && !s.activity.firm ? "is-maybe" : "", `is-name-${side}`]
         .filter(Boolean)
         .join(" ");
-      return `<div class="${cls}" style="--a:${s.from + 1};--b:${s.to + 2}"><span class="wkshape-span-bar"></span><span class="wkshape-span-t">${escHtml(name)}</span></div>`;
+      if (s.activity)
+        return `<button type="button" class="${cls}" style="--a:${s.from + 1};--b:${s.to + 2}" data-planned-open="${escAttr(s.activity.id)}" aria-label="${escAttr([s.label, s.when, "open"].filter(Boolean).join(". "))}" aria-haspopup="dialog"><span class="wkshape-span-bar"></span><span class="wkshape-span-t">${escHtml(name)}</span></button>`;
+      return `<div class="${cls}" aria-hidden="true" style="--a:${s.from + 1};--b:${s.to + 2}"><span class="wkshape-span-bar"></span><span class="wkshape-span-t">${escHtml(name)}</span></div>`;
     });
-    return `<div class="wkshape-spans" aria-hidden="true">${rows.join("")}</div>`;
+    return `<div class="wkshape-spans">${rows.join("")}</div>`;
   }
 
   const CAIRN_WEEK_STRIP = { shapeHtml, spansHtml };

@@ -121,6 +121,17 @@ export interface DayChip {
   } | null;
   /** A cross-training day with no lift or run on it, in the server's one label. */
   cross?: { label: string; short: string };
+  /** Something they plan to do that day themselves, certain or not. */
+  planned?: {
+    id: number;
+    /** "Ski, if there's snow", "Ski". */
+    label: string;
+    name: string;
+    /** False while it may still be called off: the day keeps its own session. */
+    firm: boolean;
+    /** "Ski day if there's snow. If not, Upper."; null once it is on. */
+    line: string | null;
+  };
   /** A logged non-run activity on a day with no lift and no run ("Skiing"). */
   activity?: { label: string };
   rest: boolean;
@@ -456,10 +467,12 @@ export interface WeekReadStandingRow {
   href: string | null;
 }
 
-/** A trip or a dated event lying over a week's days. A label only: nothing here changes the plan. */
+/** A trip, a dated event or something they plan to do, lying over a week's days. Labels only. */
 export interface WeekReadSpan {
-  kind: "trip" | "event";
+  kind: "trip" | "event" | "activity";
   label: string;
+  /** An activity's row, and whether it is certain: one that may be called off is drawn dashed. */
+  activity?: { id: number; firm: boolean };
   /** Clipped to the week it is served with. */
   start_date: string;
   end_date: string;

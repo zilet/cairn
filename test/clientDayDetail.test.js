@@ -866,3 +866,13 @@ test("the day page's context line counts the race in the server's one span, neve
   );
   assert.doesNotMatch(M.contextLine(week(taper)), /1 week/);
 });
+
+test("a day they planned something on says so and opens it, escaped", () => {
+  const win = load();
+  const own = { id: 9, label: "Ski, if <there's> snow", name: "Ski", firm: false, line: "x" };
+  const host = renderHtml(win.CairnDayDetailView.dayDetailHtml(detail({ planned: own })));
+  assert.equal(host.querySelector("[data-planned-open]").getAttribute("data-planned-open"), "9");
+  assert.match(host.querySelector(".ddv-own").textContent, /if <there's> snow · planned by you/);
+  assert.equal(renderHtml(win.CairnDayDetailView.dayDetailHtml(detail())).querySelector(".ddv-own"), null);
+  assert.match(win.CairnDayDetailModel.kicker(detail({ status: "rest", cross: "Ski day", planned: own })), /Planned$/);
+});

@@ -191,6 +191,12 @@ button.wkshape-day:active{transform:var(--press)}
 .wkshape-span-t{grid-column:var(--a) / var(--b);justify-self:start;max-width:100%;padding:var(--space-1) var(--space-4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-2xs);font-weight:var(--weight-medium);line-height:var(--leading-snug);color:var(--muted)}
 .wkshape-span.is-name-after .wkshape-span-t{grid-column:var(--b) / -1}
 .wkshape-span.is-name-before .wkshape-span-t{grid-column:1 / var(--a);justify-self:end}
+.wkshape-span.is-activity{width:100%;min-height:28px;padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.wkshape-span.is-activity .wkshape-span-bar{background:color-mix(in srgb,var(--d-endurance) 14%,var(--surface));box-shadow:inset 0 0 0 1px var(--d-endurance)}
+.wkshape-span.is-activity.is-maybe .wkshape-span-bar{background:none;box-shadow:none;border:1.25px dashed var(--d-endurance)}
+.wkshape-span.is-activity .wkshape-span-t{color:var(--ink2)}
+.wkshape-span.is-activity:active{transform:var(--press)}
+.wkshape-span.is-activity:focus-visible{outline:2px solid var(--dawn);outline-offset:2px;border-radius:var(--radius-pill)}
 .stone-trip{--c:var(--muted);--cd:var(--muted)}
 .hwk-weeks{display:grid;gap:var(--space-7);min-width:0}
 .hwk-week{display:grid;gap:var(--space-2);min-width:0}

@@ -111,6 +111,8 @@ export interface DayRecord {
   rest: boolean;
   /** The dated trip this day (today or ahead) falls in, by title; absent otherwise. */
   away?: string;
+  /** Something they plan to do that day themselves (day-detail.ts). */
+  planned?: import("./day-detail.js").DayDetail["planned"];
   /** Life-context events active that day, by title (a trip, an illness logged as context). */
   caveats: string[];
 

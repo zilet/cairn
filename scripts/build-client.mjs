@@ -106,6 +106,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/day-record-client.ts", output: "public/js/day-record-client.js" },
   { source: "src/client/drill-controller.ts", output: "public/js/drill-controller.js" },
   { source: "src/client/plan-ahead-client.ts", output: "public/js/plan-ahead-client.js" },
+  { source: "src/client/planned-activity-sheet-client.ts", output: "public/js/planned-activity-sheet-client.js" },
   { source: "src/client/milestone-row-model.ts", output: "public/js/milestone-row-model.js" },
   { source: "src/client/milestone-row-client.ts", output: "public/js/milestone-row-client.js" },
   { source: "src/client/goal-row-model.ts", output: "public/js/goal-row-model.js" },
@@ -1138,7 +1139,7 @@ export const BUNDLES = [
   },
   {
     output: "public/js/bundle-12-calendar.js",
-    label: "The calendar (a day's page and peek; the drill controller; the Plan something sheet)",
+    label: "The calendar (a day's page and peek; the drill controller; the Plan something and planned-activity sheets)",
     // LAZY: any day that is not today, read-only (v2 wave 7, "Today is Home"), at its
     // home-free page /app/day/<date>. The opener (day-open-client, eager in bundle-02)
     // injects this on the first open. It carries the ONE drill controller (CairnDrill) and
@@ -1152,6 +1153,7 @@ export const BUNDLES = [
       "public/js/day-record-client.js",
       "public/js/drill-controller.js",
       "public/js/plan-ahead-client.js",
+      "public/js/planned-activity-sheet-client.js",
     ],
   },
   {

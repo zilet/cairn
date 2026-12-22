@@ -269,7 +269,9 @@ function chipOf(
         ? `${run.label} already in`
         : `${run.label}${run.distance_words ? `, ${run.distance_words}` : ""}`
     : "";
-  const cross = !lift && !run ? (cell.cross ?? null) : null;
+  // On a free day it may be: named, never drawn as the certain day it is not yet.
+  const open = cell.planned && !cell.planned.firm && !!date && date >= today ? { label: cell.planned.label, short: cell.planned.name } : null;
+  const cross = !lift && !run ? (cell.cross ?? open) : null;
   // A ride or a ski day that is in reads as done, not as the rest day it was planned as.
   const activity = !lift && !run && cell.activity ? { label: cap(cell.activity.label) } : null;
   const words =
@@ -286,6 +288,7 @@ function chipOf(
     lift,
     run,
     ...(cross ? { cross } : {}),
+    ...(cell.planned ? { planned: cell.planned } : {}),
     ...(activity ? { activity } : {}),
     rest: !lift && !run && !cross && !activity,
     hard: cell.hard,
@@ -304,6 +307,10 @@ function chipsOf(cells: PlanWeekDay[], today: string, units: AthleteUnits, heavy
   return cells.map((cell) => chipOf(cell, today, units, longest, heavy));
 }
 
+/** The dates whose column already names what they planned to do there. */
+const daysNamed = (days: DayChip[]): Set<string> =>
+  new Set(days.flatMap((d) => (d.date && d.planned?.firm && !d.lift && !d.run ? [d.date] : [])));
+
 /** Next week, off the one read Train and the day pages share; null when there is nothing to show of it. */
 function nextWeekOf(
   today: string,
@@ -316,7 +323,7 @@ function nextWeekOf(
   const start = week.week_start;
   const end = addDaysISO(start, 6) ?? start;
   const days = chipsOf(week.days, today, units, heavy);
-  const spans = safe(() => weekSpans(start, end, today), []);
+  const spans = safe(() => weekSpans(start, end, today, daysNamed(days)), []);
   if (!spans.length && days.every((d) => d.rest)) return null;
   const tags = safe(() => nextWeekMarkers(start, today, build).map((m) => m.word), [] as string[]);
   return {
@@ -1807,7 +1814,7 @@ export function weekRead(start?: string, opts: { today?: string; build?: RaceBui
     summary: summaryOf(frame.stage?.week_word ?? null, totals, stillOpen, when, !!week && sitsOutOf(week) > 0),
     totals,
     days,
-    spans: safe(() => weekSpans(weekStart, weekEnd, today), []),
+    spans: safe(() => weekSpans(weekStart, weekEnd, today, daysNamed(days)), []),
     next_week: thisWeek ? safe(() => nextWeekOf(today, units, heavy, build), null) : null,
     trips,
     layout_note:

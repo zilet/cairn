@@ -113,6 +113,8 @@ type WriteInvalidationTargetsApi = {
   const WRITE_TARGETS: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // Undo / Hold on a brain decision (Changes, the rail, a toast).
     decision_revert: CHAT_ACTION_TARGETS.revert_decision,
+    // "It's on" / "Not happening" on a planned activity's sheet.
+    planned_activity: CHAT_ACTION_TARGETS.plan_activity,
     // No write of ours: today's plan day moved on the server while a screen still named the
     // old one (today-one-day-client.ts). The Brief's read is the fresh half and stays.
     day_moved: t(["today:aggregate:", "today:plan-day:", "horizon:", "plan:", "@train"]),

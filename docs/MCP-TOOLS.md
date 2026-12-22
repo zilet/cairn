@@ -6,7 +6,7 @@ Cairn serves an MCP server at **`/mcp`** (Streamable HTTP). These tools are thin
 wrappers over the same `src/repo.ts` layer the REST API uses. When `CAIRN_AUTH_TOKEN`
 is set, `/mcp` requires the token (`Authorization: Bearer …`).
 
-**337 tools.**
+**338 tools.**
 
 | Tool | Description |
 |---|---|
@@ -162,6 +162,7 @@ is set, `/mcp` requires the token (`Authorization: Bearer …`).
 | `get_plan_redraw` | The redraw requests still standing: what the athlete asked for, whether a build is queued or running, whether it was built into a change that has not landed yet, and the coach's own sentence about when it lands (or that it is waiting to be confirmed). A failed build reports its calm reason and review_required. Newest first, at most three. Mirrors GET /api/plan/redraw. |
 | `get_plan_upcoming` | The calm forward look for the Plan surface: queued training/recovery changes the brain will land soon (e.g. a recovery week landing Monday, a bounded target change), each with its summary and effective_date. Deduped against the recovery-week draft; returns null when nothing is waiting. |
 | `get_plan_week` | The Plan tab's connected week: calendar Mon–Sun when lift/run schedules map weekdays, otherwise template day order with weekday null. Each cell carries status (done/today/upcoming/rest/open), the plan day, any logged session, and any run intent. Layout suggestion is a quiet collision note when the week stacks heavy lower next to a long/quality run. |
+| `get_planned_activity` | One planned activity with what it does to the week around it: before, during, after, and if it is called off. A null line means nothing is done there. |
 | `get_priority_markers` | Markers re-ranked by impact: distance from the OPTIMAL zone (not just the lab's normal range), most-actionable first, flagged (low/high) markers always on top, and a marker HEADING out of optimal ranked above a stably-borderline one. Each marker carries optimal/in_optimal/actionable (optimal and in_optimal are null where the band is not trustworthy for that marker), out-of-range per the LAB (lab_range: out\|within\|unranged, lab_out_of_range, lab_out_of_range_side — the lab's own flag or its printed range; a home reading is unranged), its health group (group/group_label), a least-squares trend ({dir: rising\|falling\|stable, change, span_days, n, slope_per_week, projection}) and a forecast ({direction: improving\|worsening\|stable, eta_text, crossing}) — eta_text is a PLAIN-LANGUAGE projection vs optimal ('trending toward optimal, roughly 6 weeks out'). The top-level `groups` lists the canonical-ordered groups present. The same rows as GET /api/markers/priority: the internal ordering signals (impact_score and the optimal distance) never leave the server. |
 | `get_profile` | Get the user's profile (age, height, weight, goal). |
 | `get_program_adjustments` | The handful of concrete adaptations due right now — lifts to push/hold/deload, groups that are due, missing core/grip/mobility gaps — as a plain-language digest. Most-actionable first. This digest is the read: earned load, assist, seconds and rep-range steps land by themselves through the auto-progression proposal under the autonomy policy (quiet under lead, with Undo). |

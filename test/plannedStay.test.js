@@ -7,7 +7,10 @@ import { beforeEach, test } from "node:test";
 import { db, repo } from "./_seed.js";
 import { revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { routeTripVersions } from "../dist/domain/today/brief-asks.js";
-import { cancelPlannedActivity, changePlannedActivity, planActivity, settlePlannedStays } from "../dist/domain/training/planned-activity.js";
+import { dayRecord } from "../dist/domain/today/day-record.js";
+import { dayDetail } from "../dist/domain/training/day-detail.js";
+import { weekRead } from "../dist/domain/training/week-read.js";
+import { cancelPlannedActivity, changePlannedActivity, planActivity, readPlannedActivity, settlePlannedStays } from "../dist/domain/training/planned-activity.js";
 import { planWeek } from "../dist/domain/training/plan-week.js";
 import { dayPickEvidence } from "../dist/repo/day-pick.js";
 import { getActiveDailySession, prepareDailySession } from "../dist/repo/adaptive-session.js";
@@ -23,6 +26,7 @@ import { activity, resetLiveWeekTables } from "./_liveWeekFixture.js";
 
 const MON = "2031-01-13";
 const day = (n) => new Date(Date.parse(`${MON}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const day6 = day(12);
 const [NEXT_MON, TUE, WED, THU, FRI] = [7, 8, 9, 10, 11].map(day);
 
 beforeEach(() => resetLiveWeekTables());
@@ -191,6 +195,32 @@ test("an order they asked for after planning the day stands", (t) => {
   assert.equal(since, MON);
 });
 
+test("the calendar shows it: a band, the day's page and the far day, certain or not", (t) => {
+  clock(t, MON);
+  person();
+  const { planned } = plan({ sport: "skiing", start_date: TUE, end_date: THU, maybe: true, maybe_reason: "snow" }, MON);
+  const next = () => weekRead(MON).next_week;
+  const band = () => next().spans.filter((s) => s.kind === "activity").map((s) => [s.label, s.start_date, s.end_date, s.activity.firm]);
+  assert.deepEqual(band(), [["Ski, if there's snow", TUE, THU, false]]);
+  assert.ok(next().days[1].lift, "the lift stays on the day");
+  const day = (date) => dayDetail(date, { today: MON });
+  assert.match(day(TUE).headline, /^Ski day if there's snow\. If not, /);
+  assert.ok(day(TUE).lift);
+  assert.equal(day(TUE).planned.id, planned.id);
+  changePlannedActivity({ id: planned.id }, { maybe: false }, { today: MON });
+  assert.deepEqual(band().map((b) => b[3]), [true]);
+  assert.equal(day(TUE).headline, "Ski day.");
+  assert.equal(day(TUE).lift, null);
+  assert.equal(dayRecord(TUE, { today: MON }).line, "Ski day.");
+  const read = readPlannedActivity(planned.id, MON);
+  assert.match(read.effects.during, /No lift is asked for/);
+  assert.equal(readPlannedActivity(999, MON), null);
+  // A certain single day is its own column; one sharing its day keeps a band to be seen by.
+  plan({ sport: "skiing", start_date: day6 }, MON);
+  plan({ sport: "a ride", start_date: NEXT_MON, effort: "easy" }, MON);
+  assert.deepEqual(band().map((b) => b[1]), [NEXT_MON, TUE]);
+});
+
 // ── one stay, from the booking to the drive home ─────────────────────────────────
 // Four nights, Monday afternoon to Friday morning. Lifting is Monday, Tuesday, Thursday and
 // Friday, a run on Wednesday. Skiing on the three days between, if there is snow.
@@ -265,7 +295,7 @@ test("the stay, a ski day logged: certain for the rest of it", (t) => {
   clock(t, TUE);
   const line = todayStrengthLine(TUE);
   assert.equal(line.role, "strength");
-  assert.equal(line.maybe, `Ski day if there's snow. If not, ${line.title}.`);
+  assert.equal(line.maybe.text, `Ski day if there's snow. If not, ${line.title}.`);
   ski(TUE);
   settlePlannedStays(TUE);
   assert.deepEqual(trips(), [[NEXT_MON, FRI]]);

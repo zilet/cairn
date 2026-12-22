@@ -81,7 +81,13 @@
     </section>`;
   }
 
-  const CAIRN_DAY_DETAIL_RUN = { runHtml, stripHtml, factsHtml };
+  /** What they planned to do that day themselves (a ski day, a ride), and the way to change it. */
+  function ownHtml(own: import("../contracts/day-detail.js").DayDetail["planned"]): string {
+    if (!own) return "";
+    return `<p class="ddv-own"><span>${escHtml(own.label)} · planned by you</span><button type="button" class="linkbtn linkbtn-plain" data-planned-open="${escAttr(own.id)}">Change this ›</button></p>`;
+  }
+
+  const CAIRN_DAY_DETAIL_RUN = { runHtml, ownHtml, stripHtml, factsHtml };
 
   Object.assign(globalThis, { CairnDayDetailRun: CAIRN_DAY_DETAIL_RUN });
 }

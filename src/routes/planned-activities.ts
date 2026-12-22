@@ -3,7 +3,7 @@
 // DELETE calls it off like POST .../cancel does: the row stays, so an Undo can bring it back.
 import { type Request, type Response, Router } from "express";
 import type { PlannedActivityResult } from "../contracts/planned-activity.js";
-import { cancelPlannedActivity, changePlannedActivity, planActivity } from "../domain/training/planned-activity.js";
+import { cancelPlannedActivity, changePlannedActivity, planActivity, readPlannedActivity } from "../domain/training/planned-activity.js";
 import { addDaysISO, isoDate } from "../lib/dates.js";
 import { PLANNED_AHEAD_DAYS, plannedActivities } from "../repo/planned-activity.js";
 import { localDateISO } from "../repo/shared.js";
@@ -19,6 +19,11 @@ plannedActivitiesRouter.get("/planned-activities", (req, res) => {
   const from = isoDate(req.query.from) ?? localDateISO();
   const to = isoDate(req.query.to) ?? addDaysISO(from, PLANNED_AHEAD_DAYS)!;
   res.json(plannedActivities(from, to));
+});
+
+plannedActivitiesRouter.get("/planned-activities/:id", (req, res) => {
+  const read = readPlannedActivity(idOf(req).id);
+  res.status(read ? 200 : 404).json(read ?? { ok: false, error: "There is no such planned activity." });
 });
 
 plannedActivitiesRouter.post("/planned-activities", (req, res) => {

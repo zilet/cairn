@@ -366,6 +366,7 @@
       : `${doneHtml(detail)}${plan}`;
     return `<article class="ddv ddv-${escAttr(detail.status)}${opts.inline ? " ddv-inline" : ""}">
       ${heroHtml(detail, opts)}
+      ${CairnDayDetailRun.ownHtml(detail.planned)}
       ${todayHtml(detail)}
       ${changesHtml(detail, opts)}
       ${stackHtml(detail)}

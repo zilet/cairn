@@ -2108,6 +2108,25 @@ test("bands: a trip over both weeks, two that overlap and a one-day event each l
   assert.equal(none.querySelectorAll(".wkshape-span").length, 0);
 });
 
+test("bands: something they plan opens from its band, dashed while it may be called off", () => {
+  const win = load();
+  const own = (firm, over) => span(firm ? "Ski days" : "Ski, if there's snow", "2026-10-15", "2026-10-17", { kind: "activity", activity: { id: 4, firm }, ...over });
+  const week = (firm) => landing(win, twoWeeks({ next_week: nextWeek({ spans: [own(firm)] }) })).querySelectorAll(".hwk-week")[1];
+  const maybe = week(false).querySelector("button.wkshape-span");
+  assert.ok(maybe.getAttribute("class").includes("is-maybe"));
+  assert.equal(maybe.getAttribute("data-planned-open"), "4");
+  assert.match(maybe.getAttribute("aria-label"), /if there's snow/);
+  assert.equal(maybe.closest("[aria-hidden]"), null, "a control is never hidden from a reader");
+  assert.equal(week(true).querySelector(".is-maybe"), null);
+  // On a day of its own a maybe is drawn open; a certain one as the work it is.
+  const free = (firm) => {
+    const next = nextWeek();
+    next.days[4] = { ...next.days[4], rest: false, cross: { label: "Ski", short: "Ski" }, planned: { id: 4, label: "Ski", name: "Ski", firm, line: null } };
+    return landing(win, twoWeeks({ next_week: next })).querySelector(`[data-week-day="${next.days[4].date}"] .wkshape-seg`).getAttribute("data-seg-status");
+  };
+  assert.deepEqual([free(false), free(true)], ["missed", "planned"]);
+});
+
 test("no plan: the one empty line, trips as lines, and the door to the future stays", () => {
   const win = load();
   const trip = { kind: "trip", label: "Lake house", date: "2026-10-14", end_date: "2026-10-16", date_words: "Oct 14 – Oct 16", days_away: 8 };

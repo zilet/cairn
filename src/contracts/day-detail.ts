@@ -312,6 +312,17 @@ export interface DayDetail {
   focus: string;
   /** Set on a day off the lifting and running calendar that is cross-training: its name. */
   cross?: string;
+  /** Something they plan to do that day themselves: its row, and the one line while it may be called off. */
+  planned?: {
+    id: number;
+    /** "Ski, if there's snow", "Ski". */
+    label: string;
+    name: string;
+    /** False while it may still be called off: the day keeps its own session. */
+    firm: boolean;
+    /** "Ski day if there's snow. If not, Upper."; null once it is on. */
+    line: string | null;
+  };
   /** One athlete-facing sentence naming the day ("A Push day, then threshold intervals."). */
   headline: string;
   /** Why this day sits where it does: the race build's week, the block's phase. Null when nothing grounds it. */

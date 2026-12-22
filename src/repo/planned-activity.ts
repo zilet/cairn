@@ -115,10 +115,10 @@ export function maybeDayLine(plan: { sport: string; maybe_reason: string | null 
 }
 
 /** Today's own line for a day that may be called off, beside what it holds. Null when nothing hangs open on it. */
-export function maybeDayNote(date: string, otherwise: string | null): string | null {
+export function maybeDayNote(date: string, otherwise: string | null): { id: number; text: string } | null {
   try {
     const open = plannedActivities(date, date, date).find((p) => p.shape !== "loose" && !p.firm);
-    return open ? maybeDayLine(open, otherwise) : null;
+    return open ? { id: open.id, text: maybeDayLine(open, otherwise) } : null;
   } catch {
     return null;
   }

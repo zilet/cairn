@@ -167,6 +167,18 @@
 .drill-foot .linkbtn,.drill-foot .linkbtn-quiet{min-height:44px;display:inline-flex;align-items:center}
 .drill-sheet{padding:var(--space-9) var(--space-8) var(--space-8)}
 
+/* --- what they planned to do that day, and its sheet (planned-activity-sheet-client.ts) --- */
+.ddv-own{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--space-6);margin:0;font-size:var(--text-sm);color:var(--ink2)}
+.ddv-own .linkbtn,.planned-change{min-height:44px;display:inline-flex;align-items:center}
+.planned-words{margin:0 0 var(--space-7);padding-left:var(--space-5);border-left:2px solid var(--line-strong);font-family:var(--font-display);
+  font-size:var(--text-md);line-height:var(--leading);color:var(--ink2);overflow-wrap:anywhere}
+.planned-lines{display:grid;margin:0}
+.planned-line{display:grid;grid-template-columns:4.5rem minmax(0,1fr);gap:var(--space-5);align-items:baseline;padding:var(--space-4) 0;border-top:1px solid var(--line)}
+.planned-line dt{color:var(--muted)}
+.planned-line dd{margin:0;font-size:var(--text-sm);line-height:var(--leading-normal);color:var(--ink)}
+.planned-acts{display:flex;flex-wrap:wrap;gap:var(--space-4);margin-top:var(--space-5)}
+.planned-acts .btn{min-height:44px;flex:1}
+
 /* --- "Plan something": the sheet's four rows (plan-ahead-client.ts) --- */
 .plansheet{list-style:none;margin:0;padding:0}
 .plansheet li+li{border-top:1px solid var(--line)}

@@ -79,7 +79,7 @@ export interface TodayStrengthLine {
   /** The one line every surface prints verbatim. */
   text: string;
   /** Something they may do today instead, said under the line; the line itself stays the plan's. */
-  maybe?: string;
+  maybe?: { id: number; text: string };
 }
 
 function todaySession(date: string): { id: number; plan_day_id: number | null; finished: boolean } | null {

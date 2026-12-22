@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cancelPlannedActivity, changePlannedActivity, planActivity } from "../../domain/training/planned-activity.js";
+import { cancelPlannedActivity, changePlannedActivity, planActivity, readPlannedActivity } from "../../domain/training/planned-activity.js";
 import { addDaysISO, isoDate } from "../../lib/dates.js";
 import { PLANNED_AHEAD_DAYS, plannedActivities } from "../../repo/planned-activity.js";
 import { localDateISO } from "../../repo/shared.js";
@@ -42,6 +42,13 @@ export function registerPlannedActivityTools(server: McpToolRegistrar) {
       const start = isoDate(from) ?? localDateISO();
       return asText(plannedActivities(start, isoDate(to) ?? addDaysISO(start, PLANNED_AHEAD_DAYS)!));
     }
+  );
+
+  server.tool(
+    "get_planned_activity",
+    "One planned activity with what it does to the week around it: before, during, after, and if it is called off. A null line means nothing is done there.",
+    { id: z.number().int().describe("from list_planned_activities") },
+    async ({ id }) => asText(readPlannedActivity(id) ?? { ok: false, error: "There is no such planned activity." })
   );
 
   server.tool(

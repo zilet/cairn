@@ -27,6 +27,7 @@ import type {
 } from "../../contracts/day-record.js";
 import { db } from "../../db.js";
 import { trainingOnDate } from "../../repo/activities.js";
+import { crossDayName } from "../../repo/cross-training-day.js";
 import { getCachedDayRead } from "../../repo/day-read-cache.js";
 import { canonicalEnduranceSport } from "../../repo/endurance-sports.js";
 import { listContextEvents } from "../../repo/health.js";
@@ -270,6 +271,8 @@ export function dayRecord(date: string, opts: { today?: string } = {}): DayRecor
   // A day ahead (or today) inside a trip is named by the trip; a past day is its log.
   const away = relation === "past" ? null : awayTitleOn(date);
 
+  const own = day?.planned ?? null;
+
   return {
     date,
     relation,
@@ -285,10 +288,13 @@ export function dayRecord(date: string, opts: { today?: string } = {}): DayRecor
     rest: relation !== "past" && !lift && !run,
     caveats: caveatsOf(date),
     ...(away ? { away } : {}),
+    ...(own ? { planned: own } : {}),
     line:
       relation === "past"
         ? pastLine(session, activities, { intake, weight })
-        : away
+        : own && (own.line || (!lift && !run))
+          ? (own.line ?? `${crossDayName(own.name)}.`)
+          : away
           ? `Away: ${away}.`
           : futureLine(lift, run, day?.cross?.label),
   };

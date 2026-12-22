@@ -1691,6 +1691,13 @@ effects end after `PLANNED_EFFECT_DAYS`. Nothing is costed in food ahead of the 
 not told: both stand on a day that has both. A planned outing that is logged is the person's own dose
 (`planned_activity`, `read-adherence.ts`). What the week keeps is said once (`plannedWeekWords`).
 
+On screen it is a band over Horizon's two weeks (`week-spans.ts`), dashed while it may be called off; a
+certain single day that its own column already names has none. The day's page says it
+(`DayDetail.planned`), Today says a maybe under the strength line (`TodayStrengthLine.maybe`, never in the
+read's prose), and all three open one sheet through `data-planned-open`
+(`src/client/planned-activity-sheet-client.ts`, the calendar bundle), which prints
+`plannedActivityEffects` and settles it: "It's on" or "Not happening", each with its Undo.
+
 ### Every logged activity is a dose (`endurance-sports.ts`, `heavy-load.ts`, 2026-10-04)
 
 No Garmin type reads as dose 0 except an empty row or a strength row (a lift is a Cairn session).

@@ -73,6 +73,8 @@
     const activity = stones.length ? null : record(chip.activity);
     // Their own session (a planned ski day, a ride that is in) is work, drawn as work.
     const own = !stones.length && !!(cross || activity);
+    // On a day of its own it may still be called off: drawn open, like the band over it.
+    const maybe = own && !activity && chip.planned?.firm === false;
     if (own) stones.push("endurance");
     const status = text(chip.status);
     const done = status === "done" || !!activity;
@@ -105,6 +107,7 @@
       rest: !stones.length,
       key_open: chip.hard === true && ahead && stones.length > 0,
       missed,
+      ...(maybe ? { maybe } : {}),
       stones,
       height: stones.length ? height : Math.min(height, 0.08),
       dose_word: doseWord,
@@ -213,13 +216,14 @@
       if (!label || from < 0 || to < from) return [];
       return [
         {
-          kind: span.kind === "trip" ? ("trip" as const) : ("event" as const),
+          kind: span.kind === "trip" || span.kind === "activity" ? span.kind : ("event" as const),
           label,
           when: text(span.date_words),
           from,
           to,
           before: span.from_before === true,
           after: span.continues === true,
+          ...(span.activity ? { activity: { id: Number(span.activity.id), firm: span.activity.firm === true } } : {}),
         },
       ];
     });

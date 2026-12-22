@@ -90,6 +90,17 @@ export type PlannedActivityResult =
     }
   | { ok: false; error: string; not_found?: true };
 
+/** One planned activity opened: its own words, and what it does to the week. */
+export interface PlannedActivityRead {
+  ok: true;
+  planned: PlannedActivity;
+  /** "Ski, if there's snow". */
+  title: string;
+  /** "Jan 21 – Jan 23"; with a stay, when they arrive and leave. */
+  when: string;
+  effects: PlannedEffects;
+}
+
 /** What it does to the week, one plain sentence each; null where nothing is done. */
 export interface PlannedEffects {
   before: string | null;

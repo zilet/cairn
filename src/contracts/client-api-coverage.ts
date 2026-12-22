@@ -75,6 +75,8 @@ export const CLIENT_API_CONTRACT_PATHS = [
   "/plan/week",
   "/plan/look-ahead",
   "/plan/day-detail",
+  "/planned-activities/:id",
+  "/planned-activities/:id/cancel",
   "/week",
   "/plan/:day",
   "/plan/:day/order-for-effect",

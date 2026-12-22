@@ -18,7 +18,7 @@
     {
       key: "session",
       label: "A ride, ski day or other session",
-      hint: "Shows on its day. The plan doesn't move around it yet.",
+      hint: "A day or a stretch, certain or not. The lifts make room for it.",
       prompt: "On … I'm planning a …",
     },
     { key: "move", label: "Move a session", hint: "A lift or a run to another day", prompt: "Move … to …" },
@@ -111,7 +111,7 @@
     else openTripForm(date);
   }
 
-  const CAIRN_PLAN_AHEAD = { openSheet, planDay, sheetHtml, dayPrompt, ROWS };
+  const CAIRN_PLAN_AHEAD = { openSheet, planDay, sheetHtml, dayPrompt, coachOn, ROWS };
 
   Object.assign(globalThis, { CairnPlanAhead: CAIRN_PLAN_AHEAD });
 }
