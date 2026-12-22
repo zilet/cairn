@@ -2460,9 +2460,21 @@ declare global {
   declare const CairnYouFollowup: {
     mount(
       root: HTMLElement,
-      deps: { openRow(viewName: string, section: string): void; openRecords(docId: number | null): void }
+      deps: {
+        openRow(viewName: string, section: string): void;
+        openRecords(docId: number | null): void;
+        placeRow?(row: HTMLElement): void;
+      }
     ): void;
   };
+  declare function oldResultRowHtml(row: {
+    id: number;
+    label: string;
+    date?: string | null;
+    previousDate?: string | null;
+    review?: boolean;
+  }): string;
+  declare function isOldResult(day: string | null | undefined): boolean;
   declare function healthArrivalHtml(
     r: import("./health-records.js").ClientHealthResultArrival,
     today: boolean,

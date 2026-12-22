@@ -292,13 +292,17 @@ type YouLandingGroup = { key: string; title: string; rows: readonly YouLandingRo
     // The follow-up cards (latest result, DEXA trend, active guidance) are optional and
     // sit in the lazy health-arrival bundle, asked for as the landing paints.
     const followup = view.querySelector<HTMLElement>("#youFollowupSlot");
+    const dataSlot = view.querySelector("#youDataSlot");
+    // A result older than a week is one row at the top of Your data, not a card up here.
+    const placeRow = (row: HTMLElement): void => {
+      if (dataSlot && typeof CairnYouDataController !== "undefined") CairnYouDataController.lead(dataSlot, row);
+    };
     if (followup && typeof withBundle === "function") {
       void Promise.resolve(
-        withBundle("health-arrival", () => CairnYouFollowup.mount(followup, { openRow: openYouRow, openRecords }))
+        withBundle("health-arrival", () => CairnYouFollowup.mount(followup, { openRow: openYouRow, openRecords, placeRow }))
       ).catch(() => {});
     }
 
-    const dataSlot = view.querySelector("#youDataSlot");
     if (dataSlot && typeof CairnYouDataController !== "undefined") {
       dataTeardown = CairnYouDataController.mount(dataSlot, dataDeps());
     }

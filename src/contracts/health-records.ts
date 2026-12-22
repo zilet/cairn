@@ -385,6 +385,8 @@ export interface ClientHealthResultArrival {
   id: number;
   kind: string;
   date: string | null;
+  /** The local day the record was read; a surface folds a result older than a week. */
+  processedOn?: string | null;
   title: string;
   summary: string;
   imaging: boolean;

@@ -107,6 +107,8 @@ interface Window {
   CairnYouDataController: {
     mount(host: Element, deps: ClientYouDataDeps): () => void;
     openAddSheet(deps: ClientYouDataDeps): void;
+    /** A row at the top of the card, kept across repaints. */
+    lead(host: Element, row: HTMLElement): void;
   };
 }
 
