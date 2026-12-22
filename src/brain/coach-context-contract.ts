@@ -558,6 +558,8 @@ export interface CoachContextEnvelope {
   // Additive + optional, like `tomorrow_holds`: a partial context builder or an
   // imported DB never synthesizes it.
   recent_context_tags?: CoachRecord[] | null;
+  /** What they plan to do besides the plan (src/repo/planned-activity.ts); null when nothing. */
+  planned_activities?: CoachRecord[] | null;
 }
 
 export type CoachContext = CoachContextEnvelope;

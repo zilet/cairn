@@ -100,6 +100,7 @@ const routes = [
   ...parseApiRoutes(read("src/routes/person-context.ts"), { receiver: "personContextRouter", prefix: "" }),
   ...parseApiRoutes(read("src/routes/person.ts"), { receiver: "personRouter", prefix: "" }),
   ...parseApiRoutes(read("src/routes/plan-exercises.ts"), { receiver: "planExercisesRouter", prefix: "" }),
+  ...parseApiRoutes(read("src/routes/planned-activities.ts"), { receiver: "plannedActivitiesRouter", prefix: "" }),
   ...parseApiRoutes(read("src/routes/program.ts"), { receiver: "programRouter", prefix: "" }),
   ...parseApiRoutes(read("src/routes/screens.ts"), { receiver: "screensRouter", prefix: "" }),
   ...parseApiRoutes(read("src/routes/system.ts"), { receiver: "systemRouter", prefix: "" }),

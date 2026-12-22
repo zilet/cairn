@@ -1394,6 +1394,40 @@ CREATE TABLE IF NOT EXISTS context_events (
   resolved_at TEXT                    -- YYYY-MM-DD an event was explicitly closed (healed); NULL = still open
 );
 
+-- Something they INTEND to do besides the plan: a ski day, a riding week, "a hike or two
+-- this month" (src/repo/planned-activity.ts). Never what happened: the log is. The sport is
+-- their own word, its load family is read off it, and the status is derived every time.
+-- start/end are the days they expect to be active; stay_* is the time away around them
+-- (arriving and leaving days belong to the stay, not to the activity).
+CREATE TABLE IF NOT EXISTS planned_activities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT,
+  planned_on TEXT NOT NULL,           -- the local day these dates were said; "it's on" keeps it
+  shape TEXT NOT NULL,                -- day | span | loose
+  sport TEXT NOT NULL,                -- their word: "skiing", "canyoning"
+  title TEXT,                         -- "Ski week with the family"; NULL = built from the sport
+  start_date TEXT NOT NULL,           -- day: the day. span: first active day. loose: first day of its window
+  end_date TEXT NOT NULL,             -- day: = start. span: last active day. loose: last day of its window
+  count_min INTEGER,                  -- span: days they expect to be active. loose: outings
+  count_max INTEGER,                  -- NULL on a span = every day of it
+  prefer TEXT,                        -- loose only: weekend | weekdays
+  effort TEXT,                        -- easy | usual | hard
+  minutes INTEGER,                    -- rough length of one outing, when said
+  region TEXT,                        -- legs | pull | whole: only for a sport of no known family
+  maybe INTEGER NOT NULL DEFAULT 0,   -- it may be called off
+  maybe_reason TEXT,                  -- their word for why: "snow"
+  stay_start TEXT,                    -- first day away (arriving); NULL = not away
+  stay_end TEXT,                      -- last day away (leaving)
+  stay_place TEXT,
+  stay_equipment TEXT,                -- what they have to train with there, in their words
+  trip_event_id INTEGER,              -- the trip written for the stay once it is firm (context_events.id)
+  words TEXT,                         -- their sentence, verbatim
+  source TEXT,                        -- chat | mcp | athlete
+  cancelled_on TEXT                   -- the first day it no longer stands; NULL = stands
+);
+CREATE INDEX IF NOT EXISTS idx_planned_activities_dates ON planned_activities(start_date, end_date);
+
 -- Optional subjective morning check-in (mood/energy/sleep-feel/soreness on a
 -- small 1-5 scale). Feeds dayRead as a parallel signal and is the graceful
 -- degradation path when there's no wearable. Offered, never required.

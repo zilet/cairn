@@ -12,7 +12,7 @@ The OAuth 2.1 doors an AI app signs in through for `/mcp` (`/.well-known/oauth-*
 [OPERATIONS.md](OPERATIONS.md) "Connect an AI app (MCP)".
 See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 
-**434 routes** across 140 groups.
+**439 routes** across 141 groups.
 
 ## `/activities`
 
@@ -691,6 +691,16 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 | POST | `/api/plan/redraw` | REDRAW MY WEEK — the Plan tab's own door to the structure hand-off. Chat's `flag_training_structure` used to be the only one, which meant the athlete had to know the magic words; this is the same function, so the same ask typed here or said there resolves to ONE standing flag and ONE built week. What comes back is the server's own readback of what is genuinely in flight, never a claim made at the door.  ok:false at HTTP 200 is the designed failure signal (the PWA's api() helper resolves to the body regardless of status), not an HTTP error. |
 | GET | `/api/plan/upcoming` | A calm forward look for the Plan surface: the training/recovery changes the brain will land soon (a recovery week landing Monday, a bounded target change), so a reshaped week announces itself instead of arriving silently. Deduped against the recovery banner's draft; null when nothing is waiting. |
 | GET | `/api/plan/week` | Connected week for the Plan tab (did / today / upcoming). Separate from GET /plan so the editor still receives the raw template ring for save. |
+
+## `/planned-activities`
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/planned-activities` |  |
+| POST | `/api/planned-activities` |  |
+| DELETE | `/api/planned-activities/:id` |  |
+| PATCH | `/api/planned-activities/:id` |  |
+| POST | `/api/planned-activities/:id/cancel` |  |
 
 ## `/profile`
 

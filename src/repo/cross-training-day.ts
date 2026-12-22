@@ -15,7 +15,7 @@
 // and what this read changes is gentle (a known ride stops vetoing the long run the day
 // after; it never adds work). This is a READ: nothing here writes a schedule.
 import { mondayOf } from "../lib/dates.js";
-import { activityLoadFamily, walkOrHikeWord } from "./endurance-sports.js";
+import { activityLoadFamily, familyRegion, walkOrHikeWord } from "./endurance-sports.js";
 import { recentEnduranceImpacts, type EnduranceImpact } from "./hybrid-load.js";
 import {
   dowToDayNumber,
@@ -177,10 +177,8 @@ export function crossTrainingDayOn(date: string): CrossTrainingDay | null {
 
 // Families whose usual outing loads the run's prime movers. Upper-body days
 // (swim, paddle, row) and an unnamed session do not.
-const LEG_LOAD_FAMILIES = new Set(["ride", "walk", "snow", "court", "ski"]);
-
 export function crossTrainingLoadsLegs(family: string): boolean {
-  return LEG_LOAD_FAMILIES.has(family);
+  return familyRegion(family) === "legs";
 }
 
 const LOAD_RANK = { light: 0, moderate: 1, heavy: 2 } as const;
@@ -331,7 +329,7 @@ function observedDaysFrom(groups: DowFamilyGroup[]): CrossTrainingDay[] {
 // off its eve the way it keeps off a key run's (plan-selection.ts); a climbing or paddling
 // day asks it of the pulling muscles. Which days those are is decided here, once:
 //
-//   • the sport must load the region (LEG_LOAD_FAMILIES / PULL_LOAD_FAMILIES). Which
+//   • the sport must load the region (familyRegion). Which
 //     sport a stated day is comes from statedCrossSport, above;
 //   • it must be hard work, not a stroll: a walk counts only as a hike or when the log
 //     shows it at moderate load, and a sport the log shows only as light never counts;
@@ -340,7 +338,6 @@ function observedDaysFrom(groups: DowFamilyGroup[]): CrossTrainingDay[] {
 //     December says nothing about July, and it is live again with the first logged day of
 //     the next winter. An observed pattern expires by itself.
 export const CROSS_TRAINING_SEASON_WEEKS = 12;
-const PULL_LOAD_FAMILIES = new Set(["climb", "paddle", "row"]);
 
 export type CrossTrainingRegion = "legs" | "pull";
 
@@ -354,9 +351,6 @@ export interface HardCrossTrainingDay {
   /** The day a stated one was last said; null for an observed pattern. */
   since: string | null;
 }
-
-const regionOf = (family: string): CrossTrainingRegion | null =>
-  crossTrainingLoadsLegs(family) ? "legs" : PULL_LOAD_FAMILIES.has(family) ? "pull" : null;
 
 const dayNoun = (day: CrossTrainingDay, family: string): string =>
   family === "ski" ? "ski day" : family === "walk" ? "hike" : crossTrainingNoun(family, day.label);
@@ -385,7 +379,7 @@ function hardCrossTrainingDaysRead(asOf: string): HardCrossTrainingDay[] {
   const recentlySaid = (daysBetweenISO(asOf, saidOn) ?? Number.POSITIVE_INFINITY) <= CROSS_TRAINING_SEASON_WEEKS * 7;
   const out: HardCrossTrainingDay[] = [];
   const add = (day: CrossTrainingDay, family: string) => {
-    const region = regionOf(family);
+    const region = familyRegion(family);
     if (!region || out.some((d) => d.dow === day.dow)) return;
     out.push({ dow: day.dow, region, sport_family: family, noun: dayNoun(day, family), source: day.source, since: day.source === "stated" ? saidOn : null });
   };

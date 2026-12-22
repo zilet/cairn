@@ -1646,6 +1646,31 @@ A drafted week with fewer lifting days than the plan has waits for a yes unless 
 (`lostLiftingDays`, `src/domain/brain/lost-lifting-days.ts`). A move that puts one session, or one big muscle
 group, on two days running says so in one line (`backToBack`). `test/moveTraining.test.js`.
 
+### Planned activities: what they mean to do besides the plan (`src/repo/planned-activity.ts`, 2026-12-22)
+
+`planned_activities` holds an intention, never something done: a day, a span, or a loose window ("a
+ride or two this week"). The sport is their own word; its load family (`activityLoadFamily`), its
+status and whether it is certain are derived on every read, so a late sync cannot leave a stale one.
+Every write goes through `src/domain/training/planned-activity.ts` (chat, REST, MCP), is one
+observe-tier decision in their words, and has an Undo that yields to a newer word.
+
+- **One filter.** `plannedActivities(from, to)` is the only read. A row called off keeps the days lived
+  before `cancelled_on` and nothing after; called off before its first day it is not there at all. So
+  "it's off" is the same as never having said it, from that day on. No row is ever deleted.
+- **A stay is not the activity.** `start_date`/`end_date` are the days they expect to be active;
+  `stay_*` is arriving to leaving. Given only a booking, the server takes the days between and the
+  reply says which.
+- **A maybe touches nothing.** Trips are read by `kind='trip'` in a dozen places with no notion of
+  "perhaps", so the stay sits on the row and its trip (`meta.planned_activity_id`) is written only when
+  the plan is certain: by their word, or by the first outing of that sport logged in it
+  (`settlePlannedStays`, on the scheduler's quarter-hour). Called off part way, the trip ends on the
+  last day lived; before it began, it is archived. A trip of their own over those days is left alone.
+- **`planned_on`** is the day the dates were said. "It's on" keeps it; new dates renew it.
+- In chat, whatever else the turn says about the same stay (a trip event, a dated equipment statement)
+  is folded into the plan (`foldPlannedStay`), the server writes the sentence, and a claim to have
+  planned, moved or called off an outing is held to those actions or to what is on file
+  (`outing`, `src/chatGrounding.ts`).
+
 ### Every logged activity is a dose (`endurance-sports.ts`, `heavy-load.ts`, 2026-10-04)
 
 No Garmin type reads as dose 0 except an empty row or a strength row (a lift is a Cairn session).

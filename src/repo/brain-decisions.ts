@@ -833,7 +833,9 @@ export type BrainRollbackKind =
   // A session moved to another weekday (src/domain/training/lift-move.ts).
   | "strength_schedule"
   // What they said they have to train with (src/domain/training/stated-equipment.ts).
-  | "equipment";
+  | "equipment"
+  // Something they plan to do besides the plan (src/domain/training/planned-activity.ts).
+  | "planned_activity";
 
 const BRAIN_ROLLBACK_KINDS: readonly BrainRollbackKind[] = [
   "training_plan",
@@ -849,6 +851,7 @@ const BRAIN_ROLLBACK_KINDS: readonly BrainRollbackKind[] = [
   "food_note",
   "strength_schedule",
   "equipment",
+  "planned_activity",
 ];
 
 export function saveBrainRollback(decisionId: number, kind: BrainRollbackKind, payload: unknown): boolean {
@@ -917,7 +920,7 @@ export const ROLLBACK_EVIDENCE_WEIGHT = 0.9;
 
 // Rollback shapes that undo the athlete's OWN statement (a push stance, a stated run
 // week) — never a change the brain made, so never evidence about the brain's calls.
-const STATED_ROLLBACK_KINDS: ReadonlySet<string> = new Set(["training_stance", "endurance_schedule", "daily_session", "food_note", "strength_schedule", "equipment"]);
+const STATED_ROLLBACK_KINDS: ReadonlySet<string> = new Set(["training_stance", "endurance_schedule", "daily_session", "food_note", "strength_schedule", "equipment", "planned_activity"]);
 
 // Is this reverted row the athlete taking back their own word rather than undoing a
 // brain change? An observe-tier row records what they said (nothing was decided for

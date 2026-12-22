@@ -188,6 +188,7 @@ import { revertFoodRemoval } from "../nutrition/food-removal.js";
 import { revertStatedRunWeek } from "../training/stated-input.js";
 import { revertLiftMove } from "../training/lift-move.js";
 import { revertStatedEquipment } from "../training/stated-equipment.js";
+import { revertPlannedActivity } from "../training/planned-activity.js";
 import { lostLiftingDays, lostLiftingDaysReason } from "./lost-lifting-days.js";
 import { revertChatTodaySession } from "../training/chat-today-session.js";
 import { revertBuildLevers } from "../../repo/build-levers.js";
@@ -5690,6 +5691,9 @@ export function revertDecision(
       } else if (rollback?.kind === "equipment" && rollback.payload?.version === 1) {
         // What they said they have to train with.
         revertStatedEquipment(rollback.payload);
+      } else if (rollback?.kind === "planned_activity" && rollback.payload?.version === 1) {
+        // Something they planned, changed or called off, with the trip that goes with it.
+        revertPlannedActivity(rollback.payload, localDateISO());
       } else if (rollback?.kind === "food_note" && rollback.payload?.version === 1) {
         // A food entry the athlete took off the log: the row goes back exactly as it was.
         revertFoodRemoval(rollback.payload);

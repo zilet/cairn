@@ -68,6 +68,7 @@ const TABLE_SECTIONS: TableSection[] = [
   section("nutrition_targets"),
   section("fueling_feedback"),
   section("supplements", "id", { related_markers: "related_markers" }),
+  section("planned_activities"),
   section("checkins"),
   section("body_measurements"),
   section("blood_pressure_readings"),

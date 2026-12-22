@@ -16,6 +16,7 @@ import { exportsRouter } from "./routes/exports.js";
 import { healthMetricsRouter } from "./routes/health-metrics.js";
 import { nutritionRouter } from "./routes/nutrition.js";
 import { planExercisesRouter } from "./routes/plan-exercises.js";
+import { plannedActivitiesRouter } from "./routes/planned-activities.js";
 import { programRouter } from "./routes/program.js";
 import { memoryLearningRouter } from "./routes/memory-learning.js";
 import { personContextRouter } from "./routes/person-context.js";
@@ -101,6 +102,7 @@ const API_MOUNTS: ApiMount[] = [
   { name: "person-context", prefix: "/", router: personContextRouter },
   { name: "training-log", prefix: "/", router: trainingLogRouter },
   { name: "body-metrics", prefix: "/", router: bodyMetricsRouter },
+  { name: "planned-activities", prefix: "/", router: plannedActivitiesRouter },
   { name: "journey", prefix: "/", router: journeyRouter },
   { name: "goal-reviews", prefix: "/", router: goalReviewsRouter },
   { name: "apple-health", prefix: "/", router: appleHealthRouter },

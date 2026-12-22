@@ -34,6 +34,7 @@ const MCP_SOURCE_FILES = [
   "src/surfaces/mcp/person.ts",
   "src/surfaces/mcp/person-context.ts",
   "src/surfaces/mcp/plan-exercises.ts",
+  "src/surfaces/mcp/planned-activities.ts",
   "src/surfaces/mcp/program.ts",
   "src/surfaces/mcp/system.ts",
   "src/surfaces/mcp/training-log.ts",
@@ -83,6 +84,7 @@ function restResourceTokens() {
   addRouteTokens(tokens, read("src/routes/person-context.ts"), "personContextRouter");
   addRouteTokens(tokens, read("src/routes/person.ts"), "personRouter");
   addRouteTokens(tokens, read("src/routes/plan-exercises.ts"), "planExercisesRouter");
+  addRouteTokens(tokens, read("src/routes/planned-activities.ts"), "plannedActivitiesRouter");
   addRouteTokens(tokens, read("src/routes/program.ts"), "programRouter");
   addRouteTokens(tokens, read("src/routes/system.ts"), "systemRouter");
   addRouteTokens(tokens, read("src/routes/today.ts"), "todayRouter");

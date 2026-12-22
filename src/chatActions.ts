@@ -8,6 +8,8 @@ import {
 import { HEALTH_DOCUMENT_KINDS, normalizeHealthDocumentKind, type HealthDocumentKind } from "./healthDocumentKinds.js";
 import { CONTEXT_TAG_VOCAB, isContextTagKey } from "./contextTags.js";
 import { localDateISO, clipProse } from "./repo/shared.js";
+import { isoDate } from "./lib/dates.js";
+import type { PlannedActivityInput } from "./contracts/planned-activity.js";
 import {
   type EnduranceScheduleQuality,
   normalizeEnduranceSchedule,
@@ -51,6 +53,9 @@ export const CHAT_ACTION_TYPES = [
   "set_strength_schedule",
   "move_training",
   "set_equipment",
+  "plan_activity",
+  "change_planned_activity",
+  "cancel_planned_activity",
   "set_movement_considerations",
   "set_strength_objective",
   "drop_strength_objective",
@@ -191,6 +196,23 @@ export interface SetStrengthScheduleAction extends ChatActionBase {
   note?: unknown;
   /** The split they named, in their words ("push/pull/legs"); null clears it; omitted keeps it. */
   split?: string | null;
+}
+
+/** Something they plan to do besides the plan (src/domain/training/planned-activity.ts). */
+export interface PlanActivityAction extends ChatActionBase, PlannedActivityInput {
+  type: "plan_activity";
+  sport: string;
+}
+export interface ChangePlannedActivityAction extends ChatActionBase, PlannedActivityInput {
+  type: "change_planned_activity";
+  id: number | null;
+  match: string | null;
+}
+export interface CancelPlannedActivityAction extends ChatActionBase {
+  type: "cancel_planned_activity";
+  id: number | null;
+  match: string | null;
+  date: string | null;
 }
 
 export interface SetMovementConsiderationsAction extends ChatActionBase {
@@ -562,6 +584,9 @@ export type ChatAction =
   | SetStrengthScheduleAction
   | MoveTrainingAction
   | SetEquipmentAction
+  | PlanActivityAction
+  | ChangePlannedActivityAction
+  | CancelPlannedActivityAction
   | SetMovementConsiderationsAction
   | SetStrengthObjectiveAction
   | DropStrengthObjectiveAction
@@ -746,6 +771,35 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `A statement about what they own never edits plan loads: "my dumbbells are 20 lb for curls and 50 lb for rows" is set_equipment alone, with no plan_update beside it. The server fits the plan to what they have.`,
       `The server says what it understood and what changes in their training, so do not list it yourself, and do not say what you will cap their loads at.`,
       NO_END_DATE_IN_REPLY,
+    ],
+  },
+  plan_activity: {
+    type: "plan_activity",
+    applyMode: "immediate",
+    shape: `{ "type": "plan_activity", "shape": "day|span|loose", "sport": "<their word: skiing, long ride, canyoning>", "title": "<only a name they gave it>",
+      "start_date": "YYYY-MM-DD", "end_date": "YYYY-MM-DD", "count_min": 3, "count_max": 5, "prefer": "weekend|weekdays",
+      "effort": "easy|usual|hard", "minutes": 180, "region": "legs|pull|whole", "maybe": true, "maybe_reason": "snow",
+      "stay": { "from": "YYYY-MM-DD", "to": "YYYY-MM-DD", "place": "<where>", "equipment": "<what they have to train with there, verbatim>" } }`,
+    guidance: [
+      `Use plan_activity when they tell you about something they are GOING to do besides the plan on a date or a stretch of dates: "skiing on Saturday the 9th", "ski week 15 to 19 February", "a ride or two this week". Dates are the next ones to come. One date is a "day"; first to last is a "span"; a window with no fixed day is "loose" with count_min/count_max. "Skiing next weekend" is a span of Saturday and Sunday with count 1 to 2. Send only what they said: length, effort and count may all stay out, and never ask for them. "region" is only for a sport you would have to explain.`,
+      `When they stay somewhere for it, "stay" is arriving to leaving and is NOT the active days: leave start_date/end_date out and the server takes the days between, or give them when they said which days they will be active. If it may be called off ("if there's snow", "we might cancel"), send "maybe": true with their one-word reason; never treat a maybe as certain and never offer a forecast. The stay needs no add_context_event and no set_equipment beside it.`,
+      `Not plan_activity: something they already did (log_activity), a habit with no date ("skiing most weekends this winter" is set_endurance_schedule), or a run or lift that belongs to the plan. The server says what it put down; add nothing about what will change in their training because of it.`,
+    ],
+  },
+  change_planned_activity: {
+    type: "change_planned_activity",
+    applyMode: "immediate",
+    shape: `{ "type": "change_planned_activity", "id": <id from DATA.planned_activities>, "match": "<the sport, only with no id>", "start_date": "YYYY-MM-DD", "maybe": false }`,
+    guidance: [
+      `change_planned_activity changes one of DATA.planned_activities: any field of plan_activity, only the ones that change. "Move the ski week to the 22nd" is a new start_date alone (its length is kept). "It's on", "there's snow, we're going" is "maybe": false. "We'll ski three to five of those days" is count_min 3, count_max 5.`,
+    ],
+  },
+  cancel_planned_activity: {
+    type: "cancel_planned_activity",
+    applyMode: "immediate",
+    shape: `{ "type": "cancel_planned_activity", "id": <id from DATA.planned_activities>, "match": "<the sport, only with no id>", "date": "YYYY-MM-DD|null" }`,
+    guidance: [
+      `cancel_planned_activity is "it's off", "no snow, we cancelled". With no "date" it calls off everything still ahead; "date" calls off one day of a longer stretch. Never cancel because of your own guess about the weather. Those days simply go back to what they were: no lecture, no catching up.`,
     ],
   },
   set_movement_considerations: {
@@ -956,7 +1010,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `add_context_event records a trip, injury/niggle, major life event, or family commitment onto their timeline (You → Life) so the plan adapts around it — ease off an injured area, plan travel-friendly weeks, dial volume back during a stressful stretch, keep family days shorter/more flexible.`,
       `A lasting condition that does NOT hurt (scoliosis, hypermobility, a leg-length difference) is NOT an injury — use set_movement_considerations for it, never add_context_event.`,
       `Use "injury" for any pain/niggle they mention, "trip" for travel, "family_event" for a recurring family/kids commitment (meta {member, recurrence}, e.g. "Tue 17:00 soccer"), "life_event" otherwise.`,
-      `A one-off planned activity on a named date ("On Saturday Jan 16 I'm planning a ski day") is a "life_event" titled with the activity, start_date and end_date both that day (its last day when it runs longer) — never set_endurance_schedule (that is every week), never log_activity.`,
+      `A planned activity on a named date, and the stay that goes with it ("On Saturday Jan 16 I'm planning a ski day"), is plan_activity, never a context event.`,
       `When THEY are ill now (a cold, flu, fever, a stomach bug), record it as a "life_event" titled with the illness ("Cold"), start_date the day it began or today, end_date null unless they said when it ended. That record is what makes the plan ease; advice alone changes nothing. Not for someone else's illness, cold weather, or a vague "a bit off" (that is a tag). If DATA.context_events already holds this illness, do not add it again.`,
       `Set start/end dates ONLY when the user actually gave them. NEVER guess or approximate a date (don't turn "in November" into a specific day) — leave start_date/end_date null when you don't know. If the exact date matters (e.g. a race they're training for), record the event with null dates and ask them once, in one brief line, for the real date rather than inventing a placeholder.`,
     ],
@@ -1361,6 +1415,25 @@ const MEASUREMENT_ACTION_FIELDS = [
   "height_in",
 ] as const;
 
+const PLANNED_FIELDS = [
+  "shape", "sport", "title", "start_date", "end_date", "count_min", "count_max", "prefer", "effort", "minutes",
+  "region", "maybe", "maybe_reason", "away", "stay",
+] as const;
+
+/** The planned-activity fields this action carries; a blank or a null is one it does not. */
+function plannedActivityInput(value: Record<string, unknown>): PlannedActivityInput {
+  const said = PLANNED_FIELDS.filter((key) => value[key] != null && value[key] !== "").map((key) => [key, value[key]]);
+  const input = Object.fromEntries(said) as PlannedActivityInput;
+  if (input.stay != null && (typeof input.stay !== "object" || Array.isArray(input.stay))) delete input.stay;
+  for (const key of ["maybe", "away"] as const) if (input[key] != null && typeof input[key] !== "boolean") delete input[key];
+  return input;
+}
+
+const plannedWhich = (value: Record<string, unknown>) => {
+  const id = Math.trunc(Number(value.id));
+  return { id: id > 0 ? id : null, match: nonBlank(value.match) ? value.match.trim().slice(0, 80) : null };
+};
+
 export function normalizeChatAction(value: unknown): ChatAction | null {
   if (!isRecord(value) || !isKnownType(value.type)) return null;
   switch (value.type) {
@@ -1467,6 +1540,16 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
         until: date(value.until),
       };
     }
+    case "plan_activity": {
+      const input = plannedActivityInput(value);
+      return nonBlank(input.sport) ? { type: "plan_activity", ...input, sport: input.sport } : null;
+    }
+    case "change_planned_activity": {
+      const input = plannedActivityInput(value);
+      return Object.keys(input).length ? { type: "change_planned_activity", ...plannedWhich(value), ...input } : null;
+    }
+    case "cancel_planned_activity":
+      return { type: "cancel_planned_activity", ...plannedWhich(value), date: isoDate(value.date) };
     case "set_strength_schedule": {
       // The split they named: words → carried, explicit null → the clear, omitted (or
       // blank) → not carried, so the stored split stands (profile.ts serializeStrengthSchedule).

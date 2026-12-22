@@ -1,0 +1,133 @@
+// plannedActivityChat.test.js — planned activities said in chat: each sentence's action
+// lands the row it states, the server's own sentence is what they read, every write is in
+// the ledger with an Undo that yields to a newer word, and a plan nobody stored is not
+// claimed (src/chatPlannedActivity.ts, src/chatGrounding.ts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { db, repo } from "./_seed.js";
+import { reconcileChatPlanReply } from "../dist/chat-reconcile.js";
+import { groundReply } from "../dist/chatGrounding.js";
+import { applyChatActions } from "../dist/chatTurns.js";
+import { revertDecision } from "../dist/domain/brain/autonomy-service.js";
+import { getPlannedActivity, plannedActivities } from "../dist/repo/planned-activity.js";
+import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
+
+const TODAY = localDateISO();
+const at = (n) => addDaysISO(TODAY, n);
+const say = (message, ...actions) => applyChatActions({ actions }, { agent: "stub", message });
+const landed = (message, ...actions) => {
+  const [entry] = say(message, ...actions).applied;
+  assert.equal(entry.error, undefined, entry.error);
+  return entry.result;
+};
+const pick = (row, ...keys) => keys.map((k) => row[k]);
+const trips = () => db.prepare(`SELECT * FROM context_events WHERE kind = 'trip' AND archived = 0`).all();
+
+test("each way of saying it lands the row it states", () => {
+  const plan = (message, fields) => landed(message, { type: "plan_activity", ...fields }).planned;
+  assert.deepEqual(pick(plan("Skiing on Saturday.", { shape: "day", sport: "skiing", start_date: at(5) }), "shape", "start_date"), ["day", at(5)]);
+  const week = plan("Ski week with the family.", { shape: "span", sport: "skiing", title: "Ski week with the family", start_date: at(30), end_date: at(34) });
+  assert.deepEqual(pick(week, "shape", "label", "stay"), ["span", "Ski week with the family", null]);
+  const count = landed("We'll ski three to five of those days.", { type: "change_planned_activity", id: week.id, count_min: 3, count_max: 5 });
+  assert.deepEqual(pick(count.planned, "count_min", "count_max"), [3, 5]);
+  assert.match(count.sentence, /3 to 5 of those days; the others are free/);
+  const away = landed("We're staying at the mountain, no gym.", { type: "change_planned_activity", id: week.id, away: true, stay: { equipment: "no gym" } });
+  assert.deepEqual(pick(away.planned.stay, "start", "end", "equipment"), [at(30), at(34), "no gym"]);
+  assert.equal(trips().length, 1);
+  const loose = plan("A ride or two this week, probably at the weekend.", { shape: "loose", sport: "ride", start_date: at(0), end_date: at(6), count_min: 1, count_max: 2, prefer: "weekend" });
+  assert.deepEqual(pick(loose, "shape", "label", "prefer"), ["loose", "A ride or two", "weekend"]);
+  const hike = plan("Hiking with the walking group.", { shape: "day", sport: "hike", start_date: at(9) });
+  assert.equal(hike.label, "Hike day");
+  const canyon = plan("Canyoning, it's a hard day on the legs.", { shape: "day", sport: "canyoning", start_date: at(12), effort: "hard", region: "legs" });
+  assert.deepEqual(pick(canyon, "effort", "region"), ["hard", "legs"]);
+  const moved = landed("Move the ski week a week later.", { type: "change_planned_activity", match: "ski week", start_date: at(37) });
+  assert.deepEqual(pick(moved.planned, "start_date", "end_date"), [at(37), at(41)]);
+  assert.deepEqual([trips()[0].start_date, trips()[0].end_date], [at(37), at(41)]);
+  const off = landed("Saturday's ski day is off, it's raining.", { type: "cancel_planned_activity", match: "skiing" });
+  assert.equal(off.planned.start_date, at(5));
+  assert.match(off.sentence, /is off\. .* is an ordinary day again/);
+});
+
+test("a booking that may be called off is one maybe, whatever else the model sends about it", () => {
+  const message = "we're booked at the mountain for four nights, arriving late afternoon, but it may be called off if there's no snow. no gym there";
+  const out = say(
+    message,
+    { type: "add_context_event", kind: "trip", title: "Ski trip", start_date: at(12), end_date: at(16), meta: { location: "the mountain" } },
+    { type: "plan_activity", shape: "span", sport: "skiing", start_date: at(12), end_date: at(16), maybe: true, maybe_reason: "snow", away: true },
+    { type: "set_equipment", equipment: "no gym there", from: at(12), until: at(16) }
+  );
+  assert.deepEqual(out.applied.map((e) => e.type), ["plan_activity"]);
+  const [p, ...others] = plannedActivities(TODAY, at(60));
+  assert.equal(others.length, 0);
+  assert.deepEqual(pick(p, "start_date", "end_date", "firm", "label"), [at(13), at(15), false, "Ski, if there's snow"]);
+  assert.deepEqual(p.stay, { start: at(12), end: at(16), place: "the mountain", equipment: "no gym there" });
+  assert.equal(trips().length, 0);
+
+  const on = landed("It's on!", { type: "change_planned_activity", id: p.id, maybe: false });
+  assert.equal(on.planned.firm, true);
+  assert.equal(trips()[0].title, "Ski trip, the mountain");
+  const off = landed("No snow, we cancelled.", { type: "cancel_planned_activity", id: p.id });
+  assert.equal(off.outcome, "called_off");
+  assert.equal(trips().length, 0);
+  assert.equal(revertDecision(off.decision_id).ok, true);
+  assert.equal(trips().length, 1);
+});
+
+test("their own days beat the default ones", () => {
+  const p = landed("We arrive Friday evening and ski every day until we leave", {
+    type: "plan_activity", sport: "skiing", start_date: at(11), end_date: at(14), stay: { from: at(10), to: at(14) },
+  }).planned;
+  assert.deepEqual(pick(p, "start_date", "end_date"), [at(11), at(14)]);
+});
+
+test("the reply is the server's sentence, not the model's claim", () => {
+  const message = "skiing on the weekend";
+  const { applied, drafts } = say(message, { type: "plan_activity", sport: "skiing", start_date: at(6) });
+  const reply = reconcileChatPlanReply("Have a great time. I've added it to your plan and lightened Friday.", message, applied, drafts ?? []);
+  assert.match(reply, /Have a great time/);
+  assert.doesNotMatch(reply, /lightened/);
+  assert.ok(reply.includes(applied[0].result.sentence), reply);
+});
+
+test("every write is in the ledger in their words, and each Undo puts back what was", () => {
+  const made = landed("Skiing on Saturday.", { type: "plan_activity", sport: "skiing", start_date: at(5) });
+  const row = db.prepare(`SELECT * FROM brain_decisions WHERE id = ?`).get(made.decision_id);
+  assert.deepEqual([row.status, row.autonomy_tier, JSON.parse(row.context_json).words], ["applied", "observe", "Skiing on Saturday."]);
+  const changed = landed("Make it Sunday.", { type: "change_planned_activity", id: made.planned.id, start_date: at(6) });
+  assert.equal(revertDecision(made.decision_id).ok, false, "a newer word stands");
+  assert.equal(revertDecision(changed.decision_id).ok, true);
+  assert.equal(getPlannedActivity(made.planned.id).start_date, at(5));
+  const off = landed("It's off.", { type: "cancel_planned_activity", id: made.planned.id });
+  assert.equal(revertDecision(off.decision_id).ok, true);
+  assert.equal(plannedActivities(TODAY, at(30)).length, 1);
+  assert.equal(revertDecision(made.decision_id).ok, true, "and the first is theirs to take back again");
+  assert.equal(plannedActivities(TODAY, at(30)).length, 0);
+});
+
+test("what cannot be placed is said, never guessed", () => {
+  const [none] = say("Cancel the climbing.", { type: "cancel_planned_activity", match: "climbing" }).applied;
+  assert.match(none.error, /don't have any climbing planned/);
+  const [bare] = say("We're going skiing!", { type: "plan_activity", sport: "skiing" }).applied;
+  assert.match(bare.error, /Tell me the day/);
+  assert.deepEqual(plannedActivities(TODAY, at(60)), []);
+});
+
+test("a plan nobody stored is not claimed", () => {
+  const ground = (reply, message, applied = []) => groundReply({ reply, applied, ctx: { message } }).reply;
+  for (const claim of [
+    "I've put the ski week on your calendar.",
+    "I've moved your ski day to Sunday.",
+    "I've cancelled the ski trip.",
+    "Your ski week is now on your calendar.",
+    "Your climbing day is now Sunday.",
+  ]) {
+    const out = ground(claim, "skiing in February");
+    assert.doesNotMatch(out, /calendar\.|Sunday|cancelled/, `${claim} → ${out}`);
+    assert.match(out, /yet|unchanged/);
+  }
+  assert.match(ground("I can put a ski week in if you give me the dates.", "skiing in February"), /give me the dates/);
+  assert.match(ground("Skiing is hard on the legs, so go easy.", "skiing in February"), /hard on the legs/);
+  landed("Skiing on Saturday.", { type: "plan_activity", sport: "skiing", start_date: at(5) });
+  assert.match(ground("Your ski day is on your calendar.", "what's coming up?"), /on your calendar/);
+  assert.doesNotMatch(ground("Your climbing day is on your calendar.", "what's coming up?"), /climbing/);
+});

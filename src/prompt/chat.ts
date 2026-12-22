@@ -32,6 +32,7 @@ import {
   CONTEXT_GUARDRAILS,
   CONTEXT_GUARDRAILS_LEAN,
   renderActiveContext,
+  renderPlannedActivities,
   renderCoachingFocus,
   renderMovementConsiderations,
   renderNow,
@@ -796,7 +797,7 @@ ${captureData}`,
   // The gated actions the caller left out this turn: each gets one NOT ON OFFER line in
   // place of its shape and guidance (renderOmittedGatedActions).
   const omittedTypes = CHAT_PROMPT_ACTION_TYPES.filter((type) => !actionTypes.includes(type));
-  const stateBlocks = `${renderSignalState(ctx, lean ? signalEvidence : undefined)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${lean ? "" : renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat", lean ? renderOtherActivities(ctx) : "")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
+  const stateBlocks = `${renderSignalState(ctx, lean ? signalEvidence : undefined)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${lean ? "" : renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderPlannedActivities(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat", lean ? renderOtherActivities(ctx) : "")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
   const parts = lean
     ? splitChatStanding(projectCoachContext(data, "chat_core", { aboutFood: aboutFood(message) }))
     : null;

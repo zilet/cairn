@@ -806,6 +806,8 @@ function restoreLabel(decision: BrainDecision, what: Touched): string {
     return "Put it back where it was";
   if ((decision.context as Record<string, unknown> | null)?.stated_kind === "equipment")
     return "Go back to the equipment you had on file";
+  if ((decision.context as Record<string, unknown> | null)?.stated_kind === "planned_activity")
+    return "Put it back the way it was";
   // A one-week run move (stated-input.ts recordRunWeekMove): Undo takes back the move only.
   if ((decision.context as Record<string, unknown> | null)?.stated_kind === "run_week_move") {
     const context = decision.context as Record<string, unknown>;

@@ -1143,6 +1143,14 @@ const HEALED_INFERENCE_INVITE_VARIANTS = [
   "looks like it's behind you — speak up if it isn't",
 ] as const;
 
+/** How to read DATA.planned_activities; nothing at all when nothing is planned. */
+export function renderPlannedActivities(ctx: any): string {
+  if (!ctx?.planned_activities?.length) return "";
+  return `
+PLANNED BY THEM (DATA.planned_activities): things they mean to do besides the plan. A plan, never something done: only what is logged happened, and a day of it with nothing logged is never missed or owed. "firm": false may still be called off: say both ways it can go ("if there's snow"), never count on it, never ask or remind them about it, never guess the weather. A skiing or riding day is training, not rest.
+`;
+}
+
 // LIFE CONTEXT — a one-mention event shaping today, then fading. Never a forced rest.
 export function renderActiveContext(ctx: any): string {
   const c = ctx?.context_today;

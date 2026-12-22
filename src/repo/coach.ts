@@ -1,4 +1,5 @@
 import { INSIGHT_THREAD_KIND } from "./brain/insight-threads.js";
+import { plannedActivitiesForCoach } from "./planned-activity.js";
 import { statedCrossSport } from "./cross-training-day.js";
 import { teamStandingCore } from "./team-standing.js";
 import { db } from "../db.js";
@@ -726,6 +727,7 @@ function buildPersonSlice(
   | "context_today"
   | "typical_training_hour"
   | "recent_context_tags"
+  | "planned_activities"
 > {
   const { profile, locationView, trainingIntentView, contextEventsView, contextTodayView } = signals;
   return {
@@ -805,6 +807,8 @@ function buildPersonSlice(
       }
       return tags.length ? tags : null;
     })(),
+    // What they plan to do besides the plan, the next eight weeks. Null when nothing is.
+    planned_activities: plannedActivitiesForCoach(),
   };
 }
 

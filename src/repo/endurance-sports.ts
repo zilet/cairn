@@ -328,6 +328,14 @@ export interface ActivityLoadFamily {
   known: boolean;
 }
 
+// What a hard day of a family asks the most of. Swimming, combat and an unnamed sport
+// favour neither region enough to plan a lift around.
+const LEG_FAMILIES: ReadonlySet<string> = new Set(["ride", "walk", "snow", "court", "ski"]);
+const PULL_FAMILIES: ReadonlySet<string> = new Set(["climb", "paddle", "row"]);
+export function familyRegion(family: string): "legs" | "pull" | null {
+  return LEG_FAMILIES.has(family) ? "legs" : PULL_FAMILIES.has(family) ? "pull" : null;
+}
+
 const PADDLE_TYPE = /\b(?:kayak\w*|canoe\w*|paddl\w*|sup|stand up paddle\w*|rafting|dragon boat\w*|whitewater)\b/;
 const COURT_TYPE =
   /\b(?:tennis|padel|pickleball|squash|badminton|racquet\w*|racket\w*|soccer|football|futsal|basketball|volleyball|hockey|rugby|ultimate|cricket|baseball|softball|handball|lacrosse|netball)\b/;

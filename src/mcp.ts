@@ -15,6 +15,7 @@ import { registerOperatorTools } from "./surfaces/mcp/operator.js";
 import { registerPersonTools } from "./surfaces/mcp/person.js";
 import { registerPersonContextTools } from "./surfaces/mcp/person-context.js";
 import { registerPlanExerciseTools } from "./surfaces/mcp/plan-exercises.js";
+import { registerPlannedActivityTools } from "./surfaces/mcp/planned-activities.js";
 import { registerProgramTools } from "./surfaces/mcp/program.js";
 import { registerSystemTools } from "./surfaces/mcp/system.js";
 import { registerTrainingLogTools } from "./surfaces/mcp/training-log.js";
@@ -90,6 +91,7 @@ export function buildMcpServer(): McpServer {
   registerPersonTools(server);
   registerPersonContextTools(server);
   registerPlanExerciseTools(server);
+  registerPlannedActivityTools(server);
   registerProgramTools(server);
   registerTrainingLogTools(server);
   registerTrainingStatusTools(server);

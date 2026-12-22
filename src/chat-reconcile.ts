@@ -6,6 +6,7 @@
 //
 // chatTurns.ts re-exports every public name below, so existing importers are unchanged.
 import { landedChangeLines, landedPlanReceipt, plainPlanReason } from "./chat-plan-receipt.js";
+import { PLANNED_ACTION_TYPES } from "./chatPlannedActivity.js";
 import type { KeptSets } from "./repo/plan-adaptations.js";
 import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, KEPT_SETS_VARIANTS, PERMANENT_QUESTION_VARIANTS, WHICH_SWAP_VARIANTS, withoutKeepClaims, withoutKeepQuestions } from "./chat-listed-swap.js";
 import * as repo from "./repo.js";
@@ -783,9 +784,9 @@ function reconcilePlanReplyCore(
   const today = localDateISO();
   const restructureEntries = applied.filter((entry) => entry.type === "plan_restructure");
   const planEntries = applied.filter((entry) => entry.type === "plan_update");
-  // A move and a statement about equipment carry the server's own sentence: what the reply
+  // A move, something planned and a statement about equipment carry the server's own sentence: what the reply
   // claimed about it goes, and that sentence stands.
-  const told = applied.filter((entry) => entry.type === "move_training" || entry.type === "set_equipment");
+  const told = applied.filter((entry) => entry.type === "move_training" || entry.type === "set_equipment" || PLANNED_ACTION_TYPES.has(entry.type));
   if (told.length) {
     const lines = told.map((entry) => String(entry.error ?? recordOrNull(entry.result)?.sentence ?? "")).filter(Boolean);
     const others = applied.filter((entry) => !told.includes(entry));

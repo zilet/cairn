@@ -64,6 +64,10 @@ type WriteInvalidationTargetsApi = {
     set_strength_schedule: t(DAY, GOAL, PLAN),
     move_training: t(DAY, GOAL, PLAN),
     set_equipment: t(DAY, GOAL, PLAN, LIFE),
+    // A planned activity moves the week it sits in, and its stay writes a trip.
+    plan_activity: t(DAY, PLAN, LIFE),
+    change_planned_activity: t(DAY, PLAN, LIFE),
+    cancel_planned_activity: t(DAY, PLAN, LIFE),
     set_movement_considerations: t(DAY, GOAL, ["plan:"]),
     set_strength_objective: t(DAY, GOAL, ["progress:program"]),
     drop_strength_objective: t(DAY, GOAL, ["progress:program"]),

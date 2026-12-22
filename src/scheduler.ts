@@ -60,6 +60,7 @@ import { settleInsightThreads } from "./repo/brain/insight-threads.js";
 import { settleUnitPlateau } from "./domain/brain/unit-plateau-change.js";
 import { offerAgeWork } from "./repo/age-work-today.js";
 import { routeTripVersions } from "./domain/today/brief-asks.js";
+import { settlePlannedStays } from "./domain/training/planned-activity.js";
 import {
   MEAL_REFRESH_INSTRUCTION_KEY,
   MEAL_REFRESH_REQUEST_KEY,
@@ -787,6 +788,8 @@ export function startScheduler() {
     if (Date.now() - tripVersionAt >= TRIP_VERSION_EVERY_MS) {
       tripVersionAt = Date.now();
       try {
+        // A maybe that an outing has settled becomes a real trip before its days are read.
+        settlePlannedStays(today);
         const trip = routeTripVersions({ date: today });
         if (trip.status === "routed")
           log.info(`[brain] the trip version of ${trip.date} was routed (${trip.tier ?? "?"}).`);

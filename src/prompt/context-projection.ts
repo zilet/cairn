@@ -255,6 +255,7 @@ const CHAT_CORE_KEYS = [
   "recent_sessions",
   "directives",
   "dated_week",
+  "planned_activities",
   "plan",
   "run_plan",
   "flexible_training_agenda",
@@ -496,6 +497,7 @@ export const PROMPT_CONTEXT_SITES = {
       ...FUEL,
       ...HEALTH_FULL,
       ...RECOVERY,
+      "planned_activities",
       "coaching_focus",
       "signal_state",
       "next_step",
@@ -557,6 +559,7 @@ export const PROMPT_CONTEXT_SITES = {
       ...FUEL,
       ...HEALTH_FULL,
       ...RECOVERY,
+      "planned_activities",
       "coaching_focus",
       // A suggested session prescribes effort, and effort here is a heart rate:
       // the derived bands are the only honest place to point a "keep it easy"
@@ -829,7 +832,7 @@ export const PROMPT_CONTEXT_SITES = {
   // `unit_plateau` (the ladder's next lever per stalled movement) beside it: chat's "keep
   // training fresh" guardrail names it, so a suggested change is the ladder's lever.
   chat: {
-    keys: [...ALL_KEYS, "typical_training_hour", "dated_week", "capability", "unit_plateau", "team_standing"],
+    keys: [...ALL_KEYS, "typical_training_hour", "dated_week", "planned_activities", "capability", "unit_plateau", "team_standing"],
     sessions: SESSIONS_FULL,
   },
 

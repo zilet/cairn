@@ -41,7 +41,7 @@ function wipe() {
     "logged_sets", "session_skips", "sessions", "strength_objectives", "plan_items", "plan_days", "exercises",
     "bodyweight_log", "body_measurements", "activities", "completed_races", "daily_metrics", "garmin_activities", "garmin_daily_metrics",
     "garmin_sources", "health_documents", "blood_pressure_readings", "health_reviews", "health_directives", "insights",
-    "memory", "family_members", "context_events", "checkins", "meal_plans", "nutrition_targets", "food_notes",
+    "memory", "family_members", "context_events", "planned_activities", "checkins", "meal_plans", "nutrition_targets", "food_notes",
     "chat_messages", "day_reads", "day_picks", "suggestions", "plan_proposals", "evidence_cache",
     "art_assets", "art_aliases", "art_usage", "app_state",
   ];

@@ -141,6 +141,7 @@ import { describeLandingDay, requestStructureRedraw } from "./domain/brain/struc
 import { hearRungAnswers } from "./domain/training/rung-answers.js";
 import { setTrainingDrive } from "./domain/training/training-drive.js";
 import { moveTraining } from "./domain/training/lift-move.js";
+import { applyPlannedAction, foldPlannedStay } from "./chatPlannedActivity.js";
 import { answerEquipmentQuestion, recordStatedEquipment } from "./domain/training/stated-equipment.js";
 import { recordRunWeekMove, recordStatedRunWeek } from "./domain/training/stated-input.js";
 import { applyChatStartSession, applyChatTodaySession } from "./domain/training/chat-today-session.js";
@@ -1298,6 +1299,9 @@ const PLAN_CHANGE_ACTIONS: ReadonlySet<string> = new Set([
   "plan_restructure",
   "flag_training_structure",
   "move_training",
+  "plan_activity",
+  "change_planned_activity",
+  "cancel_planned_activity",
   "set_strength_schedule",
   "set_endurance_schedule",
   "set_run",
@@ -4171,10 +4175,11 @@ export function applyChatActions(
   });
   // The log_activity chokepoint: a weigh-in or cuff reading the agent filed as an
   // activity lands in its own store, and an activity naming no activity is dropped.
-  const { actions, notes: misfiled } = rerouteMisfiledCaptures(
+  const { actions: rerouted, notes: misfiled } = rerouteMisfiledCaptures(
     normalizeChatActions(Array.isArray(parsed) ? parsed : parsed?.actions),
     { referenceWeightLb: storedBodyweightLb() }
   );
+  const actions = foldPlannedStay(rerouted);
   // A today_session this turn will act on (the gate is open): the plan_update case reads it.
   const todaySessionInTurn =
     chatActionGateOpen("today_session", gates) && actions.some((entry) => entry.type === "today_session");
@@ -4438,6 +4443,13 @@ export function applyChatActions(
           const earlier = () => (ctx.recentAthleteMessages ?? recentAthleteStatements(ctx.userMessageId)).at(-1);
           const stated = recordStatedEquipment({ ...a, message, earlier });
           applied.push(stated.ok ? { type: a.type, result: stated } : { type: a.type, error: stated.error });
+          break;
+        }
+        case "plan_activity":
+        case "change_planned_activity":
+        case "cancel_planned_activity": {
+          const planned = applyPlannedAction(a, message);
+          applied.push(planned.ok ? { type: a.type, result: planned } : { type: a.type, error: planned.error });
           break;
         }
         case "set_strength_schedule": {
