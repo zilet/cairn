@@ -104,7 +104,7 @@ function renderSettingsBundle(bundle: SettingsScreenBundle): void {
 
   // Side cards (built once; folded into the Agents slice). All degrade to "" when the
   // backing endpoint is absent/empty.
-  const agentHealthHtml = agentHealthCard(agentStats);
+  const agentHealthHtml = agentHealthCard(agentStats) + CairnSettingsAgents.coachTurnLine(agentStats);
   const agentActivityHtml =
     agentActivityCard(agentStats) +
     CairnSettingsClient.brainDiagnosticsCard(brainDiagnostics);

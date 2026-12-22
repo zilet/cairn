@@ -2,7 +2,7 @@
 // not track live code. Do not "fix" a bug here: fix it in the live module and, if old rows
 // need it, append a NEW migration.
 //
-// WHAT v140 BACKFILLS. The way the plan asked for a lift on the day its sets were logged: the
+// WHAT v141 BACKFILLS. The way the plan asked for a lift on the day its sets were logged: the
 // card in force kept its items' notes, and a slot whose note stands since it was written
 // speaks for the sets logged after that day. Only NULL rows are written, so a re-run touches
 // nothing; a set neither can speak for stays NULL, the usual way.

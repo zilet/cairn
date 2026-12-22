@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { planChangeIsOver } from "./repo/plan-adaptations.js";
+import { endsOnKeepQuestion, listsTodaysLifts, saysKeepIt } from "./chat-listed-swap.js";
 import { reconcileStrengthGoalChangeReply, strengthGoalChange } from "./chatStrengthGoal.js";
 import {
   strengthGoalDropInContext,
@@ -64,6 +66,14 @@ import type { CoachReadToolExecutionContext } from "./brain/read-tool-runtime.js
 import { chatHistoryTimeLabel, localDateISO, mealLabelForTime, nowContext, parseDbTime, clipProse } from "./repo/shared.js";
 import { runWithTimeZone } from "./tz.js";
 import {
+  CHAT_HISTORY_SCAN_ROWS,
+  chatBurstBefore,
+  chatHistoryWindow,
+  withinChatBurst,
+  type ChatHistory,
+  type ChatLine,
+} from "./chatWindow.js";
+import {
   availabilityHolds,
   availabilityReason,
   splitHeldProviders,
@@ -80,15 +90,19 @@ import {
   agentSupportsStream,
   extractJson,
   loadAgents,
+  addAgentUsage,
+  usageColumns,
+  usageOfThrownRun,
   type AgentResult,
+  type AgentUsage,
 } from "./agents.js";
 import { createChatStreamFilter, type LiveReplyEvent } from "./chatStreamFilter.js";
 import { serverMark } from "./chatServerClaims.js";
-import { groundReply, LIFTING_FACT_REFUSED, replyClaimsFoodLogged, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
+import { asksIfDone, groundReply, LIFTING_FACT_REFUSED, replyClaimsFoodLogged, outsideWorldReplyNeedsWeb, type OutsideWorldMode, type OwnRaceRef } from "./chatGrounding.js";
 import { completedRaceRows } from "./repo/race-results.js";
 import { datedWeek, datedWeekDay, type DatedWeek } from "./domain/training/dated-week.js";
 import { strengthPlanDayOn, thisWeekPlanDayMap } from "./repo/plan-selection.js";
-import { sameLiftName } from "./repo/exercise-canon.js";
+import { sameLiftAsAny, sameLiftName } from "./repo/exercise-canon.js";
 import { logMobilityCheck } from "./repo/mobility-checks.js";
 import { isoDow, WEEKDAY_NAMES } from "./repo/profile.js";
 import type { MemoryKind } from "./repo/memory.js";
@@ -118,7 +132,7 @@ import { deficitGuard, noFoodNumbers } from "./repo/food-care.js";
 import { allergiesWith, learnFoodCare, mayCarryCareFlag, raiseCareFlag } from "./repo/food-care-learn.js";
 import { withFoodCare } from "./repo/food-care-voice.js";
 import { statedProtein } from "./repo/food-care-words.js";
-import { applyProposalWithAutonomy, revertDecision, userSetNutritionTarget } from "./domain/brain/autonomy-service.js";
+import { applyProposalWithAutonomy, keepTodaysPlanChange, revertDecision, userSetNutritionTarget } from "./domain/brain/autonomy-service.js";
 import { clinicalPlanProvenance, type ClinicalPlanProvenance } from "./domain/brain/clinical-provenance.js";
 // The re-ask lookup that used to live here moved beside the hand-off it guards, in
 // src/domain/brain/structure-request.ts — both doors (chat and the Plan tab) have to
@@ -161,7 +175,9 @@ import {
   foodCaptureWords,
   hasExplicitGoalIntentInContext,
   hasExplicitPlanEditIntent,
+  editsListedLift,
   hasExplicitPlanEditIntentInContext,
+  readsAsSessionProposal,
   hasExplicitRunEditIntent,
   hasExplicitStrengthObjectiveIntent,
   hasExplicitSymptomReportIntent,
@@ -182,7 +198,10 @@ import {
 import {
   chatChangeReceipts,
   recordOrNull,
+  STALE_OFFER_HELD,
   reconcileChatPlanReply,
+  withKeepQuestion,
+  staleOfferReply,
   reconcileChatIntakeReply,
   reconcileChatRevertReply,
   reconcileChatRunReply,
@@ -393,21 +412,21 @@ export function instantCaptureReply(meal: string, photo: boolean, note: any): st
   return `Logged your ${meal}${items}, in your words. ${why}, so the numbers stay blank until you add them.`;
 }
 
-// How recent the coach's question must be for a meal list to read as its answer
-// (foodListAnswersCoachQuestion). Measured between the two stored messages, never against
-// the clock, so a replay of the same turn takes the same lane.
-const COACH_QUESTION_ANSWER_WINDOW_MS = 3 * 60 * 60_000;
+// A meal list reads as the answer to the coach's question only inside one burst of talk
+// (foodListAnswersCoachQuestion).
+/** When a stored message was sent; now, for one with no row to read. */
+function chatMessageStamp(id: unknown): unknown {
+  const row = Number.isSafeInteger(Number(id)) && Number(id) > 0 ? (repo.getChatMessage(Number(id)) as any) : null;
+  return row ? row.created_at : new Date();
+}
 
 function answersCoachQuestion(turn: any): boolean {
   const userMessageId = Number(turn?.user_message_id);
   if (!Number.isSafeInteger(userMessageId) || userMessageId <= 0) return false;
   const prior = repo.listChatMessagesBefore(userMessageId, 1)[0] as any;
   if (prior?.role !== "assistant" || !foodListAnswersCoachQuestion(turn.message, prior.content)) return false;
-  const asked = parseDbTime(prior.created_at)?.getTime();
-  const sent = parseDbTime((repo.getChatMessage(userMessageId) as any)?.created_at)?.getTime();
   // An unreadable stamp keeps the conservative reading: the agent sees the question.
-  if (asked === undefined || sent === undefined) return true;
-  return sent - asked <= COACH_QUESTION_ANSWER_WINDOW_MS;
+  return withinChatBurst(prior.created_at, chatMessageStamp(userMessageId)) ?? true;
 }
 
 // The receipt lane: write the food note and its receipt with no agent. Null when the turn
@@ -513,15 +532,13 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
   // queued earlier in this same drain can't leak forward into an earlier turn's
   // prompt. buildChatPrompt slots turn.message into its own ATHLETE'S MESSAGE line.
   const beforeId = turn.user_message_id ?? Number.MAX_SAFE_INTEGER;
-  // Stamp each prior turn with a short relative time label ("this morning" reads
-  // as "8:12 AM", a past day as "yesterday 9:40 PM") so the agent can tell a stale
-  // thread from a fresh one — otherwise the history is timestamp-less and it
-  // re-asks about things already covered hours ago.
-  const history = repo.listChatMessagesBefore(beforeId, 20).map((m: any) => ({
-    role: m.role,
-    content: m.content + (m.meta?.image ? " [photo attached]" : ""),
-    at: chatHistoryTimeLabel(m.created_at),
-  }));
+  // Each message carries a short relative time label ("8:12 AM", "yesterday 9:40 PM") so
+  // the agent can tell a stale thread from a fresh one, and the window is budgeted, so a
+  // thread that stays open for years costs what a new one does (src/chatWindow.ts).
+  const history = chatHistoryWindow(
+    repo.listChatWindowRows(beforeId, CHAT_HISTORY_SCAN_ROWS),
+    chatMessageStamp(turn.user_message_id)
+  );
   const controller = new AbortController();
   controllers.set(id, controller);
 
@@ -635,14 +652,15 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
         before,
         rungsAsked: rungs.asked,
         rungsRefused: rungs.refused.length > 0,
-        earlier: appliedJustBefore(turn.user_message_id),
+        earlier: appliedJustBefore(turn.user_message_id, turn.message),
       },
     });
     if (grounded.notes.length) {
       const kinds = grounded.notes.map((n) => (n.kind === "claim" ? n.class : n.kind));
       log.info(`[chat] turn#${id} grounded: ${kinds.join(", ")}`);
     }
-    const { reply, sent: foodCareSent } = withFoodCare(grounded.reply, turn.message);
+    const late = answerLateYes(turn, proposedReply, grounded.reply, applied);
+    const { reply, sent: foodCareSent } = withFoodCare(withKeepQuestion(late.reply, applied), turn.message);
     const failedAttempts = attempts.filter((a) => !a.ok);
     const meta: {
       applied: typeof applied;
@@ -655,6 +673,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       reads?: ChatReadTelemetry;
       prompt_bytes?: number;
       web?: ChatWebOutcome;
+      restates?: number;
     } = {
       applied,
       drafts: drafts.map(proposalMeta),
@@ -664,6 +683,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     if (web && web.mode !== "off") meta.web = web;
     if (promptBytes) meta.prompt_bytes = promptBytes;
     if (receipts.length) meta.receipts = receipts;
+    if (late.restates) meta.restates = late.restates;
     const finalRouting = repo.getChatTurnRouting(id);
     if (finalRouting) meta.routing = finalRouting;
     // A substantial pasted lab awaits one-tap confirmation before it writes to Health.
@@ -740,13 +760,16 @@ function recoverUnloggedFood(turn: any, actions: ChatAction[], reply: string): {
 
 // "I had blood drawn today" is remembered from their own words, before the reply is written,
 // so the prompt can say so and the checkup reads stop offering that draw.
-/** What the last few replies applied, so "did you move it?" is answered from the turn that did. */
-function appliedJustBefore(userMessageId: unknown): Array<{ type: string; result?: unknown; error?: string }> {
+/**
+ * What the last few replies applied, so "did you move it?" is answered from the turn that
+ * did. Asked outright, that holds however long ago it was; otherwise only this burst's.
+ */
+function appliedJustBefore(userMessageId: unknown, message: unknown): Array<{ type: string; result?: unknown; error?: string }> {
   try {
     const beforeId = Number(userMessageId) || Number.MAX_SAFE_INTEGER;
-    return repo
-      .listChatMessagesBefore(beforeId, 8)
-      .flatMap((m: any) => (m?.role === "assistant" && Array.isArray(m?.meta?.applied) ? m.meta.applied : []));
+    const rows = repo.listChatMessagesBefore(beforeId, 8) as any[];
+    return (asksIfDone(message) ? rows : chatBurstBefore(rows, chatMessageStamp(userMessageId))).flatMap((m: any) => (m?.role === "assistant" && Array.isArray(m?.meta?.applied) ? m.meta.applied : [])
+    );
   } catch {
     return [];
   }
@@ -1002,7 +1025,7 @@ const GOAL_IDENTITY_FIELDS = new Set([
   "training_intent",
 ]);
 
-// The athlete's own recent, still-live messages — the negotiation window above.
+// The athlete's own recent, still-live messages of this burst — the negotiation window above.
 // Current message excluded (it is the one being judged).
 const GOAL_CONTEXT_LOOKBACK_MESSAGES = 8;
 // Only the immediately preceding coach message matters for a go-ahead, but the live
@@ -1011,7 +1034,9 @@ const PRIOR_ASSISTANT_LOOKBACK_MESSAGES = 6;
 function recentAthleteStatements(excludeMessageId?: number | null): string[] {
   try {
     const rows = repo.listChatMessages(GOAL_CONTEXT_LOOKBACK_MESSAGES * 3) as any[];
-    return rows
+    const current = excludeMessageId == null ? Number.MAX_SAFE_INTEGER : Number(excludeMessageId);
+    const before = chatBurstBefore(rows.filter((r) => Number(r?.id) < current), chatMessageStamp(excludeMessageId));
+    return [...before, ...rows.filter((r) => Number(r?.id) > current)]
       .filter(
         (r) => r?.role === "user" && (excludeMessageId == null || Number(r.id) !== Number(excludeMessageId))
       )
@@ -1022,30 +1047,65 @@ function recentAthleteStatements(excludeMessageId?: number | null): string[] {
   }
 }
 
-// The coach's immediately preceding message in the LIVE thread, and whether that same
+// The coach's immediately preceding message in this BURST of the live thread, and whether that same
 // turn stored a plan draft. Both are SERVER records, which is the whole point: what
 // turns a bare "ok" into an instruction is the shape of what the athlete is agreeing
-// to, never the model's own claim about it. Read only when the message needs it.
-function priorAssistantContext(excludeMessageId?: number | null): { message: string; drafted: boolean } {
+// to, never the model's own claim about it. An offer from before the burst is context the
+// coach can still see, not something a "yes" now agrees to: the reply asks again.
+// Read only when the message needs it.
+interface PriorCoachMessage {
+  message: string;
+  drafted: boolean;
+  /** This message put an older offer to them again (its meta.restates), so a plain yes takes it up. */
+  restated?: boolean;
+  /** The proposal behind a today-only change this message asked about keeping. */
+  asksPermanent?: number;
+}
+
+function readCoachMessage(row: any): PriorCoachMessage {
+  const meta = recordOrNull(row.meta);
+  const drafts = Array.isArray(meta?.drafts) ? meta.drafts : [];
+  const applied = Array.isArray(meta?.applied) ? meta.applied : [];
+  const read: PriorCoachMessage = {
+    message: String(row.content ?? ""),
+    drafted:
+      drafts.length > 0 ||
+      applied.some(
+        (entry: unknown) =>
+          String(recordOrNull(entry)?.type ?? "") === "plan_update" &&
+          Number(recordOrNull(recordOrNull(entry)?.result)?.proposal_id) > 0
+      ),
+  };
+  // Armed only while the server's question is the last one the message asks.
+  for (const entry of endsOnKeepQuestion(read.message ?? "") ? applied : []) {
+    const result = recordOrNull(recordOrNull(entry)?.result);
+    if (result?.asks_permanent === true && Number(result.proposal_id) > 0) read.asksPermanent = Number(result.proposal_id);
+  }
+  const restates = Number(meta?.restates);
+  const original = Number.isSafeInteger(restates) && restates > 0 && restates < Number(row.id) ? (repo.getChatMessage(restates) as any) : null;
+  if (!original) return read;
+  // What was offered is what the older message said, whatever short form restated it.
+  const { restates: _, ...originalMeta } = recordOrNull(original.meta) ?? {};
+  const older = readCoachMessage({ ...original, meta: originalMeta });
+  return {
+    message: `${read.message}\n\n${older.message}`,
+    drafted: read.drafted || older.drafted,
+    restated: true,
+    ...(older.asksPermanent && endsOnKeepQuestion(read.message ?? "") ? { asksPermanent: older.asksPermanent } : {}),
+  };
+}
+
+function priorAssistantContext(excludeMessageId?: number | null): PriorCoachMessage {
   try {
     const before = excludeMessageId == null ? Number.MAX_SAFE_INTEGER : Number(excludeMessageId);
-    const rows = repo.listChatMessagesBefore(before, PRIOR_ASSISTANT_LOOKBACK_MESSAGES) as any[];
+    const rows = chatBurstBefore(
+      repo.listChatMessagesBefore(before, PRIOR_ASSISTANT_LOOKBACK_MESSAGES) as any[],
+      chatMessageStamp(excludeMessageId)
+    );
     for (let index = rows.length - 1; index >= 0; index--) {
       const row = rows[index];
       if (row?.role !== "assistant") continue;
-      const meta = recordOrNull(row.meta);
-      const drafts = Array.isArray(meta?.drafts) ? meta.drafts : [];
-      const applied = Array.isArray(meta?.applied) ? meta.applied : [];
-      return {
-        message: String(row.content ?? ""),
-        drafted:
-          drafts.length > 0 ||
-          applied.some(
-            (entry: unknown) =>
-              String(recordOrNull(entry)?.type ?? "") === "plan_update" &&
-              Number(recordOrNull(recordOrNull(entry)?.result)?.proposal_id) > 0
-          ),
-      };
+      return readCoachMessage(row);
     }
   } catch {
     /* an unreadable history is simply no context, never an authorization */
@@ -1179,15 +1239,52 @@ const PLAN_NAMED_OTHER_DAY_RE =
 // Does this instruction belong to today and nowhere else? The ONE reading both the
 // day-scoping of the changes below and the autonomy hand-off use, so a sentence can
 // never be re-aimed at a day it was not read as naming.
+/** The lifts Today holds: its own card when there is one, else the plan day it carries. */
+function todaysLiftNames(): string[] {
+  try {
+    const today = localDateISO();
+    const card = (repo.getActiveDailySession(today) as any)?.items;
+    const items = Array.isArray(card) && card.length ? card : (repo.getPlanDay(Number(repo.selectedPlanDayForDate(today)?.day_number)) as any)?.items;
+    return (Array.isArray(items) ? items : []).map((item: any) => String(item?.exercise ?? "")).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Do these changes only say again the swap that proposal made? */
+function repeatsSwapOf(proposalId: number, changes: unknown): boolean {
+  const swapsIn = (rows: unknown) => (Array.isArray(rows) ? rows : []).map((row) => String((row as any)?.swap?.to ?? ""));
+  const made = sameLiftAsAny(swapsIn((repo.getProposal(proposalId) as any)?.parsed?.changes).filter(Boolean));
+  const said = swapsIn(changes);
+  return said.length > 0 && said.every((to) => !!to && made(to));
+}
+
+/** A plan change that landed and is over when today is. */
+function endsToday(result: unknown): boolean {
+  const { persisted, applied, added } = (recordOrNull(result) ?? {}) as Record<string, unknown>;
+  const rows = [...(Array.isArray(applied) ? applied : []), ...(Array.isArray(added) ? added : [])] as any[];
+  const moved = rows.filter((row) => row?.unchanged !== "same_lift");
+  return persisted === true && moved.length > 0 && moved.every((row) => row?.until === localDateISO());
+}
+
 function planUpdateTargetsToday(message: string | null | undefined, explicit: boolean): boolean {
   const text = String(message ?? "").trim();
   if (!explicit || !PLAN_TODAY_SCOPE_RE.test(text)) return false;
   return !PLAN_NAMED_OTHER_DAY_RE.test(text);
 }
 
-function todayPlanUpdateChanges(message: string | null | undefined, changes: unknown[], explicit: boolean): unknown[] {
+function todayPlanUpdateChanges(message: string | null | undefined, changes: unknown[], todayScoped: boolean, listed = false): unknown[] {
   const text = String(message ?? "").trim();
-  if (!planUpdateTargetsToday(text, explicit)) return changes;
+  if (!todayScoped) return changes;
+  // Off a list, only their own "from now on" makes it stay: the model's flag is a guess.
+  if (listed && !PLAN_LASTING_WORDS_RE.test(text)) {
+    changes = changes.map((change) => {
+      const row = recordOrNull(change);
+      if (row?.lasting !== true) return change;
+      const { lasting: _guess, ...rest } = row;
+      return rest;
+    });
+  }
   const rows = changes.filter(
     (change): change is Record<string, unknown> => !!change && typeof change === "object" && !Array.isArray(change)
   );
@@ -1500,7 +1597,17 @@ function verifyPlanUpdateReadback(changes: unknown[], result: any): any {
               repo.normalizeExerciseName(String(swap.from ?? "")))
       );
       if (selfSwap) {
-        return { day_number: Number(change.day_number), kind: "swap", ok: true, from: swap.from, to: swap.to, mismatches: [] };
+        // Under another name it is no landed swap: nothing they asked for is in the plan.
+        const renamed = repo.sameLiftSwapLines([selfSwap]).length > 0;
+        return {
+          day_number: Number(change.day_number),
+          kind: "swap",
+          ok: !renamed,
+          ...(renamed ? { no_change: true } : {}),
+          from: swap.from,
+          to: swap.to,
+          mismatches: [],
+        };
       }
       const receipt = receipts.find(
         (entry: any) =>
@@ -1571,7 +1678,8 @@ function verifyPlanUpdateReadback(changes: unknown[], result: any): any {
     };
   });
   return {
-    ok: checks.length > 0 && checks.every((check) => check.ok),
+    // A part that changed nothing is said beside the receipt; it does not unverify the rest.
+    ok: checks.some((check) => check.ok) && checks.every((check) => check.ok || (check as any).no_change === true),
     checks,
     days: days.map((day: any) => ({
       day_number: day.day_number,
@@ -1952,7 +2060,7 @@ const EMPTY_CHAT_RETRY_SUFFIX =
   "\n\nYour previous attempt exited without any assistant text. " +
   "Try once more now. Follow the same Cairn reply contract and produce the athlete-facing reply.";
 
-export type ChatAgentAttempt = {
+export type ChatAgentAttempt = AgentUsage & {
   agent: string;
   ok: boolean;
   status: string;
@@ -1960,9 +2068,6 @@ export type ChatAgentAttempt = {
   error_message?: string | null;
   latency_ms?: number | null;
   exit_code?: number | null;
-  model?: string | null;
-  input_tokens?: number | null;
-  output_tokens?: number | null;
   lane?: ChatLane | null;
   policy_version?: string | null;
   reason_codes?: string[];
@@ -1981,6 +2086,7 @@ export type ChatAgentAttempt = {
   read_transport?: "native_mcp" | "prompt_loop" | null;
   read_calls?: number | null;
   prompt_bytes?: number | null;
+  prompt_parts?: repo.ChatPromptSizes | null;
 };
 
 class ChatCompletionError extends Error {
@@ -2025,9 +2131,7 @@ export function classifyChatAgentResult(agent: string, result: AgentResult): Cha
   const stderr = [result.stderr, result.error_text].filter((s) => typeof s === "string" && s.trim()).join("\n");
   const usage = {
     exit_code: result.code,
-    model: result.usage?.model ?? null,
-    input_tokens: result.usage?.input_tokens ?? null,
-    output_tokens: result.usage?.output_tokens ?? null,
+    ...usageColumns(result.usage),
     failure_tail: result.failure_tail ?? null,
   };
   // Availability is read ONLY when the run did not produce a reply (or the CLI
@@ -2125,6 +2229,7 @@ function classifyChatException(agent: string, e: any): ChatAgentAttempt {
     status: /timed out/i.test(message) ? "timeout" : "error",
     error_class: /timed out/i.test(message) ? "timeout" : "process_error",
     error_message: /timed out/i.test(message) ? "Agent timed out" : "Agent process failed",
+    ...usageOfThrownRun(e),
   };
 }
 
@@ -2142,9 +2247,7 @@ function recordChatAttempt(attempt: ChatAgentAttempt, started: number, parsed: b
       error_class: attempt.error_class ?? null,
       error_message: attempt.error_message ?? null,
       exit_code: attempt.exit_code ?? null,
-      model: attempt.model ?? null,
-      input_tokens: attempt.input_tokens ?? null,
-      output_tokens: attempt.output_tokens ?? null,
+      ...usageColumns(attempt),
       lane: attempt.lane ?? null,
       policy_version: attempt.policy_version ?? null,
       reason_codes: attempt.reason_codes ?? [],
@@ -2160,6 +2263,7 @@ function recordChatAttempt(attempt: ChatAgentAttempt, started: number, parsed: b
       read_transport: attempt.read_transport ?? null,
       read_calls: attempt.read_calls ?? null,
       prompt_bytes: attempt.prompt_bytes ?? null,
+      prompt_parts: attempt.prompt_parts ?? null,
     });
   } catch {
     /* telemetry never breaks the loop */
@@ -2251,7 +2355,17 @@ export function newChatReadState(): ChatReadState {
   return { rounds: 0, calls: 0, bytes: 0, completed: [], log: [] };
 }
 
-function chatReadContract(maxCalls: number): string {
+// What a turn that files something may need to look up: what they ate, did or lifted before
+// ("the same lunch as Monday"). Anything wider is the coach's question, and the lane hands it
+// over; the whole catalogue was a third of a food turn's prompt.
+const FILING_READS: ReadonlySet<string> = new Set([
+  "read_nutrition_window",
+  "read_training_window",
+  "read_exercise_history",
+  "read_activity_detail",
+]);
+
+function chatReadContract(maxCalls: number, chat: boolean, filing = false): string {
   return `\n\n=== OPTIONAL: LOOK SOMETHING UP FIRST ===
 The DATA above is your authoritative baseline. Use a read ONLY when a specific unanswered question about the athlete's own history would materially change your reply. Do not fish — reply directly when DATA already answers it.
 To look something up, return ONLY this JSON object this turn — no reply marker, no prose, nothing else:
@@ -2259,7 +2373,7 @@ To look something up, return ONLY this JSON object this turn — no reply marker
 The server runs the reads and calls you again with the verified results; THEN write your normal reply using the OUTPUT CONTRACT above (the reply marker, then prose). Otherwise, just reply now.
 At most ${maxCalls} reads across at most ${COACH_READ_MAX_ROUNDS} rounds. Never request SQL, files, exports, settings, secrets, writes, or another agent/job.
 Available reads (the server validates every name and argument against this catalog):
-${JSON.stringify(coachReadToolList())}`;
+${JSON.stringify(coachReadToolList({ chat }).filter((tool) => !filing || FILING_READS.has(tool.name)))}`;
 }
 
 function chatReadResultsBlock(completed: CompletedCoachRead[], callsRemaining: number): string {
@@ -2274,10 +2388,17 @@ Reads remaining: ${callsRemaining}. Now write your normal reply using the OUTPUT
 // "full" is the original contract over the full DATA block, word for word; "lean" is the
 // look-it-up contract over the lean core (src/chat-reads.ts). The lean prompt carries its
 // never-claim-missing rule only in that contract, so an exhausted lean turn keeps the
-// rule in its no-reads form (the full prompt has its own guardrail).
-export function chatReadPromptSuffix(state: ChatReadState, exhausted: boolean, mode: ChatContextMode = "full"): string {
+// rule in its no-reads form (the full prompt has its own guardrail). The capture lane, which
+// only files what it is told, is not offered the chat's own past.
+export function chatReadPromptSuffix(
+  state: ChatReadState,
+  exhausted: boolean,
+  mode: ChatContextMode = "full",
+  lane: ChatLane | null = null,
+  filing = false
+): string {
   if (exhausted) return mode === "lean" ? chatLeanNoReadsRule() : "";
-  const contract = mode === "lean" ? chatLeanPromptLoopContract(CHAT_READ_MAX_CALLS) : chatReadContract(CHAT_READ_MAX_CALLS);
+  const contract = mode === "lean" ? chatLeanPromptLoopContract(CHAT_READ_MAX_CALLS) : chatReadContract(CHAT_READ_MAX_CALLS, lane !== "capture", filing);
   if (!state.completed.length) return contract;
   return `${contract}${chatReadResultsBlock(state.completed, CHAT_READ_MAX_CALLS - state.calls)}`;
 }
@@ -2287,13 +2408,33 @@ export function chatReadPromptSuffix(state: ChatReadState, exhausted: boolean, m
  * blocks; the prompt loop's contract (and its results, or its no-reads rule) follows DATA.
  */
 export function composeChatAttemptPrompt(
-  parts: { head: string; tail: string },
+  parts: { head: string; standing: string; tail: string },
   native: boolean,
   promptLoopSuffix: string
 ): string {
   return native
-    ? `${parts.head}${chatNativeReadContract()}${parts.tail}`
-    : `${parts.head}${parts.tail}${promptLoopSuffix}`;
+    ? `${parts.head}${chatNativeReadContract()}${parts.standing}${parts.tail}`
+    : `${parts.head}${parts.standing}${parts.tail}${promptLoopSuffix}`;
+}
+
+/**
+ * The part of that prompt that never changes, or undefined when it has none: what a CLI
+ * that can cache it is handed through its system prompt (RunOpts.stablePrefix). The
+ * native contract joins it, because it follows directly and is as fixed as the head.
+ */
+export function chatStablePrefix(parts: { head: string; stable: boolean }, native: boolean): string | undefined {
+  if (!parts.stable) return undefined;
+  return native ? `${parts.head}${chatNativeReadContract()}` : parts.head;
+}
+
+/** composeChatAttemptPrompt's bytes by part, for telemetry. `state` is whatever the named parts are not. */
+export function chatPromptSizes(parts: ChatPromptParts, native: boolean, promptLoopSuffix: string): repo.ChatPromptSizes {
+  const bytes = (text: string) => Buffer.byteLength(text, "utf8");
+  const reads_contract = bytes(native ? chatNativeReadContract() : promptLoopSuffix);
+  const { history, data, photo } = parts.sizes;
+  const prefix = parts.stable ? bytes(parts.head) : 0;
+  const state = bytes(parts.head) + bytes(parts.tail) - prefix - history - data;
+  return { prefix, reads_contract, standing: bytes(parts.standing), state, history, data, photo };
 }
 
 // A completed agent turn that is a bounded-read PROTOCOL turn (not the reply). A reply
@@ -2332,6 +2473,8 @@ export async function runChatReadRound(
   ctx: {
     runId: string;
     signal: AbortSignal;
+    /** The message this turn answers: read_chat_history sees only what came before it. */
+    chatBeforeId?: number;
     execute?: (
       request: CoachReadToolRequest,
       context: CoachReadToolExecutionContext
@@ -2344,7 +2487,11 @@ export async function runChatReadRound(
   for (const request of query.requests) {
     if (ctx.signal.aborted) throw new Error("canceled");
     const started = performance.now();
-    const result = await execute(request, { run_id: ctx.runId, op: "chat" });
+    const result = await execute(request, {
+      run_id: ctx.runId,
+      op: "chat",
+      ...(ctx.chatBeforeId ? { chat_before_id: ctx.chatBeforeId } : {}),
+    });
     state.calls++;
     const item = { request, result };
     const itemBytes = Buffer.byteLength(JSON.stringify(item), "utf8");
@@ -2441,7 +2588,7 @@ export interface ChatWebOutcome {
 export async function runChatCompletion(
   id: number,
   turn: any,
-  history: { role: string; content: string; at?: string }[],
+  history: ChatHistory | ChatLine[],
   signal: AbortSignal,
   deps: ChatCompletionDeps = {}
 ): Promise<{
@@ -2480,6 +2627,8 @@ export async function runChatCompletion(
   const resolveReadTransport =
     deps.resolveReadTransport ?? ((name: string) => resolveCoachReadTransport(name, definitions));
   const readRunId = crypto.randomUUID();
+  const chatBeforeId = Number(turn.user_message_id) || Number.MAX_SAFE_INTEGER;
+  const talk: ChatHistory = Array.isArray(history) ? { coach: history, capture: history, older: false } : history;
   const readState = newChatReadState();
   let readExhausted = false;
   const readPhase = (text: string): void => emit(id, { type: "progress", text });
@@ -2564,8 +2713,12 @@ export async function runChatCompletion(
   // The action types the prompt offers: those whose server gate holds for this turn's
   // message — the same gates, from the same inputs, applyChatActions reads after the reply.
   const turnGates = chatActionGates(chatTurnGateInputs(turn));
-  const promptActionTypes = chatPromptActionTypes(turnGates);
   const liftingNote = chatLiftingNote(turnGates);
+  const staleOffer = chatStaleOffer(chatTurnGateInputs(turn), turnGates);
+  // A bare yes that came too late for its offer opens nothing, so nothing gated is on offer.
+  const promptActionTypes = chatPromptActionTypes(turnGates).filter(
+    (type) => !staleOffer?.bare || !CHAT_ACTION_GATE_FOR[type]
+  );
   // The coach/deep lanes' DATA block (settings.chat_context): the lean core whose
   // contract says to LOOK THINGS UP, or the whole snapshot with the original wording.
   // The capture lane keeps its own narrow slice and the original read contract.
@@ -2652,6 +2805,10 @@ export async function runChatCompletion(
   const nativeCalls: ChatReadCall[] = [];
   let nativeRounds = 0;
   let lastPromptBytes = 0;
+  // The size of the prompt the current attempt was handed, part by part (promptFor).
+  let promptSizes: repo.ChatPromptSizes | null = null;
+  let stablePrefix: string | undefined;
+  let standingFacts: string | undefined;
 
   // Same pattern as listing a health-export folder: fetch pasted URLs HERE so a
   // headless CLI never reaches for curl (agy auto-denies `command` and exits
@@ -2747,7 +2904,7 @@ export async function runChatCompletion(
     // athlete's own history on a question about the outside world.
     if (webTurn) return chatWebTurnReadNote();
     const mode: ChatContextMode = leanReadsOn(lane) ? "lean" : "full";
-    return chatReadPromptSuffix(readState, readExhausted, mode);
+    return chatReadPromptSuffix(readState, readExhausted, mode, lane, lane === "capture" && contextMode === "lean");
   };
   // Whether a completed run is a coach-read protocol turn. On a web turn the prompt offers
   // no reads, so a coach_read request is never run: it is re-asked once for a plain reply,
@@ -2761,6 +2918,7 @@ export async function runChatCompletion(
     read_transport: transport.transport,
     read_calls: calls,
     prompt_bytes: Buffer.byteLength(prompt, "utf8"),
+    prompt_parts: promptSizes,
   });
   // One native attempt: start the per-run listener, launch with its attach args, close it
   // whatever happens. `attachFailed` means the native transport itself did not work — the
@@ -2783,6 +2941,7 @@ export async function runChatCompletion(
         // its timeout: the first TTL covers both, and the permit re-arms it (below).
         ttlMs: 2 * timeoutMs + LISTENER_TTL_MARGIN_MS,
         budget: NATIVE_COACH_READ_BUDGET,
+        chatBeforeId,
       });
     } catch (e) {
       if (signal.aborted) throw e;
@@ -2875,13 +3034,16 @@ export async function runChatCompletion(
       const key = JSON.stringify(web);
       let parts = partsByWeb.get(key);
       if (!parts) {
-        parts = buildChatPromptParts(history, turn.message || "(no text — see the attached photo)", turn.image_path || undefined, {
+        const lines = lane === "capture" ? talk.capture : talk.coach;
+        parts = buildChatPromptParts(lines, turn.message || "(no text — see the attached photo)", turn.image_path || undefined, {
           ...(lane ? { lane } : {}),
+          olderMessages: talk.older,
           ...(linkedPages.length ? { linkedPages } : {}),
           datedWeek: readTurnWeek,
           context: contextMode,
           actionTypes: promptActionTypes,
           ...(liftingNote ? { lifting: liftingNote } : {}),
+          ...(staleOffer ? { staleOffer } : {}),
           web,
         });
         const mealId = turnMealId(turn);
@@ -2892,8 +3054,15 @@ export async function runChatCompletion(
     };
     // The attempt's whole prompt: the native contract sits in its slot ahead of the
     // volatile blocks; the prompt loop's contract (and its results) follow DATA.
-    const promptFor = (transport: ResolvedCoachReadTransport, name: string): string =>
-      composeChatAttemptPrompt(promptPartsFor(webModeFor(name)), transport.transport === "native_mcp", readSuffix(transport, lane));
+    const promptFor = (transport: ResolvedCoachReadTransport, name: string): string => {
+      const parts = promptPartsFor(webModeFor(name));
+      const native = transport.transport === "native_mcp";
+      const suffix = readSuffix(transport, lane);
+      promptSizes = chatPromptSizes(parts, native, suffix);
+      stablePrefix = chatStablePrefix(parts, native);
+      standingFacts = stablePrefix ? parts.standing : undefined;
+      return composeChatAttemptPrompt(parts, native, suffix);
+    };
 
     // Walk the ordered providers, streaming ANY provider that supports it (claude,
     // antigravity, grok — not just order[0]) so a fallback after codex or a failed
@@ -2934,6 +3103,7 @@ export async function runChatCompletion(
               // The athlete is watching this stream: it takes the spawn cap's reserved
               // interactive permit rather than queueing behind batch lanes.
               priority: "interactive",
+              ...(stablePrefix ? { stablePrefix, standingFacts } : {}),
               op: lane ? `chat:${lane}` : "chat",
               ...(profile.execution ?? {}),
               onProgress: stream.progress,
@@ -2957,6 +3127,7 @@ export async function runChatCompletion(
                     error_message: "Native coach reads did not attach; retrying on the prompt loop",
                     exit_code: native.res?.code ?? null,
                     failure_tail: native.res?.failure_tail ?? null,
+                    ...usageColumns(native.res?.usage),
                     ...readTelemetry(transport, streamPrompt, nativeCallCount),
                   },
                   profile,
@@ -2983,6 +3154,7 @@ export async function runChatCompletion(
                     error_class: "empty_reply",
                     error_message: "Agent returned no reply",
                     exit_code: res.code,
+                    ...usageColumns(res.usage),
                     ...readTelemetry(transport, streamPrompt, nativeCallCount),
                   },
                   profile,
@@ -3006,7 +3178,7 @@ export async function runChatCompletion(
                   ok: true,
                   status: "escalated",
                   exit_code: res.code,
-                  model: res.usage?.model ?? null,
+                  ...usageColumns(res.usage),
                   ...readTelemetry(transport, streamPrompt, nativeCallCount),
                 },
                 profile,
@@ -3027,7 +3199,7 @@ export async function runChatCompletion(
                   ok: true,
                   status: "reading_data",
                   exit_code: res.code,
-                  model: res.usage?.model ?? null,
+                  ...usageColumns(res.usage),
                   ...readTelemetry(transport, streamPrompt, 0),
                 },
                 profile,
@@ -3038,6 +3210,7 @@ export async function runChatCompletion(
               const outcome = await runChatReadRound(readState, readTurn.query, {
                 runId: readRunId,
                 signal,
+                chatBeforeId,
                 execute: executeCoachRead,
               });
               attempt.read_calls = readState.calls - callsBefore;
@@ -3059,7 +3232,7 @@ export async function runChatCompletion(
                   ok: true,
                   status: "read_malformed",
                   exit_code: res.code,
-                  model: res.usage?.model ?? null,
+                  ...usageColumns(res.usage),
                   ...readTelemetry(transport, streamPrompt, 0),
                 },
                 profile,
@@ -3082,9 +3255,7 @@ export async function runChatCompletion(
                   ok: true,
                   status: webAsk ? "web_escalated" : "ok",
                   exit_code: res.code,
-                  model: res.usage?.model ?? null,
-                  input_tokens: res.usage?.input_tokens ?? null,
-                  output_tokens: res.usage?.output_tokens ?? null,
+                  ...usageColumns(res.usage),
                 }),
                 ...readTelemetry(transport, streamPrompt, nativeCallCount),
               },
@@ -3140,6 +3311,7 @@ export async function runChatCompletion(
             ...(extras.mcpConfigArgs ? { mcpConfigArgs: extras.mcpConfigArgs } : {}),
             ...(extras.onPermit ? { onPermit: extras.onPermit } : {}),
             priority: "interactive",
+            ...(stablePrefix ? { stablePrefix, standingFacts } : {}),
             op: lane ? `chat:${lane}` : "chat",
             ...(profile.execution ?? {}),
           });
@@ -3161,6 +3333,7 @@ export async function runChatCompletion(
                   error_message: "Native coach reads did not attach; retrying on the prompt loop",
                   exit_code: native.res?.code ?? null,
                   failure_tail: native.res?.failure_tail ?? null,
+                  ...usageColumns(native.res?.usage),
                   ...readTelemetry(transport, runPrompt, nativeCallCount),
                 },
                 profile,
@@ -3191,6 +3364,7 @@ export async function runChatCompletion(
                 error_class: "empty_reply",
                 error_message: "Agent returned no reply",
                 exit_code: res.code,
+                ...usageColumns(res.usage),
                 ...readTelemetry(transport, runPrompt, nativeCallCount),
               },
               profile,
@@ -3204,7 +3378,9 @@ export async function runChatCompletion(
           }
           if (!raw.trim() && res.code === 0 && !signal.aborted) {
             retriedEmpty = true;
+            const empty = res.usage;
             res = await runOnce(runPrompt + EMPTY_CHAT_RETRY_SUFFIX);
+            res = { ...res, usage: addAgentUsage(empty, res.usage) };
             raw = String(res.raw ?? "");
           }
           if (lane && parseChatEscalationRequest(raw, lane)) {
@@ -3214,7 +3390,7 @@ export async function runChatCompletion(
                 ok: true,
                 status: "escalated",
                 exit_code: res.code,
-                model: res.usage?.model ?? null,
+                ...usageColumns(res.usage),
                 ...readTelemetry(transport, runPrompt, nativeCallCount),
               },
               profile,
@@ -3235,7 +3411,7 @@ export async function runChatCompletion(
                 ok: true,
                 status: "reading_data",
                 exit_code: res.code,
-                model: res.usage?.model ?? null,
+                ...usageColumns(res.usage),
                 ...readTelemetry(transport, runPrompt, 0),
               },
               profile,
@@ -3246,6 +3422,7 @@ export async function runChatCompletion(
             const outcome = await runChatReadRound(readState, readTurn.query, {
               runId: readRunId,
               signal,
+              chatBeforeId,
               execute: executeCoachRead,
             });
             attempt.read_calls = readState.calls - callsBefore;
@@ -3265,7 +3442,7 @@ export async function runChatCompletion(
                 ok: true,
                 status: "read_malformed",
                 exit_code: res.code,
-                model: res.usage?.model ?? null,
+                ...usageColumns(res.usage),
                 ...readTelemetry(transport, runPrompt, 0),
               },
               profile,
@@ -3287,9 +3464,7 @@ export async function runChatCompletion(
                 ok: true,
                 status: webAsk ? "web_escalated" : "ok",
                 exit_code: res.code,
-                model: res.usage?.model ?? null,
-                input_tokens: res.usage?.input_tokens ?? null,
-                output_tokens: res.usage?.output_tokens ?? null,
+                ...usageColumns(res.usage),
               }),
               ...readTelemetry(transport, runPrompt, nativeCallCount),
             },
@@ -3538,7 +3713,7 @@ export interface ChatActionGateInputs {
   imagePath?: string | null;
   userMessageId?: number | null;
   // Test seam: the coach's immediately preceding message (see applyChatActions).
-  priorAssistant?: { message?: string | null; drafted?: boolean };
+  priorAssistant?: { message?: string | null; drafted?: boolean; asksPermanent?: number };
 }
 
 export interface ChatActionGates {
@@ -3660,6 +3835,101 @@ export function chatLiftingNote(gates: ChatActionGates): ChatActionGates["liftin
   return gates.lifting === "none" && hasPlannedTraining() ? "none_with_plan" : gates.lifting;
 }
 
+const BARE_YES_WORDS = new Set(
+  "yes yeah yep yup sure ok okay please do it that this go ahead for set up put in sounds good great perfect deal let's lets apply make happen absolutely definitely of course thanks thank you coach i'm im the change now with lock run".split(" ")
+);
+function isBareYes(message: string): boolean {
+  const words = message.toLowerCase().replace(/[‘’]/g, "'").match(/[\p{L}\p{N}']+/gu) ?? [];
+  return words.length > 0 && words.every((word) => BARE_YES_WORDS.has(word));
+}
+
+const COACH_OFFERS_RE =
+  /\b(?:want\s+me\s+to|shall\s+(?:i|we)|should\s+i|(?:would|do)\s+you\s+(?:like|want)|ok(?:ay)?\s+(?:if|for\s+me)|how\s+about|say\s+(?:yes|the\s+word))\b/i;
+
+function questionsIn(text: string): string[] {
+  return (text.match(/[^.!?\n]*(?:[.](?=\S)[^.!?\n]*)*\?/g) ?? []).map((q) => q.replace(/^[\s"“”*:-]+/, "").trim());
+}
+// "What did you want me to do?" asks them; "Want me to move it?" offers.
+const offersIt = (question: string): boolean =>
+  COACH_OFFERS_RE.test(question) && !/^(?:\w+[\s,]+){0,2}(?:what|which|where|when|who)\b/i.test(question);
+
+export interface StaleOffer {
+  /** The message that made the offer (the first one, when it was restated since). */
+  message_id: number;
+  /** The coach's own question, or null when it laid something out without asking. */
+  question: string | null;
+  /** The offer in the coach's words, for the prompt. */
+  said: string;
+  /** When, as the conversation labels it. */
+  at: string;
+  /** Their message is a yes and nothing else, so every action would be an answer to the old offer. */
+  bare: boolean;
+  /** The today-only change the old message asked about keeping. */
+  asksPermanent?: number;
+}
+
+/**
+ * The offer a yes answers when that offer is too old to act on (outside chatBurstBefore),
+ * so the reply can put it to them again instead of asking what they mean or refusing words
+ * they just said. Null when a newer coach message stands between, when the older one
+ * offered nothing, or when their own words already say what they want.
+ */
+export function chatStaleOffer(inputs: ChatActionGateInputs, gates: ChatActionGates): StaleOffer | null {
+  const message = inputs.message ?? "";
+  if (gates.foodOnly || inputs.imagePath) return null;
+  if (!carriesPlanApplyAffirmation(message) && !carriesDriveAffirmation(message)) return null;
+  // What their sentence opens by itself needs no offer. These gates say nothing here: they
+  // read almost any sentence, or a bare "do it", as open.
+  const loose = new Set(["flagTrainingStructure", "foodCare", "planRestructure"]);
+  const open = (g: ChatActionGates) => Object.entries(g).some(([gate, held]) => !!held && !loose.has(gate));
+  if (open(gates) || hasSelfContainedPlanEditIntent(message)) return null;
+  if (priorAssistantContext(inputs.userMessageId).message) return null;
+  try {
+    const before = inputs.userMessageId ?? Number.MAX_SAFE_INTEGER;
+    const rows = repo.listChatMessagesBefore(before, PRIOR_ASSISTANT_LOOKBACK_MESSAGES) as any[];
+    const old = rows.filter((row) => row?.role === "assistant").at(-1);
+    if (!old) return null;
+    const prior = readCoachMessage(old);
+    const questions = questionsIn(String(old.content ?? ""));
+    const question = questions.filter(offersIt).at(-1) ?? null;
+    const offered =
+      question || prior.drafted || prior.restated || readsAsSessionProposal(prior.message) || open(chatActionGates({ ...inputs, priorAssistant: prior }));
+    if (!offered) return null;
+    const asked = question ?? questions.at(-1) ?? null;
+    return {
+      ...(prior.asksPermanent ? { asksPermanent: prior.asksPermanent } : {}),
+      message_id: Number(recordOrNull(old.meta)?.restates) || Number(old.id),
+      question: asked && asked.length <= 240 ? asked : null,
+      said: clipProse(asked ?? prior.message, 300),
+      at: chatHistoryTimeLabel(old.created_at),
+      bare: isBareYes(message),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The last word on a yes that came too late for its offer. A reply that puts the offer to
+ * them again stands; one that says it is done, or that left them without the question,
+ * gives way to the server's own line. Either way the next yes answers THIS message.
+ */
+function answerLateYes(
+  turn: any,
+  proposed: string,
+  grounded: string,
+  applied: Array<{ type: string; error?: string }>
+): { reply: string; restates?: number } {
+  const inputs = chatTurnGateInputs(turn);
+  const offer = chatStaleOffer(inputs, chatActionGates(inputs));
+  if (!offer) return { reply: grounded };
+  const held = applied.some((entry) => entry.error === STALE_OFFER_HELD);
+  if (!held && applied.some((entry) => !entry.error)) return { reply: grounded };
+  const asksAgain = grounded === proposed && questionsIn(grounded).some(offersIt);
+  if (held || (offer.bare && !asksAgain)) return { reply: staleOfferReply(offer.question), restates: offer.message_id };
+  return asksAgain ? { reply: grounded, restates: offer.message_id } : { reply: grounded };
+}
+
 /** The action types this turn's coach/deep prompt renders: every prompt type whose gate holds. */
 export function chatPromptActionTypes(gates: ChatActionGates): ChatActionType[] {
   return CHAT_PROMPT_ACTION_TYPES.filter((type) => chatActionGateOpen(type, gates));
@@ -3701,7 +3971,7 @@ export function applyChatActions(
     // Test seam: the coach's immediately preceding message and whether that turn
     // drafted a plan, for the go-ahead carry-forward. Omitted in the real flow, where
     // both are read from the live chat log (priorAssistantContext).
-    priorAssistant?: { message?: string | null; drafted?: boolean };
+    priorAssistant?: { message?: string | null; drafted?: boolean; asksPermanent?: number };
     // Test seam: how a structure request's build job is handed to the agent-job
     // runner. Omitted in the real flow, where it is enqueueAgentJob.
     enqueueJob?: (id: number) => void;
@@ -3750,14 +4020,33 @@ export function applyChatActions(
   // instruction ("apply it to my program for today") never touches the chat log; a bare
   // go-ahead ("apply it", "go ahead") reads the coach's previous message to find out what
   // it is agreeing to, and grants nothing unless that message PROPOSED a session.
+  // "Swap the third one" after the coach listed the lifts: the list is what it points at.
+  const listed = () => (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).message;
+  const listedLiftEdit = editsListedLift(message, listed);
   const explicitPlanEdit = ((): boolean => {
-    if (hasSelfContainedPlanEditIntent(message)) return true;
-    if (!carriesPlanApplyAffirmation(message)) return false;
-    const prior = ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId);
+    if (hasSelfContainedPlanEditIntent(message) || listedLiftEdit) return true;
+    const plainYes = !carriesPlanApplyAffirmation(message);
+    if (plainYes && !carriesDriveAffirmation(message)) return false;
+    const prior: { message?: string | null; drafted?: boolean; restated?: boolean } = ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId);
+    // "Say yes again and I'll do it": after that, a plain yes is the go-ahead.
+    if (plainYes) return prior.restated === true && (prior.drafted === true || readsAsSessionProposal(prior.message));
     return hasExplicitPlanEditIntentInContext(message, prior.message ?? "", prior.drafted === true);
   })();
+  // A yes to an offer from before this stretch of talk acts on nothing (chatStaleOffer).
+  const staleOffer = ctx.priorAssistant ? null : chatStaleOffer(ctx, gates);
   // Scoped to today in the athlete's own words: this change happens today or not at all.
-  const planUpdateTodayScoped = planUpdateTargetsToday(message, explicitPlanEdit);
+  // An edit to the list of today's lifts is today's too, though only the list said the day.
+  const planUpdateTodayScoped =
+    planUpdateTargetsToday(message, explicitPlanEdit) ||
+    (listedLiftEdit && !PLAN_NAMED_OTHER_DAY_RE.test(String(message ?? "")) && listsTodaysLifts(String(listed() ?? ""), todaysLiftNames));
+  // "Want me to make it permanent?" is the server's question, so a yes is acted on here,
+  // whatever the model made of it. One that came late is put to them again like any other
+  // offer, unless the change is over and there is nothing left to keep.
+  const keeps = saysKeepIt(message)
+    ? ((ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).asksPermanent ?? staleOffer?.asksPermanent ?? null)
+    : null;
+  const keep =
+    keeps == null || (staleOffer && !planChangeIsOver(keeps, localDateISO())) ? null : keepTodaysPlanChange(keeps);
   const inheritedClinical = inheritedClinicalLineage({
     turnId: ctx.turnId,
     userMessageId: ctx.userMessageId,
@@ -3785,10 +4074,27 @@ export function applyChatActions(
     const { result } = aboutEquipment;
     applied.push(result.ok ? { type: "set_equipment", result } : { type: "set_equipment", error: result.error });
   }
+  if (keep === "over") {
+    applied.push({ type: "plan_update", result: { ok: false, keep_over: true, proposal_id: keeps } });
+  } else if (keep === "kept") {
+    applied.push({ type: "plan_update", result: { ok: true, applied: true, persisted: true, committed: true, verified: true, kept: true, proposal_id: keeps } });
+  }
   const dropGoal = strengthGoalChange("drop", gates.strengthGoalDrop);
   const restoreGoal = strengthGoalChange("restore", gates.strengthGoalRestore);
   for (const a of actions) {
     try {
+      // Their yes went to the server's question. The same swap beside it is that yes said twice;
+      // anything else on the plan is a change they have not said yes to.
+      if (keep && a.type === "plan_update") {
+        if (keep === "kept" && !repeatsSwapOf(Number(keeps), a.changes)) {
+          applied.push({ type: a.type, error: "your yes kept today's change. Say the other one again and I'll make it." });
+        }
+        continue;
+      }
+      if (staleOffer && (staleOffer.bare || !chatActionGateOpen(a.type, gates))) {
+        applied.push({ type: a.type, error: STALE_OFFER_HELD });
+        continue;
+      }
       switch (a.type) {
         case "log_activity":
           applied.push({ type: a.type, result: repo.addActivity({ text: a.text, date: a.date, notes: a.notes }) });
@@ -4567,7 +4873,7 @@ export function applyChatActions(
             const result = applyBackgroundPlanUpdate(
               ctx.agent,
               a.summary,
-              todayPlanUpdateChanges(message, dated.changes, explicitPlanEdit),
+              todayPlanUpdateChanges(message, dated.changes, planUpdateTodayScoped, listedLiftEdit),
               explicitPlanEdit,
               clinicalProvenance,
               // A change dated to another day is not today's, whatever the sentence said.
@@ -4578,7 +4884,11 @@ export function applyChatActions(
               type: a.type,
               result:
                 result && typeof result === "object" && !Array.isArray(result)
-                  ? { ...(result as Record<string, unknown>), ...dateResolution }
+                  ? {
+                      ...(result as Record<string, unknown>),
+                      ...dateResolution,
+                      ...(listedLiftEdit && endsToday(result) ? { asks_permanent: true } : {}),
+                    }
                   : result,
             });
           }

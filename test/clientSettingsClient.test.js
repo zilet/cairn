@@ -75,6 +75,7 @@ test("settings agent health and activity stay qualitative and escaped", () => {
           input_tokens: 100,
           output_tokens: 20,
         },
+        { op: "chat", agent: "Claude", ok: false, tokens_sent: 700, output_tokens: 1, usage_partial: true },
         {
           op: "custom_op",
           agent: "<Bad>",
@@ -94,6 +95,7 @@ test("settings agent health and activity stay qualitative and escaped", () => {
   assert.match(activity, /&lt;Bad&gt;/);
   assert.match(activity, /sonnet/);
   assert.match(activity, /120 tok/);
+  assert.match(activity, /701\+ tok/, "a run cut off part way is a floor");
   assert.match(activity, /clean/);
   assert.match(activity, /connect/);
   assert.match(activity, /Please run \/login &lt;bad&gt;/);

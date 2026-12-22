@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { seedDemo } from "../dist/demoSeed.js";
 import * as repo from "../dist/repo.js";
+import { chatDataOf } from "./_chatData.js";
 import {
   buildChatPrompt,
   buildCoachPrompt,
@@ -179,10 +180,8 @@ const SITES = [
       "context_events",
       "goal",
       "day_read",
-      "signal_state",
       "coaching_focus",
       "day_intake",
-      "recent_activities",
       "recent_sessions",
       "plan",
       "dated_week",
@@ -193,7 +192,7 @@ const SITES = [
       "supplements",
       "typical_training_hour",
     ],
-    dropped: ["program_state", "performance", "health", "health_focus", "imaging", "recovery", "garmin", "insights", "road_ahead", "intake_band", "recent_cardio"],
+    dropped: ["program_state", "performance", "health", "health_focus", "imaging", "recovery", "garmin", "insights", "road_ahead", "intake_band", "recent_cardio", "recent_activities", "signal_state"],
   },
   {
     site: "health_review",
@@ -319,10 +318,10 @@ test("every prompt site emits well-formed JSON carrying exactly its allowlisted 
   seedDemo();
   const full = repo.getCoachContext();
   for (const { site, build, kept, dropped } of SITES) {
-    const payload = dataBlock(build());
     // Parsing is the guardrail against ever shrinking a prompt by slicing its JSON:
-    // a malformed blob in a prompt is worse than a large one.
-    const parsed = JSON.parse(payload);
+    // a malformed blob in a prompt is worse than a large one. Chat's lean DATA comes in two
+    // parts, what is on file and this turn's, and is one DATA here.
+    const parsed = site === "chat_core" ? chatDataOf(build()) : JSON.parse(dataBlock(build()));
     // `today_path` is the one key a builder adds itself (buildDayReadPrompt computes
     // the Brief's path; getCoachContext never does), so it rides only the Brief.
     // `dated_week` is chat's own (buildChatPrompt computes it) for the same reason.

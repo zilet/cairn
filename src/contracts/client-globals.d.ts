@@ -4470,6 +4470,7 @@ declare global {
     CairnSettingsAgents: {
       /** Settings > Agents: where the agent layer stands NOW, one quiet line. */
       agentStateLine(stats: unknown, agents: ReadonlyArray<Record<string, unknown>>, now?: Date): string;
+      coachTurnLine(stats: unknown): string;
       agentsSliceHtml(options: {
         agentStrategy: string;
         routeSummary: string;

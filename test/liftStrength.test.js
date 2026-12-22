@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { rescaleStrengthGoals } from "../dist/migrations/frozen/v140-goal-scale.js";
-import { backfillSetVariants } from "../dist/migrations/frozen/v140-set-variants.js";
+import { rescaleStrengthGoals } from "../dist/migrations/frozen/v141-goal-scale.js";
+import { backfillSetVariants } from "../dist/migrations/frozen/v141-set-variants.js";
 import {
   estimateBand,
   estimateMax,
@@ -329,7 +329,7 @@ test("the plan's lifts and the goals come once each, and a read cannot be writte
   assert.throws(() => reads[0].points.push({}), TypeError);
 });
 
-test("v140 stamps logged sets from their card and the standing plan note, once, and guesses nothing else", () => {
+test("v141 stamps logged sets from their card and the standing plan note, once, and guesses nothing else", () => {
   const old = new DatabaseSync(":memory:");
   old.exec(`
     CREATE TABLE exercises (id INTEGER PRIMARY KEY, name TEXT);
@@ -355,7 +355,7 @@ test("v140 stamps logged sets from their card and the standing plan note, once, 
   old.close();
 });
 
-test("v140 puts a goal's own numbers on the new scale, once, and leaves a named target alone", () => {
+test("v141 puts a goal's own numbers on the new scale, once, and leaves a named target alone", () => {
   const old = new DatabaseSync(":memory:");
   old.exec(`
     CREATE TABLE exercises (id INTEGER PRIMARY KEY, name TEXT);

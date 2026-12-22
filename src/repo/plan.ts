@@ -1,3 +1,4 @@
+import { keepApart } from "./lifts-kept-apart.js";
 import { db } from "../db.js";
 import { installingCounters } from "../readTracking.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
@@ -1442,6 +1443,8 @@ export function applyPlanChange(
     // What the plan held before THIS revision started writing. Only the set-reduction
     // step reads it, so that N changes naming one item still move it a single step.
     revision_baseline?: Map<string, PlanPrescription>;
+    /** A person asked for this change: an implement they name is a lift of its own. */
+    by_person?: boolean;
   } = {}
 ): {
   action: "updated" | "added" | "swapped" | "removed" | "unchanged";
@@ -1894,7 +1897,7 @@ function applyPlanSwap(
   dayId: number,
   dayNumber: number,
   change: PlanChange,
-  opts: { clamp?: boolean } = {}
+  opts: { clamp?: boolean; by_person?: boolean } = {}
 ): {
   action: "swapped" | "unchanged";
   day: number;
@@ -1964,7 +1967,14 @@ function applyPlanSwap(
   // the name (findOrCreateExercise applies detectExerciseMode when mode is omitted).
   assertNoRedundantPress(dayItems, toName, match.ex_name);
   const requestedMode = change.mode === "timed" || change.mode === "reps" ? change.mode : undefined;
-  const toEx = findOrCreateExercise(toName, undefined, undefined, requestedMode);
+  // Same movement on another implement ("Cable Lateral Raise" for "Lateral Raise"): when a
+  // person asks, the resolver above has had its say and the station word is not folded away.
+  const ownImplement =
+    opts.by_person === true &&
+    movementKey(toName) === movementKey(match.ex_name) &&
+    normalizedExerciseKey(toName) !== normalizedExerciseKey(match.ex_name);
+  const toEx = findOrCreateExercise(toName, undefined, undefined, requestedMode, { ownImplement });
+  if (ownImplement && toEx.id !== match.exercise_id) keepApart(Number(toEx.id), Number(match.exercise_id));
   // The create chokepoint has tiers past the resolver (a cleaned spelling, a station
   // word); one of them landing on the slot's own row is the same no-op.
   if (sameLift(toEx?.id)) return unchanged(String(toEx.name));

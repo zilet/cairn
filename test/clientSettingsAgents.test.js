@@ -463,3 +463,12 @@ test("changing or clearing Everyday / Deep work keeps a coach model the screen d
   assert.deepEqual(JSON.parse(JSON.stringify(bindings)), { claude: { coach: "opus" } }, "the provider stays while coach is set");
   assert.equal(models.applyModelChoice(bindings, "claude", "coach", "fable", ["fable"]), false, "no coach select in the UI");
 });
+
+test("the diagnostics line says what a coach turn sends and how much was reused, or nothing", () => {
+  const settings = loadSettingsAgents();
+  const line = (turn) => settings.coachTurnLine({ typical_coach_turn: turn });
+  assert.match(line({ p50_tokens_sent: 48_440, tokens_cached_share: 0.584 }), /Typical coach turn: 48k tokens, 58% reused</);
+  assert.match(line({ p50_tokens_sent: 900, tokens_cached_share: null }), /: 900 tokens</);
+  assert.equal(line({ p50_tokens_sent: null }), "");
+  assert.equal(settings.coachTurnLine(null), "");
+});

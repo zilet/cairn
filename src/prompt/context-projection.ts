@@ -30,6 +30,7 @@ import type { CoachReadToolName } from "../brain/read-tools.js";
 import { foodCareRule, goalForPrompt } from "../repo/food-care-voice.js";
 import { namesACondition } from "../repo/day-read-grammar.js";
 import { foodSwapRule } from "../repo/food-taste.js";
+import { clipProse } from "../repo/shared.js";
 
 export type PromptContextKey = keyof CoachContextEnvelope;
 
@@ -215,21 +216,23 @@ const ALL_KEYS = [
 //                      prompt), the energy-deficiency watch and symptom links (both
 //                      safety reads, tiny), typical_training_hour.
 //   today            — day_read (compacted: what the Brief said, not its signals blob),
-//                      signal_state + coaching_focus, acute_gates, day_intake,
-//                      recent_activities (activity ids), the last two sessions, active
-//                      directives (compacted — they must still shape advice). The week's
-//                      runs ride as the RECENT RUNS & CARDIO prose block above DATA
-//                      (renderRecentCardio reads the full context), so `recent_cardio`
-//                      is not repeated inside DATA.
+//                      coaching_focus, acute_gates, day_intake, the last two
+//                      sessions, active directives (compacted — they must still shape
+//                      advice). What a block above DATA says in prose is not
+//                      repeated inside it (CHAT_CORE_RENDERED_KEYS): the planning state,
+//                      what they respond to, what has worked for them, the runs and every
+//                      other recent activity with their ids.
 //   this week        — dated_week, plan (compacted: every day's lifts and targets, the
 //                      names a plan_update uses), strength/endurance schedules, run_plan
 //                      (compacted kinds per day), the agenda (compacted intents + today's
 //                      adjustment), week_training_load (the Brief's compaction).
 //   action ids       — memory ids, day_intake entry ids, activity ids, context-event ids,
-//                      recent_decisions cut to the ones still pending or undoable.
+//                      recent_decisions cut to the ones still pending or undoable, each
+//                      with the start of its reason.
 const CHAT_CORE_SESSIONS = 2;
 const CHAT_CORE_KEYS = [
-  ...PERSON, // carries goal + goal_mode, compacted below
+  // Carries goal + goal_mode, compacted below; less what a block above DATA says.
+  ...PERSON.filter((key) => key !== "reaction_model" && key !== "what_works_for_you"),
   "journey",
   "endurance_goal",
   "endurance_schedule",
@@ -246,11 +249,9 @@ const CHAT_CORE_KEYS = [
   "symptom_links",
   "typical_training_hour",
   "day_read",
-  "signal_state",
   "coaching_focus",
   "acute_gates",
   "day_intake",
-  "recent_activities",
   "recent_sessions",
   "directives",
   "dated_week",
@@ -276,8 +277,11 @@ const CHAT_CORE_KEYS = [
  * the chat site has to be either kept in the core or given a read here.
  */
 export const CHAT_CORE_MOVED_KEYS: Readonly<Partial<Record<PromptContextKey, CoachReadToolName>>> = Object.freeze({
-  // Printed whole above DATA as RECENT RUNS & CARDIO; older runs are read_training_window.
   recent_cardio: "read_training_window",
+  recent_activities: "read_training_window", // and read_activity_detail for one
+  reaction_model: "read_recovery_window", // the days a pattern was seen in
+  what_works_for_you: "read_decision_history", // each decision with its own verdicts
+  signal_state: "read_recovery_window", // the nights and readings behind it
   training_signals: "read_strength_progress",
   progression: "read_strength_progress",
   program_block: "read_strength_progress",
@@ -317,13 +321,29 @@ export const CHAT_CORE_MOVED_KEYS: Readonly<Partial<Record<PromptContextKey, Coa
 });
 
 /**
+ * The moved keys whose facts stand above DATA as prose in the same prompt (shared.ts and
+ * chat-blocks.ts), so no read is needed for what the key said; the map names where the same
+ * subject goes deeper. test/chatLeanDiet.test.js holds each block to its key: every date,
+ * number and sentence the JSON had is in the lines.
+ */
+export const CHAT_CORE_RENDERED_KEYS: readonly PromptContextKey[] = Object.freeze([
+  "recent_cardio",
+  "recent_activities",
+  "reaction_model",
+  "what_works_for_you",
+  "signal_state",
+] as const);
+
+/**
  * Keys the core keeps only IN PART, and the read that has the rest. Asserted with the
  * map above: nothing the full block carried is out of reach.
  */
 export const CHAT_CORE_PARTIAL_KEYS: Readonly<Partial<Record<PromptContextKey, CoachReadToolName>>> = Object.freeze({
-  recent_sessions: "read_training_window", // and read_exercise_history for one lift
+  // The rest of the log; read_exercise_history has one lift, read_today_session the card
+  // (what was prescribed) behind a session on its date.
+  recent_sessions: "read_training_window",
   recent_decisions: "read_decision_history",
-  day_read: "read_decision_history", // the stored read's signals; signal_state is inline
+  day_read: "read_decision_history", // the stored read's signals; today's state is a block above DATA
   goal: "read_nutrition_window",
   journey: "read_goal_progress",
   plan: "read_current_plan_detail",
@@ -1385,48 +1405,6 @@ function pickFields(entry: unknown, fields: readonly string[]): unknown {
 // working; signal_state carries the same evidence in the shape the prompt reads.
 const CHAT_DAY_READ_FIELDS = ["kind", "headline", "why", "focus", "est_minutes", "source", "decision"] as const;
 
-// Each dimension's status, confidence and reason, with its evidence as {field, date,
-// direction, summary}: the machine-register facts. Coverage maps, provenance lists and
-// the voice keys are the arbitration's bookkeeping.
-const CHAT_SIGNAL_EVIDENCE_FIELDS = ["field", "date", "direction", "summary"] as const;
-function compactChatSignalState(state: unknown): unknown {
-  const row = compactSignalState(state);
-  if (!row || typeof row !== "object" || Array.isArray(row)) return row;
-  const { provenance: _provenance, ...rest } = row as Record<string, unknown>;
-  const dimensions = rest.dimensions;
-  if (dimensions && typeof dimensions === "object" && !Array.isArray(dimensions)) {
-    rest.dimensions = Object.fromEntries(
-      Object.entries(dimensions as Record<string, unknown>).map(([key, dimension]) => {
-        if (!dimension || typeof dimension !== "object" || Array.isArray(dimension)) return [key, dimension];
-        const d = dimension as Record<string, unknown>;
-        const out: Record<string, unknown> = {};
-        for (const field of ["status", "confidence", "latest_date", "reason"]) if (Object.hasOwn(d, field)) out[field] = d[field];
-        if (Array.isArray(d.conflicts) && d.conflicts.length) out.conflicts = d.conflicts;
-        // A neutral, context-only row moves no dimension; the rows that support or brake
-        // (and any safety override) are the evidence. The full list is in the full context.
-        if (Array.isArray(d.evidence))
-          out.evidence = d.evidence
-            .filter((ev) => {
-              const row = ev as Record<string, unknown> | null;
-              return row?.safety_override === true || (row?.direction !== "neutral" && row?.context_only !== true);
-            })
-            .map((ev) => {
-            const picked = pickFields(ev, CHAT_SIGNAL_EVIDENCE_FIELDS) as Record<string, unknown>;
-            // A safety override is the one evidence flag that changes how a row reads.
-            if ((ev as Record<string, unknown> | null)?.safety_override === true) picked.safety_override = true;
-            return picked;
-          });
-        return [key, out];
-      })
-    );
-  }
-  if (rest.action && typeof rest.action === "object" && !Array.isArray(rest.action)) {
-    const { voice: _voice, reasons: _reasons, ...action } = rest.action as Record<string, unknown>;
-    rest.action = action;
-  }
-  return rest;
-}
-
 // The targets the fuel guardrail names (effective_target, then recommended) and the
 // energy read in one line each. The expenditure anchors, BMR arithmetic and coverage
 // are read_nutrition_window's.
@@ -1543,15 +1521,23 @@ function compactChatAgenda(agenda: unknown): unknown {
 }
 
 // What can still be acted on: a decision waiting on the athlete or announced, and any
-// reversible one (revert_decision names its id from here). The ledger's history is
-// read_decision_history.
+// reversible one (revert_decision names its id from here), with the start of its reason. The
+// whole reason (what it saw, what it expects, when it looks again) and the ledger's history
+// are read_decision_history.
+const CHAT_RATIONALE_CHARS = 300;
 function compactChatDecisions(decisions: unknown): unknown {
   if (!Array.isArray(decisions)) return decisions;
-  return decisions.filter((decision) => {
-    const d = decision as Record<string, unknown> | null;
-    if (!d || typeof d !== "object") return false;
-    return d.reversible === true || ["pending", "announced", "review"].includes(String(d.status));
-  });
+  return decisions
+    .filter((decision) => {
+      const d = decision as Record<string, unknown> | null;
+      if (!d || typeof d !== "object") return false;
+      return d.reversible === true || ["pending", "announced", "review"].includes(String(d.status));
+    })
+    .map((decision) =>
+      typeof decision.rationale === "string"
+        ? { ...decision, rationale: clipProse(decision.rationale, CHAT_RATIONALE_CHARS) }
+        : decision
+    );
 }
 
 // Active directives, as the instruction and the reading behind it. The rationale,
@@ -1577,10 +1563,6 @@ function compactChatDirectives(directives: unknown): unknown {
     });
 }
 
-// The activity rows chat names by id (set_activity_effort) and reads as a log; storage
-// bookkeeping (external ids, enrichment status, write stamps) goes.
-const CHAT_ACTIVITY_FIELDS = ["id", "date", "type", "raw_text", "duration_min", "distance_km", "pace", "rpe", "notes"] as const;
-
 // Which muscle groups are still recovering, and from what. The gate's own load ratio is
 // its arithmetic; the band is its answer.
 const CHAT_ACUTE_GATE_FIELDS = ["group", "band", "saturated", "deep", "last_date", "days_ago", "source", "activity", "detail"] as const;
@@ -1605,15 +1587,40 @@ const CHAT_CONTEXT_EVENT_FIELDS = [
 // Check-ins as the day they describe: the row id and write stamp go.
 const CHAT_CHECKIN_FIELDS = ["date", "mood", "energy", "sleep_feel", "soreness", "note"] as const;
 
-// A logged session minus its row ids and write stamp (its `date` says when); empty
-// garmin / composition blobs go. Sets are already projected by compactSessions.
-function compactChatSessions(sessions: unknown): unknown {
+// The composed card a session was built from, as its name and the sentences it was shown
+// with. The card's items (what was prescribed and why a lift changed) and the day's decision,
+// stored on it three times over, are read_today_session's for that date.
+const CHAT_CARD_FIELDS = ["title", "focus", "why", "eased_line"] as const;
+// Today's card, until it is finished, also keeps its lifts and their dose: "how should I
+// train today" is asked every day, and with only a title here the plan's template day was
+// read out in its place. Why a lift changed stays one read away.
+const CHAT_CARD_LIFT_FIELDS = ["exercise", "sets", "rep_low", "rep_high", "target_weight", "target_seconds", "superset_group"] as const;
+
+function chatCardLifts(card: unknown): unknown[] {
+  const items = (card as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) return [];
+  return items.map((item) => {
+    const lift = pickPresent(item, CHAT_CARD_LIFT_FIELDS) as Record<string, unknown>;
+    // null is bodyweight on a counted lift, so it is said, never dropped.
+    if (item?.mode !== "timed" && lift) lift.target_weight = item?.target_weight ?? null;
+    return lift;
+  });
+}
+
+// A logged session minus its row ids and write stamp (its `date` says when); an empty
+// garmin blob goes. What was DONE stays whole: the sets (already projected by
+// compactSessions), the ratings, the notes and the skips.
+function compactChatSessions(sessions: unknown, today: unknown): unknown {
   if (!Array.isArray(sessions)) return sessions;
   return sessions.map((session) => {
     if (!session || typeof session !== "object" || Array.isArray(session)) return session;
     const { id: _id, plan_day_id: _planDay, created_at: _created, ...rest } = session as Record<string, unknown>;
     if (rest.garmin == null) delete rest.garmin;
-    if (rest.daily_session == null) delete rest.daily_session;
+    const card = pickPresent(rest.daily_session, CHAT_CARD_FIELDS) as Record<string, unknown> | null;
+    const lifts = today && rest.date === today && !rest.finished_at ? chatCardLifts(rest.daily_session) : [];
+    if (card && lifts.length) card.lifts = lifts;
+    if (card && Object.keys(card).length) rest.daily_session = card;
+    else delete rest.daily_session;
     // A reps set's empty duration and note, and its default mode, say nothing; `weight:
     // null` (bodyweight) and a timed set's fields always stay.
     if (Array.isArray(rest.sets))
@@ -1713,8 +1720,6 @@ function compactChatCore(key: string, value: unknown): unknown {
       return compactChatHealthReview(value);
     case "day_read":
       return pickFields(value, CHAT_DAY_READ_FIELDS);
-    case "signal_state":
-      return compactChatSignalState(value);
     case "goal":
       return pickFields(value, CHAT_GOAL_FIELDS);
     case "journey":
@@ -1729,8 +1734,6 @@ function compactChatCore(key: string, value: unknown): unknown {
       return compactChatDecisions(value);
     case "directives":
       return compactChatDirectives(value);
-    case "recent_activities":
-      return Array.isArray(value) ? value.map((row) => pickFields(row, CHAT_ACTIVITY_FIELDS)) : value;
     case "memory":
       return Array.isArray(value) ? value.map((row) => pickFields(row, CHAT_MEMORY_FIELDS)) : value;
     case "acute_gates":
@@ -1962,6 +1965,55 @@ function compactMealPlanKey(key: string, value: unknown): unknown {
   }
 }
 
+// ---------- chat's standing facts ----------
+/**
+ * The lean core's keys that move only when someone changes them (a write, or a nightly
+ * job that found something new), never because a set was logged or a day went by. Chat
+ * sends them as a block of their own ahead of the turn, so a provider that caches a
+ * prompt by its unchanged start can serve them again (src/stablePrefix.ts).
+ */
+export const CHAT_STANDING_KEYS = [
+  "profile",
+  "memory",
+  "learnings",
+  "family",
+  "supplements",
+  "health_review",
+  "directives",
+  "plan",
+] as const satisfies readonly PromptContextKey[];
+
+/**
+ * The projected chat core in two parts. Nothing is lost between them: what moves inside a
+ * standing key stays with the turn under the same key. That is the weight, which follows
+ * every weigh-in, and a directive whose words count days or follow the watch. Rows go in
+ * id order, because the read's own order follows when each was last used.
+ */
+export function splitChatStanding(core: PartialCoachContext): {
+  standing: Record<string, unknown>;
+  turn: Record<string, unknown>;
+} {
+  const turn: Record<string, unknown> = { ...(core as Record<string, unknown>) };
+  const standing: Record<string, unknown> = {};
+  const byId = (rows: unknown) =>
+    Array.isArray(rows) ? [...rows].sort((a, b) => Number(b?.id ?? 0) - Number(a?.id ?? 0)) : rows;
+  for (const key of CHAT_STANDING_KEYS) {
+    if (!Object.hasOwn(turn, key)) continue;
+    const value = turn[key];
+    delete turn[key];
+    if (key === "profile" && value && typeof value === "object") {
+      const { weight_lb, ...rest } = value as Record<string, unknown>;
+      standing.profile = rest;
+      if (weight_lb != null) turn.profile = { weight_lb };
+    } else if (key === "directives" && Array.isArray(value)) {
+      const moves = (row: any) => !!row?.stale_measurement || row?.role === "recovery_context";
+      standing.directives = value.filter((row) => !moves(row));
+      if (value.some(moves)) turn.directives = value.filter(moves);
+    } else standing[key] = key === "memory" || key === "learnings" ? byId(value) : value;
+  }
+  return { standing, turn };
+}
+
 // ---------- the helper every prompt uses ----------
 
 /**
@@ -1988,7 +2040,7 @@ export function projectCoachContext(
     if (site === "chat_core") {
       const compacted =
         key === "recent_sessions"
-          ? compactChatSessions(compactSessions(value, spec.sessions, "full"))
+          ? compactChatSessions(compactSessions(value, spec.sessions, "full"), (source.now as { date?: unknown } | undefined)?.date)
           : compactChatCore(key, value);
       if (compacted !== undefined) {
         out[key] = compacted;

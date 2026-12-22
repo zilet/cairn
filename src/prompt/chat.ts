@@ -7,10 +7,12 @@ import { FUEL_CLAIM_RULE } from "../repo/fuel-claims.js";
 import { extractJson } from "../agents.js";
 import {
   CHAT_PROMPT_ACTION_TYPES,
+  CHAT_UNGATED_ACTION_TYPES,
   normalizeChatActions,
   renderChatActionPromptProse,
   renderLiftingFactLine,
   renderChatActionSchema,
+  renderTurnActions,
   type ChatAction,
   type ChatActionType,
 } from "../chatActions.js";
@@ -24,7 +26,8 @@ import { localizeStampsJson } from "../repo/shared.js";
 import { getFoodNote, listFoodNotes, mealPlanConstraintSnapshot } from "../repo/nutrition.js";
 import type { ChatLane } from "../chatRouting.js";
 import { renderChatLinkedPagesBlock, type ChatLinkedPage } from "../chatLinks.js";
-import { promptData } from "./context-projection.js";
+import { renderCheckedOutcomes, renderOtherActivities, signalEvidence } from "./chat-blocks.js";
+import { projectCoachContext, promptData, splitChatStanding } from "./context-projection.js";
 import {
   CONTEXT_GUARDRAILS,
   CONTEXT_GUARDRAILS_LEAN,
@@ -306,6 +309,10 @@ export interface BuildChatPromptOptions {
   actionTypes?: readonly ChatActionType[];
   /** This message says whether they lift (chatTurns.ts chatLiftingNote); omitted, nothing is rendered. */
   lifting?: "none" | "none_with_plan" | "lifts" | "confirm" | null;
+  /** The offer their yes answers, too old to act on (chatTurns.ts chatStaleOffer); omitted, nothing is rendered. */
+  staleOffer?: { said: string; at: string } | null;
+  /** The conversation has earlier messages that `history` leaves out (src/chatWindow.ts). */
+  olderMessages?: boolean;
   /** How this attempt stands toward the web (ChatWebPromptMode); omitted, an ordinary turn with no web wording. */
   web?: ChatWebPromptMode;
 }
@@ -315,7 +322,16 @@ export type ChatContextMode = "lean" | "full";
 /** The prompt around its read-contract slot (see buildChatPromptParts). */
 export interface ChatPromptParts {
   head: string;
+  /** `head` is the unchanging instruction text alone (chatLeanHead): cacheable, and nothing about the person. */
+  stable: boolean;
+  /**
+   * What is on file about them and rarely moves (splitChatStanding), between the
+   * instructions and the turn. Empty outside the lean coach/deep prompt.
+   */
+  standing: string;
   tail: string;
+  /** Bytes of the conversation and of DATA inside those halves, and whether a photo rides along (telemetry). */
+  sizes: { history: number; data: number; photo: 0 | 1 };
 }
 
 // Said once in every OUTPUT CONTRACT, every lane and mode: an action block is the athlete's
@@ -330,6 +346,11 @@ const CAPTURE_ACTION_TYPES = [
   "log_blood_pressure",
   "log_supplement",
 ] as const;
+
+function renderStaleOffer(offer: BuildChatPromptOptions["staleOffer"]): string {
+  if (!offer) return "";
+  return `\n- THEIR YES ANSWERS SOMETHING OLDER, what you said ${offer.at || "a while ago"}: ${JSON.stringify(offer.said)} It has been too long to act on that yes: emit no action for it. Restate the offer in one plain sentence and ask again ("Want me to ...?"); their next yes lands it. Never act as if you don't know what they mean, and never say it is done.`;
+}
 
 function escalationContract(lane: ChatLane): string {
   if (lane === "deep") return "";
@@ -527,94 +548,12 @@ export function buildChatPrompt(
   options: BuildChatPromptOptions = {}
 ): string {
   const parts = buildChatPromptParts(history, message, imagePath, options);
-  return parts.head + parts.tail;
+  return parts.head + parts.standing + parts.tail;
 }
 
-/**
- * The chat prompt in two halves around the read-contract slot. In the lean coach/deep
- * prompt `head` is the static instruction bulk — persona, guardrails, the action prose,
- * the claims rules, the OUTPUT CONTRACT and the ACTION SHAPES — and `tail` is everything
- * that moves turn to turn: the lane, RIGHT NOW, the data-derived state blocks, a photo
- * or linked page, the conversation, the message and DATA. The native read contract goes
- * between them (head + contract + tail), so the bytes ahead of the volatile blocks
- * repeat across turns; the prompt loop's contract still follows DATA (head + tail +
- * suffix). The capture lane and the "full" context keep their single original layout
- * (all `head`, an empty `tail`), so a contract slotted there lands at the end as before.
- */
-export function buildChatPromptParts(
-  history: { role: string; content: string; at?: string }[],
-  message: string,
-  imagePath?: string,
-  options: BuildChatPromptOptions = {}
-): ChatPromptParts {
-  const lane = options.lane ?? "coach";
-  const ctx = getCoachContext();
-  // Prefix each turn with its relative time (when known) so the agent sees the
-  // conversation's RHYTHM — what's from this morning vs minutes ago — not a flat,
-  // timeless wall of text it would mistake for one continuous moment.
-  const historyRows = lane === "capture" ? (history || []).slice(-6) : history || [];
-  const convo = historyRows
-    .map((m) => `${m.at ? `[${m.at}] ` : ""}${m.role === "user" ? "User" : "Coach"}: ${String(m.content ?? "").slice(0, lane === "capture" ? 400 : 4_000)}`)
-    .join("\n");
-  // The receipt card's "never restate the numbers" rule is the log_food guidance's own.
-  const photoBlock = imagePath ? `
-ATTACHED PHOTO — the user attached a photo with this message, saved locally at this ABSOLUTE path:
-${imagePath}
-Open and LOOK at that image file directly before answering.
-- If it shows food (a plate, meal, snack, packaged item): identify the dish, estimate portion sizes
-  and macros from ordinary servings (rough is fine — never invent precision), emit ONE "log_food"
-  action with the estimate, and in your reply name the dish and say in a sentence or two what it
-  means for their day.
-- If it is not food (gym equipment, a form-check frame, a menu, a label): just use what you see to
-  answer their message; only log when they clearly want something logged.
-` : "";
-  const linkedBlock = lane === "capture" ? "" : renderChatLinkedPagesBlock(options.linkedPages);
-  // A web turn's block leads, right after the persona; an ordinary turn's one-line web
-  // contract (ask for the re-run, or say plainly it cannot check) rides beside the lane's
-  // escalation contract. The capture lane is never offered the re-run: it escalates to coach.
-  const webBlock = renderChatWebBlock(ctx, options.web);
-  const webContract = lane === "capture" ? "" : chatWebEscalationContract(options.web);
-  if (lane === "capture") {
-    return {
-      head: `${CAIRN_PERSONA}
-
-${webBlock}You are handling a fast capture turn. Confirm what the athlete asked to log or correct, and stay inside food/activity/weight/blood-pressure/supplement capture. A weigh-in is log_weight and a cuff reading is log_blood_pressure — never log_activity. Food is the only supported correction target (use update_food_note with an existing id); activity, weight, blood-pressure, and supplement history cannot be edited here. Do not analyze training history, clinical records, imaging, or restructure a plan. Never invent macro precision.
-${escalationContract(lane)}
-${APP_MAP}
-${renderChatActionPromptProse(CAPTURE_ACTION_TYPES)}
-Keep the reply short and human. Manual corrections to an existing food id are authoritative; use update_food_note with an id from CAPTURE DATA.
-
-OUTPUT CONTRACT — write your reply between markers so it streams cleanly:
-1. Put this exact marker on its own line immediately before user-facing prose: ${CHAT_REPLY_SENTINEL}
-2. Write only the warm confirmation or brief answer.
-3. Only when an action is needed, put ${CHAT_ACTION_SENTINEL} on its own line and then ONE {"actions":[...]} JSON object.
-   ${ACTIONS_ONLY_WHEN_ASKED}
-
-ACTION SHAPES:
-${renderChatActionSchema(CAPTURE_ACTION_TYPES)}
-${photoBlock}${renderNow(ctx)}${renderAwaitedBloodDraw()}
-RECENT CONVERSATION (bounded):
-${convo || "(new conversation)"}
-
-USER'S MESSAGE: ${message}${foodCareTurn()}
-
-CAPTURE DATA (bounded; no training or clinical history):
-${JSON.stringify(captureContext(ctx))}`,
-      tail: "",
-    };
-  }
-  // Which session lands on which date. Computed here rather than in getCoachContext (the
-  // `today_path` precedent): only chat carries it, so no other build pays for it. Null
-  // when the athlete has no calendar week — the plan is then a ring with no dates.
-  const data = { ...ctx, dated_week: chatDatedWeek(options.datedWeek) };
-  const lean = (options.context ?? "lean") === "lean";
-  // The action types this turn may emit: the caller passes the ones whose server gate
-  // holds for THIS message (chatTurns.ts chatPromptActionTypes) — an action the server
-  // would refuse is never offered. Omitted, every non-retired type.
-  const actionTypes = options.actionTypes ?? CHAT_PROMPT_ACTION_TYPES;
-  // The gated actions the caller left out this turn: each gets one NOT ON OFFER line in
-  // place of its shape and guidance (renderOmittedGatedActions).
-  const omittedTypes = CHAT_PROMPT_ACTION_TYPES.filter((type) => !actionTypes.includes(type));
+// The coach/deep instruction text around the actions. `lean` picks the wording for the
+// lean DATA core or the full snapshot; nothing here knows the person, the day or the turn.
+function chatInstructionText(lean: boolean): { seeLine: string; guardrails: string; claims: string } {
   const seeLine = lean
     ? "You're chatting with the user inside their app. DATA below is the core of their picture you always have — who they are, today and this week — and the COACH READS reach the rest of their history (past sessions, trends, labs, body, fuel). You can ACT by emitting actions."
     : "You're chatting with the user inside their app. You can SEE all their data (DATA section) and can ACT by emitting actions.";
@@ -710,7 +649,11 @@ Do not narrate a background plan_update.
 When the user says a lift
 "felt easy" / "felt heavy", lean on the LOGGED-PERFORMANCE SIGNALS ${lean ? "below" : "above"} to decide — only emit a
 bump for a lift that actually reads progression-ready; hold or ease one that's stalled or flagged.`;
-  const outputContract = `OUTPUT CONTRACT — write your reply between markers so it streams cleanly:
+  return { seeLine, guardrails, claims };
+}
+
+function chatOutputContract(actionTypes: readonly ChatActionType[]): string {
+  return `OUTPUT CONTRACT — write your reply between markers so it streams cleanly:
 1. Put this exact marker on its own line, immediately before your user-facing reply:
 ${CHAT_REPLY_SENTINEL}
    Anything before it — tool notes, "I will check the … table" step narration, private working
@@ -726,16 +669,150 @@ ${CHAT_ACTION_SENTINEL}
 
 ACTION SHAPES (each item inside the "actions" array):
 ${renderChatActionSchema(actionTypes)}`;
-  const stateBlocks = `${renderSignalState(ctx)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
+}
+
+/**
+ * The lean coach/deep prompt's instruction bulk: the same bytes on every turn, for every
+ * person, so a provider can serve it from its cache. It takes no turn and no context on
+ * purpose, and it may be kept on disk (src/stablePrefix.ts). `webBlock` leads right after
+ * the persona on the rare web turn, which is not a cacheable one. The gated actions are
+ * not here: what is open this turn is the tail's (renderTurnActions).
+ */
+function chatLeanHead(webBlock = ""): string {
+  const { seeLine, guardrails, claims } = chatInstructionText(true);
+  return `${CAIRN_PERSONA}
+
+${webBlock}${seeLine}
+${guardrails}
+
+${CONTEXT_GUARDRAILS_LEAN}
+
+${renderChatActionPromptProse(CHAT_UNGATED_ACTION_TYPES)}
+- A few more actions open only on the athlete's own words. THIS TURN'S ACTIONS, further down, says which are open now.
+${claims}
+
+${chatOutputContract(CHAT_UNGATED_ACTION_TYPES)}`;
+}
+
+/**
+ * The chat prompt in two halves around the read-contract slot. In the lean coach/deep
+ * prompt `head` is the static instruction bulk — persona, guardrails, the prose and shapes
+ * of every action no gate holds, the claims rules and the OUTPUT CONTRACT — and `tail` is
+ * everything that moves turn to turn: the lane, the gated actions open or shut this turn,
+ * RIGHT NOW, the data-derived state blocks, a photo or linked page, the conversation, the
+ * message and DATA. The native read contract goes
+ * between them (head + contract + tail), so the bytes ahead of the volatile blocks
+ * repeat across turns; the prompt loop's contract still follows DATA (head + tail +
+ * suffix). The capture lane and the "full" context keep their single original layout
+ * (all `head`, an empty `tail`), so a contract slotted there lands at the end as before.
+ */
+export function buildChatPromptParts(
+  history: { role: string; content: string; at?: string }[],
+  message: string,
+  imagePath?: string,
+  options: BuildChatPromptOptions = {}
+): ChatPromptParts {
+  const lane = options.lane ?? "coach";
+  const ctx = getCoachContext();
+  // Prefix each turn with its relative time (when known) so the agent sees the
+  // conversation's RHYTHM — what's from this morning vs minutes ago — not a flat,
+  // timeless wall of text it would mistake for one continuous moment.
+  const historyRows = lane === "capture" ? (history || []).slice(-6) : history || [];
+  const convo = historyRows
+    .map((m) =>
+      m.role === "gap"
+        ? m.content
+        : `${m.at ? `[${m.at}] ` : ""}${m.role === "user" ? "User" : "Coach"}: ${String(m.content ?? "").slice(0, lane === "capture" ? 400 : 4_000)}`
+    )
+    .join("\n");
+  const conversation = convo
+    ? `${options.olderMessages && lane !== "capture" ? "(Some earlier messages are not shown. Never guess at what was said in them.)\n" : ""}${convo}`
+    : "(new conversation)";
+  // The receipt card's "never restate the numbers" rule is the log_food guidance's own.
+  const photoBlock = imagePath ? `
+ATTACHED PHOTO — the user attached a photo with this message, saved locally at this ABSOLUTE path:
+${imagePath}
+Open and LOOK at that image file directly before answering.
+- If it shows food (a plate, meal, snack, packaged item): identify the dish, estimate portion sizes
+  and macros from ordinary servings (rough is fine — never invent precision), emit ONE "log_food"
+  action with the estimate, and in your reply name the dish and say in a sentence or two what it
+  means for their day.
+- If it is not food (gym equipment, a form-check frame, a menu, a label): just use what you see to
+  answer their message; only log when they clearly want something logged.
+` : "";
+  const linkedBlock = lane === "capture" ? "" : renderChatLinkedPagesBlock(options.linkedPages);
+  // A web turn's block leads, right after the persona; an ordinary turn's one-line web
+  // contract (ask for the re-run, or say plainly it cannot check) rides beside the lane's
+  // escalation contract. The capture lane is never offered the re-run: it escalates to coach.
+  const webBlock = renderChatWebBlock(ctx, options.web);
+  const webContract = lane === "capture" ? "" : chatWebEscalationContract(options.web);
+  const sizes = (data: string): ChatPromptParts["sizes"] => ({
+    history: Buffer.byteLength(conversation, "utf8"),
+    data: Buffer.byteLength(data, "utf8"),
+    photo: imagePath ? 1 : 0,
+  });
+  if (lane === "capture") {
+    const captureData = JSON.stringify(captureContext(ctx));
+    return {
+      head: `${CAIRN_PERSONA}
+
+${webBlock}You are handling a fast capture turn. Confirm what the athlete asked to log or correct, and stay inside food/activity/weight/blood-pressure/supplement capture. A weigh-in is log_weight and a cuff reading is log_blood_pressure — never log_activity. Food is the only supported correction target (use update_food_note with an existing id); activity, weight, blood-pressure, and supplement history cannot be edited here. Do not analyze training history, clinical records, imaging, or restructure a plan. Never invent macro precision.
+${escalationContract(lane)}
+${APP_MAP}
+${renderChatActionPromptProse(CAPTURE_ACTION_TYPES)}
+Keep the reply short and human. Manual corrections to an existing food id are authoritative; use update_food_note with an id from CAPTURE DATA.
+
+OUTPUT CONTRACT — write your reply between markers so it streams cleanly:
+1. Put this exact marker on its own line immediately before user-facing prose: ${CHAT_REPLY_SENTINEL}
+2. Write only the warm confirmation or brief answer.
+3. Only when an action is needed, put ${CHAT_ACTION_SENTINEL} on its own line and then ONE {"actions":[...]} JSON object.
+   ${ACTIONS_ONLY_WHEN_ASKED}
+
+ACTION SHAPES:
+${renderChatActionSchema(CAPTURE_ACTION_TYPES)}
+${photoBlock}${renderNow(ctx)}${renderAwaitedBloodDraw()}
+RECENT CONVERSATION (bounded):
+${conversation}
+
+USER'S MESSAGE: ${message}${foodCareTurn()}
+
+CAPTURE DATA (bounded; no training or clinical history):
+${captureData}`,
+      standing: "",
+      tail: "",
+      stable: false,
+      sizes: sizes(captureData),
+    };
+  }
+  // Which session lands on which date. Computed here rather than in getCoachContext (the
+  // `today_path` precedent): only chat carries it, so no other build pays for it. Null
+  // when the athlete has no calendar week — the plan is then a ring with no dates.
+  const data = { ...ctx, dated_week: chatDatedWeek(options.datedWeek) };
+  const lean = (options.context ?? "lean") === "lean";
+  // The action types this turn may emit: the caller passes the ones whose server gate
+  // holds for THIS message (chatTurns.ts chatPromptActionTypes) — an action the server
+  // would refuse is never offered. Omitted, every non-retired type.
+  const actionTypes = options.actionTypes ?? CHAT_PROMPT_ACTION_TYPES;
+  // The gated actions the caller left out this turn: each gets one NOT ON OFFER line in
+  // place of its shape and guidance (renderOmittedGatedActions).
+  const omittedTypes = CHAT_PROMPT_ACTION_TYPES.filter((type) => !actionTypes.includes(type));
+  const stateBlocks = `${renderSignalState(ctx, lean ? signalEvidence : undefined)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${lean ? "" : renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat", lean ? renderOtherActivities(ctx) : "")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
+  const parts = lean
+    ? splitChatStanding(projectCoachContext(data, "chat_core", { aboutFood: aboutFood(message) }))
+    : null;
+  const dataJson = localizeStampsJson(
+    parts ? JSON.stringify(parts.turn) : promptData(data, "chat", { aboutFood: aboutFood(message) })
+  );
   const closing = `CONVERSATION SO FAR:
-${convo || "(new conversation)"}
+${conversation}
 
 USER'S MESSAGE: ${message}${foodCareTurn()}
 
 DATA:
-${localizeStampsJson(promptData(data, lean ? "chat_core" : "chat", { aboutFood: aboutFood(message) }))}`;
+${dataJson}`;
   if (!lean) {
     // The "full" context: the original single layout, lane and state blocks inline.
+    const { seeLine, guardrails, claims } = chatInstructionText(false);
     return {
       head: `${CAIRN_PERSONA}
 
@@ -746,36 +823,39 @@ ${renderNow(ctx)}${guardrails}
 
 ${CONTEXT_GUARDRAILS}
 
-${renderChatActionPromptProse(actionTypes, omittedTypes)}${renderLiftingFactLine(options.lifting)}
+${renderChatActionPromptProse(actionTypes, omittedTypes)}${renderLiftingFactLine(options.lifting)}${renderStaleOffer(options.staleOffer)}
 ${stateBlocks}
 ${claims}
 
-${outputContract}
+${chatOutputContract(actionTypes)}
 ${photoBlock}${linkedBlock}
 ${closing}`,
+      standing: "",
       tail: "",
+      stable: false,
+      sizes: sizes(dataJson),
     };
   }
   return {
-    head: `${CAIRN_PERSONA}
+    head: chatLeanHead(webBlock),
+    stable: !webBlock,
+    // Dates, never "3 days ago": these bytes must be the same tomorrow if nothing changed.
+    standing: `
 
-${webBlock}${seeLine}
-${guardrails}
-
-${CONTEXT_GUARDRAILS_LEAN}
-
-${renderChatActionPromptProse(actionTypes, omittedTypes)}${renderLiftingFactLine(options.lifting)}
-${claims}
-
-${outputContract}`,
+ON FILE ABOUT THEM (the standing part of DATA; it is as true now as the rest. The rest of DATA is at the end, and a key found in both is one key: read both parts):
+${renderReactionModel(ctx, true, renderCheckedOutcomes(ctx))}
+STANDING DATA:
+${localizeStampsJson(JSON.stringify(parts?.standing ?? {}))}`,
     // Everything that moves turn to turn, kept together just ahead of the conversation.
     tail: `
 
 ROUTING LANE: ${lane}
 ${escalationContract(lane)}${webContract}
+${renderTurnActions(actionTypes)}${renderLiftingFactLine(options.lifting)}${renderStaleOffer(options.staleOffer)}
 ${renderNow(ctx)}${stateBlocks}
 ${photoBlock}${linkedBlock}
 ${closing}`,
+    sizes: sizes(dataJson),
   };
 }
 

@@ -23,6 +23,7 @@ import { estimateExpenditure } from "./expenditure.js";
 import { invalidateDayRead } from "./intelligence.js";
 import { getActiveNutritionTarget, setNutritionTarget } from "./nutrition.js";
 import { PROTEIN_MAX_STEP_G } from "./protein-recommendation.js";
+import { expandedExerciseKey } from "./exercise-canon.js";
 import { finite } from "../lib/numbers.js";
 import {
   type AccountablePlanChangeRecord,
@@ -1366,6 +1367,22 @@ export interface ProposalApplyOptions {
   // apply). A slot it touches that a race adaptation holds is theirs now: that slot's
   // after-the-race restore is superseded (plan-adaptations.ts).
   byPersonRequest?: boolean;
+  /** They named the lift themselves (a tap on "swap now"), with no claim on a held slot. */
+  byPersonSwap?: boolean;
+}
+
+/**
+ * A swap into the slot's own lift under another name changed nothing, so it is said, never
+ * told as done. Another spelling of one name ("DB" for "Dumbbell") is no other name.
+ */
+export function sameLiftSwapLines(applied: unknown): string[] {
+  const lines = (Array.isArray(applied) ? applied : []).flatMap((entry: any) => {
+    const to = String(entry?.swap?.to ?? "").trim();
+    const slot = String(entry?.exercise ?? "").trim();
+    if (entry?.unchanged !== "same_lift" || !to || !slot || expandedExerciseKey(to) === expandedExerciseKey(slot)) return [];
+    return [`${to} is the same lift as ${slot} in your log, so that part of your plan was not changed.`];
+  });
+  return [...new Set(lines)];
 }
 
 function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
@@ -1600,6 +1617,7 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
         // baseline, a payload repeating one day+exercise would take a fresh step
         // per entry and strip an item several sets inside one apply.
         revision_baseline: prescriptionsBefore,
+        by_person: opts.byPersonRequest === true || opts.byPersonSwap === true,
       });
       if (until && dayBefore) {
         recordPlanAdaptation({
@@ -1696,7 +1714,7 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
         ? "Couldn't apply these changes — the movement may need to be added through a plan restructure."
         : runsSetAside.length && !applied.length && !added.length
           ? RUNS_ARE_NOT_PLAN_ITEMS
-          : "Nothing to change — your plan already matches this.",
+          : (sameLiftSwapLines(applied)[0] ?? "Nothing to change — your plan already matches this."),
       ...(clamped.length ? { clamped } : {}),
     };
   }

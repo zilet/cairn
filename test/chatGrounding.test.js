@@ -13,6 +13,7 @@ import {
   GOAL_CLAIM_UNGROUNDED_VARIANTS,
   LOG_CLAIM_UNGROUNDED_VARIANTS,
   MEMORY_CLAIM_UNGROUNDED_VARIANTS,
+  PLAN_CHANGE_STAYS_VARIANTS,
   PLAN_CLAIM_UNGROUNDED_VARIANTS,
   TIMELINE_CLAIM_UNGROUNDED_VARIANTS,
 } from "../dist/chatGrounding.js";
@@ -662,4 +663,43 @@ test("a body-weight figure grounds by log_weight only outside a lift sentence", 
   assert.ok(isVariant(PLAN_CLAIM_UNGROUNDED_VARIANTS, out.reply), out.reply);
   const weighIn = "Your weigh-in has been logged for today.";
   assert.equal(ground(weighIn, [ok("log_weight", { id: 2 })]).reply, weighIn);
+});
+
+// ── a change that stays, said to be only for today ──────────────────────────────
+const swapped = (until) => ({
+  type: "plan_update",
+  result: { ok: true, persisted: true, applied: [{ action: "swapped", exercise: "Goblet Squat", ...(until ? { until } : {}) }] },
+});
+const queued = { type: "plan_update", result: { ok: true, applied: false, scheduled: true, persisted: false, effective_date: "2026-10-17" } };
+const FOR_TODAY = "Goblet squats are in, 3 sets of 10. This is only for today, so your next Lower day goes back to the split squats.";
+
+test("a plan change that stays is never described as only for today", () => {
+  for (const entry of [swapped(), queued]) {
+    const out = ground(FOR_TODAY, [entry]);
+    assert.ok(out.reply.startsWith("Goblet squats are in, 3 sets of 10. "), out.reply);
+    assert.doesNotMatch(out.reply, /only for today|goes back/);
+    assert.ok(PLAN_CHANGE_STAYS_VARIANTS.some((line) => out.reply.endsWith(line)), out.reply);
+    assert.equal(out.notes.length, 1);
+  }
+  const said = ground("It's just for today. Your next Lower day goes back to split squats. Rest two minutes.", [swapped()]);
+  assert.ok(PLAN_CHANGE_STAYS_VARIANTS.some((line) => said.reply === `${line} Rest two minutes.`), said.reply);
+});
+
+test("a landed swap keeps its own sentence and loses only 'just for today'", () => {
+  const out = ground("I've swapped split squats for goblet squats, just for today.", [swapped()]);
+  assert.ok(PLAN_CHANGE_STAYS_VARIANTS.some((line) => out.reply === `I've swapped split squats for goblet squats. ${line}`), out.reply);
+});
+
+test("only for today stands where it is true, or is not about the plan change", () => {
+  assert.equal(ground(FOR_TODAY, [swapped(TODAY)]).reply, FOR_TODAY);
+  assert.equal(ground(FOR_TODAY, [swapped(), ok("today_session")]).reply, FOR_TODAY);
+  assert.match(ground(FOR_TODAY, []).reply, /This is only for today/, "with no change made, this rule stays out of it");
+  assert.equal(ground(FOR_TODAY, [swapped(), swapped(TODAY)]).reply, FOR_TODAY);
+  for (const reply of [
+    "This isn't only for today; it stays in your plan.",
+    "Goblet squats are in. Do you want this only for today?",
+    "Goblet squats are in. If it's only for today, tell me and I'll put it back.",
+    "Goblet squats are in. Keep the last set easy, just for today.",
+  ])
+    assert.equal(ground(reply, [swapped()]).reply, reply);
 });

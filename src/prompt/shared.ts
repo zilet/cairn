@@ -208,7 +208,8 @@ export const CONTEXT_GUARDRAILS_LEAN = CONTEXT_GUARDRAILS.replace(
   .replace(
     `A directive flagged "uncertain" or lacking a citation is a softer nudge, not a hard rule.`,
     `A directive flagged "uncertain" or with "cited": false is a softer nudge, not a hard rule.`
-  );
+  )
+  .replace("signal_state already weighs recovery", "the DAILY PLANNING STATE already weighs recovery");
 
 // Discipline framing (v35), rendered into the plan-shaping prompts. The user's
 // primary discipline (strength | endurance | hybrid) decides whether endurance
@@ -1026,7 +1027,12 @@ BOUNDARY: Recovery, active pain/injury, load constraints, and the unified daily 
 // The single planning posture produced by the unified deterministic signal state.
 // Dimensions stay separate; this compact block tells agents which posture owns the
 // day and names conflicts without exposing the internal arbitration index.
-export function renderSignalState(ctx: any): string {
+// `evidence` is lean chat's (chat-blocks.ts signalEvidence): what each dimension rests on,
+// and how sure the day's action is, because the JSON that said so is not in its DATA.
+export function renderSignalState(
+  ctx: any,
+  evidence?: { action: (state: any) => string; dimension: (dimension: any) => string }
+): string {
   const state = ctx?.signal_state;
   if (!state?.action) return "";
   const labels: Record<string, string> = {
@@ -1038,7 +1044,7 @@ export function renderSignalState(ctx: any): string {
   };
   const lines = Object.entries(state.dimensions ?? {}).map(([key, raw]: [string, any]) => {
     const latest = raw?.latest_date ? `; latest ${raw.latest_date}` : "";
-    return `  - ${labels[key] || key}: ${raw?.status || "unknown"} (${raw?.confidence || "none"} confidence${latest}) — ${raw?.reason || "no current evidence"}`;
+    return `  - ${labels[key] || key}: ${raw?.status || "unknown"} (${raw?.confidence || "none"} confidence${latest}) — ${raw?.reason || "no current evidence"}${evidence?.dimension(raw) ?? ""}`;
   });
   const conflicts = Array.isArray(state.conflicts) && state.conflicts.length
     ? `\nCONFLICTS TO HOLD (do not average them away): ${state.conflicts.join(" | ")}`
@@ -1046,7 +1052,7 @@ export function renderSignalState(ctx: any): string {
   const directives = state.action.directives
     ? `\nPLANNING DIRECTIVES: training=${state.action.directives.training}; fueling=${state.action.directives.fueling}; schedule=${state.action.directives.schedule}. Fueling/schedule can change without downgrading the training posture.`
     : "";
-  return `\nUNIFIED DAILY PLANNING STATE (deterministic; this posture is the shared planning default, still a suggestion and the athlete's felt experience wins):\nPOSTURE: ${String(state.action.posture).toUpperCase()} — ${state.action.reason}\n${lines.join("\n")}${directives}${conflicts}\n`;
+  return `\nUNIFIED DAILY PLANNING STATE (deterministic; this posture is the shared planning default, still a suggestion and the athlete's felt experience wins):\nPOSTURE: ${String(state.action.posture).toUpperCase()} — ${state.action.reason}${evidence?.action(state) ?? ""}\n${lines.join("\n")}${directives}${conflicts}\n`;
 }
 
 // Active injury areas drawn from context_events (an injury's title/detail/meta.area
@@ -1084,17 +1090,21 @@ function renderWhatWorksForYou(ctx: any): string {
   return `\nWHAT WORKS FOR YOU (DATA.what_works_for_you): outcomes Cairn has already checked against this user — what it expected, what actually happened, and how confident that pattern is. Lean on it before any generic default; it is observed evidence about THIS person, and like everything else here a suggestion, never a gate.\n`;
 }
 
-export function renderReactionModel(ctx: any): string {
+// `whole` is lean chat's: every pattern, with how often it was seen and when last, because
+// the JSON that also said so is not in its DATA; `works` is its checked outcomes, written out.
+export function renderReactionModel(ctx: any, whole = false, works = renderWhatWorksForYou(ctx)): string {
   const rm = ctx?.reaction_model;
   const pats = rm && Array.isArray(rm.patterns) ? rm.patterns : [];
-  const lines = pats.slice(0, 5)
-    .map((p: any) => `  - [${p.confidence}] ${String(p.statement || "").trim()}`)
+  const seen = (p: any) =>
+    whole && p.evidence_n != null ? ` (from ${p.evidence_n}${p.last_observed ? `, last ${p.last_observed}` : ""})` : "";
+  const lines = (whole ? pats : pats.slice(0, 5))
+    .map((p: any) => `  - [${p.confidence}] ${String(p.statement || "").trim()}${seen(p)}`)
     .filter((l: string) => l.trim().length > 10);
   // The checked-outcome pointer stands on its own: a user with no reaction patterns
   // yet can still have several closed decisions behind them.
-  if (!lines.length) return renderWhatWorksForYou(ctx);
+  if (!lines.length) return works;
   const narr = rm.narrative ? `\n${String(rm.narrative).trim()}` : "";
-  return `\nHOW THIS USER RESPONDS (learned from their OWN logged history — personalize your defaults to this; a suggestion, never a gate. Trust their LOGGED loads over any stale plan number, and read a grip/form note as a technique cue, not a load cap):${narr}\n${lines.join("\n")}\n${renderWhatWorksForYou(ctx)}`;
+  return `\nHOW THIS USER RESPONDS (learned from their OWN logged history — personalize your defaults to this; a suggestion, never a gate. Trust their LOGGED loads over any stale plan number, and read a grip/form note as a technique cue, not a load cap):${narr}\n${lines.join("\n")}\n${works}`;
 }
 
 // THE ARC — where today sits on the path to their goals. One clause, never a date wall.
@@ -1653,10 +1663,11 @@ export function renderRunZones(ctx: PartialCoachContext): string {
 // and heart rate "aren't visible in my data" while the row sat in DATA. `focus`
 // picks the binding guidance: chat answers questions about a run; the weekly read
 // reads the week's running as a whole. "" when the context carries no read.
-export function renderRecentCardio(ctx: PartialCoachContext, focus: "chat" | "weekly"): string {
+// `more` is chat's own extra rows (chat-blocks.ts renderOtherActivities), under the week's.
+export function renderRecentCardio(ctx: PartialCoachContext, focus: "chat" | "weekly", more = ""): string {
   const read = ctx?.recent_cardio as any;
   if (!read || !Array.isArray(read.rows)) return "";
-  const rows = renderRecentCardioRows(read, focus);
+  const rows = renderRecentCardioRows(read, focus, more);
   const pointer = renderWeekTrainingLoadPointer(ctx);
   const energy = focus === "chat" ? renderTodayEnergy(ctx, String(read.as_of ?? "")) : "";
   return rows ? `${rows}${energy}${pointer}` : pointer ? `\n${energy}${pointer}` : energy;
@@ -1683,11 +1694,11 @@ function renderTodayEnergy(ctx: PartialCoachContext, today: string): string {
   return `TODAY'S ENERGY (their watch's running total so far today, an estimate that keeps climbing until midnight): ${parts.filter(Boolean).join(" · ")}. When they ask what they burned today, answer from this line and each effort's own "watch estimate" above; never say the figure is missing or hasn't synced. It is the watch's estimate, not a measurement — say so once, and never turn it into extra food they have "earned".\n`;
 }
 
-function renderRecentCardioRows(read: any, focus: "chat" | "weekly"): string {
+function renderRecentCardioRows(read: any, focus: "chat" | "weekly", more = ""): string {
   const days = Number(read.window_days) || 7;
   if (!read.rows.length) {
     return focus === "chat"
-      ? `\nRECENT RUNS & CARDIO (last ${days} days): nothing logged or synced. If they ask about a run, say plainly that none is on the record yet — a watch sync can lag — and take their description as the account.\n`
+      ? `\nRECENT RUNS & CARDIO (last ${days} days): nothing logged or synced. If they ask about a run, say plainly that none is on the record yet — a watch sync can lag — and take their description as the account.\n${more}`
       : "";
   }
   const lines = read.rows.map((r: any) => {
@@ -1706,7 +1717,7 @@ function renderRecentCardioRows(read: any, focus: "chat" | "weekly"): string {
     if (r.telemetry) facts.push(r.telemetry);
     return `- ${when} — ${what}: ${facts.join(" · ") || "no metrics recorded"}`;
   });
-  const head = `\nRECENT RUNS & CARDIO (last ${days} days, newest first; what they logged or their watch synced; distance and pace in ${read.units === "mi" ? "miles" : "km"}):\n${lines.join("\n")}\n`;
+  const head = `\nRECENT RUNS & CARDIO (last ${days} days, newest first; what they logged or their watch synced; distance and pace in ${read.units === "mi" ? "miles" : "km"}):\n${lines.join("\n")}\n${more}`;
   if (focus === "weekly") {
     return `${head}- This is the week's running as it happened. Speak to it in plain words; their stated effort outranks the watch, and their own HR model's read is context — never Garmin's training-effect label. An interval day's average heart rate includes its recoveries; its shape says what the work was.\n`;
   }

@@ -125,6 +125,7 @@ import {
   planAdaptationRowsByIds,
   type PlanAdaptationRestoreOutcome,
   type PlanAdaptationRow,
+  keepPlanAdaptationsOf,
 } from "../../repo/plan-adaptations.js";
 import { invalidateDayRead } from "../../repo/intelligence.js";
 import { isProtectiveFuelAsk } from "../../repo/protective-fuel-draft.js";
@@ -1011,6 +1012,32 @@ function decisionForAppliedProposal(proposalId: number, result: any) {
       return targetId > 0 ? decision.source_ref_key === String(targetId) : true;
     }) ?? null
   );
+}
+
+/**
+ * "Want me to make it permanent?" answered yes: the restore is called off and the ledger's own
+ * record stops saying the change ends. Says what became of it (keepPlanAdaptationsOf).
+ */
+export function keepTodaysPlanChange(proposalId: number): "kept" | "over" | null {
+  return withSqliteSavepoint("keep_todays_plan_change", () => {
+    const kept = keepPlanAdaptationsOf(proposalId, localDateISO());
+    if (kept?.state !== "kept") return kept?.state ?? null;
+    const decision = kept.decision_id != null ? getBrainDecision(kept.decision_id) : decisionForAppliedProposal(proposalId, null);
+    if (!decision?.id) return kept.state;
+    const { plan_adaptation: _ended, ...action } = (decision.action ?? {}) as Record<string, any>;
+    const changes = (Array.isArray(action.changes) ? action.changes : []).map(({ until: _until, ...change }: any) => change);
+    const swaps = Array.isArray(action.swaps) ? action.swaps : [];
+    const what = swaps.length
+      ? swaps.map((swap: any) => `${swap.to} in for ${swap.from}`)
+      : changes.map((change: any) => String(change.exercise ?? "")).filter(Boolean);
+    const reasons = [...new Set(changes.map((change: any) => String(change.reason ?? "").trim()).filter(Boolean))];
+    patchBrainDecision(decision.id, {
+      summary: clipProse(`${what.join(", ") || "This change"}: kept in your plan, as you asked.`, 300),
+      rationale: ["You asked for it for one day, then to keep it.", ...reasons].join(" ").slice(0, 1_500),
+      action: { ...action, changes },
+    });
+    return kept.state;
+  });
 }
 
 // Has this domain earned a demotion — enough of its recent led changes reverted that

@@ -17,6 +17,9 @@ import {
   runAgentStreaming,
   withResolvedProfile,
   agentSupportsStream,
+  usageColumns,
+  usageOfThrownRun,
+  type AgentUsage,
   type RunOpts,
   type StreamRunOpts,
   type AgentResult,
@@ -24,6 +27,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { executeCoachReadTool, type CoachReadToolExecutionContext } from "./brain/read-tool-runtime.js";
 import {
+  CHAT_ONLY_READS,
   COACH_READ_TOOL_CATALOG,
   type CoachReadToolName,
   type CoachReadToolRequest,
@@ -130,6 +134,8 @@ const COACH_READ_ARGS_CONTRACT: Readonly<Record<CoachReadToolName, string>> = Ob
   read_goal_progress: "{} (no arguments)",
   read_team_standing: "{} (no arguments)",
   read_today_session: '{"date":"YYYY-MM-DD|null"} (null = today)',
+  read_chat_history:
+    '{"query":"a few telling words|null","from_date":"YYYY-MM-DD|null","to_date":"YYYY-MM-DD|null","around_message_id":"message number|null","limit":"1..12"}',
 });
 
 export type CoachReadMode = "ordinary" | "conference";
@@ -261,8 +267,8 @@ function byteLength(value: unknown): number {
 
 // The read catalog as prompt-ready rows (name + bounds + arg contract). Shared so the
 // chat read loop (chatTurns.ts) can render its own prose-first framing over the SAME
-// closed tool set without duplicating the catalog.
-export function coachReadToolList(): Array<{
+// closed tool set without duplicating the catalog. `chat` adds the reads only a chat turn has.
+export function coachReadToolList(opts: { chat?: boolean } = {}): Array<{
   name: CoachReadToolName;
   description: string;
   max_rows: number;
@@ -270,14 +276,16 @@ export function coachReadToolList(): Array<{
   max_response_bytes: number;
   args_contract: string;
 }> {
-  return Object.values(COACH_READ_TOOL_CATALOG).map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-    max_rows: tool.max_rows,
-    max_days: tool.max_days,
-    max_response_bytes: tool.max_response_bytes,
-    args_contract: COACH_READ_ARGS_CONTRACT[tool.name],
-  }));
+  return Object.values(COACH_READ_TOOL_CATALOG)
+    .filter((tool) => opts.chat || !CHAT_ONLY_READS.has(tool.name))
+    .map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      max_rows: tool.max_rows,
+      max_days: tool.max_days,
+      max_response_bytes: tool.max_response_bytes,
+      args_contract: COACH_READ_ARGS_CONTRACT[tool.name],
+    }));
 }
 
 export function coachReadContract(maxCalls: number): string {
@@ -515,8 +523,9 @@ function recordStreamedRun(
   accepted: boolean,
   res: AgentResult | null,
   error?: string,
-  requested?: { model?: string; reasoning?: string },
-  refusal?: ContractRejection | null
+  requested?: { model?: string; reasoning?: string; prompt_bytes?: number },
+  refusal?: ContractRejection | null,
+  cutOff?: AgentUsage | null
 ): void {
   try {
     recordAgentRun({
@@ -536,9 +545,8 @@ function recordStreamedRun(
             ? "streamed reply missed the operation contract"
             : "streamed reply had no parseable JSON"),
       exit_code: res?.code ?? null,
-      model: res?.usage?.model ?? null,
-      input_tokens: res?.usage?.input_tokens ?? null,
-      output_tokens: res?.usage?.output_tokens ?? null,
+      ...usageColumns(res?.usage ?? cutOff),
+      prompt_bytes: requested?.prompt_bytes ?? null,
       reject_reason: accepted || error ? null : refusal ? rejectionSlug(refusal) : "no_json",
       failure_tail: accepted ? null : refusal ? describeRejection(refusal) : (res?.failure_tail ?? null),
       requested_model: requested?.model ?? null,
@@ -628,11 +636,14 @@ export async function runChosenStreaming(
       }
       const gate = rawDeltas ? { push: onDelta, finish: () => {} } : createJobStreamFilter(onDelta);
       const started = Date.now();
-      const requested = withResolvedProfile(first, {
-        model: rest.model,
-        reasoning: rest.reasoning,
-        profile: profileForRun(rest, op),
-      });
+      const requested = {
+        ...withResolvedProfile(first, {
+          model: rest.model,
+          reasoning: rest.reasoning,
+          profile: profileForRun(rest, op),
+        }),
+        prompt_bytes: Buffer.byteLength(prompt, "utf8"),
+      };
       try {
         const res = await runStreaming(first, prompt, {
           signal: rest.signal,
@@ -669,7 +680,7 @@ export async function runChosenStreaming(
         });
       } catch (e: any) {
         if (rest.signal?.aborted) throw e; // a deliberate Stop — never retry elsewhere
-        recordStreamedRun(op, first, started, false, false, null, e?.message ?? String(e), requested);
+        recordStreamedRun(op, first, started, false, false, null, e?.message ?? String(e), requested, null, usageOfThrownRun(e));
         streamedTried.push({ agent: first, error: `streaming failed: ${e?.message ?? String(e)}` });
         // transport failure → fall through to the one-shot rotation
       }

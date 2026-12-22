@@ -5,6 +5,7 @@
 // false claim. The refusal VARIANT sets they rotate through live here too.
 //
 // chatTurns.ts re-exports every public name below, so existing importers are unchanged.
+import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, PERMANENT_QUESTION_VARIANTS, withoutKeepQuestions } from "./chat-listed-swap.js";
 import * as repo from "./repo.js";
 import type { ChatActionType, MisfiledCaptureNote } from "./chatActions.js";
 import {
@@ -645,11 +646,33 @@ export function reconcileChatPlanReply(
   /** The server kept something they said about themselves: "I've changed your record" is about that. */
   factKept = false
 ): string {
+  const plans = applied.filter((entry) => entry.type === "plan_update").map((entry) => recordOrNull(entry.result) ?? {});
+  // Their yes came after the change had ended: nothing the reply says about it can be true.
+  if (plans.some((result) => result.keep_over === true)) {
+    return pickDayVariant(CHANGE_OVER_VARIANTS, localDateISO(), "chat-listed-swap-over");
+  }
   const out = reconcilePlanReplyCore(reply, message, applied, drafts, explicitPlanEdit, factKept);
-  const receipts = [...datedPlanChangeReceipts(applied), ...todaySessionReceipts(applied)].filter(
-    (line) => !out.includes(line)
-  );
+  const receipts = [
+    ...datedPlanChangeReceipts(applied),
+    ...todaySessionReceipts(applied),
+    ...plans.filter((result) => result.persisted === true).flatMap((result) => repo.sameLiftSwapLines(result.applied)),
+    ...(plans.some((result) => result.kept === true)
+      ? [pickDayVariant(CHANGE_KEPT_VARIANTS, localDateISO(), "chat-listed-swap-kept")]
+      : []),
+  ].filter((line) => !out.includes(line));
   return receipts.length ? appendReceipt(out, receipts.join(" ")) : out;
+}
+
+/**
+ * A place in today's list was changed for today: the server asks whether to keep it, as the
+ * reply's LAST question, so a bare yes answers this one. The coach's other questions stay.
+ */
+export function withKeepQuestion(reply: string, applied: Array<{ type: string; result?: unknown }>): string {
+  const asks = applied.some((entry) => entry.type === "plan_update" && recordOrNull(entry.result)?.asks_permanent === true);
+  if (!asks) return reply;
+  const question = pickDayVariant(PERMANENT_QUESTION_VARIANTS, localDateISO(), "chat-listed-swap-keep");
+  const own = withoutKeepQuestions(reply);
+  return own ? appendReceipt(own, question) : question;
 }
 
 // ── today's session (today_session / start_session) ──────────────────────────
@@ -1083,6 +1106,19 @@ const DRIVE_NOT_SET_VARIANTS = [
   (reason: string) => `Your training drive did not change: ${reason}.`,
   (reason: string) => `The drive is unchanged: ${reason}.`,
 ] as const;
+
+/** Why an action was not taken when a yes answered an offer from before this stretch of talk. */
+export const STALE_OFFER_HELD = "that offer was from a while ago";
+
+/**
+ * The whole reply to a yes that came too late for its offer. It never says their words
+ * were missing (they just said yes), and it repeats the question so the next yes is
+ * plainly an answer to it. `offer` is the coach's own question, when it asked one.
+ */
+export function staleOfferReply(offer: string | null): string {
+  const line = "That offer was from a while ago, so I left it as it is. Say yes again and I'll do it";
+  return offer ? `${line}: “${offer}”` : `${line}.`;
+}
 
 /**
  * The truthful receipt for a training-drive statement: what was recorded (and until when),

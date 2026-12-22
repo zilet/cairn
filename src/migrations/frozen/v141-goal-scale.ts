@@ -2,7 +2,7 @@
 // not track live code. Do not "fix" a bug here: fix it in the live module and, if old rows
 // need it, append a NEW migration.
 //
-// WHAT v140 RESCALES. A strength goal keeps numbers that were read off the log with the old
+// WHAT v141 RESCALES. A strength goal keeps numbers that were read off the log with the old
 // estimate (every rep counted, no reserve). The lift is now read with the new one, so a goal
 // left on the old scale would be reached by the change of formula alone. A number is
 // rewritten only while the log still shows where it came from; a target the person named

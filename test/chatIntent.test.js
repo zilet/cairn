@@ -19,6 +19,7 @@ import {
   hasExplicitGoalIntent,
   hasExplicitGoalIntentInContext,
   hasExplicitPlanEditIntent,
+  editsListedLift,
   hasExplicitPlanEditIntentInContext,
   hasExplicitRunEditIntent,
   hasExplicitStrengthObjectiveIntent,
@@ -291,4 +292,32 @@ test("taking a lift out of the plan is a plan edit; telling of one taken out is 
     assert.equal(hasExplicitPlanEditIntent(text), true, text);
   for (const text of ["I took squats out of my plan last year", "I take creatine off and on", "take care of yourself"])
     assert.equal(hasExplicitPlanEditIntent(text), false, text);
+});
+
+test("a place in the coach's own list of lifts is an instruction in full", () => {
+  const lifts = "Here is today, in order:\n1. Press: 3 sets of 8 to 12 at 45 lb.\n2. Row 3x10 @ 90\n3. Lateral Raise 3x12";
+  const edits = (message, prior = lifts) => editsListedLift(message, () => prior);
+  for (const message of [
+    "swap the third one",
+    "drop #2",
+    "Can you replace the last exercise?",
+    "ok, skip number 3 today",
+    "swap the 2nd one for a cable row",
+    "remove the first",
+  ])
+    assert.equal(edits(message), true, message);
+  for (const message of [
+    "the third one was hard",
+    "should I swap the third one?",
+    "why did you swap the third one?",
+    "swap it",
+    "drop the second set",
+    "I skipped the third one",
+    "don't swap the third one",
+    "change the first run",
+  ])
+    assert.equal(edits(message), false, message);
+  assert.equal(edits("swap the third one", "Dinner ideas:\n1. Salmon and rice\n2. Bean chili\n3. Omelette"), false);
+  assert.equal(edits("swap the third one", `You logged all of it.\n${lifts}`), false);
+  assert.equal(edits("swap the third one", ""), false);
 });

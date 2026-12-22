@@ -1,3 +1,4 @@
+import { areKeptApart, rowGone } from "./lifts-kept-apart.js";
 import { db } from "../db.js";
 import { emitEnrichTransition } from "../enrichBus.js";
 import { getSettings } from "./settings.js";
@@ -266,7 +267,7 @@ export function getExercise(id: number): any {
   return db.prepare(`SELECT * FROM exercises WHERE id = ?`).get(id) ?? null;
 }
 
-export function findOrCreateExercise(name: string, muscle_group?: string, constraint_note?: string, mode?: string): any {
+export function findOrCreateExercise(name: string, muscle_group?: string, constraint_note?: string, mode?: string, opts: { ownImplement?: boolean } = {}): any {
   // Exact name already exists — reuse it (and land its casing while we are here).
   const existing = findExerciseExact(name);
   if (existing) return retitleCasing(existing);
@@ -315,7 +316,9 @@ export function findOrCreateExercise(name: string, muscle_group?: string, constr
   //     refuse rather than pick. The pair must additionally clear the merge
   //     validator's safety guards, so it can never fold incline onto flat, an
   //     assisted pull-up onto a strict one, or a timed hold onto a reps lift.
-  const relaxedKey = implementRelaxedExerciseKey(name);
+  //     Not when a person asked for this implement by name (`ownImplement`): the station
+  //     word is then the change itself, and the lift starts a row of its own.
+  const relaxedKey = opts.ownImplement ? "" : implementRelaxedExerciseKey(name);
   if (relaxedKey) {
     const rows = db.prepare(`SELECT id, name, muscle_group, mode FROM exercises`).all() as Array<{
       id: number;
@@ -680,7 +683,7 @@ export function renameExercise(
     // guards refuse is rejected; one that only shares a muscle group is parked for a
     // person's yes, never folded on the agent's word. A person's rename folds as before.
     if (!byPerson) {
-      if (cur.refused_name && normalizeExerciseName(String(cur.refused_name)) === intoNorm) {
+      if (areKeptApart(id, Number(other.id)) || (cur.refused_name && normalizeExerciseName(String(cur.refused_name)) === intoNorm)) {
         return { ok: false, id, name, outcome: "refused", reason: "declined before" };
       }
       const verdict = validateExerciseMergePlan(
@@ -1302,6 +1305,7 @@ export function mergeExercises(
     // setExerciseAlias is an UPSERT, so only count it when it actually adds/changes a
     // mapping (an identical alias already present is not a new change — no off-by-one).
     db.prepare("DELETE FROM exercises WHERE id = ?").run(from.id);
+    rowGone(from.id, into.id);
     const priorAlias = getExerciseAlias(from.name);
     setExerciseAlias(from.name, into.name, "merge");
     const aliasRecorded = !priorAlias || priorAlias.canonical !== into.name ? 1 : 0;
@@ -1401,6 +1405,7 @@ export function deleteExercise(name: string) {
     };
   }
   const changes = db.prepare(`DELETE FROM exercises WHERE id = ?`).run(ex.id).changes;
+  rowGone(Number(ex.id));
   return { ok: changes > 0, deleted: changes, exercise: name };
 }
 

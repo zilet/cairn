@@ -400,7 +400,7 @@ CREATE TABLE IF NOT EXISTS logged_sets (
   note TEXT,
   duration_sec REAL,                     -- seconds, for timed exercises (plank, dead hang)
   created_at TEXT DEFAULT (datetime('now')),
-  variant_key TEXT                       -- the way the plan asked for it that day ("full-depth+paused"), derived from its note (repo/lift-variant.ts, v140); NULL = the usual way
+  variant_key TEXT                       -- the way the plan asked for it that day ("full-depth+paused"), derived from its note (repo/lift-variant.ts, v141); NULL = the usual way
 );
 CREATE INDEX IF NOT EXISTS idx_sets_session ON logged_sets(session_id);
 CREATE INDEX IF NOT EXISTS idx_sets_exercise ON logged_sets(exercise_id);
@@ -1723,7 +1723,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   error_message TEXT,                 -- short sanitized operator-facing detail; never prompt/output bodies
   exit_code INTEGER,
   model TEXT,
-  input_tokens INTEGER,
+  input_tokens INTEGER,                 -- tokens neither read from the provider's cache nor written to it
   output_tokens INTEGER,
   lane TEXT,                            -- capture | coach | deep for adaptive chat attempts
   policy_version TEXT,                  -- versioned chat-routing taxonomy only
@@ -1739,7 +1739,13 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   failure_tail TEXT,                    -- failed attempts: redacted single-line tail of the CLI's output (agentFailureTail.ts)
   read_transport TEXT,                  -- chat: native_mcp | prompt_loop — how this attempt reached the coach reads (brain/read-transport.ts)
   read_calls INTEGER,                   -- chat: coach reads this attempt made (never their arguments or results)
-  prompt_bytes INTEGER,                 -- chat: bytes of the prompt this attempt was handed
+  prompt_bytes INTEGER,                 -- bytes of the prompt this attempt was handed
+  cache_read_tokens INTEGER,            -- prompt tokens the provider served from its cache (NULL = it did not say)
+  cache_write_tokens INTEGER,           -- prompt tokens the provider wrote to its cache
+  reasoning_tokens INTEGER,
+  api_equivalent_cost_usd REAL,         -- at public API prices, when the CLI says; not a bill (plans are not charged by the run)
+  usage_partial INTEGER,                -- 1 = cut off before its closing report: the token figures are a floor
+  prompt_parts_json TEXT,               -- chat: the prompt's size by part, bytes only, never text
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_created ON agent_runs(created_at);

@@ -99,12 +99,12 @@ function whenLabel(date: string, asOf: string): string {
   return Number.isFinite(t) ? WEEKDAYS[new Date(t).getUTCDay()] : date;
 }
 
-function formatDistance(km: number | null, units: "km" | "mi"): string | null {
+export function formatDistance(km: number | null, units: "km" | "mi"): string | null {
   if (km == null || km <= 0) return null;
   return units === "mi" ? `${(km / KM_PER_MI).toFixed(2)} mi` : `${km.toFixed(2)} km`;
 }
 
-function formatPace(km: number | null, minutes: number | null, units: "km" | "mi"): string | null {
+export function formatPace(km: number | null, minutes: number | null, units: "km" | "mi"): string | null {
   if (km == null || km <= 0 || minutes == null || minutes <= 0) return null;
   const perUnit = units === "mi" ? minutes / (km / KM_PER_MI) : minutes / km;
   let whole = Math.floor(perUnit);

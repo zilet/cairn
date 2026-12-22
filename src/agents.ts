@@ -30,6 +30,23 @@ import {
 import { bumpAgentStateGeneration } from "./repo/agent-state-generation.js";
 import { failureTail, structuredErrorText } from "./agentFailureTail.js";
 import { stripStrictNulls, toOpenAiStrictSchema } from "./schema-dialects.js";
+import {
+  dropStablePrefixFile,
+  forgetStablePrefix,
+  noteStablePrefixRefused,
+  peekStablePrefix,
+  probeStablePrefix,
+  blockCacheLife,
+  blockMessage,
+  blocksRefused,
+  noteBlocksRefused,
+  noteCacheLife,
+  type CacheLife,
+  stablePrefixArgs,
+  stablePrefixFile,
+  stablePrefixRefused,
+  type AgentStablePrefixDef,
+} from "./stablePrefix.js";
 import { clearRefusedPins, noteRefusedPin, pinsAfterRefusals, type PinField } from "./agentModelPins.js";
 export { AGENT_ENV_DENYLIST, agentCliPath, agentExecutionCwd, buildAgentSpawnOptions, promptReferencesDataDir, sanitizeAgentEnv } from "./agentExecution.js";
 
@@ -230,6 +247,10 @@ export interface AgentDef {
     via: "stdin" | "stdin_plain" | "stdin_dash" | "file";
     args?: string[];
   };
+  // How this CLI takes the unchanging head of a prompt (RunOpts.stablePrefix) so its
+  // provider can cache it across runs (src/stablePrefix.ts). Absent, or on a CLI whose
+  // installed version refuses the flag ⇒ the head stays at the front of the prompt.
+  stable_prefix?: AgentStablePrefixDef;
   // Optional, server-owned lazy-install contract. The browser can select only an
   // agent name; package names, versions, URLs and checksums always come from this
   // bundled manifest. Installed files live under the persistent app HOME.
@@ -814,6 +835,7 @@ export function invalidateAgentConfigured(name?: string): void {
     if (cmd) {
       presenceCache.delete(cmd);
       versionCache.delete(cmd);
+      forgetStablePrefix(cmd);
     }
   } else {
     presenceCache.clear();
@@ -823,6 +845,7 @@ export function invalidateAgentConfigured(name?: string): void {
     modelsRawCache.clear();
     modelsCache.clear();
     versionCache.clear();
+    forgetStablePrefix();
   }
 }
 
@@ -865,6 +888,9 @@ export function warmAgentProbes(): void {
       try {
         // Normally a cache hit: the presence probe above kept its `--version` print.
         await refreshAgentVersion(name);
+      } catch { /* best effort */ }
+      try {
+        await warmStablePrefix(name);
       } catch { /* best effort */ }
     }
   };
@@ -1437,16 +1463,10 @@ export function extractJson(text: string): any | null {
 }
 
 function numberOrNull(value: unknown): number | null {
+  // Number(null) is 0, and "the provider did not say" must never read as zero.
+  if (value == null || value === "" || typeof value === "boolean") return null;
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
-}
-
-function firstTokenCount(obj: any, keys: string[]): number | null {
-  for (const key of keys) {
-    const n = numberOrNull(obj?.[key]);
-    if (n != null) return n;
-  }
-  return null;
 }
 
 function firstModelUsageKey(modelUsage: unknown): string | undefined {
@@ -1454,26 +1474,49 @@ function firstModelUsageKey(modelUsage: unknown): string | undefined {
   return Object.keys(modelUsage as object)[0];
 }
 
-function usageEnvelope(obj: any): { usage: any; model: unknown } | null {
+/** Which provider's usage shape an envelope carries (USAGE_SHAPES). */
+type UsageShapeName = "claude" | "openai" | "agy" | "generic";
+
+interface UsageEnvelope {
+  usage: any;
+  model: unknown;
+  shape: UsageShapeName;
+  /** The run's closing report: its figures replace any an earlier partial event gave. */
+  terminal: boolean;
+  /** This event opens a model round of its own: the rounds of a run add up. */
+  opensRound?: boolean;
+}
+
+function usageEnvelope(obj: any): UsageEnvelope | null {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const envelope = (usage: any, model: unknown, shape: UsageShapeName, terminal: boolean): UsageEnvelope => ({
+    usage,
+    model,
+    shape,
+    terminal,
+  });
   // Only provider/CLI protocol envelopes are telemetry. A coaching result is
   // arbitrary business JSON and root fields such as model/input_tokens may be
   // user-authored domain data, even when they happen to look provider-shaped.
-  if (obj.type === "result" && typeof obj.subtype === "string" && obj.usage && typeof obj.usage === "object")
-    return { usage: obj.usage, model: obj.model ?? obj.usage.model ?? firstModelUsageKey(obj.modelUsage) };
+  if (obj.type === "result" && typeof obj.subtype === "string" && obj.usage && typeof obj.usage === "object") {
+    const usage = { ...obj.usage, total_cost_usd: obj.total_cost_usd };
+    return envelope(usage, obj.model ?? obj.usage.model ?? firstModelUsageKey(obj.modelUsage), "claude", true);
+  }
+  // claude's own API events, one message_start … message_delta pair per model round.
+  if (obj.type === "stream_event" && obj.event && typeof obj.event === "object") return usageEnvelope(obj.event);
   // claude stream-json opens with {type:"system",subtype:"init",model}: the model it ACTUALLY ran.
   if (obj.type === "system" && obj.subtype === "init" && typeof obj.model === "string")
-    return { usage: {}, model: obj.model };
+    return envelope({}, obj.model, "claude", false);
   if (obj.type === "message_start" && obj.message && typeof obj.message === "object")
-    return { usage: obj.message.usage, model: obj.message.model };
+    return { ...envelope(obj.message.usage, obj.message.model, "claude", false), opensRound: true };
   if (obj.type === "message_delta" && obj.usage && typeof obj.usage === "object")
-    return { usage: obj.usage, model: obj.model ?? obj.usage.model };
+    return envelope(obj.usage, obj.model ?? obj.usage.model, "claude", false);
   if (obj.type === "turn.completed" && obj.usage && typeof obj.usage === "object")
-    return { usage: obj.usage, model: obj.model ?? obj.usage.model };
+    return envelope(obj.usage, obj.model ?? obj.usage.model, "openai", true);
   if (obj.type === "response.completed" && obj.response && typeof obj.response === "object")
-    return { usage: obj.response.usage, model: obj.response.model };
+    return envelope(obj.response.usage, obj.response.model, "openai", true);
   if (obj.type === "usage" && obj.data && typeof obj.data === "object")
-    return { usage: obj.data, model: obj.data.model };
+    return envelope(obj.data, obj.data.model, "generic", false);
   // agy stream-json opens with {event:"init",conversation_id,init:{model,…}}
   // and closes with {event:"result",result:{status,response,usage:{…}}}.
   if (
@@ -1483,7 +1526,7 @@ function usageEnvelope(obj: any): { usage: any; model: unknown } | null {
     typeof obj.init === "object" &&
     typeof obj.init.model === "string"
   )
-    return { usage: {}, model: obj.init.model };
+    return envelope({}, obj.init.model, "agy", false);
   if (
     obj.event === "result" &&
     obj.result &&
@@ -1493,7 +1536,7 @@ function usageEnvelope(obj: any): { usage: any; model: unknown } | null {
     typeof obj.result.usage === "object" &&
     !Array.isArray(obj.result.usage)
   )
-    return { usage: obj.result.usage, model: obj.result.model ?? obj.result.usage.model };
+    return envelope(obj.result.usage, obj.result.model ?? obj.result.usage.model, "agy", true);
   // One-shot agy `--output-format json` emits {conversation_id,status,response,duration_seconds,usage}.
   if (
     typeof obj.conversation_id === "string" &&
@@ -1503,56 +1546,164 @@ function usageEnvelope(obj: any): { usage: any; model: unknown } | null {
     typeof obj.usage === "object" &&
     !Array.isArray(obj.usage)
   )
-    return { usage: obj.usage, model: obj.model ?? obj.usage.model };
+    return envelope(obj.usage, obj.model ?? obj.usage.model, "agy", true);
   return null;
 }
 
-function usageFromObject(obj: any): AgentUsage {
-  const envelope = usageEnvelope(obj);
-  if (!envelope?.usage || typeof envelope.usage !== "object") return {};
-  const usage = envelope.usage;
-  const input = firstTokenCount(usage, [
-    "input_tokens",
-    "inputTokens",
-    "prompt_tokens",
-    "promptTokens",
-    "promptTokenCount",
-    "inputTokenCount",
-  ]);
-  const output = firstTokenCount(usage, [
-    "output_tokens",
-    "outputTokens",
-    "completion_tokens",
-    "completionTokens",
-    "candidatesTokenCount",
-    "outputTokenCount",
-  ]);
-  const model = telemetryModelName(envelope.model) ?? telemetryModelName(usage.model) ?? telemetryModelName(usage.model_name);
-  return { model, input_tokens: input, output_tokens: output };
-}
+const INPUT_KEYS = ["input_tokens", "inputTokens", "prompt_tokens", "promptTokens", "promptTokenCount", "inputTokenCount"];
+const OUTPUT_KEYS = [
+  "output_tokens",
+  "outputTokens",
+  "completion_tokens",
+  "completionTokens",
+  "candidatesTokenCount",
+  "outputTokenCount",
+];
 
-function mergeUsage(a: AgentUsage, b: AgentUsage): AgentUsage {
+/**
+ * How each provider spells one normalized usage. `input_includes_read`: this provider's
+ * input figure already counts the tokens read from cache, so they come off it (claude's
+ * does not). A dotted key is one level of nesting. An unknown key is ignored.
+ */
+const USAGE_SHAPES: Record<
+  UsageShapeName,
+  { read: string[]; write: string[]; reasoning: string[]; cost?: string; input_includes_read: boolean }
+> = {
+  claude: {
+    read: ["cache_read_input_tokens"],
+    write: ["cache_creation_input_tokens"],
+    reasoning: [],
+    cost: "total_cost_usd",
+    input_includes_read: false,
+  },
+  openai: {
+    read: ["cached_input_tokens", "input_tokens_details.cached_tokens"],
+    write: [],
+    reasoning: ["reasoning_output_tokens", "output_tokens_details.reasoning_tokens"],
+    input_includes_read: true,
+  },
+  agy: { read: ["cache_read_tokens"], write: [], reasoning: ["thinking_tokens"], input_includes_read: true },
+  generic: { read: [], write: [], reasoning: [], input_includes_read: false },
+};
+
+const NO_USAGE: FullAgentUsage = {
+  model: null,
+  input_tokens: null,
+  cache_read_tokens: null,
+  cache_write_tokens: null,
+  output_tokens: null,
+  reasoning_tokens: null,
+  api_equivalent_cost_usd: null,
+};
+
+function usageFromEnvelope(found: UsageEnvelope): FullAgentUsage {
+  const usage = found.usage;
+  if (!usage || typeof usage !== "object") return NO_USAGE;
+  const shape = USAGE_SHAPES[found.shape];
+  const tokens = (keys: string[]): number | null => {
+    for (const key of keys) {
+      const n = numberOrNull(key.split(".").reduce((at: any, part) => at?.[part], usage));
+      if (n != null) return n;
+    }
+    return null;
+  };
+  const input = tokens(INPUT_KEYS);
+  const read = tokens(shape.read);
+  const cost = shape.cost && typeof usage[shape.cost] === "number" ? usage[shape.cost] : null;
   return {
-    model: a.model ?? b.model ?? null,
-    input_tokens: a.input_tokens ?? b.input_tokens ?? null,
-    output_tokens: a.output_tokens ?? b.output_tokens ?? null,
+    model: telemetryModelName(found.model) ?? telemetryModelName(usage.model) ?? telemetryModelName(usage.model_name),
+    input_tokens: input != null && read != null && shape.input_includes_read ? Math.max(0, input - read) : input,
+    cache_read_tokens: read,
+    cache_write_tokens: tokens(shape.write),
+    output_tokens: tokens(OUTPUT_KEYS),
+    reasoning_tokens: tokens(shape.reasoning),
+    api_equivalent_cost_usd: cost != null && Number.isFinite(cost) && cost >= 0 ? cost : null,
   };
 }
 
-export function extractAgentUsage(text: string): AgentUsage {
-  let usage: AgentUsage = {};
-  const parsed = extractJson(text);
-  if (parsed) usage = mergeUsage(usage, usageFromObject(parsed));
+const USAGE_FIGURES = [
+  "input_tokens",
+  "cache_read_tokens",
+  "cache_write_tokens",
+  "output_tokens",
+  "reasoning_tokens",
+  "api_equivalent_cost_usd",
+] as const;
+
+/** Two runs that served one attempt (a reply and its repair): what they used together. */
+export function addAgentUsage(a: AgentUsage | null | undefined, b: AgentUsage | null | undefined): FullAgentUsage {
+  const out: FullAgentUsage = { ...NO_USAGE, model: b?.model ?? a?.model ?? null };
+  for (const key of USAGE_FIGURES) {
+    const [x, y] = [a?.[key], b?.[key]];
+    out[key] = x == null && y == null ? null : (x ?? 0) + (y ?? 0);
+  }
+  if (a?.usage_partial || b?.usage_partial) out.usage_partial = true;
+  return out;
+}
+
+/** The usage columns of an agent_runs row, "the provider did not say" as null. */
+export function usageColumns(usage: AgentUsage | null | undefined): FullAgentUsage {
+  return addAgentUsage(null, usage);
+}
+
+/**
+ * The run's usage, off whatever protocol events the CLI printed. The model is the first
+ * one named (the init event says what actually ran). The closing report is the whole run's
+ * when there is one. Without it the rounds the run began are added up, each at its latest
+ * figures: a floor, because the round it was cut off in had not finished counting.
+ */
+export function extractAgentUsage(text: string): FullAgentUsage {
+  let model: string | null = null;
+  let events = 0;
+  let closed = false;
+  const final = { ...NO_USAGE };
+  const rounds: FullAgentUsage[] = [];
+  const read = (obj: any) => {
+    const found = usageEnvelope(obj);
+    if (!found) return;
+    events++;
+    const usage = usageFromEnvelope(found);
+    model ??= usage.model ?? telemetryModelName(found.model);
+    if (found.terminal) closed = true;
+    else if (found.opensRound || !rounds.length) rounds.push({ ...NO_USAGE });
+    const into = found.terminal ? final : rounds[rounds.length - 1];
+    for (const key of USAGE_FIGURES) into[key] = usage[key] ?? into[key];
+    // A generic usage event is the only report its CLI makes, so it is a complete one.
+    if (!found.terminal && found.shape === "claude" && USAGE_FIGURES.some((key) => usage[key] != null))
+      into.usage_partial = true;
+  };
   for (const line of String(text || "").split(/\r?\n/)) {
     const s = line.trim();
     if (!s.startsWith("{") || !s.endsWith("}")) continue;
     try {
-      usage = mergeUsage(usage, usageFromObject(JSON.parse(s)));
+      read(JSON.parse(s));
     } catch {
       /* ignore non-JSON lines */
     }
   }
-  return usage;
+  // A report printed over several lines.
+  if (!events) read(extractJson(text));
+  const partial = rounds.reduce<FullAgentUsage>(addAgentUsage, NO_USAGE);
+  const out: FullAgentUsage = { ...NO_USAGE, model };
+  for (const key of USAGE_FIGURES) out[key] = final[key] ?? partial[key];
+  if (!closed && partial.usage_partial) out.usage_partial = true;
+  return out;
+}
+
+/** A run Cairn stopped at its timeout, carrying what the CLI had reported using by then. */
+function cutOffRun(message: string, printed: string): Error {
+  let usage: FullAgentUsage | null = null;
+  try {
+    usage = extractAgentUsage(printed);
+  } catch {
+    /* telemetry never changes how a run ends */
+  }
+  return Object.assign(new Error(message), { usage });
+}
+
+/** What a run that threw had used, every figure null when it did not say. */
+export function usageOfThrownRun(error: unknown): FullAgentUsage {
+  return usageColumns((error as { usage?: AgentUsage | null } | null | undefined)?.usage);
 }
 
 export interface RunOpts {
@@ -1597,6 +1748,15 @@ export interface RunOpts {
   // (for example Claude's --mcp-config pointing at the loopback read-only coach
   // adapter). Expanded only at an explicit {mcp_config_args} slot.
   mcpConfigArgs?: string[];
+  // The unchanging instructions `prompt` BEGINS with, when it does. The prompt is always
+  // whole: this only names the part a CLI that declares `stable_prefix` may be handed
+  // through its system prompt instead. It is kept on disk between runs, so it must hold
+  // nothing about the person. Ignored when the prompt does not begin with it.
+  stablePrefix?: string;
+  // What follows it that is ABOUT the person and rarely moves, when the prompt has that. A
+  // CLI that takes its message in blocks gets it as a cached block of its own; for any
+  // other it is simply the next part of the prompt. Never written to disk.
+  standingFacts?: string;
   // Called once, the moment this run holds its spawn permit (after any queue wait, before
   // the spawn). The native coach-read listener re-arms its TTL here, so a long permit
   // wait can never close the listener under a run that has only just started. Never
@@ -2070,11 +2230,18 @@ export function buildAgentLaunch(
     forceLarge?: boolean;
     /** The run may reach the live web (tools "web" or "provider"): `{web_args}` expands. */
     webTools?: boolean;
+    /**
+     * The argv handing over the prompt's stable head as a file. What is left of the prompt
+     * is then mostly DATA, so it never goes in argv, whatever its size.
+     */
+    prefixArgs?: string[];
+    /** Facts that go as a cached block of their own ahead of the prompt, on stdin. */
+    facts?: PrefixedPrompt["facts"];
   } = {}
 ): AgentLaunch {
   const profile = { model: opts.model, reasoning: opts.reasoning };
   const configuredStdin = def.input === "stdin";
-  const oversized = opts.forceLarge || promptExceedsArgvLimit(prompt);
+  const oversized = opts.forceLarge || !!opts.prefixArgs || promptExceedsArgvLimit(prompt);
   let via: AgentPromptVia = "arg";
   if (configuredStdin) via = "stdin";
   else if (oversized) via = inferLargePromptVia(def);
@@ -2112,7 +2279,11 @@ export function buildAgentLaunch(
     opts.structuredArgs,
     { dropPromptFlag, promptFile, extraArgs, webTools: opts.webTools === true }
   );
-  return { args, stdin, promptDir, via };
+  if (opts.facts && via === "stdin") {
+    args.push(...opts.facts.args);
+    stdin = blockMessage(opts.facts.text, prompt, opts.facts.life);
+  }
+  return { args: opts.prefixArgs ? [...args, ...opts.prefixArgs] : args, stdin, promptDir, via };
 }
 
 function removePromptDir(promptDir: string | null): void {
@@ -2310,11 +2481,29 @@ function acceptsParsed(result: AgentResult, acceptParsed?: (parsed: any) => bool
   return false;
 }
 
+/**
+ * One run's usage, normalized across providers. Null means the provider did not say,
+ * never zero. What was SENT is input + cache read + cache write; the three never overlap.
+ */
 export interface AgentUsage {
   model?: string | null;
+  /** Neither read from the provider's cache nor written to it. */
   input_tokens?: number | null;
+  cache_read_tokens?: number | null;
+  cache_write_tokens?: number | null;
   output_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  /**
+   * What the run would cost at the provider's public API prices, when the CLI says. Not a
+   * bill: a subscription plan is not charged by the run.
+   */
+  api_equivalent_cost_usd?: number | null;
+  /** The run was cut off before its closing report: these figures are a floor, not the total. */
+  usage_partial?: boolean;
 }
+
+/** Every figure present, null where the provider did not say; `usage_partial` only when it is true. */
+export type FullAgentUsage = Required<Omit<AgentUsage, "usage_partial">> & Pick<AgentUsage, "usage_partial">;
 
 export interface AgentResult {
   code: number | null;
@@ -2396,7 +2585,14 @@ export interface AgentRunRecord {
   exit_code?: number | null;
   model?: string | null;
   input_tokens?: number | null;
+  cache_read_tokens?: number | null;
+  cache_write_tokens?: number | null;
   output_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  api_equivalent_cost_usd?: number | null;
+  usage_partial?: boolean;
+  /** The bytes of prompt the run was handed (the tool-policy line excluded). */
+  prompt_bytes?: number | null;
   // Short machine slug for WHICH contract check refused the reply (never prose).
   reject_reason?: string | null;
   // The redacted tail of a failed run's output (agentFailureTail.ts). Local-only row.
@@ -2516,6 +2712,7 @@ export async function runAgentWithFallback(
   const signal = o.signal;
   const tried: AgentTriedEntry[] = [];
   const startedAt = new Date();
+  const promptBytes = Buffer.byteLength(prompt, "utf8");
 
   // Availability first, breaker second. A HELD provider (out of quota, out of
   // credit, throttled, signed out) is not spawned at all until its hold lapses —
@@ -2551,6 +2748,8 @@ export async function runAgentWithFallback(
     const timeoutMs = isProbe ? Math.min(baseTimeout, BREAKER_PROBE_TIMEOUT_MS) : baseTimeout;
     const started = Date.now();
     let triedJson = false;
+    // What a refused first reply cost, so the repair's row carries both runs.
+    let refusedUsage: AgentUsage | null = null;
     // The profile this agent resolves to, once, so the repair can step from it and the
     // run log can say what effort each run actually used.
     const first = withResolvedProfile(name, o);
@@ -2599,7 +2798,7 @@ export async function runAgentWithFallback(
           const repairSuffix = parsedBeforeRepair
             ? contractRepairSuffix(firstRejection, o.contractRepairHint)
             : JSON_REPAIR_SUFFIX;
-          result = await runAgent(name, prompt + repairSuffix, {
+          const repaired = await runAgent(name, prompt + repairSuffix, {
             timeoutMs,
             signal,
             extract: o.extract,
@@ -2611,9 +2810,12 @@ export async function runAgentWithFallback(
             op,
             schema: o.schema,
           });
+          refusedUsage = result.usage ?? null;
+          result = repaired;
           usedReasoning = repairReasoning ?? first.reasoning ?? null;
-        } catch {
+        } catch (repairError) {
           /* keep the first (unparsed) result; fall through below */
+          refusedUsage = usageOfThrownRun(repairError);
         }
       }
       if (acceptsParsed(result, o.acceptParsed, o.schema)) {
@@ -2630,9 +2832,8 @@ export async function runAgentWithFallback(
           tried_json: triedJson,
           status: "ok",
           exit_code: result.code,
-          model: result.usage?.model ?? null,
-          input_tokens: result.usage?.input_tokens ?? null,
-          output_tokens: result.usage?.output_tokens ?? null,
+          ...addAgentUsage(refusedUsage, result.usage),
+          prompt_bytes: promptBytes,
           requested_model: first.model ?? null,
           requested_reasoning: first.reasoning ?? null,
           effective_reasoning: usedReasoning,
@@ -2678,9 +2879,8 @@ export async function runAgentWithFallback(
         error_class: errorClass,
         error_message: error,
         exit_code: result.code,
-        model: result.usage?.model ?? null,
-        input_tokens: result.usage?.input_tokens ?? null,
-        output_tokens: result.usage?.output_tokens ?? null,
+        ...addAgentUsage(refusedUsage, result.usage),
+        prompt_bytes: promptBytes,
         reject_reason: offContract && rejectReason ? rejectionSlug(rejectReason) : null,
         failure_tail: offContract ? rejectionTail : (result.failure_tail ?? null),
         requested_model: first.model ?? null,
@@ -2735,6 +2935,8 @@ export async function runAgentWithFallback(
         status: errorClass === "process_error" ? "error" : errorClass,
         error_class: errorClass,
         error_message: e?.message,
+        ...addAgentUsage(refusedUsage, usageOfThrownRun(e)),
+        prompt_bytes: promptBytes,
         requested_model: first.model ?? null,
         requested_reasoning: first.reasoning ?? null,
         effective_reasoning: usedReasoning,
@@ -2881,7 +3083,82 @@ export function runAgent(name: string, rawPrompt: string, opts: RunOpts | number
   const op = typeof opts === "number" ? undefined : opts.op;
   const onPermit = typeof opts === "number" ? undefined : opts.onPermit;
   const webTools = typeof opts !== "number" && runsWithWebTools(opts.tools);
-  return runAgentImpl(name, prompt, timeoutMs, signal, extract, mcpConfigArgs, model, reasoning, schema, priority, op, onPermit, webTools);
+  const prefixed = typeof opts === "number" ? null : prefixedPrompt(name, rawPrompt, opts);
+  return runAgentImpl(name, prompt, timeoutMs, signal, extract, mcpConfigArgs, model, reasoning, schema, priority, op, onPermit, webTools, prefixed);
+}
+
+// ---------- the prompt's stable head, handed over where a provider can cache it ----------
+/** A prompt split for a CLI that takes its stable head as a file: the rest, and the argv. */
+interface PrefixedPrompt {
+  prompt: string;
+  file: string;
+  args: string[];
+  /** The facts taken out of `prompt` to go as a cached block ahead of it. */
+  facts?: { text: string; life: CacheLife; args: string[] };
+}
+
+/**
+ * The split form of this run, or null for the whole prompt inline. The tool policy leads
+ * what is left, exactly as it leads a whole prompt, so the CLI's no-tools and web flags
+ * (keyed on that lead) and the rule's place at the top of the message are unchanged.
+ */
+function prefixedPrompt(
+  name: string,
+  rawPrompt: string,
+  opts: Pick<RunOpts, "stablePrefix" | "standingFacts" | "tools">,
+  streamed = false
+): PrefixedPrompt | null {
+  const prefix = opts.stablePrefix;
+  if (!prefix || !rawPrompt.startsWith(prefix)) return null;
+  const def = loadAgents()[name];
+  if (!def?.stable_prefix || !def.large_prompt || !peekStablePrefix(def.command, def.stable_prefix)) return null;
+  const rest = rawPrompt.slice(prefix.length).replace(/^\n+/, "");
+  const file = rest ? stablePrefixFile(prefix) : null;
+  if (!file) return null;
+  const args = stablePrefixArgs(def.stable_prefix, file);
+  const whole = { prompt: applyToolPolicy(rest, opts.tools), file, args };
+  const text = opts.standingFacts?.trim();
+  // The CLI reads blocks only where it also streams its answer.
+  const life = streamed && inferLargePromptVia(def) === "stdin" ? blockCacheLife(def.command, def.stable_prefix) : null;
+  if (!text || !life || !rest.startsWith(text)) return whole;
+  return {
+    ...whole,
+    prompt: applyToolPolicy(rest.slice(text.length).replace(/^\n+/, ""), opts.tools),
+    facts: { text, life, args: def.stable_prefix.blocks!.args },
+  };
+}
+
+/** Spawn the split form, and once more with the whole prompt when the CLI refused the file or its flag. */
+async function spawnPrefixed(
+  def: AgentDef,
+  prefixed: PrefixedPrompt | null,
+  spawnForm: (form: PrefixedPrompt | null) => Promise<AgentResult>,
+  /** The same split with the message in one piece, for a CLI that would not take blocks. */
+  inOnePiece?: () => PrefixedPrompt | null
+): Promise<AgentResult> {
+  const result = await spawnForm(prefixed);
+  if (!prefixed || !def.stable_prefix || result.code === 0) return result;
+  const said = `${result.stderr}\n${result.raw}\n${result.error_text ?? ""}`;
+  if (prefixed.facts && inOnePiece && !said.includes(prefixed.file) && blocksRefused(def.stable_prefix, said)) {
+    noteBlocksRefused(def.command);
+    log.info(`[agents] stable_blocks_unsupported: ${def.command} would not take its message in blocks; it goes in one piece`);
+    return spawnPrefixed(def, inOnePiece(), spawnForm);
+  }
+  if (stablePrefixRefused(def.stable_prefix, said)) {
+    noteStablePrefixRefused(def.command);
+    log.info(`[agents] stable_prefix_unsupported: ${def.command} does not take a prefix file; prompts go whole`);
+  } else if (said.includes(prefixed.file)) {
+    // The CLI takes the flag and could not open the file: this run goes whole, the next writes it again.
+    dropStablePrefixFile(prefixed.file);
+    log.warn(`[agents] stable_prefix_file_missing: ${def.command} could not open its prefix file; this prompt goes whole`);
+  } else return result;
+  return spawnForm(null);
+}
+
+/** Ask this agent's installed CLI whether it takes a prefix file, and wait for the answer. */
+export function warmStablePrefix(name: string): Promise<boolean> {
+  const def = loadAgents()[name];
+  return def && peekCommandPresent(def.command) ? probeStablePrefix(def.command, def.stable_prefix) : Promise.resolve(false);
 }
 
 // ---------- one process-wide cap on concurrent CLI subprocesses ----------
@@ -3090,6 +3367,8 @@ interface AgentSpawnRequest {
   op?: string;
   /** The run may reach the live web (tools "web" or "provider"). */
   webTools?: boolean;
+  /** Hands the prompt's stable head over as a file; `prompt` is then the rest. */
+  prefixArgs?: string[];
 }
 
 function notePermit(onPermit: (() => void) | undefined): void {
@@ -3113,7 +3392,8 @@ async function runAgentImpl(
   priority: AgentPriority = "background",
   op?: string,
   onPermit?: () => void,
-  webTools = false
+  webTools = false,
+  prefixed: PrefixedPrompt | null = null
 ): Promise<AgentResult> {
   const def = loadAgents()[name];
   if (!def) throw new Error(`Unknown agent "${name}"`);
@@ -3128,19 +3408,22 @@ async function runAgentImpl(
     // again could meet AgentBusyError, which must only ever mean "no permit", never a
     // consequence of this run's own failure.
     return await runWithModelAccessFallback(name, { model, reasoning }, op, signal, (pin) =>
-      spawnAgentProcess(def, {
-        name,
-        prompt,
-        timeoutMs,
-        signal,
-        extract,
-        mcpConfigArgs,
-        model: pin.model,
-        reasoning: pin.reasoning,
-        schema,
-        op,
-        webTools,
-      })
+      spawnPrefixed(def, prefixed, (form) =>
+        spawnAgentProcess(def, {
+          name,
+          prompt: form?.prompt ?? prompt,
+          timeoutMs,
+          signal,
+          extract,
+          mcpConfigArgs,
+          model: pin.model,
+          reasoning: pin.reasoning,
+          schema,
+          op,
+          webTools,
+          prefixArgs: form?.args,
+        })
+      )
     );
   } finally {
     releaseSlot();
@@ -3230,7 +3513,7 @@ function logFailedAttempt(
 }
 
 function spawnAgentProcess(def: AgentDef, request: AgentSpawnRequest): Promise<AgentResult> {
-  const { name, prompt, timeoutMs, signal, extract, mcpConfigArgs, model, reasoning, schema, op, webTools } = request;
+  const { name, prompt, timeoutMs, signal, extract, mcpConfigArgs, model, reasoning, schema, op, webTools, prefixArgs } = request;
   const startedAt = Date.now();
   // Enforced structured output, when BOTH the caller supplied a schema and this agent
   // declares how to take one. Everything below is best-effort by design: an agent with
@@ -3272,7 +3555,7 @@ function spawnAgentProcess(def: AgentDef, request: AgentSpawnRequest): Promise<A
   }
 
   const openLaunch = (forceLarge = false): AgentLaunch =>
-    buildAgentLaunch(def, def.args, prompt, { mcpConfigArgs, model, reasoning, structuredArgs, forceLarge, webTools });
+    buildAgentLaunch(def, def.args, prompt, { mcpConfigArgs, model, reasoning, structuredArgs, forceLarge, webTools, prefixArgs });
 
   let launch = openLaunch();
   // A provider whose schema flag rewrites stdout into an envelope needs unwrapping
@@ -3349,7 +3632,7 @@ function spawnAgentProcess(def: AgentDef, request: AgentSpawnRequest): Promise<A
     const timer = setTimeout(() => {
       killedByUs = true;
       killAgentTree(child);
-      reject(new Error(`agent "${name}" timed out after ${timeoutMs}ms`));
+      reject(cutOffRun(`agent "${name}" timed out after ${timeoutMs}ms`, `${out}\n${err}`));
     }, timeoutMs);
     // A Stop on a running turn aborts the signal: SIGKILL the live subprocess so
     // the worker isn't left waiting on a now-unwanted run.
@@ -3594,8 +3877,18 @@ export async function runAgentStreaming(
     // Resolved once here (not inside spawnAgentStream) so the refused-pin retry can
     // hand the spawn an explicitly EMPTY pin that a profile resolver cannot refill.
     const pin = withResolvedProfile(name, opts);
+    const prefixed = prefixedPrompt(name, rawPrompt, opts, true);
     return await runWithModelAccessFallback(name, pin, opts.op, opts.signal, (chosen) =>
-      spawnAgentStream(def, name, rawPrompt, { ...opts, profile: undefined, model: chosen.model, reasoning: chosen.reasoning })
+      spawnPrefixed(def, prefixed, (form) =>
+        spawnAgentStream(
+          def,
+          name,
+          rawPrompt,
+          { ...opts, profile: undefined, model: chosen.model, reasoning: chosen.reasoning },
+          form
+        ),
+        () => prefixedPrompt(name, rawPrompt, opts)
+      )
     );
   } finally {
     releaseSlot();
@@ -3606,11 +3899,12 @@ function spawnAgentStream(
   def: AgentDef,
   name: string,
   rawPrompt: string,
-  opts: StreamRunOpts
+  opts: StreamRunOpts,
+  prefixed: PrefixedPrompt | null
 ): Promise<AgentResult> {
   const stream = def.stream;
   if (!stream?.args?.length) return runAgent(name, rawPrompt, opts);
-  const prompt = applyToolPolicy(rawPrompt, opts.tools);
+  const prompt = prefixed?.prompt ?? applyToolPolicy(rawPrompt, opts.tools);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const signal = opts.signal;
   const onDelta = opts.onDelta;
@@ -3628,6 +3922,8 @@ function spawnAgentStream(
       reasoning,
       forceLarge,
       webTools: runsWithWebTools(opts.tools),
+      prefixArgs: prefixed?.args,
+      facts: prefixed?.facts,
     });
   let launch = openLaunch();
   const MAX_OUT = 4 * 1024 * 1024;
@@ -3681,7 +3977,7 @@ function spawnAgentStream(
     const timer = setTimeout(() => {
       killedByUs = true;
       killAgentTree(child);
-      reject(new Error(`agent "${name}" timed out after ${timeoutMs}ms`));
+      reject(cutOffRun(`agent "${name}" timed out after ${timeoutMs}ms`, `${meta}\n${buf}\n${err}`));
     }, timeoutMs);
     const onAbort = () => {
       clearTimeout(timer);
@@ -3728,6 +4024,7 @@ function spawnAgentStream(
       if (err.length < MAX_OUT) err += errDecoder.end();
       if (buf.trim()) consume(buf); // flush a trailing line with no newline
       const usage = extractAgentUsage(`${meta}\n${err}`);
+      if (def.stable_prefix?.blocks) noteCacheLife(def.command, meta);
       // Chat's success is non-empty text (not JSON); log stderr when the stream
       // came back empty or the process exited non-zero so a failure is diagnosable.
       if (code !== 0 || !text.trim()) debugAgentStderr(name, code, err);

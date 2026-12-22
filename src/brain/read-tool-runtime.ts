@@ -43,12 +43,18 @@ import {
 import type { JsonObject, JsonValue } from "./contract-utils.js";
 import { coerceFinite as finite } from "../lib/numbers.js";
 import { todaySessionRead } from "../domain/training/chat-today-session.js";
+import { CHAT_LOOKUP_TEXT_CHARS, lookUpChat } from "../repo/chat-lookup.js";
 
 export interface CoachReadToolExecutionContext {
   run_id: string;
   op?: string;
   /** Injectable UTC calendar day for deterministic historical runs and tests. */
   today?: string;
+  /**
+   * The message this chat turn answers. Only a chat turn has one, and without it there is no
+   * read_chat_history: the read sees what was said before this message and nothing after.
+   */
+  chat_before_id?: number;
 }
 
 export class CoachReadToolExecutionError extends Error {
@@ -73,6 +79,8 @@ type RawRead = {
    * reply says what it left out instead of failing the read.
    */
   droppable_keys?: string[];
+  /** The longest string this read may hand over whole (default 2,000 characters). */
+  max_text?: number;
 };
 
 const DAY_MS = 86_400_000;
@@ -122,15 +130,15 @@ function parsedObject(value: unknown): Record<string, unknown> | null {
 }
 
 /** Preserve useful bounded arrays while stripping prototypes, non-finite values, and forbidden raw fields. */
-function safeJson(value: unknown, depth = 0): JsonValue | undefined {
+function safeJson(value: unknown, depth = 0, maxText = 2_000): JsonValue | undefined {
   if (value === null || typeof value === "boolean") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (typeof value === "string") return value.slice(0, 2_000);
+  if (typeof value === "string") return value.slice(0, maxText);
   if (depth >= 7) return undefined;
   if (Array.isArray(value)) {
     const result: JsonValue[] = [];
     for (const item of value.slice(0, 500)) {
-      const normalized = safeJson(item, depth + 1);
+      const normalized = safeJson(item, depth + 1, maxText);
       if (normalized !== undefined) result.push(normalized);
     }
     return result;
@@ -140,7 +148,7 @@ function safeJson(value: unknown, depth = 0): JsonValue | undefined {
   for (const [rawKey, item] of Object.entries(value as Record<string, unknown>).slice(0, 80)) {
     const key = rawKey.trim().slice(0, 80);
     if (!key || FORBIDDEN_RESULT_KEYS.has(key) || ["__proto__", "constructor", "prototype"].includes(key)) continue;
-    const normalized = safeJson(item, depth + 1);
+    const normalized = safeJson(item, depth + 1, maxText);
     if (normalized !== undefined) result[key] = normalized;
   }
   return result;
@@ -232,7 +240,7 @@ export function finalizeCoachRead(tool: CoachReadToolName, raw: RawRead): CoachR
     refresh();
   }
 
-  const data = localizeStamps(safeJson(raw.data));
+  const data = localizeStamps(safeJson(raw.data, 0, raw.max_text));
   if (!data || Array.isArray(data) || typeof data !== "object") {
     throw new CoachReadToolExecutionError("execution_failed", "Coach read produced an invalid result");
   }
@@ -443,7 +451,7 @@ function readTrainingWindow(
     .prepare(
       // The heart rate lives on the linked watch row, not the activity: without the join
       // a run read back from here carried its HR only inside a free-text notes string.
-      `SELECT a.id, a.date, a.type, a.duration_min, a.distance_km, a.pace, a.rpe, a.notes, a.source,
+      `SELECT a.id, a.date, a.type, a.raw_text, a.duration_min, a.distance_km, a.pace, a.rpe, a.notes, a.source,
               g.avg_hr, g.max_hr, g.structure_json, g.laps_json, g.gap_speed, g.ascent_m
        FROM activities a LEFT JOIN garmin_activities g ON g.activity_id = a.id
        WHERE a.date BETWEEN ? AND ? ORDER BY a.date DESC, a.id DESC LIMIT ?`
@@ -472,9 +480,10 @@ function readTrainingWindow(
             }
           : null,
     })),
-    ...activityRows.map(({ structure_json, laps_json, gap_speed, ascent_m, ...row }) => ({
+    ...activityRows.map(({ raw_text, structure_json, laps_json, gap_speed, ascent_m, ...row }) => ({
       event: "activity",
       ...row,
+      title: cappedText(raw_text), // the name, or what they wrote, as read_activity_detail has it
       notes: cappedText(row.notes),
       // The run's shape (intervals, walking, hills); read_activity_detail has every lap.
       shape: structureNote(structure_json, laps_json, units, {
@@ -1113,6 +1122,17 @@ function readTodaySession(
   return { data: read as unknown as Record<string, unknown>, row_arrays: [items] };
 }
 
+function readChatHistory(
+  request: Extract<CoachReadToolRequest, { tool: "read_chat_history" }>,
+  context: CoachReadToolExecutionContext
+): RawRead {
+  const before = Number(context.chat_before_id);
+  if (!Number.isSafeInteger(before) || before <= 0)
+    throw new CoachReadToolExecutionError("invalid_request", "read_chat_history belongs to a chat turn");
+  const { data, exchanges, truncated } = lookUpChat(request.args, before);
+  return { data, row_arrays: [exchanges], truncated, max_text: CHAT_LOOKUP_TEXT_CHARS };
+}
+
 function argsSummary(request: CoachReadToolRequest): string {
   switch (request.tool) {
     case "read_exercise_history":
@@ -1143,6 +1163,8 @@ function argsSummary(request: CoachReadToolRequest): string {
       return "current";
     case "read_today_session":
       return `date=${request.args.date ? "given" : "today"}`;
+    case "read_chat_history":
+      return `words=${request.args.query ? "present" : "none"};from=${request.args.from_date ?? "any"};to=${request.args.to_date ?? "any"};opened=${request.args.around_message_id ? "yes" : "no"};limit=${request.args.limit}`;
   }
 }
 
@@ -1226,6 +1248,9 @@ export function executeCoachReadTool(
         break;
       case "read_today_session":
         raw = readTodaySession(request, today);
+        break;
+      case "read_chat_history":
+        raw = readChatHistory(request, context);
         break;
     }
     const result = finalizeCoachRead(request.tool, raw);

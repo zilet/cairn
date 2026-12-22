@@ -5,6 +5,7 @@
 // that every key the core leaves out maps to a catalog read that actually returns it —
 // so adding a key to the chat site forces a decision. Deterministic + offline.
 import { test } from "node:test";
+import { chatDataOf } from "./_chatData.js";
 import assert from "node:assert/strict";
 import "./_seed.js";
 import { seedDemo } from "../dist/demoSeed.js";
@@ -13,6 +14,7 @@ import { buildChatPrompt } from "../dist/prompt.js";
 import {
   CHAT_CORE_MOVED_KEYS,
   CHAT_CORE_PARTIAL_KEYS,
+  CHAT_CORE_RENDERED_KEYS,
   PROMPT_CONTEXT_SITES,
 } from "../dist/prompt/context-projection.js";
 import { COACH_READ_TOOL_NAMES } from "../dist/brain/read-tools.js";
@@ -24,7 +26,7 @@ function dataOf(prompt) {
   const at = prompt.lastIndexOf("\nDATA:\n");
   assert.ok(at >= 0);
   const text = prompt.slice(at + "\nDATA:\n".length);
-  return { text, parsed: JSON.parse(text) };
+  return { text, parsed: chatDataOf(prompt) };
 }
 
 const CORE_REQUIRED = [
@@ -37,10 +39,8 @@ const CORE_REQUIRED = [
   "training_drive",
   "movement_considerations",
   "day_read",
-  "signal_state",
   "coaching_focus",
   "day_intake",
-  "recent_activities",
   "recent_sessions",
   "plan",
   "dated_week",
@@ -192,7 +192,9 @@ test("every key the core drops maps to a catalog read that returns it", () => {
     return results.get(tool);
   };
   // Printed whole above DATA rather than returned by key: the run block's own lines.
-  const RENDERED = new Set(["recent_cardio"]);
+  // test/chatLeanDiet.test.js holds each block to what its key said.
+  const RENDERED = new Set(CHAT_CORE_RENDERED_KEYS);
+  for (const key of RENDERED) assert.ok(Object.hasOwn(CHAT_CORE_MOVED_KEYS, key), `${key} is out of DATA`);
   for (const [key, tool] of Object.entries(CHAT_CORE_MOVED_KEYS)) {
     if (RENDERED.has(key) || !Object.hasOwn(ctx, key)) continue;
     assert.ok(readCarries(run(tool), key), `${tool} carries ${key}`);
@@ -258,7 +260,7 @@ test("lean prompt text never names a DATA key the lean core does not carry (unle
   const prompt = buildChatPrompt([], "How did my week go?", undefined, { lane: "coach" });
   const at = prompt.lastIndexOf("\nDATA:\n");
   const text = prompt.slice(0, at);
-  const data = JSON.parse(prompt.slice(at + "\nDATA:\n".length));
+  const data = chatDataOf(prompt);
   const contextKeys = new Set([...PROMPT_CONTEXT_SITES.chat.keys, "dated_week"]);
   const missing = [];
   for (const line of text.split("\n")) {

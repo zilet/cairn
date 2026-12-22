@@ -1111,7 +1111,7 @@ which way it is going. Every surface, prompt, chat read and decision that says a
 - **Goals** (`goalStanding`): `moving`, `flat`, `back`, `untrained`, `set_aside` or `unknown` over twelve
   weeks, so a rebound is not progress (nor is climbing back under an old best, `regaining`: "Back at your May best"); the pace, and so any projection, exists only while moving. A goal is
   reached by lifting the target or by an estimate clear of it by its band; a return to a best by matching
-  it. v140 put the numbers goals already kept on this scale.
+  it. v141 put the numbers goals already kept on this scale.
 - **A new best** (`isNewBest`) clears the old one, same way of doing it, by more than half the band.
 - **Words** are `strengthWords` (`lift-strength-words.ts`); prompts carry `lift_strength`.
 - Movement standing and the capability read use this estimate, median, six weeks and thresholds
@@ -4261,10 +4261,22 @@ narration, and must not be dropped.
 on the demo seed, `recent_sessions` alone ~38 KB) and stays as `settings.chat_context: "full"`. The
 default is `chat_core`: who the athlete is (PERSON, the goal's targets, a compacted journey, the
 endurance goal, supplements, the energy-deficiency watch, symptom links), today (what the Brief said —
-not its signals blob —, signal state, the conductor's lead, acute gates, today's food, the activity rows
-and the last two sessions whole, active directives), this week (dated_week, every plan day's lifts and
+not its signals blob —, the conductor's lead, acute gates, today's food, the last two sessions, active
+directives), this week (dated_week, every plan day's lifts and
 targets, the schedules, the run plan's kinds per day, the agenda, the week's load) and every id a chat
-action names (memory, food entries, activities, context events, decisions still pending or undoable).
+action names (memory, food entries, context events, decisions still pending or undoable; activity ids are
+in the runs and cardio lines).
+A session carries what was DONE (every set, rating, note and skip) and its card's title, focus and why;
+what was PRESCRIBED, and why a lift on it changed, is `read_today_session` for that date. Today's own card
+is the exception until it is finished: its lifts and doses stay (`daily_session.lifts`), because with only a title
+there a model answered "how should I train today" from the plan's template day. A decision's
+rationale is cut to its first 300 characters, with an ellipsis; `read_decision_history` has all of it.
+**What a block above DATA says is not repeated inside it** (`CHAT_CORE_RENDERED_KEYS`): the planning state,
+what they respond to, the checked outcomes, the runs and every other recent activity are lines only. What
+only the JSON used to say is written into those lines for lean chat (`src/prompt/chat-blocks.ts`; the shared
+renderers and `"full"` keep their wording), and `test/chatLeanDiet.test.js` holds each block to its key on a
+real-sized invented week (`test/_chatRealShape.js`): every date, number and sentence, less Garmin's own load
+and effect numbers. Measure a cut there; the demo is a third of a real turn.
 Two safety reads stay inline too: `underfueling` (compacted to its verdict — `FUEL_CLAIM_RULE` permits the
 protective "eating under the target" claim only from `DATA.underfueling.state`) and `health_review`
 (its focus and watchlist actions, capped). A directive keeps `cited` (whether it has a citation; the
@@ -4274,7 +4286,7 @@ restructure that omits them for the same lift has them carried forward from the 
 Lean mode reads `CONTEXT_GUARDRAILS_LEAN` (`src/prompt/shared.ts`), derived from the one guardrail text
 so the rules cannot drift, which names the read for what is not inline (imaging, the lab records);
 `test/chatLeanCore.test.js` fails whenever the lean prompt's own words name a DATA key the lean core does
-not carry, unless the sentence names its read. ~29.6 KB on the demo seed. Compaction is structural and per
+not carry, unless the sentence names its read. Compaction is structural and per
 key (`compactChatCore`), like every other site's. Everything else is one coach read away, and `CHAT_CORE_MOVED_KEYS` names the read for every key
 the core drops (`CHAT_CORE_PARTIAL_KEYS` for the ones it keeps only in part); `test/chatLeanCore.test.js`
 holds the map whole and checks each read really returns its block, so a key added to the chat site has
@@ -4317,9 +4329,10 @@ until the relevant sites list it.
 
 **In DATA is not the same as seen.** Chat's DATA is one single-line JSON of several hundred KB, and a
 row inside it can go unfound: on 2026-09-29 the chat coach told the athlete his morning run's
-distance, pace and heart rate "aren't visible in my data" while the synced row sat in
+distance, pace and heart rate "aren't visible in my data" while the synced row sat in DATA's
 `recent_activities` — km-only, heart rate packed into a free-text `notes` string. So the facts a
-question is most likely to be ABOUT get a rendered prose block above DATA as well as a DATA key.
+question is most likely to be ABOUT get a rendered prose block above DATA (in lean chat, instead of a DATA
+key).
 Runs are `recent_cardio` (`src/repo/recent-cardio.ts`, in the `ENDURANCE` bundle): the last seven
 days, one row per effort — when (today / yesterday / weekday, watch start time), title,
 `activity_id`, distance and pace in the athlete's `run_units`, duration, avg/max HR off the linked
@@ -4402,6 +4415,16 @@ state. Both classes judge only sentences about TODAY's session of the athlete: "
 set" and "your wife's session is ready" are not today-session claims, and "I've built tomorrow's session"
 is a `plan` claim held to a landed plan change. `read_today_session` is the coach read of what Today will serve.
 An UNDATED `plan_update` the athlete scoped to today now ends today (`until`), like a dated one.
+A place in the coach's list ("swap the third one") is scoped to today the same way when the list is today's
+(`listsTodaysLifts`, `src/chat-listed-swap.ts`: what heads it, else what today holds), unless their own words
+make it last. It lands as their request and the server asks, as the reply's last question, whether to make it
+permanent (`withKeepQuestion`; a question of the model's about keeping it goes, its others stay). A plain yes
+is acted on by the server only while that question is the last one the message asks (`endsOnKeepQuestion`):
+`keepTodaysPlanChange` calls the restore off and rewrites the decision, so the ledger no longer says the change
+ends. A different plan change beside that yes is not made and is said; a yes after the day is over keeps
+nothing and says so.
+"Only for today" over a plan change that stays (no row has `until`, or it is queued for a later day) is
+corrected by `groundReply` (`planChangeStays`); a change that does end today leaves the sentence alone.
 
 **A structure request is BUILT, not parked.** Chat has no action that rewrites the shape of a week;
 `flag_training_structure` is the hand-off, and it hands off for real (`src/domain/brain/structure-request.ts`).
@@ -4660,8 +4683,22 @@ exactly; model bindings are never touched by it at all.
 **Telemetry.** The assistant message's meta carries `reads: {transport, calls:[{tool, ms, bytes, ok}],
 rounds, total_bytes, native_fallback?}` and `prompt_bytes`; the server log gets one
 `[coach-read] turn#N transport=… calls=… rounds=… bytes=… prompt_bytes=… tools=…` line (no athlete
-text). Every chat `agent_runs` row records `read_transport`, `read_calls` and `prompt_bytes`
-(migration 131).
+text). Every chat `agent_runs` row records `read_transport` and `read_calls` (migration 131).
+
+**Token accounting** (migration 140). `extractAgentUsage` (`src/agents.ts`) reads each CLI's own usage
+report into ONE shape through `USAGE_SHAPES`, one entry per provider format: `input_tokens` (neither read
+from the provider's cache nor written to it), `cache_read_tokens`, `cache_write_tokens`, `output_tokens`,
+`reasoning_tokens`, `api_equivalent_cost_usd` (what the run would cost at public API prices; never a bill, a
+plan is not charged by the run). Null means the provider did not say, never zero. claude reports the three
+input figures apart; agy and codex count cached tokens inside their input, so they come off it. The closing
+report wins over any partial event, and a repair's row carries both runs. A run cut off before it (a timeout)
+adds up the model rounds it had begun and is marked `usage_partial`: a floor, shown with a "+". The figures
+travel on the thrown error (`usageOfThrownRun`). A turn the person stops writes no row, as before. `prompt_bytes` is recorded for
+every op; chat rows also keep `prompt_parts_json`, the prompt's bytes by part (`CHAT_PROMPT_PARTS`: prefix, standing,
+reads contract, state, history, data, which add up to `prompt_bytes`; `photo` is 0 or 1), never any text.
+`getAgentStats` adds `tokens_sent` (the three input figures), `tokens_cached_share` (over runs whose
+provider reports a cache) and the median prompt size per agent and per op, plus `chat_prompt_parts` and
+`typical_coach_turn` (everything an answered turn sent, every attempt and re-launch, by `chat_turn_id`). They show only in Settings → Agents diagnostics.
 
 **Chat's lean core.** The contract that goes with the reads replaced "the DATA above is your
 authoritative baseline … do not fish": DATA is now the core the coach always has, and when the question
@@ -4672,8 +4709,8 @@ once a prompt-loop turn's reads are spent or dropped, `chatReadPromptSuffix` swa
 no-reads form (`chatLeanNoReadsRule`: never without it being absent from DATA and the blocks in this
 prompt), so a forced plain-reply pass never loses it. The core is the `chat_core` projection site (see "The
 prompt-boundary context projection"); `settings.chat_context: "full"` (migration 132, `set_settings` /
-`PUT /api/settings`) restores the whole snapshot, the old wording and the prompt loop, byte for byte, as
-the runtime switch back. `scripts/chat-read-eval.mjs --agent <name> [--db <path>] [--run]` measures both
+`PUT /api/settings`) restores the whole snapshot, the old wording and the prompt loop as
+the runtime switch back (its conversation window and read list are the lean prompt's). `scripts/chat-read-eval.mjs --agent <name> [--db <path>] [--run]` measures both
 on a copy of a DB (never the original) — prompt bytes per question, and with `--run` the transport, the
 reads, the wall time and the reply.
 
@@ -4691,6 +4728,51 @@ floor). Above that, `agents.json` `large_prompt.via` picks the CLI's own overflo
 boolean `-p` and reads stdin; Codex replaces `{prompt}` with `-` and reads stdin; Grok drops `-p` and
 passes `--prompt-file`; Antigravity drops value-taking `-p` and reads the prompt on stdin as
 `--input-format text`. A spawn that still throws `E2BIG` retries once on that overflow path.
+
+## The stable prefix (`src/stablePrefix.ts`, `RunOpts.stablePrefix`)
+
+A provider serves a repeated prompt from its cache only up to a boundary the CLI marks. claude marks its
+system prompt and nothing inside a single user message, so chat paid for its whole instruction text on
+every turn. An agent whose config declares `stable_prefix` is handed that text as a file appended to its
+system prompt, and the rest as the message; `applyToolPolicy` still leads the message, so the tool rule and
+the flags keyed on it are unchanged. Only chat names a prefix; every other op launches as before.
+
+- **The flag is asked of the installed CLI, never assumed.** `probeStablePrefix` runs the config's `probe`
+  argv with a file that does not exist: a CLI that knows the flag complains about the path before calling a
+  model, one that does not says the flag is unknown. Only those two are answers, warmed with the other probes
+  and dropped when the CLI is installed or updated; a timeout or silence is asked again in the background,
+  after a wait that doubles from a minute to an hour. Until there is a yes the prompt goes whole, and no turn
+  waits. A run that fails over the flag anyway is run once more, whole, under the same permit, and the flag is
+  not tried again (`stable_prefix_unsupported`); one that could not open the file is also run once more, whole,
+  and the next turn writes the file again (`stable_prefix_file_missing`).
+- **The file holds instructions only**: `DATA_DIR/cache/prompt-prefix/<sha256>.txt`, mode 0600 in a 0700
+  directory, written by rename so two processes can share it, checked on every use, cleared after 7 unused
+  days. Any failure to write it means the whole prompt goes inline.
+- **What is left is mostly DATA**, so a run with a prefix file always sends it on stdin, whatever its size.
+- Measured on claude 2.1.355 on a running server with an invented full record (2026-12-22, eight coach
+  messages in a row): 29,046 tokens came from the cache on every turn after the first, of about 52,000 in a
+  turn with no read. The API-equivalent cost was $0.42 for the first message and about $0.20 for each one after.
+  About 8,400 of those tokens are the launch itself (the CLI's own prompt and the read tools' definitions).
+- **What is on file about the person is a second cached part** (`splitChatStanding`, `RunOpts.standingFacts`,
+  `stable_prefix.blocks`): profile, memory, learnings, family, supplements, the health review, directives, the
+  plan, how they respond and what has worked. It sits between the instructions and the turn. claude appends every
+  prefix file into ONE cached block, so facts in the file would re-write the instructions each time one changed;
+  instead they go as their own content block on stdin (`--input-format stream-json`), with a cache mark the CLI
+  passes through. Nothing about the person is on disk. A changed fact re-writes that block and nothing else.
+- The standing part is the same bytes until a fact changes: no clock, rows in id order, and what moves inside a
+  standing key (the weight, a directive that counts days or follows the watch) stays in the turn's DATA under the
+  same key. `test/chatStandingFacts.test.js` holds it through a day of logging and past midnight, and holds that a
+  changed fact is in the next prompt. Every other CLI reads the same words in one piece.
+- The mark must carry the life the CLI's own marks carry, or the provider refuses the prompt. It depends on the
+  account, so it is read off a run's usage report (`noteCacheLife`); the first streamed run after a start goes in
+  one piece. A run refused over the blocks is sent once more in one piece and they are not tried again
+  (`stable_blocks_unsupported`). A request holds at most four marks and this uses all four.
+- Measured the same way: about 7,200 tokens moved into that block, and a warm turn with nothing changed fell from
+  about $0.20 to $0.15. The other 17,000 or so (today's state, the thread, DATA) are still written every turn.
+- A read is a second round inside the same launch: it sends everything again, but the first round's tokens
+  come from the cache and only the answer to the read is new (3,400 and 9,600 tokens in the two measured).
+- The prompt loop's read contract stays after DATA, where its results follow it; the agents that use it
+  take no prefix file.
 
 ## The process-wide agent spawn cap (`src/agents.ts`, `src/agent-busy.ts`)
 
@@ -4932,7 +5014,8 @@ connected, then letting it talk. Three server pieces:
   `why` set and a `signals.starting_out` headline flavour (kind stays `easy` for the safety ladder),
   with no thin-coverage or quiet-streak sentence. The program digest drops the gap floors without a
   plan (and the balance "due" groups without a plan or a record), and the monthly whole-person
-  revision conference waits for `hasLoggedHistory()`.
+  revision conference waits for `hasLoggedHistory()` (and for `proactive_enabled`, read before the day is
+  stamped as checked, so turning it on later still runs that day's check).
 
 ## Agent execution profiles (`src/repo/settings.ts` + `src/agents.ts`)
 
@@ -5127,9 +5210,10 @@ Verified support:
 | non-configured / `stub` | no | one-shot |
 
 **The chat prompt's layout (2026-11-11).** `buildChatPromptParts` returns the lean coach/deep prompt
-as `{head, tail}` around the read-contract slot. `head` is the static instruction bulk — persona,
-guardrails, the action prose, the claims rules, the OUTPUT CONTRACT, the ACTION SHAPES; `tail` is
-everything that moves turn to turn — the lane and escalation line, RIGHT NOW, the data-derived state
+as `{head, standing, tail}` around the read-contract slot (`standing`: "The stable prefix" below). `head` is the static instruction bulk — persona,
+guardrails, the prose and shapes of every action no gate holds, the claims rules, the OUTPUT CONTRACT;
+`tail` is everything that moves turn to turn — the lane and escalation line, THIS TURN'S ACTIONS (the
+gated types open now with their wording and shapes, a NOT ON OFFER line for the rest), RIGHT NOW, the data-derived state
 blocks, a photo or linked page, then CONVERSATION, the message and DATA. The native contract goes between
 them (`head + contract + tail`), so the bytes ahead of the volatile blocks repeat across turns; the prompt
 loop's contract (and its results) still follow DATA. The capture lane and `chat_context: "full"` keep
@@ -5148,6 +5232,52 @@ OUTPUT CONTRACT, capture included, says actions only when the athlete asked to l
 `test/chatActionGates.test.js` holds that every omitted type is one the server refuses for that message
 (with and without a prior coach offer), and `test/chatGatedYes.test.js` drives whole stored turns: a yes
 to the coach's offer is offered AND applied, no intent is neither.
+
+**The head is the same bytes on every turn, for everyone** (`chatLeanHead` takes no context, date, lane or
+message; `parts.stable`). `chatStablePrefix` names it, with the native read contract that follows it, as
+`RunOpts.stablePrefix`; the prompt handed to the runner is always whole. See "The stable prefix" below for
+where it goes. A web turn leads with its web block instead and has no stable head, nor do capture and
+`"full"`. Put nothing about the person, the day or the turn in `chatLeanHead`: it is kept on disk, and one
+varying byte loses the cache for everyone (`test/chatPromptPrefix.test.js`).
+
+**A yes is bounded by time** (`src/chatWindow.ts`). The live thread never ends, so what an earlier message
+may license today is limited to the current burst: back from this message to the first idle gap over 3
+hours, measured between stored messages. The first hop alone may be up to 16 hours when it lands on the
+coach's own message, so "yes, do it" at seven answers what was asked at ten last night. The coach's prior offer (every "yes, do it" gate), the goal
+negotiation and a meal list answering the coach's question all read it, and so does what the last replies
+applied, unless the athlete asks outright whether something was done, which holds however long ago it was.
+**A yes that comes too late for its offer** (`chatStaleOffer`) acts on nothing: the prompt quotes the offer
+and says to put it to them again, every action of a bare yes is held (`STALE_OFFER_HELD`), and a reply that
+claims it is done, or leaves them without the question, gives way to `staleOfferReply`, which repeats the
+question. The reply keeps the first message's id (`meta.restates`), so the next yes, a plain "yes" included,
+is read against what was first offered. A care flag's reply context (`learnFoodCare`) is deliberately unbounded: it only ever protects.
+
+**What the coach is shown of the conversation is budgeted, never "the last N"** (`chatHistoryWindow`,
+`src/chatWindow.ts`), so a thread that stays open for years costs a turn what a new one does. In a coach or
+deep prompt (lean or `"full"`), at most `CHAT_HISTORY_MAX_CHARS` (9,000) characters:
+- the last four messages and the last real exchange, however old, the coach's newest reply up to 4,000
+  characters so "swap the third one" has its list;
+- the current burst of talk (back to the first idle gap over 3 hours; the 16-hour hop is consent's alone)
+  within 6,000 characters, 2,000 a message, newest first with no holes;
+- when the burst fits whole, up to eight more messages of talk from the last 36 hours, shortened.
+
+A hole in the middle says so where it is ("[3 messages not shown]").
+
+An exchange that only filed something leaves first (`chatReceiptOnly`: the capture lane saved it and neither
+side asked anything; its facts are in the logs), beyond the last four messages and the six newest in the
+burst. A cut message says its number; when anything is left out the prompt says so and forbids guessing. It
+travels in the tail, so the cached prefix never moves. The capture lane keeps its last six messages at 400
+characters. An offer that is shown may still be too old to act on: that stays the consent gate's question.
+
+**What is left out can be looked up**: `read_chat_history` (`src/repo/chat-lookup.ts`), a coach read like the
+others on both transports, over the live conversation and the archived ones. By words (accents, case and
+plurals folded; most of the words first, then the newest), by local dates (what was only logged is left out
+and counted), or around one message number, opened at length. It answers in exchanges, at most 12 and 12 KB,
+each with its local time and a line saying this is what was said then, not what is true now; nothing found
+says so, with the day the chat begins. It sees only what came before the message being answered
+(`chat_before_id`), and that id is also what makes it a chat turn's read: no job, conference or MCP client
+is offered it or may call it (`CHAT_ONLY_READS`), nor is the capture lane. It returns chat text only, never
+an image path or stored meta, and the call ledger keeps no words. It is a plain scan with no index.
 
 The **reply-marked chat contract** (`buildChatPrompt` + `CHAT_REPLY_SENTINEL`/`CHAT_ACTION_SENTINEL`
 + `parseChatReply`) is what makes streaming clean: the model writes a `===CAIRN_REPLY===` line, then
@@ -5645,6 +5775,15 @@ Machine" through fifty enrichment passes. Three kinds of new name now have three
 | the same lift respelled | "Seated Leg Press - Machine" → "Seated Leg Press" | `sameExerciseIdentity` OR a station word only (`implementRelaxedExerciseKey` equality held to `validateExerciseMergePlan`) — an agent may land it on a logged row |
 | a rewording of the same lift | "Squat" → "Back Squat" | the same key or one name's tokens inside the other's, changing the words the person typed — an agent's proposal is PARKED on `exercises.suggested_name` for a yes/no; a person's rename always lands |
 | an unrelated name | "Abs Crunch Rope Pull Overhead" → "Cable Crunch" | no structural tie: two lifts. An agent's proposal changes nothing and records nothing (no parked question, no alias) |
+
+**A person's swap to another implement is a lift of its own.** When a person asks for a swap
+(`byPersonRequest`, or a tap on "swap now", `byPersonSwap`) and the new name is the slot's movement on another
+implement (same `movementKey`, different `normalizedExerciseKey`), the resolver still decides first; only if
+it finds no row does `findOrCreateExercise` skip its station-word fold (`ownImplement`) and create the lift. The two
+rows are then remembered as kept apart, by id (`lifts-kept-apart.ts`, in `app_state`), so no agent rename or Tidy
+merge folds them, whatever either is later called; a person who asks for the merge still gets it. An
+agent's own draft keeps the fold. A swap whose new name resolves to the slot's own lift (`same_lift`) changed
+nothing: `sameLiftSwapLines` says so, and it never verifies as a landed swap.
 
 A parked name is pull-only housekeeping: it appears on the lift's own detail sheet ("Call it that" /
 "Keep") and in the Tidy result list, never on Today, as a badge or in a count. The detail read
@@ -9094,6 +9233,31 @@ big steak I had and felt flat" is a training narrative, not a snack. The receipt
 (`isInstantFoodCaptureDecision`, `src/chat-intent.ts`) additionally refuses any narrative and any message
 placed in time ("today", "in the afternoon", "2 hours after"). `test/chatNarrativeRouting.test.js` is the
 decision matrix (lane, instant, effort per message); extend it with every misroute.
+
+**Food said plainly goes to the capture lane** (reason `food_statement`; about 21 KB a turn, against a coach
+turn's 118). "greek yogurt with honey", "without the cheese" and a photo captioned "this is dinner" carry no
+log verb and used to take the whole coach prompt. `readsAsFoodStatement`, `readsAsEntryAmendment` and
+`readsAsMealCaption` accept a message only when EVERY word is one their vocabulary knows; an unknown word (and
+so any other language) is a doubt, and a doubt is the coach's. They also need to know where the talk stands,
+`chatTalkState` (`src/chat-routing-runtime.ts`): a question in the coach's last message (12 hours) or a talk
+under way (60 minutes) keeps the message with the coach, and a change to an entry counts only straight after
+its receipt. Only the chat route passes `talk`; `groundReply` and the food recovery classify as before. The
+reason is not one the receipt-only lane takes, so an agent always reads these, and it can still hand the turn
+to the coach. Going the other way, food beside a symptom, a condition or a medicine (`namesBodyOrCare`) is
+never a capture turn, and neither is a bare "make it two" while the coach waits for an answer.
+Three more classes stay with the coach however real the food in them is, each read by its shape: training to
+change (`asksToChangeTraining`: "swap Thursday's run, I had a big lunch"), a dispute about the entry or about
+what the coach heard (`disputesTheLog`: "you logged it twice", "no, I said I had oats"), and a clause that asks
+something with no question mark (`asksBesideFood`: "had soup, does that fit"). Their food reason stays on the
+turn, so the coach still logs the meal. French bread is taken out before the clinical words are read
+(`withoutFrenchBread`), so "deux tranches de pain" is not a pain while "du pain, but the knee pain is back" is.
+A capture turn is offered only the reads that filing needs (`FILING_READS`, `src/chatTurns.ts`); a wider question
+is the coach's. `test/chatFoodLane.test.js` pins the table and that a routed change lands on the right entry.
+
+**A place in the coach's list is an instruction.** "Swap the third one" straight after the coach laid out lifts
+and doses (`editsListedLift`, `src/chat-intent.ts`) counts as their own explicit edit, and as today's when the
+list was today's. Without it the model's correct swap was read as a background signal and queued for the next day.
+Meals, finished sessions, questions and an older stretch of talk never count.
 
 **Outside-world turns run on the web.** A chat turn about the outside world runs with web search on, on an agent that can. `chatMessageWantsCurrentResearch` (`src/chatRouting.ts`) is the deterministic layer, shared by the adaptive router (`current_research`) and the single-profile path. It catches an explicit ask to search, and a dated real-world question (an event asked about as a discovery or at a place; a gym, pool, class, camp or clinic only under an explicit "find / are there any / where can I … near <place>"; registration, prices or hours beside a place, a time or an event; weather, forecast or news only in a question about the world). Precision beats recall, because a false positive drops the athlete's own data reads and puts a coaching question on the web leash: it never fires on a noun the athlete owns ("my race", "my latest run"), a noun pointed at as known ("during the race", "at the hotel gym"), or a statement about their own day ("the weather was brutal on my run, legs felt dead"). What it misses, the model escalates: an ordinary coach or deep prompt offers `{"web_search":{"query","why"}}` (bare JSON, no reply marker), always honoured. A reply's content escalates (`outsideWorldReplyNeedsWeb`) only when it says it answered from memory ("I can't browse", "I don't have live access", "as of my knowledge"), or when the athlete's MESSAGE was an outside-world one and the reply states unsourced dated specifics; lines naming the athlete's own races (the live race goal and `completed_races`, passed in by `chatTurnOwnRaces`) never count, so a coaching reply about their own goal race is never thrown away. Either re-runs the turn exactly once as a web turn. A web turn orders `web_access` agents first (`chatWebProviderOrder`) and runs them with `tools:"web"` (see "Tool policy"). Its prompt leads with today's date, the athlete's area and the sourcing rules (`renderChatWebBlock`), and it drops the coach_read contract (`chatWebTurnReadNote`). A non-web agent reached only after every web agent failed says plainly it couldn't search. The leash is `chatWebTurnTimeoutMs` (at least 240 s); the escalated re-run gets what is left of it, with a 120 s floor. A turn whose only research signal is a pasted link stays off the web: Cairn fetched the page. `groundReply`'s outside-world pass appends one calm caveat line to a reply that states dated outside-world specifics with no plausible source link, under the same gate (a web turn, an outside-world message, or a from-memory disclaimer) and the same own-race exclusion. The web block and the escalation offer both tell the model that a search query names only the outside-world thing, the place and the time, never the athlete's name, health, labs, body data or injuries (`CHAT_WEB_QUERY_PRIVACY_LINE`).
 

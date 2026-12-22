@@ -10,8 +10,8 @@
 // live repo module — see the header of `v051-100.ts`.
 
 import { log } from "../log.js";
-import { rescaleStrengthGoals } from "./frozen/v140-goal-scale.js";
-import { backfillSetVariants } from "./frozen/v140-set-variants.js";
+import { rescaleStrengthGoals } from "./frozen/v141-goal-scale.js";
+import { backfillSetVariants } from "./frozen/v141-set-variants.js";
 import { addColumn, hasTable, type Migration } from "./helpers.js";
 import { repairExerciseIdentity } from "./frozen/v103-exercise-identity-repair.js";
 import { repairStrengthObjectiveIdentity } from "./frozen/v108-strength-objective-identity.js";
@@ -873,6 +873,22 @@ export const MIGRATIONS_101_150: Migration[] = [
   },
   {
     version: 140,
+    name: "agent-run-token-accounting",
+    // The whole prompt a run was billed for, not only its uncached remainder, and the
+    // chat prompt's size by part. NULL on existing rows: they never recorded it.
+    // Two-step: also in db.ts's agent_runs create block.
+    up: (db) => {
+      if (!hasTable(db, "agent_runs")) return;
+      addColumn(db, "agent_runs", "cache_read_tokens INTEGER");
+      addColumn(db, "agent_runs", "cache_write_tokens INTEGER");
+      addColumn(db, "agent_runs", "reasoning_tokens INTEGER");
+      addColumn(db, "agent_runs", "api_equivalent_cost_usd REAL");
+      addColumn(db, "agent_runs", "usage_partial INTEGER");
+      addColumn(db, "agent_runs", "prompt_parts_json TEXT");
+    },
+  },
+  {
+    version: 141,
     name: "logged-set-variant",
     // The way the plan asked for a lift when a set was logged (repo/lift-variant.ts), so a
     // deliberate change (full depth, a pause) is not read as a loss of strength. Backfilled

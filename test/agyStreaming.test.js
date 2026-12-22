@@ -150,6 +150,14 @@ test("a streamed agy 1.5.19 run captures model + token usage and forwards progre
     });
     assert.equal(out.code, 0);
     assert.deepEqual(progress, ["Reading training context…"]);
-    assert.deepEqual(out.usage, { model: "gemini-4-neon", input_tokens: 18223, output_tokens: 22 });
+    assert.deepEqual(out.usage, {
+      model: "gemini-4-neon",
+      input_tokens: 18223,
+      cache_read_tokens: 0,
+      cache_write_tokens: null,
+      output_tokens: 22,
+      reasoning_tokens: 20,
+      api_equivalent_cost_usd: null,
+    });
   });
 });

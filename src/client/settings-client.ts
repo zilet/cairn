@@ -103,6 +103,11 @@ function garminStatusLine(settings: unknown, syncing: boolean, options: Settings
     <span class="sync-text">${ok ? "Synced" : "Sync failed"} ${escHtml(rel)}${text ? ` · ${escHtml(text)}` : ""}</span>`;
 }
 
+function settingsTokensText(row: Record<string, unknown>): string { // sent, cached or not, plus what came back
+  const used = (Number(row.tokens_sent ?? row.input_tokens) || 0) + (Number(row.output_tokens) || 0);
+  return used ? `${settingsCompactCount(used)}${row.usage_partial || row.tokens_partial ? "+" : ""} tok` : "";
+}
+
 function agentHealthCard(stats: unknown): string {
   const statsRow = stats && typeof stats === "object" ? (stats as Record<string, unknown>) : null;
   if (!statsRow || !Number(statsRow.runs)) return "";
@@ -128,10 +133,7 @@ function agentHealthCard(stats: unknown): string {
       const auth = Number(row.auth_required) ? ` · ${Number(row.auth_required)} connect` : "";
       const limit = Number(row.quota_exhausted) ? ` · ${Number(row.quota_exhausted)} limit` : "";
       const credit = Number(row.payment_required) ? ` · ${Number(row.payment_required)} credit` : "";
-      const tokens =
-        Number(row.input_tokens) || Number(row.output_tokens)
-          ? ` · ${settingsCompactCount((Number(row.input_tokens) || 0) + (Number(row.output_tokens) || 0))} tok`
-          : "";
+      const tokens = settingsTokensText(row) ? ` · ${settingsTokensText(row)}` : "";
       return `<div class="agenthealth-row">
         <span class="agenthealth-name">${escHtml(String(row.agent))}</span>
         <span class="agenthealth-stat">${word || "—"}${lat}${auth}${limit}${credit}${tokens}</span>
@@ -201,10 +203,8 @@ function agentActivityCard(stats: unknown, options: SettingsDateFns = {}): strin
       const model = row.model
         ? `<span class="actlog-dot">·</span><span class="actlog-model">${escHtml(String(row.model))}</span>`
         : "";
-      const tokens =
-        Number(row.input_tokens) || Number(row.output_tokens)
-          ? `<span class="actlog-dot">·</span><span class="actlog-tokens">${escHtml(settingsCompactCount((Number(row.input_tokens) || 0) + (Number(row.output_tokens) || 0)))} tok</span>`
-          : "";
+      const used = settingsTokensText(row);
+      const tokens = used ? `<span class="actlog-dot">·</span><span class="actlog-tokens">${escHtml(used)}</span>` : "";
       return `<div class="actlog-row">
         <span class="actlog-op">${op}</span>
         <span class="actlog-meta">${agent}${agent && when ? `<span class="actlog-dot">·</span>` : ""}${when}${model}${tokens}</span>

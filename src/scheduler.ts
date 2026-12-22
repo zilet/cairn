@@ -884,6 +884,8 @@ export function startScheduler() {
   let revisionBusy = false;
   const revisionTick = () => {
     if (revisionBusy) return;
+    // Before the day is stamped, so turning it on later still runs the check that day.
+    if (!repo.getSettings().proactive_enabled) return;
     const today = localToday();
     if (repo.getAppState("brain_revision_check_date") === today) return;
     revisionBusy = true;
@@ -2005,9 +2007,11 @@ export function startScheduler() {
       // Day one (no week, nothing logged — a fresh install before its welcome) reads by
       // its own deterministic rule; there is nothing for an agent to write about yet,
       // so the boot warm is the floor and spends no provider run.
-      if (!repo.getCachedDayRead(today) && isStartingOut()) {
+      // With background coaching off no agent is asked either: opening the day still is.
+      const quiet = !repo.getSettings().proactive_enabled;
+      if (!repo.getCachedDayRead(today) && (quiet || isStartingOut())) {
         precomputeDayReadFloor(today);
-        log.info(`[brief] warmed the deterministic floor for ${today} (day one).`);
+        log.info(`[brief] warmed the deterministic floor for ${today} (${quiet ? "background coaching off" : "day one"}).`);
       } else if (!repo.getCachedDayRead(today)) {
         precomputeDayRead(today)
           .then(() => log.info(`[brief] warmed today's day-read for ${today}.`))
