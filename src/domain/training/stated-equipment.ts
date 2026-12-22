@@ -36,7 +36,7 @@ import {
   withinLimit,
 } from "../../repo/equipment.js";
 import { loadLimitFor } from "../../repo/load-ceiling.js";
-import type { LimitedImplement } from "../../repo/load-limit-words.js";
+import { type LimitedImplement, weightWorthAsking } from "../../repo/load-limit-words.js";
 import { addContextEvent, deleteContextEvent, getContextEvent, updateContextEvent } from "../../repo/health.js";
 import { getPlan } from "../../repo/plan.js";
 import { WEEKDAY_NAMES } from "../../repo/profile.js";
@@ -45,6 +45,7 @@ import { athleteUnits } from "../../repo/settings.js";
 import { bumpTrainingDataVersion } from "../../repo/training-cache.js";
 import {
   askAboutEquipment,
+  askHowHeavy,
   closeEquipmentQuestion,
   equipmentAnswer,
   equipmentQuestionIn,
@@ -133,6 +134,8 @@ interface Lifted {
   weight: number | null;
   /** The implement it takes is not on the list; else only its weight is not. */
   missing: boolean;
+  /** In the plan, not in the log. */
+  planned?: true;
 }
 
 /**
@@ -160,11 +163,23 @@ function loggedPast(capability: EquipmentCapability, today: string, gone: readon
   return past.length ? { ...heaviest(past), missing: false } : null;
 }
 
+/** A lift in the plan that takes something not on the list. */
+function plannedPast(capability: EquipmentCapability): Lifted | null {
+  const items = (getPlan() as any[]).flatMap((day) => day?.items ?? []);
+  const barred = items.find(
+    (item) =>
+      item?.exercise &&
+      equipmentBar(item.exercise, capability, { equipment: item.equipment ?? null, target_weight: item.target_weight })
+  );
+  return barred ? { date: "", name: String(barred.exercise), weight: null, missing: true, planned: true } : null;
+}
+
 /** "You've been lifting 135 lb on Barbell Row. Is 25 lb the most you have now?" */
 function questionAbout(lifted: Lifted, capability: EquipmentCapability): string {
   const unit = athleteUnits().weight;
-  const did =
-    lifted.weight != null && lifted.weight > 0
+  const did = lifted.planned
+    ? `Your plan has ${lifted.name}.`
+    : lifted.weight != null && lifted.weight > 0
       ? `You've been lifting ${loadWords(lifted.weight, unit)} on ${lifted.name}.`
       : `You've been doing ${lifted.name}.`;
   const limit = lifted.missing ? null : loadLimitFor(lifted.name, capability);
@@ -355,7 +370,7 @@ function forAWhile(
   };
 }
 
-export function recordStatedEquipment(input: {
+interface Statement {
   equipment?: unknown;
   message: unknown;
   from?: unknown;
@@ -365,9 +380,46 @@ export function recordStatedEquipment(input: {
   quoted_only?: boolean;
   /** What they said just before, for a plain "yes, that's all I have now". */
   earlier?: () => string | null | undefined;
-  /** They were asked, and said yes. */
-  sure?: boolean;
-}): StatedEquipmentResult {
+  /** They were asked, and said yes: to all of it, or only to how heavy one thing goes. */
+  sure?: boolean | "weight";
+}
+
+/**
+ * Keeps what they say they have. A weight in it that could not be read as how heavy theirs go is
+ * asked about once ("Is 50 lb the heaviest your dumbbells go?"); it changes nothing before a yes.
+ */
+export function recordStatedEquipment(input: Statement): StatedEquipmentResult {
+  const kept = keepStatement(input);
+  const said = kept.ok ? kept.sentence : kept.error;
+  // One question at a time, and none about a stretch that ends by itself.
+  if (input.quoted_only || input.sure || said.endsWith("?") || said === ONE_DAY || (kept.ok && kept.until)) return kept;
+  const line = howHeavyQuestion(input);
+  if (!line) return kept;
+  return kept.ok ? { ...kept, sentence: `${said} ${line}` } : { ok: false, error: line };
+}
+
+const NAMES: Readonly<Partial<Record<LimitedImplement, readonly [string, string]>>> = {
+  dumbbell: ["dumbbells", "go"],
+  kettlebell: ["kettlebells", "go"],
+  barbell: ["barbell", "goes"],
+};
+
+function howHeavyQuestion(input: Statement): string | null {
+  const today = String(input.today || localDateISO()).slice(0, 10);
+  const message = clean(input.message, 4000);
+  const unit = athleteUnits().weight;
+  if (TRAVEL.test(message) || FOR_NOW.test(message) || parseEquipmentCapability(message, unit).limits) return null;
+  const weight = weightWorthAsking(message, unit);
+  const name = weight && NAMES[weight.implement];
+  if (!name || standingEquipment(today).limits?.[weight.implement]?.max === weight.max) return null;
+  const line = `Is ${weight.said} the heaviest your ${name[0]} ${name[1]}?`;
+  const words = `My ${name[0]} ${name[1]} up to ${weight.said}`;
+  return askHowHeavy({ setup: `${weight.implement} ${weight.max}`, line, words, message, asked: today }) ? line : null;
+}
+
+const ONE_DAY = "That is about one day, so the equipment you have on file stays as it was.";
+
+function keepStatement(input: Statement): StatedEquipmentResult {
   const today = String(input.today || localDateISO()).slice(0, 10);
   const all = clean(input.message, 4000);
   let words = ownEquipmentWords(input.equipment, all);
@@ -379,10 +431,10 @@ export function recordStatedEquipment(input: {
       ok: false,
       error: "I couldn't tell what you have to train with from that, so your equipment stays as it was.",
     };
-  const lasting = confirmed || input.sure === true || LASTING.test(message);
+  const lasting = confirmed || !!input.sure || LASTING.test(message);
   const dated = !!isoDate(input.until) || !!isoDate(input.from);
   if (!lasting && TODAY_ONLY.test(message) && !FOR_NOW.test(message) && !TRAVEL.test(message))
-    return { ok: false, error: "That is about one day, so the equipment you have on file stays as it was." };
+    return { ok: false, error: ONE_DAY };
   if (!lasting && (dated || FOR_NOW.test(message) || TRAVEL.test(message)))
     return forAWhile(wordsForNow(words), message, input, today);
 
@@ -391,8 +443,11 @@ export function recordStatedEquipment(input: {
   const unit = athleteUnits().weight;
   const capability = standingCapability(parseEquipmentCapability(next, unit));
   // Their log shows more than this leaves them: asked once, unless they said it is so from now on.
-  const plain = confirmed || input.sure || (FROM_NOW_ON.test(message) && !SOME_OF_THE_TIME.test(message));
-  const lifted = plain || next === previous ? null : loggedPast(capability, today, saidGone(previous, words));
+  const plain = confirmed || input.sure === true || (FROM_NOW_ON.test(message) && !SOME_OF_THE_TIME.test(message));
+  const log = plain || next === previous ? null : loggedPast(capability, today, saidGone(previous, words));
+  // How heavy one thing goes they were just asked. What else they have they were not, so lifts in
+  // the plan that this list has no room for are asked about like the ones in the log.
+  const lifted = input.sure === "weight" && !log?.missing ? (previous ? null : plannedPast(capability)) : log;
   if (lifted) {
     const setup = setupWords(capability);
     const line = questionAbout(lifted, capability);
@@ -456,9 +511,12 @@ export function answerEquipmentQuestion(
   if (!asked || !answer) return null;
   if (answer === "no") {
     closeEquipmentQuestion(today, true);
+    // "No, my dumbbells go up to 60 lb" is a statement of its own.
+    if (asked.weight && parseEquipmentCapability(message, athleteUnits().weight).limits) return null;
     return { answer, result: null };
   }
-  return { answer, result: recordStatedEquipment({ equipment: asked.words, message: asked.words, today, sure: true }) };
+  const sure = asked.weight ? "weight" : true;
+  return { answer, result: recordStatedEquipment({ equipment: asked.words, message: asked.words, today, sure }) };
 }
 
 /** Things they say they do not have, plainly: "no barbell", or one gone that was on their list. */

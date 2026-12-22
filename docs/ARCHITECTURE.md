@@ -9180,7 +9180,11 @@ by lift read as the higher, and "my gym's dumbbells stop at 50" is still a gym. 
 weeks show more than a statement leaves (an implement on two days, or a weight past it),
 `recordStatedEquipment` changes nothing and asks once (`src/domain/training/equipment-question.ts`);
 `applyChatActions` reads the answer itself, a no is kept, and "I train at home now" or "from now on"
-acts at once. `src/repo/load-ceiling.ts` is
+acts at once. A weight beside a thing they lift with that gave no limit, with nothing marking it as
+somebody else's, past, lifted, wished for or a body limit (`weightWorthAsking`), is asked about once
+per weight ("Is 50 lb the heaviest your dumbbells go?", `askHowHeavy`); only a yes keeps it, with an
+Undo, and it settles that weight alone. A reply that says a limit is kept when none is loses that
+sentence (`load_limit`, `src/chatServerClaims.ts`). `src/repo/load-ceiling.ts` is
 the ONE answer for a lift (`standingLoadLimit`, `loadLimitOn(date)`), read by every place the server
 writes a load: progression, plan writes (`theirWeight`, `plan.ts`; never a person's own edit or an
 Undo), the composed card, agent items and every ease (`easedOnTheirs`). It never touches a log, and

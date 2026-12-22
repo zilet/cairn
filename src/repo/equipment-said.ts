@@ -28,14 +28,14 @@ const REACHES_THEM =
 
 /** What they had. "Have had" is still there. */
 const PAST =
-  /\b(?:used to|my first|before covid|back (?:then|when)|when (?:i|we) (?:first )?(?:was|were|started|began|lived|moved)|i started|started (?:out )?with|(?:old|last|previous|former) (?:gym|flat|place|apartment|house|home|job)|were|was(?! (?:given|gifted))|(?<!(?:have|has|'ve|'s) )had)\b/;
+  /\b(?:used to|once (?:had|rented|owned|lived)|before (?:the|my|we|i)|i owned|my first|before covid|back (?:then|when)|when (?:i|we) (?:first )?(?:was|were|started|began|lived|moved)|i started|started (?:out )?with|(?:old|last|previous|former) (?:gym|flat|place|apartment|house|home|job)|were|was(?! (?:given|gifted))|(?<!(?:have|has|'ve|'s) )had)\b/;
 
 /** A set they did, a lift they are on: how much they lifted, not what there is to lift. */
 const DONE = any(
   String.raw`\b(?:curled|pressed|benched|rowed|squatted|lunged|deadlifted|lifted|did|warm(?:ed)? up|hit|managed|repped|grabbed|tried|worked up|finished|failed|dropped (?:to|down)|stuck|plateau\w*|topped out|maxed out|someone took|taken|felt|feels?|feeling)\b`,
-  String.raw`\b(?:went|moved|gone|jumped) (?:up |down )?(?:from|to \d+ ?\w* on)\b|\bgot (?:up )?to\b|\b(?:i'm|im|i am)(?: now)? (?:(?:up to|at|on|using|doing) (?:the |about )?\d|(?:lifting|curling|pressing|rowing)\b)`,
+  String.raw`\b(?:went|moved|gone|jumped) (?:up |down |back )?(?:from|to \d+ ?\w* on)\b|\bwent back to\b|\bbeen (?:using|doing|lifting|curling|pressing|rowing)\b|\bgot (?:up )?to\b|\b(?:i'm|im|i am)(?: now)? (?:(?:up to|at|on|using|doing) (?:the |about )?\d|(?:lifting|curling|pressing|rowing)\b)`,
   String.raw`\bi (?:just |usually |normally |only |always |mostly )*(?:used|took|use (?:the |my |a |an )?\d|curl|press|bench|row|squat|lift|swing)|^(?:just )?used (?:the|a|an|my|\d)`,
-  String.raw`\b(?:pr|pb|1rm|personal (?:best|record)|my max(?:imum)? (?:on|for|in|is)|rpe|rir)\b`,
+  String.raw`\b(?:pr|pb|1rm|personal (?:best|record)|my max(?:imum)? (?:on|for|in|is)|rpe|rir|deload(?:ing)?)\b|\beach (?:side|way|arm|leg)\b|\bin each hand\b|\bcarry\b|\bwalks?\b|\bwent \d+ ?\w* to \d|^${LIFT}\s*(?:[:\-]|\d)`,
   String.raw`\b\d+ ?(?:x|×) ?\d+ (?:at|with|@)|\b\d+ sets?\b|\b\d+ reps?\b|\b(?:lb|lbs|kg|kgs|pounds|kilos) ?(?:x|×|for) ?\d`,
   String.raw`\b(?:yesterday|last (?:night|week|month|session|time|workout)|this year|earlier today)\b`
 );
@@ -47,8 +47,8 @@ const THEIR_STRENGTH =
 
 /** Their body, or the person who looks after it, sets the number. */
 const BODY = any(
-  String.raw`\b(?:doctor|doc|dr|gp|\w+ologist|physio\w*|pt|physical therapist|surgeon|chiro\w*|specialist|nurse|midwife|rehab|surgery|injur\w+|hurts?|hurting|pain\w*|aches?|sore|flares?|settles?|heals?)\b`,
-  String.raw`\b(?:can'?t|cannot|can not|couldn'?t|shouldn'?t|not (?:allowed|supposed) to|allowed|cleared|advised|told|says?|said|claims?)\b(?! (?:fit|find|afford|remember|load))`,
+  String.raw`\b(?:doctor|doc|dr|gp|\w+ologist|physio\w*|pt|physical therapist|surgeon|chiro\w*|specialist|nurse|midwife|rehab|surgery|op|operation|injur\w+|hurts?|hurting|pain\w*|aches?|sore|flares?|settles?|heals?)\b`,
+  String.raw`\b(?:can'?t|cannot|can not|couldn'?t|shouldn'?t|not (?:allowed|supposed) to|allowed|cleared|advised|told|says?|said|claims?)\b(?! (?:fit|find|afford|remember|load|add|weigh|go (?:past|beyond|over) [\d.]+ ?\w* on (?:my|the)))`,
   String.raw`\b(?:with|because of|due to|cos of|for) (?:my|this|a|the) (?:bad |dodgy |sore )?(?:shoulder|elbow|wrist|back|knee|hip|neck|hand|ankle)s?\b`,
   String.raw`\b(?:keep(?:ing)?|kept|stay(?:ing)?|limit(?:ing)?) (?:my|the|to|it|at|under|below|with)\b`
 );
@@ -58,8 +58,8 @@ const WISHED = any(
   String.raw`\b(?:thinking|think) (?:of|about)\b|\bwish\b|\bhop(?:e|ing) (?:to|for)\b|\bplan(?:ning)? (?:to|on)\b|\bsaving\b|\blooking (?:at|for|to|into)\b|\bconsidering\b|\bshopping\b|\bbuying\b|\border(?:ed|ing)\b|\babout to\b`,
   String.raw`\b(?:want|wanna|'d like|would like|'d love|would love|need)(?! (?:to (?:train|work|lift|build|get (?:strong|fit|lean|back))|no\b))\b`,
   String.raw`\b(?:going to|gonna|will|i'll|might|may|maybe i(?:'ll)?|maybe) (?:buy|get|order|pick up|grab|have|purchase|own)\b|\bto (?:buy|purchase)\b`,
-  String.raw`\bif (?:i|we|only|you)\b|\bwould\b|\bshould\b|\bgoal\b|\btarget\b|\baim(?:ing)?\b|\bdream\b|\bsomeday\b|\bone day\b`,
-  String.raw`\b(?:don'?t|do not|not) (?:want|wanna|like)\b|\bon (?:amazon|ebay|sale|craigslist|marketplace)\b|\bfor (?:christmas|my birthday)\b|\bcosts?\b|\bprices?\b`
+  String.raw`\bif (?:i|we|only|you)\b|^if (?!i\b)|\braffle\b|\bwould\b|\bshould\b|\bgoal\b|\btarget\b|\baim(?:ing)?\b|\bdream\b|\bsomeday\b|\bone day\b`,
+  String.raw`\b(?:don'?t|do not|not) (?:want|wanna|like)\b|\bon (?:amazon|ebay|sale|craigslist|marketplace)\b|\bfor (?:christmas|my birthday)\b|\b(?:costs?|auction)\b|\bprices?\b`
 );
 
 /** One weight among others: "the 40 lb dumbbells are always taken" says nothing of the rest. */
@@ -69,9 +69,11 @@ const ONE_OF_MANY = any(
 );
 /** Gone, and only that pair of it: the rest is as it was. */
 const PART_GONE = any(
-  String.raw`\b(?:sold|left|gave away|given away|got rid of|returned|donated|broke|lost|lent out|binned|threw (?:out|away))\b[^,;]*(?:\d|\b(?:pair|one|some|two|light|heavy|heavier|lighter)\b)[^,;]*\b${IMPLEMENT}`
+  String.raw`\b(?:sold|left|gave away|given away|got rid of|returned|donated|broke|lost|lent|lending|swapped|traded|binned|threw (?:out|away))\b[^,;]*(?:\d|\b(?:pair|one|some|two|light|heavy|heavier|lighter)\b)[^,;]*\b${IMPLEMENT}`
 );
 
+/** Said in jest or as a wish list. */
+const IN_JEST = /\b(?:santa|jk|kidding|imagine|yeah right|let me (?:just )?grab|burned)\b/;
 const PLACE = "(?:gym|home|garage|basement|apartment|flat|house|place|setup|set ?up|room|shed|rack|kit|set)";
 /** It says whose it is: "I've got", "my dumbbells", "at home". */
 const OWNED = any(
@@ -98,7 +100,8 @@ const A_WEIGHT = new RegExp(`\\d.*\\b${IMPLEMENT}\\b|\\b${IMPLEMENT}\\b.*\\d|\\d
 const QUESTION =
   /^(?:(?:so|and|but|hey|hi|ok|okay|also|well|btw|quick question)[ ,:]+)*(?:should|shall|what|whats|what's|how|which|where|who|why|(?:is|are|was|were) (?:a|an|the|it|its|my|this|that|these|those|there|\d)|(?:do|does|did|can|could|would|will|have) (?:i|you|we|u|it|they|my|the|a|\d))\b/;
 
-const notTheirs = (clause: string): boolean =>
+/** A reason to leave the clause out that can be named. */
+const marked = (clause: string): boolean =>
   (OTHERS.test(clause) && !(REACHES_THEM.test(clause) && !/\b(?:trainer|coach|instructor)\b/.test(clause))) ||
   PAST.test(clause) ||
   DONE.test(clause) ||
@@ -108,8 +111,11 @@ const notTheirs = (clause: string): boolean =>
   WISHED.test(clause) ||
   ONE_OF_MANY.test(clause) ||
   PART_GONE.test(clause) ||
-  (A_WEIGHT.test(clause) && !OWNED.test(clause) && !BARE.test(clause)) ||
+  IN_JEST.test(clause) ||
   QUESTION.test(clause);
+
+const notTheirs = (clause: string): boolean =>
+  marked(clause) || (A_WEIGHT.test(clause) && !OWNED.test(clause) && !BARE.test(clause));
 
 /** A clause with a word of having, a limit or a list of its own does not lean on the one before. */
 const STANDS_ALONE =
@@ -126,6 +132,26 @@ const plain = (text: string): string =>
 const CLAUSES =
   /(?<=[.!?;](?=\s|$)|\n)|(?<=,)(?!\s*(?:and |or )?\d)|\s(?=(?:but|though|although|because|cause|cos|so|except)\s)|\s(?=and (?:i|i'm|i've|im|we|we've|my wife|my husband|he|she|now)\s)/i;
 
+/** Heard, read or joked, and nothing to ask about. */
+const NOT_SERIOUS =
+  /\b(?:news|tv|movie|video|listing|brochure|advert|ad|article|(?<!(?:so|don'?t|just|can) )program(?:me)?|record|competition|rumou?r|prefer|rather|rule|this week|tmrw|tomorrow|next year|stolen|slipped|punched|toe|heard|saw|seen|wow|one of the|history|recall\w*|store|shop|body ?weight|traded|yrs?|years?|workouts?)\b|\p{Extended_Pictographic}/u;
+
+const clauseOf = (part: string): string =>
+  plain(part).replace(/^(?:but|and|so|though|although|because|cause|cos|except)\s+/, "");
+
+/** Where it is, that it is all there is, or where it ends. */
+const SPEAKS_OF_WHAT_THERE_IS =
+  /\d ?(?:kgs?|kilos?|lbs?|pounds?)?,? (?:and |& )?\d+ ?(?:kgs?|kilos?|lbs?|pounds?|s\b)|\b(?:(?:from|between|to|thru) \d+|own|mine|kept|whole|just|largest|biggest|highest|no higher|any other|not have|dont have|don't have|last pair|adjust|enough|only|nothing else|nothin else|nothing (?:heavier|bigger|over)|no (?:other|more|bigger|heavier)|that'?s (?:it|all|the lot|every\w*)|thats (?:it|all)|the lot|all (?:in|there is|i have)|full list|end of story|full stop|fully (?:loaded|stacked)|stops?|quits?|dies?|ends?|end|finish(?:es)?|caps?|taps? out|tops?|max(?:es|ed)?|reach(?:es)?|goes?|heaviest|the most|up to|garage|closet|basement|shed|flat|under the bed|couch|den|trunk|roof|lid|lonely|inventory|dial|selectable|loadable|apiece|a (?:hand|side)|each|altogether|all in|counting|run out|quits?|through|until|every (?:last )?plate|with (?:my|the|all my) \w*plates)\b/;
+
+/** Nothing in the message marks a weight in it as somebody else's, past, lifted, wished for or a limit of the body. */
+export const nothingSaysOtherwise = (text: string): boolean =>
+  !text.includes("?") &&
+  (OWNED.test(plain(text)) || SPEAKS_OF_WHAT_THERE_IS.test(plain(text))) &&
+  text
+    .split(CLAUSES)
+    .filter((part) => part?.trim())
+    .every((part) => !marked(clauseOf(part)) && !NOT_SERIOUS.test(part.toLowerCase()));
+
 /**
  * The parts of `text` that say what they have, in their words and order; null when none do.
  * Untouched text comes back exactly as it was.
@@ -135,7 +161,7 @@ export function whatTheySayTheyHave(text: string): string | null {
   const kept: string[] = [];
   let before: "theirs" | "not" = "theirs";
   parts.forEach((part) => {
-    const clause = plain(part).replace(/^(?:but|and|so|though|although|because|cause|cos|except)\s+/, "");
+    const clause = clauseOf(part);
     const asked = /\?\s*$/.test(clause);
     if (asked || notTheirs(clause)) before = "not";
     else if (before === "not" && STANDS_ALONE.test(clause)) before = "theirs";

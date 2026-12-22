@@ -22,27 +22,33 @@ export interface EquipmentQuestion {
   words: string;
   message: string;
   asked: string;
+  /** It asks only how heavy one thing goes, so a yes settles that and nothing about the rest. */
+  weight?: true;
 }
 
 interface Kept {
   open: EquipmentQuestion | null;
   /** Setup to the day they said no. */
   no: Record<string, string>;
+  /** Weights asked about, to the day: each one once, whatever was answered. */
+  weights: Record<string, string>;
 }
 
 function read(today: string): Kept {
   try {
     const kept = JSON.parse(getAppState(KEY) ?? "null");
     const within = (day: string, days: number) => (daysBetweenISO(today, day) ?? 0) <= days;
-    const no = Object.entries((kept?.no ?? {}) as Record<string, string>).filter(([, day]) =>
-      within(day, NO_STANDS_DAYS)
-    );
+    const standing = (days: unknown) =>
+      Object.fromEntries(
+        Object.entries((days ?? {}) as Record<string, string>).filter(([, day]) => within(day, NO_STANDS_DAYS))
+      );
     return {
       open: kept?.open && within(kept.open.asked, LAPSES_AFTER_DAYS) ? kept.open : null,
-      no: Object.fromEntries(no),
+      no: standing(kept?.no),
+      weights: standing(kept?.weights),
     };
   } catch {
-    return { open: null, no: {} };
+    return { open: null, no: {}, weights: {} };
   }
 }
 
@@ -58,11 +64,23 @@ export function askAboutEquipment(question: EquipmentQuestion): "ask" | "again" 
   return "ask";
 }
 
+/** Raise "is that the heaviest they go?", unless that weight was asked about before. */
+export function askHowHeavy(question: Omit<EquipmentQuestion, "weight">): boolean {
+  const kept = read(question.asked);
+  if (kept.weights[question.setup]) return false;
+  const weights = { ...kept.weights, [question.setup]: question.asked };
+  setAppState(KEY, JSON.stringify({ ...kept, weights, open: { ...question, weight: true } }));
+  return true;
+}
+
 /** Settled: by a yes, a no (remembered), or something they said plainly since. */
 export function closeEquipmentQuestion(today: string, no = false): void {
   const kept = read(today);
   if (!kept.open) return;
-  setAppState(KEY, JSON.stringify({ open: null, no: no ? { ...kept.no, [kept.open.setup]: today } : kept.no }));
+  setAppState(
+    KEY,
+    JSON.stringify({ ...kept, open: null, no: no ? { ...kept.no, [kept.open.setup]: today } : kept.no })
+  );
 }
 
 /** The question the coach's last message ended on, while it is open. */
