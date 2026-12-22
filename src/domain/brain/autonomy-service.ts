@@ -1710,11 +1710,14 @@ function settleAgainstStandingAsks(proposal: any, tier: AutonomyTier, input: { f
       if (!decision || decisionWasTheAthletesRequest(decision)) continue;
       const { proposal: standing, freshness } = readDraftOnPremise(listed, today);
       const change = freshness.premise?.change ?? null;
-      if (freshness.status !== "current" && !(change === "person_edit" && decision.status === "review")) continue;
+      const held = holdOnFloor(decision, standing);
+      const current = freshness.status === "current";
+      // One on a floor waits for a person whatever moved since, so a newer floored ask still
+      // answers it; a stale one takes no copy in.
+      if (!current && !(held && input.floor) && !(change === "person_edit" && decision.status === "review")) continue;
       if (draftAgeDays(standing) > waitingAgeCeilingDays(proposalShape(standing), standing)) continue;
       const theirs = askedChanges(standing.parsed);
       if (!theirs) continue;
-      const held = holdOnFloor(decision, standing);
       const louder = TIER_LOUDNESS[tier] > (TIER_LOUDNESS[String(decision.autonomy_tier)] ?? 0);
       // A FLOORED ASK IS NEVER REWRITTEN. Its own words are what the floor is read from
       // (clinicianFloorHolds), so a sentence composed for part of it could lose the floor and
@@ -1723,7 +1726,7 @@ function settleAgainstStandingAsks(proposal: any, tier: AutonomyTier, input: { f
       if (held || input.floor) {
         if (Number(standing.id) > id) continue;
         const copy = (ask: AskedChange) => theirs.some((other) => sameAsk(ask, other));
-        if (held && !louder && mine.every(copy)) {
+        if (held && current && !louder && mine.every(copy)) {
           foldedInto = { proposal: standing, decision: reaffirm(standing, decision) };
           mine = [];
         } else if (
