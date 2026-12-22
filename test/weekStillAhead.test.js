@@ -194,9 +194,11 @@ test("a run that sits out today stays in the week's figure, said the same on the
   assert.equal(page.this_week.km, planned);
   assert.equal(page.this_week.sits_out_text, "one run sits out");
   assert.equal(page.this_week.optional_text, null);
-  const { totals } = weekRead(MONDAY);
+  const { totals, summary } = weekRead(MONDAY);
   near(totals.run_km_planned, planned, 0.05, "Horizon's figure");
   assert.match(totals.run_words, /planned, one run sits out$/);
+  assert.match(summary, /of running planned/);
+  assert.doesNotMatch(summary, /running ahead/);
 });
 
 // ---- the smaller ones ----
