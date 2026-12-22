@@ -106,3 +106,36 @@ export function renderCheckedOutcomes(ctx: any): string {
   if (!lines.length) return "";
   return `\nWHAT WORKS FOR YOU (outcomes Cairn has already checked against this user: what happened, and how sure that pattern is. Lean on it before any generic default. A suggestion, never a gate, and never over an injury, an allergy, anything clinical or a lean-safe limit):\n${lines.join("\n")}\n`;
 }
+
+const DIRECTION_WORD: Record<string, string> = { support: "for", caution: "caution", constraint: "against" };
+
+/**
+ * What the planning state rests on, for renderSignalState: under each dimension the readings
+ * that support or brake it, less the one its own line already says. A reading older than the
+ * dimension's `latest` carries its date. A neutral, context-only one moves nothing and stays
+ * out; a safety override always shows.
+ */
+export const signalEvidence = {
+  dimension(dimension: any): string {
+    const rows = list(dimension?.evidence).filter(
+      (row) => row?.safety_override === true || (row?.direction !== "neutral" && row?.context_only !== true)
+    );
+    const said = rows
+      .filter(
+        (row) => row.summary !== dimension.reason || row.safety_override === true || row.date !== dimension.latest_date
+      )
+      .map((row) => {
+        const text = row.summary === dimension.reason ? "that reading" : String(row.summary).replace(/[.\s]+$/, "");
+        const marks = [
+          row.date && row.date !== dimension.latest_date ? row.date : null,
+          row.safety_override === true ? "safety override" : null,
+        ].filter(Boolean);
+        return `${DIRECTION_WORD[row.direction] ?? row.direction}: ${text}${marks.length ? ` (${marks.join(", ")})` : ""}`;
+      });
+    return said.length ? `\n      ${said.join(" · ")}` : "";
+  },
+  action(state: any): string {
+    const action = state?.action ?? {};
+    return ` (${action.confidence || "none"} confidence; readiness ${action.readiness || "unknown"}${action.support ? "; the evidence backs reaching today" : ""})`;
+  },
+};

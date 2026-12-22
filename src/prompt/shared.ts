@@ -208,7 +208,8 @@ export const CONTEXT_GUARDRAILS_LEAN = CONTEXT_GUARDRAILS.replace(
   .replace(
     `A directive flagged "uncertain" or lacking a citation is a softer nudge, not a hard rule.`,
     `A directive flagged "uncertain" or with "cited": false is a softer nudge, not a hard rule.`
-  );
+  )
+  .replace("signal_state already weighs recovery", "the DAILY PLANNING STATE already weighs recovery");
 
 // Discipline framing (v35), rendered into the plan-shaping prompts. The user's
 // primary discipline (strength | endurance | hybrid) decides whether endurance
@@ -1026,7 +1027,12 @@ BOUNDARY: Recovery, active pain/injury, load constraints, and the unified daily 
 // The single planning posture produced by the unified deterministic signal state.
 // Dimensions stay separate; this compact block tells agents which posture owns the
 // day and names conflicts without exposing the internal arbitration index.
-export function renderSignalState(ctx: any): string {
+// `evidence` is lean chat's (chat-blocks.ts signalEvidence): what each dimension rests on,
+// and how sure the day's action is, because the JSON that said so is not in its DATA.
+export function renderSignalState(
+  ctx: any,
+  evidence?: { action: (state: any) => string; dimension: (dimension: any) => string }
+): string {
   const state = ctx?.signal_state;
   if (!state?.action) return "";
   const labels: Record<string, string> = {
@@ -1038,7 +1044,7 @@ export function renderSignalState(ctx: any): string {
   };
   const lines = Object.entries(state.dimensions ?? {}).map(([key, raw]: [string, any]) => {
     const latest = raw?.latest_date ? `; latest ${raw.latest_date}` : "";
-    return `  - ${labels[key] || key}: ${raw?.status || "unknown"} (${raw?.confidence || "none"} confidence${latest}) — ${raw?.reason || "no current evidence"}`;
+    return `  - ${labels[key] || key}: ${raw?.status || "unknown"} (${raw?.confidence || "none"} confidence${latest}) — ${raw?.reason || "no current evidence"}${evidence?.dimension(raw) ?? ""}`;
   });
   const conflicts = Array.isArray(state.conflicts) && state.conflicts.length
     ? `\nCONFLICTS TO HOLD (do not average them away): ${state.conflicts.join(" | ")}`
@@ -1046,7 +1052,7 @@ export function renderSignalState(ctx: any): string {
   const directives = state.action.directives
     ? `\nPLANNING DIRECTIVES: training=${state.action.directives.training}; fueling=${state.action.directives.fueling}; schedule=${state.action.directives.schedule}. Fueling/schedule can change without downgrading the training posture.`
     : "";
-  return `\nUNIFIED DAILY PLANNING STATE (deterministic; this posture is the shared planning default, still a suggestion and the athlete's felt experience wins):\nPOSTURE: ${String(state.action.posture).toUpperCase()} — ${state.action.reason}\n${lines.join("\n")}${directives}${conflicts}\n`;
+  return `\nUNIFIED DAILY PLANNING STATE (deterministic; this posture is the shared planning default, still a suggestion and the athlete's felt experience wins):\nPOSTURE: ${String(state.action.posture).toUpperCase()} — ${state.action.reason}${evidence?.action(state) ?? ""}\n${lines.join("\n")}${directives}${conflicts}\n`;
 }
 
 // Active injury areas drawn from context_events (an injury's title/detail/meta.area

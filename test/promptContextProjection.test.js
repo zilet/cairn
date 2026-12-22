@@ -179,7 +179,6 @@ const SITES = [
       "context_events",
       "goal",
       "day_read",
-      "signal_state",
       "coaching_focus",
       "day_intake",
       "recent_sessions",
@@ -192,7 +191,7 @@ const SITES = [
       "supplements",
       "typical_training_hour",
     ],
-    dropped: ["program_state", "performance", "health", "health_focus", "imaging", "recovery", "garmin", "insights", "road_ahead", "intake_band", "recent_cardio", "recent_activities"],
+    dropped: ["program_state", "performance", "health", "health_focus", "imaging", "recovery", "garmin", "insights", "road_ahead", "intake_band", "recent_cardio", "recent_activities", "signal_state"],
   },
   {
     site: "health_review",

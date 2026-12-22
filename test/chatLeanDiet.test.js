@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIFTS, chatBytes, db, repo, seedRealShapedChat } from "./_chatRealShape.js";
-import { renderCheckedOutcomes } from "../dist/prompt/chat-blocks.js";
+import { renderCheckedOutcomes, signalEvidence } from "../dist/prompt/chat-blocks.js";
 import { buildChatPromptParts } from "../dist/prompt/chat.js";
 import { resetCoachContextMemo } from "../dist/repo/coach.js";
 import { executeCoachReadTool } from "../dist/brain/read-tool-runtime.js";
@@ -256,4 +256,53 @@ test("an outcome says what it was about, and a step outlives the sentence it cam
   );
   assert.match(text, /never over an injury, an allergy, anything clinical/);
   assert.equal(renderCheckedOutcomes({ what_works_for_you: null }), "");
+});
+
+const signalLines = (state) =>
+  state.slice(state.indexOf("UNIFIED DAILY PLANNING STATE"), state.indexOf("CONFLICTS TO HOLD"));
+
+test("the planning state is lines: every reading that moves the day, its date, and what it does", () => {
+  const { today } = seedRealShapedChat();
+  // A very low tap this morning: a brake with a safety override.
+  repo.addCheckin(today, { energy: 1, sleep_feel: 2, soreness: 5, note: "Flat." });
+  resetCoachContextMemo();
+  const signal = repo.getCoachContext().signal_state;
+  const { prefix, state, data } = coachPrompt();
+  assert.ok(!Object.hasOwn(data, "signal_state"));
+  assert.doesNotMatch(prefix + state, /signal_state/);
+  const text = signalLines(state);
+  assert.match(text, new RegExp(`POSTURE: ${signal.action.posture.toUpperCase()} — `));
+  assert.ok(text.includes(signal.action.reason));
+  assert.ok(text.includes(`(${signal.action.confidence} confidence; readiness ${signal.action.readiness}`));
+  let overrides = 0;
+  for (const dimension of Object.values(signal.dimensions)) {
+    const at = text.indexOf(`: ${dimension.status} (${dimension.confidence} confidence`);
+    assert.ok(at >= 0 && text.includes(dimension.reason), dimension.dimension);
+    for (const row of dimension.evidence) {
+      const moves = row.safety_override === true || (row.direction !== "neutral" && row.context_only !== true);
+      if (!moves) continue;
+      assert.ok(text.includes(row.summary.replace(/[.\s]+$/, "")), row.summary);
+      if (row.date) assert.ok(text.includes(row.date), `${row.summary} ${row.date}`);
+      if (row.safety_override) overrides += 1;
+    }
+    for (const conflict of dimension.conflicts) assert.ok(state.includes(conflict), conflict);
+  }
+  assert.ok(overrides > 0, "the fixture has a safety override");
+  assert.equal(text.match(/safety override/g)?.length, overrides);
+});
+
+test("an older reading says its date, and a neutral one stays out", () => {
+  const row = (over) => ({ direction: "support", date: "2031-02-03", summary: "Slept well.", ...over });
+  const text = signalEvidence.dimension({
+    reason: "Slept well.",
+    latest_date: "2031-02-03",
+    evidence: [
+      row(),
+      row({ direction: "caution", date: "2031-02-01", summary: "Legs were heavy." }),
+      row({ direction: "neutral", summary: "Mood was flat." }),
+      row({ direction: "constraint", summary: "Fever.", safety_override: true }),
+    ],
+  });
+  assert.equal(text, "\n      caution: Legs were heavy (2031-02-01) · against: Fever (safety override)");
+  assert.equal(signalEvidence.dimension({ reason: "Nothing.", latest_date: null, evidence: [] }), "");
 });

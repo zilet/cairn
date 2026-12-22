@@ -38,7 +38,6 @@ const CORE_REQUIRED = [
   "training_drive",
   "movement_considerations",
   "day_read",
-  "signal_state",
   "coaching_focus",
   "day_intake",
   "recent_sessions",

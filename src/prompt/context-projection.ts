@@ -215,11 +215,12 @@ const ALL_KEYS = [
 //                      prompt), the energy-deficiency watch and symptom links (both
 //                      safety reads, tiny), typical_training_hour.
 //   today            — day_read (compacted: what the Brief said, not its signals blob),
-//                      signal_state + coaching_focus, acute_gates, day_intake,
-//                      the last two sessions, active directives (compacted — they must
-//                      still shape advice). What a block above DATA says in prose is not
-//                      repeated inside it (CHAT_CORE_RENDERED_KEYS): the runs and every
-//                      other recent activity, with their ids, are RECENT RUNS & CARDIO.
+//                      coaching_focus, acute_gates, day_intake, the last two
+//                      sessions, active directives (compacted — they must still shape
+//                      advice). What a block above DATA says in prose is not
+//                      repeated inside it (CHAT_CORE_RENDERED_KEYS): the planning state,
+//                      what they respond to, what has worked for them, the runs and every
+//                      other recent activity with their ids.
 //   this week        — dated_week, plan (compacted: every day's lifts and targets, the
 //                      names a plan_update uses), strength/endurance schedules, run_plan
 //                      (compacted kinds per day), the agenda (compacted intents + today's
@@ -247,7 +248,6 @@ const CHAT_CORE_KEYS = [
   "symptom_links",
   "typical_training_hour",
   "day_read",
-  "signal_state",
   "coaching_focus",
   "acute_gates",
   "day_intake",
@@ -280,6 +280,7 @@ export const CHAT_CORE_MOVED_KEYS: Readonly<Partial<Record<PromptContextKey, Coa
   recent_activities: "read_training_window", // and read_activity_detail for one
   reaction_model: "read_recovery_window", // the days a pattern was seen in
   what_works_for_you: "read_decision_history", // each decision with its own verdicts
+  signal_state: "read_recovery_window", // the nights and readings behind it
   training_signals: "read_strength_progress",
   progression: "read_strength_progress",
   program_block: "read_strength_progress",
@@ -328,6 +329,7 @@ export const CHAT_CORE_RENDERED_KEYS: readonly PromptContextKey[] = Object.freez
   "recent_activities",
   "reaction_model",
   "what_works_for_you",
+  "signal_state",
 ] as const);
 
 /**
@@ -339,7 +341,7 @@ export const CHAT_CORE_PARTIAL_KEYS: Readonly<Partial<Record<PromptContextKey, C
   // (what was prescribed) behind a session on its date.
   recent_sessions: "read_training_window",
   recent_decisions: "read_decision_history",
-  day_read: "read_decision_history", // the stored read's signals; signal_state is inline
+  day_read: "read_decision_history", // the stored read's signals; today's state is a block above DATA
   goal: "read_nutrition_window",
   journey: "read_goal_progress",
   plan: "read_current_plan_detail",
@@ -1399,48 +1401,6 @@ function pickFields(entry: unknown, fields: readonly string[]): unknown {
 // working; signal_state carries the same evidence in the shape the prompt reads.
 const CHAT_DAY_READ_FIELDS = ["kind", "headline", "why", "focus", "est_minutes", "source", "decision"] as const;
 
-// Each dimension's status, confidence and reason, with its evidence as {field, date,
-// direction, summary}: the machine-register facts. Coverage maps, provenance lists and
-// the voice keys are the arbitration's bookkeeping.
-const CHAT_SIGNAL_EVIDENCE_FIELDS = ["field", "date", "direction", "summary"] as const;
-function compactChatSignalState(state: unknown): unknown {
-  const row = compactSignalState(state);
-  if (!row || typeof row !== "object" || Array.isArray(row)) return row;
-  const { provenance: _provenance, ...rest } = row as Record<string, unknown>;
-  const dimensions = rest.dimensions;
-  if (dimensions && typeof dimensions === "object" && !Array.isArray(dimensions)) {
-    rest.dimensions = Object.fromEntries(
-      Object.entries(dimensions as Record<string, unknown>).map(([key, dimension]) => {
-        if (!dimension || typeof dimension !== "object" || Array.isArray(dimension)) return [key, dimension];
-        const d = dimension as Record<string, unknown>;
-        const out: Record<string, unknown> = {};
-        for (const field of ["status", "confidence", "latest_date", "reason"]) if (Object.hasOwn(d, field)) out[field] = d[field];
-        if (Array.isArray(d.conflicts) && d.conflicts.length) out.conflicts = d.conflicts;
-        // A neutral, context-only row moves no dimension; the rows that support or brake
-        // (and any safety override) are the evidence. The full list is in the full context.
-        if (Array.isArray(d.evidence))
-          out.evidence = d.evidence
-            .filter((ev) => {
-              const row = ev as Record<string, unknown> | null;
-              return row?.safety_override === true || (row?.direction !== "neutral" && row?.context_only !== true);
-            })
-            .map((ev) => {
-            const picked = pickFields(ev, CHAT_SIGNAL_EVIDENCE_FIELDS) as Record<string, unknown>;
-            // A safety override is the one evidence flag that changes how a row reads.
-            if ((ev as Record<string, unknown> | null)?.safety_override === true) picked.safety_override = true;
-            return picked;
-          });
-        return [key, out];
-      })
-    );
-  }
-  if (rest.action && typeof rest.action === "object" && !Array.isArray(rest.action)) {
-    const { voice: _voice, reasons: _reasons, ...action } = rest.action as Record<string, unknown>;
-    rest.action = action;
-  }
-  return rest;
-}
-
 // The targets the fuel guardrail names (effective_target, then recommended) and the
 // energy read in one line each. The expenditure anchors, BMR arithmetic and coverage
 // are read_nutrition_window's.
@@ -1739,8 +1699,6 @@ function compactChatCore(key: string, value: unknown): unknown {
       return compactChatHealthReview(value);
     case "day_read":
       return pickFields(value, CHAT_DAY_READ_FIELDS);
-    case "signal_state":
-      return compactChatSignalState(value);
     case "goal":
       return pickFields(value, CHAT_GOAL_FIELDS);
     case "journey":
