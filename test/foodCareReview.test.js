@@ -349,6 +349,11 @@ test("chat: an unclear flag is asked once, alone, and only a yes acts on it", ()
   assert.match(told.reply, /you're pregnant.*If I have this wrong, just tell me/s);
   told.sent();
   say("that's not right");
+  assert.equal(foodCareFacts().pregnancy, true, "they may mean the number, so it is asked");
+  const sure = withFoodCare("Ok.", "that's not right");
+  assert.match(sure.reply, /should I take the pregnancy off your record\?$/);
+  sure.sent();
+  say("yes", { reply_to: sure.reply });
   assert.equal(foodCareFacts().pregnancy, false);
   assert.deepEqual(reasons(), [], "a mistake taken back leaves nothing behind");
 });

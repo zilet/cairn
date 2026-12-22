@@ -215,6 +215,8 @@ export interface FoodCareFacts {
 
 type FactTopic = Exclude<CareTopic, "allergy" | "age">;
 interface Fact {
+  /** It was never so, only noted: nothing ended. */
+  mistake?: true;
   topic: FactTopic;
   state: "on" | "off";
   /** "" = undated (profile text), which yields to anything dated. */
@@ -254,6 +256,8 @@ const PLAIN: Partial<Record<FactTopic, { on: string; off: string }>> = {
 const FROM_NUTRITIONIST = { clinician_protein: "Protein from their nutritionist", clinician_kcal: "Calories from their nutritionist" };
 const NUMBERED = new Set<string>(["clinician_protein", "clinician_kcal", "own_protein"]);
 
+const BY_MISTAKE = "noted by mistake";
+
 /** The one sentence a fact is stored as; `readCareRow` reads exactly these back. */
 export function careSentence(s: CareStatement, date: string): string | null {
   const plain = PLAIN[s.topic as FactTopic];
@@ -261,7 +265,8 @@ export function careSentence(s: CareStatement, date: string): string | null {
   const said = `(said ${date}).`;
   if (s.topic === "pregnancy" && s.state === "off" && s.ended_days != null)
     return `Pregnancy ended ${addDaysISO(date, -s.ended_days) ?? date} ${said}`;
-  if (s.state === "off") return `${plain.off} ${said}`;
+  // Stopping leaves a cut paused; never having done it does not.
+  if (s.state === "off") return `${plain.off}${s.topic === "breastfeeding" && s.never ? `, ${BY_MISTAKE}` : ""} ${said}`;
   const lead =
     (s.protein?.nutritionist || s.kcal?.nutritionist) && FROM_NUTRITIONIST[s.topic as "clinician_kcal"]
       ? FROM_NUTRITIONIST[s.topic as "clinician_kcal"]
@@ -300,6 +305,7 @@ export function readCareRow(content: string): Omit<Fact, "rank" | "id"> | null {
       ...(weeks ? { weeks: Number(weeks[2]) } : {}),
       ...(weeks?.[1] ? { at_least: true } : {}),
       ...(born ? { born } : {}),
+      ...(details.includes(BY_MISTAKE) ? { mistake: true as const } : {}),
       ...(/part of the time/.test(details) ? { part: true } : {}),
       ...(amount && unit === "kcal"
         ? { kcal: { bound, kcal: Number(amount), ...(nutritionist ? { nutritionist } : {}) } }
@@ -737,7 +743,8 @@ function readFacts(date: string): FoodCareFacts {
 
   // What ended: a pregnancy they said ended, or one that is over by its dates; and breastfeeding.
   const pregnancyEnded = pregnancy ? null : expecting ? pregnancyOverBy(expecting) : (last.get("pregnancy")?.ended ?? null);
-  const fedUntil = last.get("breastfeeding")?.state === "off" ? (last.get("breastfeeding")?.date ?? null) : null;
+  const fedLast = last.get("breastfeeding");
+  const fedUntil = fedLast?.state === "off" && !fedLast.mistake ? (fedLast.date ?? null) : null;
   const ended = [pregnancyEnded, fedUntil].filter((day): day is string => !!day && day <= date).sort().pop() ?? null;
   const asked = on("cut");
   const paused =
