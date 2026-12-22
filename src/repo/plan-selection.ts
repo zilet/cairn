@@ -25,7 +25,8 @@ import { type EnduranceScheduleKind, getEnduranceSchedule, getLiftPlacement } fr
 import { programBalance } from "./progression.js";
 import { liftDows, usualLiftDows } from "./strength-schedule.js";
 import { dowAfter, dowBefore, nearKeyRun } from "./key-run-proximity.js";
-import { dayPickStands, storedDayPick } from "./day-pick.js";
+import { lastAskedWeek } from "./asked-week.js";
+import { dayPickEvidence, dayPickStands, storedDayPick } from "./day-pick.js";
 import { registerHybridForwardProjection } from "./hybrid-forward-projection.js";
 import { daysBetweenISO, joinList, localDateISO } from "./shared.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
@@ -790,28 +791,6 @@ function weekOrderAskedOn(liftDayCount: number, poolSize: number): string | null
   if (liftDayCount !== poolSize || poolSize < 2) return null;
   const asked = lastAskedWeek();
   return asked?.day_count === poolSize ? asked.at.slice(0, 10) : null;
-}
-
-/** The last whole-week rewrite in force, when the athlete asked for it. */
-function lastAskedWeek(): { at: string; day_count: number } | null {
-  try {
-    const row = db
-      .prepare(
-        `SELECT context_json, COALESCE(applied_at, created_at) AS at, json_extract(action_json, '$.day_count') AS day_count FROM brain_decisions
-          WHERE kind = 'training_structure' AND domain = 'training' AND status = 'applied' AND reverted_at IS NULL
-            AND json_extract(action_json, '$.plan_proposal_id') IS NOT NULL
-            AND json_extract(action_json, '$.day_count') IS NOT NULL
-          ORDER BY COALESCE(applied_at, created_at) DESC, id DESC LIMIT 1`
-      )
-      .get() as { context_json: string | null; at: string; day_count: number } | undefined;
-    if (!row) return null;
-    const context = JSON.parse(row.context_json || "{}");
-    return context.explicit_user_request === true || context.athlete_requested_restructure === true
-      ? { at: String(row.at), day_count: Number(row.day_count) }
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -1636,8 +1615,9 @@ function swapKeepsWeek(
 
 /**
  * The day this date was already given (day-pick.ts), while the evidence it rested on stands.
- * With none held (a row written before picks were), the current day read's own selection
- * answers; a curated read always does, since nothing recomputes it.
+ * With none held, the current day read's own selection answers while the evidence that read
+ * was written on stands (a row from before picks were kept names none, and is trusted); a
+ * curated read always does, since nothing recomputes it.
  */
 function heldPlanDay(
   date: string,
@@ -1647,11 +1627,13 @@ function heldPlanDay(
     // A row an invalidation marked STALE (day-read-cache.ts) is nobody's current read.
     const row = db
       .prepare(
-        `SELECT json_extract(signals, '$.plan_selection') AS selection, json_extract(signals, '$._day_read_meta.curated') AS curated
+        `SELECT json_extract(signals, '$.plan_selection') AS selection, json_extract(signals, '$._day_read_meta.curated') AS curated,
+                json_extract(signals, '$._day_read_meta.pick_evidence') AS evidence
            FROM day_reads WHERE date = ? AND COALESCE(json_extract(signals, '$._day_read_meta.stale'), 0) = 0`
       )
-      .get(date) as { selection: string | null; curated: number | null } | undefined;
-    const onRow = row?.selection ? JSON.parse(row.selection) : null;
+      .get(date) as { selection: string | null; curated: number | null; evidence: string | null } | undefined;
+    const rowStands = !!row && (!!row.curated || !row.evidence || row.evidence === dayPickEvidence(date));
+    const onRow = rowStands && row.selection ? JSON.parse(row.selection) : null;
     const stored = row?.curated ? null : storedDayPick(date);
     if (stored && !dayPickStands(date, stored)) return null;
     const selection = stored?.selection ?? onRow;

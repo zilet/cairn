@@ -1689,6 +1689,16 @@ CREATE TABLE IF NOT EXISTS day_reads (
   computed_at TEXT DEFAULT (datetime('now'))
 );
 
+-- The plan day a date was given, held while the evidence it was chosen on stands
+-- (src/repo/day-pick.ts). Its own table so that holding one retires only the reads that
+-- look at it. Regenerable: with none held the selector answers live.
+CREATE TABLE IF NOT EXISTS day_picks (
+  date TEXT PRIMARY KEY,
+  selection_json TEXT NOT NULL,
+  evidence TEXT NOT NULL,
+  held_at TEXT DEFAULT (datetime('now'))
+);
+
 -- Agent-run telemetry (one row per agent ATTEMPT, written from the runChosen /
 -- runAgentWithFallback / day-read paths). Makes the agentic loop observable:
 -- ok-rate, per-agent latency, how often the JSON-repair retry was needed. Writes

@@ -38,6 +38,7 @@ export function resetLiveWeekTables() {
     "brain_decisions",
     "daily_metrics",
     "app_state",
+    "day_picks",
     "profile"
   );
 }
