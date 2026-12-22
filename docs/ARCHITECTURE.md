@@ -8783,11 +8783,27 @@ unstated and dumbbell-only people never reach it. `bodyweightLadderSteps`
 - up after every prescribed set tops the range in two comparable sessions running, once the
   existing single rep-range move is spent, does not apply, or has not come in four capped sessions;
 - back after the best set lands under the floor in two sessions running;
-- pain, an injury, a plan adaptation or a constraint note stops the way up, never the way back. A
-  movement consideration naming the area is not a protective gate: it makes the step up a question
-  (a next-day heads-up with Undo under `lead`, by the ordinary autonomy policy);
+- pain, an injury, a plan adaptation or a constraint note stops the way up, never the way back;
+- a rung just started settles for two comparable sessions before the shared rep-range move may fire
+  on it (`rungSettling`, ladder rungs only). A step back returns to the range they had earned there.
 - an Undo or a no holds that rung for the block (42 days without one), and a rung stepped back from
   waits 21 days.
+
+**Their yes.** A rung marked `needs_yes` (inverted, anchored, hard on a joint at end range, or a
+fall to take), and any step up in an area a movement consideration names, waits as ONE question in
+every lead mode. The draft carries `unit_plateau.needs_yes`; `applyProposalWithAutonomy` reads it
+through the registered premise as a refused clamp (`safety_floor`), the existing hold that no sweep
+re-offers and no silence lands. The question names what they can do where they are: more reps, a
+slower lowering, a pause. A softer session keeps it open; pain, a step back or a moved lift
+withdraws it. Only the person's own apply lands it. The consideration holds no load and reduces
+nothing. Such a rung is never a stand-in unless they are on it already, and an agent's plan draft
+or card that brings one to a rung climber is held or refused (`riskyRungsBrought`).
+
+**Steady rungs.** `steadyRungsOnly` (`src/repo/steadiness.ts`) is true at 65 and over, for an unknown
+age, and for stated falls or low bone density. The `unsteady` rungs (head-down, or a real fall) are
+then never offered: the way up ends at the last steady rung, which goes on with reps, tempo and
+pauses. It is about the rung only; no dose reads it. `steadinessFlags` is the one place a reader of
+the person's words answers, and unknown flags change nothing.
 
 The change is written by `unit-plateau-change.ts` as an `exercise_rotation` swap on every plan day
 the lift sits on, marked `unit_plateau.ladder`, with the same premise, ledger, weekly cap and
