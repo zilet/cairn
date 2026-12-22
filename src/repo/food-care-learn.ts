@@ -728,6 +728,16 @@ function stillNames(part: string, { topic, foods = [] }: Gone, news: CareNews): 
   );
 }
 
+/** "Put peanuts back", "put kidney disease back on my record": it names what to restore. */
+const PUTS_NAMED_BACK =
+  /^put (?:the |my )?([a-z ]+?) back(?: on(?: (?:my |the )?(?:allerg(?:y|ies)|allergy list|list|record))?)?(?: please)?$/;
+function putsBack(part: string, { topic, foods = [] }: Gone): boolean {
+  const what = PUTS_NAMED_BACK.exec(part)?.[1];
+  if (!what) return false;
+  if (topic !== "allergy") return NAMES[topic]?.test(what) === true;
+  return NAMES.allergy!.test(what) || what.split(/ and | /).some((word) => foods.some((food) => foodWord(food) === foodWord(word)));
+}
+
 /** What a removal took: the topics gone, and a clinician's number that made room for a looser one. */
 const removed = (news: CareNews): Gone[] => {
   const gone = (news.gone ?? []).filter((g) => !g.ended);
@@ -811,7 +821,7 @@ function takeBackRemoval(
     .map((part) => part.replace(CORRECTS, "").trim())
     .filter(Boolean);
   parts.push(plain);
-  const named = all.filter((g) => parts.some((part) => stillNames(part, g, last)));
+  const named = all.filter((g) => parts.some((part) => stillNames(part, g, last) || putsBack(part, g)));
   const wrong = NOT_RIGHT.test(plain) || NOT_RIGHT.test(parts[1] ?? "");
   const undoIt = (which: Gone[]) => {
     closeCareQuestions((q) => q.key === BACK_KEY, false, date);
@@ -886,9 +896,28 @@ function takeBackLast(text: string, date: string, coachSaid?: string | null): Le
   return restore(news, date);
 }
 
-/** The record as it was before that news. */
-function restore({ topics, filed, age_was, gone = [], undo = [] }: CareNews, date: string): LearnedCare[] {
+/** The record as it was before that news. A protection it would take away is asked about instead: they
+ * may have meant the number, not the condition. */
+function restore(news: CareNews, date: string): LearnedCare[] {
+  const { age_was, gone = [] } = news;
   const out: LearnedCare[] = [];
+  const foods = news.filed.length ? news.filed : (news.restored ?? []).flatMap((g) => g.foods ?? []);
+  const stoodBefore = (topic: CareTopic): boolean => {
+    const was = news.undo?.find((u) => u.topic === topic)?.was.at(-1);
+    const row = was == null ? null : (db.prepare(`SELECT content FROM memory WHERE id = ?`).get(was) as any);
+    return row != null && readCareRow(String(row.content))?.state === "on";
+  };
+  const asked = new Set(
+    news.topics.filter(
+      (topic) =>
+        (topic === "allergy" || !gone.some((g) => g.topic === topic)) &&
+        loosens({ topic, state: "off" }, foodCareFacts(date)) &&
+        !stoodBefore(topic)
+    )
+  );
+  for (const topic of asked) learnOne({ topic, state: "off", ...(topic === "allergy" ? { foods } : {}) }, date, true);
+  const topics = news.topics.filter((topic) => !asked.has(topic));
+  const undo = (news.undo ?? []).filter((u) => !asked.has(u.topic));
   // What it replaced stands again: an earlier limit, a diagnosis taken off by mistake.
   const back = new Set<CareTopic>();
   for (const { id, topic, was } of [...undo].reverse()) {
@@ -904,8 +933,7 @@ function restore({ topics, filed, age_was, gone = [], undo = [] }: CareNews, dat
     if (topic === "allergy" && fileAllergy({ topic, state: "on", foods })) out.push({ topic, state: "on" });
   for (const topic of topics) {
     if (back.has(topic)) continue;
-    if (topic === "allergy") fileAllergy({ topic, state: "off", foods: filed });
-    else if (topic === "age") {
+    if (topic === "age") {
       // None was on file before, and a profile write never empties a field.
       if (age_was) setProfile({ age: age_was });
       else db.prepare(`UPDATE profile SET age = NULL WHERE id = 1`).run();
