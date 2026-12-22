@@ -7407,8 +7407,11 @@ and at the boundary, so sessions logged in between never park a server draft; a 
   for the signal state, the daily decision, the expenditure and energy-deficiency reads and these
   holds: the weather's "cold", a cold plunge, a relative's, friend's or pet's illness, and a tweak
   told as a life event (`injury_words_only`, a health constraint) are not their illness; anything
-  unclear is. No reader of a context event keeps an illness word list of its own. An undated one
-  runs fourteen days from the day it was told. The set catch-up (`setCatchUp`) waits for it to end
+  unclear is. No reader of a context event keeps an illness word list of its own. One left
+  open ends fourteen days after it started (after it was told, when undated); a stated end or a
+  close always wins. `illnessActiveOn(date)` answers that for any day, past ones included, from one
+  read of the events a request: the run morning's floor, a past week's harm (`run-capacity.ts`) and
+  a session's outcome all ask it, never the row's `kind` (the app files an illness as a `life_event`). The set catch-up (`setCatchUp`) waits for it to end
   too; an earned load step does not.
 
 ## Progress by movement unit and muscle (2026-11-25)

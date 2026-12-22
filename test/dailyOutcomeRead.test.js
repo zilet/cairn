@@ -261,10 +261,7 @@ test("a chosen strength session that met its loads reads as a clean exposure", (
 });
 
 test("illness context suppresses progression language for completed cardio", () => {
-  // Inserted directly: addContextEvent() folds any unknown kind to "life_event", and
-  // the illness confounder gates on kind IN ('illness','sick'). This fixture used to
-  // call addContextEvent and pass only because athlete_override ALSO confounded the
-  // day — which is exactly the conflation this round removed.
+  // A row an older build stored under its own kind; the app files one as a life_event (below).
   db.prepare(
     `INSERT INTO context_events (kind, title, start_date, end_date, archived) VALUES ('illness', 'Illness', ?, ?, 0)`
   ).run(SECOND, SECOND);
@@ -278,4 +275,19 @@ test("illness context suppresses progression language for completed cardio", () 
     "Recovery or context shaped today’s endurance work, so we’ll treat it as context rather than push progression from it."
   );
   assert.equal(read.athlete_read.next_exposure, null);
+});
+
+test("an illness logged the way the app files it shapes the outcome, closed since or not, and a sick kid's never does", () => {
+  const illnessOn = (seed) => {
+    db.prepare("DELETE FROM context_events").run();
+    seed();
+    repo.reconcileDailySession?.(sessionId);
+    return repo.dailyOutcomeRead({ session_id: sessionId }).facts.dose_context.illness;
+  };
+  const sessionId = acceptedCardio(SECOND, { trainAnyway: true });
+  const add = (title) => repo.addContextEvent({ kind: "life_event", title, start_date: SECOND });
+  assert.equal(Boolean(illnessOn(() => {})), false);
+  assert.equal(illnessOn(() => add("Flu")), true);
+  assert.equal(illnessOn(() => repo.resolveContextEvent(add("Flu").id, "2024-08-09")), true);
+  assert.equal(Boolean(illnessOn(() => add("Kid is sick"))), false);
 });

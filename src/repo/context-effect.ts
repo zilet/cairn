@@ -1,5 +1,7 @@
 import { addDaysISO, localDateISO, stampLocalDay } from "./shared.js";
+import { db } from "../db.js";
 import { listContextEvents } from "./health.js";
+import { requestMemo } from "./request-memo.js";
 
 // ============================================================================
 // THE ACTIVE-CONTEXT EFFECT — a one-mention life event shapes the day, then fades.
@@ -287,6 +289,13 @@ function classifyEvent(ev: any): ActiveContextItem | null {
 function withinWindow(ev: any, item: ActiveContextItem, date: string): boolean {
   const start = ev?.start_date && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.start_date)) ? String(ev.start_date) : null;
   if (start && start > date) return false;                 // hasn't started yet
+  // An illness with no start began, as far as anyone said, the day it was told; one told after
+  // its own end is known for that last day only.
+  if (!start && itemIsIllness(item)) {
+    const told = stampLocalDay(ev?.created_at);
+    const from = item.decays_on && item.decays_on < told ? item.decays_on : told;
+    if (from > date) return false;
+  }
   if (item.decays_on && item.decays_on < date) return false; // faded
   return true;
 }
@@ -339,17 +348,46 @@ export function activeContextEffect(date?: string, events?: any[]): ContextEffec
   return eff;
 }
 
+// Signal-state's own definition of an illness: an active item that is not a filed injury and
+// reduces load for more than its injury words.
+const itemIsIllness = (item: ActiveContextItem): boolean =>
+  item.kind !== "injury" && item.reduce_load && !item.injury_words_only;
+
+/** Is one of these events (already the ones active on `date`) an illness still in its window? */
+export function illnessAmong(date: string, events: any[]): boolean {
+  return activeContextEffect(date, events).active.some(itemIsIllness);
+}
+
+// Every illness on record with the window the Brief gives it, read once a request whatever
+// number of days is asked about.
+function illnessWindows(): { ev: any; item: ActiveContextItem }[] {
+  return requestMemo(
+    "illness_windows",
+    () =>
+      (
+        db
+          .prepare(
+            `SELECT kind, title, detail, meta_json, start_date, end_date, resolved_at, created_at
+               FROM context_events WHERE COALESCE(archived, 0) = 0`
+          )
+          .all() as any[]
+      ).flatMap((ev) => {
+        const item = classifyEvent(ev);
+        return item && itemIsIllness(item) ? [{ ev, item }] : [];
+      }),
+    (windows) => windows.slice()
+  );
+}
+
 /**
- * Is an illness (a stated run-down stretch included) active on `date`? Signal-state's own
- * definition: an active item that is not an injury and reduces load. The hold on the
- * server's own added work (volume step, coverage, the plateau ladder's harder levers). A read
- * that fails THROWS, so a caller deciding whether to add work fails closed
- * (activeContextEffect alone would answer "nothing active").
+ * Was an illness active on `date`, today or any past day? The Brief's one window
+ * (withinWindow: a stated end, else the fade), and a close ends it from its day on while the
+ * days before stay ill. It holds the server's own added work and floors a run; a read that
+ * fails THROWS, so a caller deciding whether to add work fails closed.
  */
 export function illnessActiveOn(date: string): boolean {
-  const events = listContextEvents({ activeOnly: true, on: date }) as any[];
-  return activeContextEffect(date, events).active.some(
-    (item) => item.kind !== "injury" && item.reduce_load && !item.injury_words_only
+  return illnessWindows().some(
+    ({ ev, item }) => withinWindow(ev, item, date) && !(ev.resolved_at && String(ev.resolved_at).slice(0, 10) <= date)
   );
 }
 

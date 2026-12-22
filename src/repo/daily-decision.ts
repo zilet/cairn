@@ -19,7 +19,7 @@ import { pushStanceHarmFree } from "./push-stance-open.js";
 import { canonicalGroup, classifyMuscleGroup, resolveExerciseName } from "./exercise-canon.js";
 import { findExercise } from "./exercises.js";
 import { flexibleTrainingAgenda } from "./flexible-training-agenda.js";
-import { contextEventReadsAsIllness } from "./context-effect.js";
+import { illnessAmong } from "./context-effect.js";
 import { getInjuryImpacts, listContextEvents } from "./health.js";
 import {
   type AcuteGateReading,
@@ -1334,7 +1334,7 @@ export function gatherDailyDecisionSnapshot(
         : null,
     constraints: {
       injuries: [...contextInjuries, ...symptomInjuries].slice(0, 16),
-      illness: contextEvents.some(contextEventReadsAsIllness),
+      illness: illnessAmong(d, contextEvents),
       travel: contextEvents.some((e) => e?.kind === "trip"),
     },
     program: {
