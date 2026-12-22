@@ -19,6 +19,13 @@ import {
 } from "./equipment-capability.js";
 import { normalizedExerciseKey } from "./exercise-canon.js";
 
+/** The claims the ladder leans on (src/coachingEvidence.ts). */
+export const LADDER_EVIDENCE_IDS = [
+  "bodyweight-progression-rule",
+  "bodyweight-ladders",
+  "bodyweight-strength-size",
+] as const;
+
 /** A general rung whose best set lands under this many reps is too hard for now. */
 export const GENERAL_RUNG_FLOOR_REPS = 8;
 /** The same line for a strength rung (written for low reps). */

@@ -33,6 +33,7 @@ import type {
 import { db } from "../../db.js";
 import { addDaysISO, isoDate, isoDay } from "../../lib/dates.js";
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
+import { ageWorkAskOpen, answerAgeWork, balanceWorkWithoutLifting } from "../../repo/age-work-today.js";
 import { invalidateDayRead } from "../../repo/day-read-cache.js";
 import { addContextEvent, listContextEvents } from "../../repo/health.js";
 import {
@@ -65,6 +66,7 @@ import { planWeek, type PlanWeekPlanDay } from "../training/plan-week.js";
 
 const TRIP_ASK_PREFIX = "trip_lift:";
 const RETURN_ASK_PREFIX = "adaptation_return:";
+const AGE_WORK_ASK_KEY = "age_work";
 
 function safe<T>(read: () => T, fallback: T): T {
   try {
@@ -127,6 +129,29 @@ function returnAsks(today: string): BriefAsk[] {
   }));
 }
 
+const AGE_WORK_QUESTIONS: readonly string[] = [
+  "Want a few minutes of balance and bone work beside your training?",
+  "Shall I put a short balance and bone block beside your training?",
+];
+
+/** One question, once, to someone whose week already stood (age-work-today.ts). */
+function ageWorkAsk(today: string): BriefAsk[] {
+  if (!safe(() => ageWorkAskOpen(today), false)) return [];
+  return [
+    {
+      key: AGE_WORK_ASK_KEY,
+      kind: "age_work",
+      question: pickDayVariant(AGE_WORK_QUESTIONS, today, "age_work:ask"),
+      detail: "Things like standing on one leg near a wall and getting up from a chair. Optional, and your plan stays as it is.",
+      date: today,
+      answers: [
+        { key: "yes", label: "Add it" },
+        { key: "no", label: "No thanks" },
+      ],
+    },
+  ];
+}
+
 /**
  * Today's quiet questions. The trip eve no longer asks: the coach lays the lighter trip
  * version down by itself (routeTripVersions), and its Undo is the "as planned". What is
@@ -135,7 +160,8 @@ function returnAsks(today: string): BriefAsk[] {
  */
 export function briefAsks(opts: { date?: string; now?: Date } = {}): BriefAsks {
   const today = dayKey(opts.date) ?? localDateISO();
-  return { date: today, asks: [...returnAsks(today)] };
+  const support = safe(() => balanceWorkWithoutLifting(today), null);
+  return { date: today, asks: [...returnAsks(today), ...ageWorkAsk(today)], ...(support ? { balance_work: support } : {}) };
 }
 
 // ---------- the trip version, laid down by the coach ----------
@@ -594,6 +620,12 @@ export function answerBriefAsk(input: { key?: unknown; answer?: unknown; date?: 
   const key = String(input.key ?? "").trim();
   const answer = String(input.answer ?? "").trim() as BriefAskAnswerKey;
   const today = dayKey(input.date) ?? localDateISO();
+  if (key === AGE_WORK_ASK_KEY) {
+    if (answer !== "yes" && answer !== "no") return { ok: false, key, error: "That isn't one of the answers." };
+    answerAgeWork(answer);
+    const message = answer === "yes" ? "Added beside your training. Use it when you like." : "Left out. It won't come up again.";
+    return { ok: true, key, answer, message };
+  }
   if (key.startsWith(TRIP_ASK_PREFIX)) {
     const date = dayKey(key.slice(TRIP_ASK_PREFIX.length));
     if (!date) return { ok: false, key, error: "That question names no day I can read." };

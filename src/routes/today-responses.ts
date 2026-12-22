@@ -43,7 +43,8 @@ import {
   weeklyRunPlan,
 } from "../domain/training/index.js";
 import { overnightDigest, todayDateParam } from "../domain/today/index.js";
-import { flexibleTrainingAgenda, sessionPrimer } from "../repo.js";
+import { flexibleTrainingAgenda } from "../repo.js";
+import { primerRead } from "../domain/training/balance-work-card.js";
 import { contextTagVocab } from "../repo/context-tag-effects.js";
 import { todayPath } from "../repo/today-path.js";
 import { getRecoveryBaselineRead } from "../repo/baseline-bands.js";
@@ -235,7 +236,7 @@ export function sessionSurfaceResponses(
   if (opts.progressionDay != null) {
     const day = opts.progressionDay;
     put(out, `/program/progression?day=${q(String(day))}`, () => planDayProgression(day));
-    put(out, `/session-primer?date=${q(date)}&day=${q(String(day))}`, () => sessionPrimer(date, { dayNumber: day }));
+    put(out, `/session-primer?date=${q(date)}&day=${q(String(day))}`, () => primerRead(date, { dayNumber: day }));
   }
   put(out, `/training-symptoms?on=${q(date)}&include_resolved=1`, () =>
     listTrainingSymptoms({ on: date, include_resolved: true, seed_legacy: true })

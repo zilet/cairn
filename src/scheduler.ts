@@ -55,6 +55,7 @@ import { closePlanCoverageGap } from "./domain/brain/coverage-change.js";
 import { settleEarnedRecoveryWeek } from "./domain/brain/recovery-week-change.js";
 import { settleVolumeStep } from "./domain/brain/volume-step.js";
 import { settleUnitPlateau } from "./domain/brain/unit-plateau-change.js";
+import { offerAgeWork } from "./repo/age-work-today.js";
 import { routeTripVersions } from "./domain/today/brief-asks.js";
 import {
   MEAL_REFRESH_INSTRUCTION_KEY,
@@ -1417,7 +1418,9 @@ export function startScheduler() {
           const result = settleUnitPlateau({ date: localToday(now), act: true });
           if (result.status === "routed")
             log.info(`[proactive] a plateau lever (${result.lever ?? "?"}) was routed (${result.tier ?? "?"}).`);
-          const acted = result.status === "routed" || result.withdrawn.length > 0;
+          // One quiet question for whoever the balance and bone block is for (age-work-today.ts).
+          const offered = offerAgeWork(localToday(now));
+          const acted = result.status === "routed" || result.withdrawn.length > 0 || offered;
           return { outcome: acted ? "succeeded" : "no_op", value: result };
         });
       }

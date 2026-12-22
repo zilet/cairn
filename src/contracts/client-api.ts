@@ -1494,6 +1494,8 @@ export interface ClientDailySessionComposition {
   focus: string | null;
   why: string | null;
   est_minutes: number | null;
+  /** Optional work beside the card: never an item, never counted. */
+  balance_work?: import("./brief-asks.js").OptionalBalanceWork;
   items: ClientDailySessionItem[];
   constraints: unknown;
   provenance: unknown;
@@ -2863,6 +2865,8 @@ export interface ClientSessionPrimer {
   decision_kind_label: "Training session" | "Easy session" | "Rest-day movement" | null;
   decision_bounds: string[];
   provenance_label: "Adapted for today" | "Training by choice" | null;
+  /** Optional work beside the card, never on it (src/domain/training/balance-work-card.ts). */
+  balance_work?: import("./brief-asks.js").OptionalBalanceWork;
 }
 
 export interface ClientStrengthJourneysResponse {
