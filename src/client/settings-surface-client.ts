@@ -155,13 +155,19 @@ function settingsGarminExportStateHtml(options: SettingsSourcesSliceOptions): st
   const settings = settingsSurfaceRecord(options.settings);
   const failedAt = String(settings.garmin_last_export_attempt_at ?? "").trim();
   const failed = String(settings.garmin_last_export_status ?? "").startsWith("failed");
-  const retry =
-    failed && failedAt
-      ? `<div class="sess-line" style="color:var(--muted);margin-top:4px">Last attempt didn't land ${escHtml(
-          options.dates?.relTime ? options.dates.relTime(failedAt) : failedAt
-        )} — it retries on the next sync.</div>`
-      : "";
-  return `<div class="sess-line" style="color:var(--muted);margin-top:6px"><span${title}>${text}</span></div>${retry}`;
+  const stoppedOn = /^stopped: (\d{4}-\d{2}-\d{2})/.exec(String(settings.garmin_last_export_status ?? ""))?.[1];
+  let note = "";
+  if (failed && failedAt) {
+    note = `Last attempt didn't land ${escHtml(
+      options.dates?.relTime ? options.dates.relTime(failedAt) : failedAt
+    )} — it tries again on its own.`;
+  } else if (stoppedOn) {
+    note = `The lifting session from ${escHtml(
+      shortDate(stoppedOn)
+    )} didn't reach Garmin after several tries. Your Cairn log has all of it. <button type="button" class="linkbtn-quiet" id="garminExportResend" data-date="${escAttr(stoppedOn)}">Send again</button>`;
+  }
+  const noteLine = note ? `<div class="sess-line" style="color:var(--muted);margin-top:4px">${note}</div>` : "";
+  return `<div class="sess-line" style="color:var(--muted);margin-top:6px"><span${title}>${text}</span></div>${noteLine}`;
 }
 
 function garminConnectionCopy(s: Record<string, unknown>): { mode: string; security: string } {

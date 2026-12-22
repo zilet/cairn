@@ -1,3 +1,4 @@
+import { withoutGarminExportRetry } from "./garmin-export-retry.js";
 import { db } from "../db.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { median, plausibleRir } from "../lib/numbers.js";
@@ -65,7 +66,7 @@ function hydrateSession(s: any) {
   if (!s) return s;
   let garmin: any = null;
   try {
-    garmin = s.garmin_json ? JSON.parse(s.garmin_json) : null;
+    garmin = withoutGarminExportRetry(s.garmin_json ? JSON.parse(s.garmin_json) : null);
   } catch {
     garmin = null;
   }

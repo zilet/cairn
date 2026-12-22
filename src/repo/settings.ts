@@ -1428,10 +1428,10 @@ export function setGarminSyncStatus(status: string) {
  * looks complete, Garmin quietly holds nothing, and the only trace is a log line
  * nobody reads. Routine no-ops (the toggle off, no credentials) never write here.
  */
-export function setGarminExportStatus(status: string) {
+export function setGarminExportStatus(status: string, at: string = new Date().toISOString()) {
   getSettings(); // lazily creates the singleton row
   db.prepare(`UPDATE settings SET garmin_last_export_attempt_at = ?, garmin_last_export_status = ? WHERE id = 1`).run(
-    new Date().toISOString(),
+    at,
     String(status ?? "")
       .trim()
       .slice(0, 200)

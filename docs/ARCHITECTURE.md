@@ -7523,7 +7523,9 @@ summary + memory.
   `src/repo/garmin-shell-energy.ts`, migration v113), and `garminActivityCalories` reads any
   calories on a Cairn-authored activity as absent.
   Full behavior — the three write cases, FILL vs REPLACE, the retarget repair — is in
-  `docs/GARMIN.md`. Sessions older than the 7-day sync window are never picked up
+  `docs/GARMIN.md`. A write that failed is paced by one pure function, `nextGarminExportRetry`
+  (`src/repo/garmin-export-retry.ts`), over `sessions.garmin_json.export_retry`, and the sync offers it
+  again until it lands or stops. Any other session older than the 7-day sync window is never picked up
   automatically, so `POST /api/garmin/export-backfill` (`src/garminExportBackfill.ts`) previews
   or enqueues that backlog batched and oldest-first, calling the exporter's own
   `planGarminExportTarget` for its prediction rather than restating the decision tree — one

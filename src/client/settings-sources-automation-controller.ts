@@ -96,6 +96,25 @@
       }
     );
 
+    // A session the write-back gave up on, sent again because the person asked.
+    const resend = settingsSourcesAutomationOptional<HTMLButtonElement>(deps.root, "#garminExportResend");
+    if (resend) {
+      resend.addEventListener("click", async () => {
+        const date = resend.dataset.date;
+        resend.disabled = true;
+        const sent = (await deps
+          .api("/garmin/export-backfill", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ since: date, until: date, apply: true }),
+          })
+          .catch(() => null)) as import("../contracts/client-api.js").ClientGarminExportBackfillResponse | null;
+        const queued = Number(sent?.enqueued) > 0;
+        if (!queued) resend.disabled = false;
+        deps.toast(queued ? "On its way to Garmin" : "That didn't go through. Try again in a moment.");
+      });
+    }
+
     // Manual Garmin sync: pulse while the connector runs, then re-pull /settings so the
     // status line shows exactly what the server recorded. The sync is a background job
     // on the server; the shared runner (cardio-sync-client.ts, eager) follows it to its

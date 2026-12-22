@@ -1705,6 +1705,13 @@ export interface ClientGarminSyncResult extends ClientOkResponse {
   error?: string;
 }
 
+/** POST /api/garmin/export-backfill, as "Send again" reads it: how many sessions it queued. */
+export interface ClientGarminExportBackfillResponse {
+  ok: boolean;
+  skipped?: string;
+  enqueued?: number;
+}
+
 /**
  * POST /api/garmin/sync: the background sync it queued, or the one already running
  * (`joined`). The sync's own outcome is the job's `result` once it is `done`. The
@@ -4731,6 +4738,7 @@ export interface ClientApiResponses {
   "/api/garmin/daily": ClientGarminDailyMetric[];
   "/api/garmin/unreconciled": ClientGarminActivity[];
   "/api/garmin/reconcile": ClientGarminReconcileResponse;
+  "/api/garmin/export-backfill": ClientGarminExportBackfillResponse;
   "/api/garmin/sync": ClientGarminSyncResponse;
   "/api/recent-training": ClientRecentTrainingFeedRow[];
   "/api/stats": ClientWeeklyStats;
