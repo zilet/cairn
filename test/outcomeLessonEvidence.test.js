@@ -82,6 +82,19 @@ test("a check-in younger than its minimum evidence span is not even selected", (
   assert.equal(suggestionRow(row.id).reconciled_at, null, "and it stays eligible for a later pass");
 });
 
+test("a check-in its routing ended closes with no lesson, whatever the scale did", () => {
+  const row = repo.recordSuggestion("nutrition_checkin", localDaysAgo(12), {
+    target_kcal: 2_000,
+    tdee: 2_600,
+    direction: "down",
+    landed: false,
+  });
+  for (const n of [11, 8, 5, 2]) weighIn(localDaysAgo(n), 200 + (11 - n) * 0.3);
+  const result = repo.reconcileSuggestions();
+  assert.deepEqual([result.reconciled, result.deferred, result.learnings], [1, 0, 0]);
+  assert.equal(outcomeOf(row.id).landed, false);
+});
+
 test("an eligible check-in with too few post-intervention weigh-ins defers, silently and idempotently", () => {
   const row = repo.recordSuggestion("nutrition_checkin", localDaysAgo(10), {
     target_kcal: 2_000,

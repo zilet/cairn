@@ -157,7 +157,7 @@ export function loweringTooEarly(parsed: any, date = localDateISO()): "fuel_firs
   if (!premise || calorieWay(premise) >= 0) return null;
   const since = addDaysISO(date, -LOWERING_SPACING_DAYS)!;
   if (protectedLately(since, date)) return "fuel_first";
-  if (Object.values(SIGNS).some((read) => SHOWS.includes(read(date)))) return "fuel_first";
+  if (signShows(date)) return "fuel_first";
   return loweredLately(since, date) ? "too_soon" : null;
 }
 
@@ -169,6 +169,7 @@ const SIGNS: Record<Sign, (date: string) => string> = {
   deficit: (date) => currentEnergyDeficiencyRead(date).state,
 };
 const SHOWS = ["prescription_strain", "persistent_strain", "sustained_cluster"];
+const signShows = (date: string): boolean => Object.values(SIGNS).some((read) => SHOWS.includes(read(date)));
 // Only a read that positively finds them well fed. A thin or mixed one is absent evidence.
 const SETTLED = ["near_target", "clear"];
 
@@ -295,6 +296,8 @@ export function readNutritionPremise(
     }
     let floored = false;
     if (way < 0) {
+      // Whoever says yes, and however long it waited: less food never lands on a sign of too little.
+      if (signShows(date)) return ends("fuel_first");
       const room = inForce - loweringFloorKcal(date);
       if (room < step) {
         if (room < Math.min(first, MIN_MEANINGFUL_TARGET_STEP_KCAL)) return ends("at_floor");

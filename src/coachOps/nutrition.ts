@@ -593,6 +593,15 @@ async function calorieCheckin(
     notes: typeof p.notes === "string" ? p.notes : "",
     expenditure,
   });
+  let autonomy: any = null;
+  try {
+    autonomy = applyProposalWithAutonomy(Number(proposal.id), {
+      requested_tier: "quiet_apply",
+      asked_now: opts.initiated !== "auto",
+    });
+  } catch {
+    autonomy = null;
+  }
   // Outcome learning: record the proposed target + implied direction so a later
   // pass can check whether the bodyweight trend actually followed. Best-effort.
   const targetKcal = Number(nutrition.target_kcal);
@@ -600,6 +609,9 @@ async function calorieCheckin(
   // Local day so the date matches reconcileSuggestions' local "today" cutoff
   // (date < today) — a UTC stamp could record tomorrow's date in an evening
   // western zone and never reconcile on time.
+  // Its protein step can outlive it, so the draft itself says whether the calories are gone.
+  const routed = getProposal(Number(proposal.id)) as any;
+  const endedAlone = Number.isFinite(targetKcal) && routed?.parsed?.nutrition?.target_kcal == null;
   recordSuggestion("nutrition_checkin", localDateISO(), {
     target_kcal: Number.isFinite(targetKcal) ? targetKcal : null,
     tdee: Number.isFinite(tdee) ? tdee : null,
@@ -611,16 +623,9 @@ async function calorieCheckin(
             ? "up"
             : "hold"
         : null,
+    // Routing ended the calorie step before anyone was asked: nothing here for the trend to answer.
+    ...(autonomy?.retired || endedAlone ? { landed: false } : {}),
   });
-  let autonomy: any = null;
-  try {
-    autonomy = applyProposalWithAutonomy(Number(proposal.id), {
-      requested_tier: "quiet_apply",
-      asked_now: opts.initiated !== "auto",
-    });
-  } catch {
-    autonomy = null;
-  }
   if (autonomy?.declined_before || autonomy?.already_asked)
     return {
       ok: true as const,

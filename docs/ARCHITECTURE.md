@@ -6029,8 +6029,10 @@ carries none. Read back at every gate (`readNutritionPremise`):
   `LOWERING_SPACING_DAYS` of the last time the calories in force went down, whoever lowered them
   (`too_soon`), nor within the same days of a protective raise landing or while an under-fuelling sign
   shows (`fuel_first`). Such a draft ends at its routing: it never waits or folds, it is not a no, and the
-  feed says nothing about a draft nobody was asked about. A step already waiting for its boundary ends as
-  `fuel_first` too. A check-in the person started is answered inside the spacing with a question that only
+  feed says nothing about a draft nobody was asked about. Spacing and a recent raise are
+  routing rules only. A showing sign ends a step down at every read (`readNutritionPremise`): waiting on
+  screen, at its boundary, and on a yes, which is refused with that reason; one on a floor waits as it is
+  written. A check-in ended at its routing is recorded `landed: false` and teaches nothing. A check-in the person started is answered inside the spacing with a question that only
   their yes lands (`asked_too_soon`); the floor and fuel first still hold. Raises, holds, protein steps and
   the person's own numbers are never paced or floored by any of this.
 - **A review window running out is not a target that moved.** `from.row` is the latest target row. While it

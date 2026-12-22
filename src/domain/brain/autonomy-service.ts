@@ -2245,7 +2245,8 @@ export function applyProposalWithAutonomy(
   }
   // A step down that comes too early ends here: it never waits and never goes into another ask.
   // One already on a floor, or on screen, is not taken back for the calendar's sake.
-  const early = explicitRequest || proposalFreshness?.status === "changed" ? null : loweringTooEarly(proposal.parsed);
+  const readable = proposalFreshness?.status !== "changed" || proposalFreshness.premise?.change === "fuel_first";
+  const early = explicitRequest || !readable ? null : loweringTooEarly(proposal.parsed);
   if (early) {
     const hold = liveReviewHoldsForProposal(proposalId)[0];
     if (hold && (early === "too_soon" || holdOnFloor(hold, proposal))) return keptAsk(proposal, hold);
@@ -4975,13 +4976,6 @@ export function applyDueAnnouncedDecisions(
       else if (onPremise) {
         ({ proposal, freshness: premiseFreshness } = readDraftOnPremise(proposal, asOf));
         announced = getBrainDecision(announced.id!) ?? announced;
-        // Fuel protection that came up while a step down waited for its boundary comes first.
-        if (premiseFreshness.status === "current" && loweringTooEarly(proposal.parsed, asOf) === "fuel_first")
-          premiseFreshness = {
-            ...premiseFreshness,
-            status: "changed",
-            premise: { status: "changed", change: "fuel_first", person_edited: false },
-          };
       }
       // Nothing about a calorie draft can be read today: it waits a day, up to its age ceiling.
       if (

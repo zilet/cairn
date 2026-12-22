@@ -695,6 +695,64 @@ test("less food is not suggested the evening a protective raise lands, nor for t
   assert.equal(route(draft(2250, CONFERENCE)).pending, true);
 });
 
+/** Two ended illnesses, and energy that has slid for weeks: the deficit watch's own cluster. */
+function showSign() {
+  for (const n of [45, 30])
+    repo.addContextEvent({
+      kind: "illness",
+      title: "A cold",
+      start_date: addDaysISO(today(), -n),
+      end_date: addDaysISO(today(), 3 - n),
+    });
+  for (let i = 0; i < 40; i++) repo.addCheckin(addDaysISO(today(), -i), { energy: i < 14 ? 1 : i < 26 ? 3 : 5 });
+  assert.equal(repo.currentEnergyDeficiencyRead(today()).state, "sustained_cluster");
+}
+
+test("a yes never lands a step down while a sign of too little food shows, and says why", () => {
+  begin("review_everything", { loss: 0.1 });
+  const p = draft(2000);
+  route(p);
+  showSign(); // and no sweep before the tap
+  assert.throws(
+    () => repo.applyProposal(p.id),
+    (err) => {
+      assert.match(err.message, /^Your target stays where it is: .*food|^Your target stays where it is: eating enough/);
+      return true;
+    }
+  );
+  assert.deepEqual([now(p).status, eats()], ["draft", 2200]);
+});
+
+test("the sweep ends a waiting step down when such a sign shows, with a line; one on a floor waits as written", () => {
+  begin("review_everything", { loss: 0.1 });
+  const p = draft(2000);
+  route(p);
+  showSign();
+  adoptOrphanedDrafts();
+  assert.deepEqual([now(p).status, ending(p), eats()], ["superseded", "superseded_fuel_first", 2200]);
+  assert.match(JSON.stringify(said()), /food|eating enough/);
+
+  resetTables("context_events", "checkins");
+  const floored = draft(2000);
+  route(floored, { clinical: true });
+  showSign();
+  adoptOrphanedDrafts();
+  assert.equal(route(floored).review_required, true);
+  assert.deepEqual([now(floored).status, now(floored).parsed.summary], ["draft", "Move calories to 2000."]);
+  assert.throws(() => repo.applyProposal(floored.id), /^\w*Error: Your target stays where it is: /);
+  assert.equal(eats(), 2200);
+});
+
+test("a step down waiting for its boundary ends there when such a sign shows", () => {
+  begin("lead", { loss: 0.1 });
+  const p = draft(2000);
+  const routed = route(p);
+  clockAt(routed.effective_date);
+  showSign();
+  applyDueAnnouncedDecisions(routed.effective_date);
+  assert.deepEqual([ending(p), eats()], ["superseded_fuel_first", 2200]);
+});
+
 test("a check-in they started inside the two weeks is a question, and only their yes lands it", () => {
   begin("lead", { target: 2400 });
   userSetNutritionTarget({ target_kcal: 2300 });

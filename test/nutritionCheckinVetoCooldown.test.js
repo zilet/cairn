@@ -91,7 +91,7 @@ function runCheckin({ veto = null, initiated, setup = [], times = 1 } = {}) {
       lines.push(`globalThis.earlier = await nutritionCheckin("checkin-stub", 21, undefined${optsArg});`);
     lines.push(`const result = await nutritionCheckin("checkin-stub", 21, undefined${optsArg});`);
     lines.push(`process.stdout.write(${JSON.stringify(RESULT_SENTINEL)});`);
-    lines.push("process.stdout.write(JSON.stringify({ ...result, earlier: globalThis.earlier }));");
+    lines.push("process.stdout.write(JSON.stringify({ ...result, earlier: globalThis.earlier, recorded: repo.listSuggestions(1)[0]?.payload }));");
 
     const res = spawnSync(process.execPath, ["--input-type=module", "-e", lines.join("\n")], {
       cwd: root,
@@ -154,14 +154,17 @@ test("inside two weeks of a step down an automatic check-in changes nothing; one
   const auto = runCheckin({ initiated: "auto", setup: EATS_AND_WEIGHS }).result;
   assert.deepEqual([auto.ok, auto.change, auto.proposal, auto.reason], [true, false, null, "too_soon"]);
   assert.match(auto.summary, /^Your target stays where it is: /);
+  assert.equal(auto.recorded.landed, false);
   // A protein step that rode with it goes on alone, and is what the check-in says it did.
   const swapped = EATS_AND_WEIGHS.map((line) => line.replace("protein_g: 135, source", "protein_g: 170, source"));
   const protein = runCheckin({ initiated: "auto", setup: swapped }).result;
   assert.equal(protein.proposal.parsed.nutrition.target_kcal, null);
   assert.match(protein.summary, /^Protein goes from 170/);
+  assert.equal(protein.recorded.landed, false);
   const { result } = runCheckin({ setup: EATS_AND_WEIGHS });
   assert.deepEqual([result.change, result.autonomy.review_required], [true, true]);
   assert.equal(result.proposal.status, "draft");
+  assert.equal("landed" in result.recorded, false);
 });
 
 test("a second check-in with the same answer is the ask already waiting, and the server says why it goes up", () => {
