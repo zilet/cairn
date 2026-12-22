@@ -249,7 +249,8 @@ test("weeklyRunPlan applies conservative caps — a race-week taper cuts volume 
   const taper = repo.weeklyRunPlan(REF);
 
   assert.equal(taper.runs.find((r) => r.kind_label === "long") != null, true);
-  assert.ok(totalKm(taper) < totalKm(build), "taper week prescribes less total volume than a build week");
+  // The race stands in the long run's place that week; the running around it is what is cut.
+  assert.ok(totalKm(taper) - 21.1 < totalKm(build) / 2, "taper week prescribes less training volume than a build week");
   assert.ok(taper.rationale.some((r) => /taper/i.test(r)), "the taper is explained in plain words");
 });
 

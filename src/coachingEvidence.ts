@@ -12,7 +12,7 @@
 
 import { evidenceFreshness, type EvidenceConfidence, type EvidenceFreshness } from "./evidenceGovernance.js";
 
-export const COACHING_EVIDENCE_VERSION = "2026.12.1";
+export const COACHING_EVIDENCE_VERSION = "2026.12.2";
 export const COACHING_EVIDENCE_REVIEWED_AT = "2026-12-21";
 export const COACHING_EVIDENCE_REVIEW_DUE = "2027-06-21";
 
@@ -42,6 +42,9 @@ const NUNES_URL = "https://pmc.ncbi.nlm.nih.gov/articles/PMC8978023/";
 const CONSENSUS_URL = "https://pmc.ncbi.nlm.nih.gov/articles/PMC9304091";
 const WEI_URL = "https://pmc.ncbi.nlm.nih.gov/articles/PMC10439966/";
 
+const FOKKEMA_URL = "https://pmc.ncbi.nlm.nih.gov/articles/PMC7496388/";
+
+const FOKKEMA_TITLE = "Training for a (half-)marathon: training volume and longest endurance run (Fokkema)";
 const NUNES_TITLE = "Systematic review and meta-analysis of protein intake to support muscle mass and function";
 const CONSENSUS_TITLE = "Strong, steady and straight: UK consensus on physical activity and exercise for osteoporosis";
 
@@ -222,6 +225,109 @@ const RAW: RawEntry[] = [
     year: 2023,
     certainty: "low",
     governs: ["rule:training.no_cycle_phase_programming"],
+  },
+  {
+    id: "marathon-volume-finish",
+    claim:
+      "Recreational marathon runners under 40 km a week finished slower, and over 65 km faster, than those between; a longest run of 25 km or more went with faster finishes, and neither went with more injury.",
+    source_title: FOKKEMA_TITLE,
+    url: FOKKEMA_URL,
+    year: 2020,
+    certainty: "low",
+    governs: ["repo/run-ramp.ts#MARATHON_PEAK_CLAMP_KM", "repo/run-ramp.ts#MARATHON_LONG_PEAK_KM"],
+    source_status: "source_only",
+  },
+  {
+    id: "half-volume-finish",
+    claim: "Half marathon runners over 32 km a week, and those with a longest run over 21 km, finished faster.",
+    source_title: FOKKEMA_TITLE,
+    url: FOKKEMA_URL,
+    year: 2020,
+    certainty: "low",
+    governs: ["repo/run-ramp.ts#HALF_TIME_TARGET_LONG_OF_DISTANCE", "repo/run-ramp.ts#THREE_RUN_SHARE_OF_STANDARD"],
+    source_status: "source_only",
+  },
+  {
+    id: "marathon-plan-volumes",
+    claim:
+      "Published marathon plans average about 43, 59 and 108 km a week (low, middle, high) over the last twelve weeks, with longest runs of 31 to 35 km.",
+    source_title: "Quantitative analysis of 92 marathon training plans (Knopp)",
+    url: "https://link.springer.com/article/10.1186/s40798-024-00717-5",
+    year: 2024,
+    certainty: "low",
+    governs: [
+      "repo/run-ramp.ts#LONG_SHARE_BY_RUN_DAYS",
+      "repo/run-ramp.ts#MARATHON_LONG_CEILING_KM",
+      "repo/profile.ts#MARATHON_BUILD_OPENS_WEEKS",
+    ],
+    source_status: "source_only",
+  },
+  {
+    id: "taper-two-weeks",
+    claim:
+      "A taper of about two weeks that cuts volume by 41 to 60 percent and keeps intensity and frequency gives the largest effect.",
+    source_title: "Effects of tapering on performance: a meta-analysis (Bosquet)",
+    url: "https://pubmed.ncbi.nlm.nih.gov/17762369/",
+    year: 2007,
+    certainty: "moderate",
+    governs: ["repo/run-ramp.ts#MARATHON_TAPER_WEEKS"],
+    source_status: "source_only",
+  },
+  {
+    id: "marathon-taper-strava",
+    claim:
+      "Among about 158,000 recreational marathon runners a strict three-week taper went with a median finish about five and a half minutes faster than a minimal one.",
+    source_title: "Longer disciplined tapers improve marathon performance for recreational runners (Smyth and Lawlor)",
+    url: "https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2021.735220",
+    year: 2021,
+    certainty: "low",
+    governs: ["repo/run-ramp.ts#MARATHON_TAPER_WEEKS"],
+    source_status: "source_only",
+  },
+  {
+    id: "single-run-spike",
+    claim:
+      "A run more than 10 percent longer than the longest of the previous 30 days carried a higher rate of overuse injury, while the change from one week to the next did not.",
+    source_title: "How much running is too much? A cohort study of 5,205 runners (Frandsen)",
+    url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12421110",
+    year: 2025,
+    certainty: "moderate",
+    governs: ["repo/run-ramp.ts#LONG_STEP_ABS_CAP_KM", "repo/run-ramp.ts#SUSTAINABLE_LONG_STEP_FACTOR"],
+    source_status: "source_only",
+  },
+  {
+    id: "long-run-time-cap",
+    claim: "Coaches hold the long run to about two and a half to three hours, whatever the race.",
+    source_title: "Coaching practice after Daniels, discussed at Laura Norris Running",
+    url: "https://lauranorrisrunning.com/three-hour-long-run-marathon-training/",
+    year: 2023,
+    certainty: "low",
+    convention: true,
+    governs: ["repo/run-ramp.ts#LONG_RUN_MAX_MINUTES"],
+    source_status: "source_only",
+  },
+  {
+    id: "maintenance-dose",
+    claim:
+      "Endurance performance holds for up to 15 weeks on two sessions a week or on 33 to 66 percent less volume, as long as intensity is kept.",
+    source_title:
+      "Maintaining physical performance: the minimal dose of exercise needed to preserve endurance and strength (Spiering)",
+    url: "https://pubmed.ncbi.nlm.nih.gov/33629972",
+    year: 2021,
+    certainty: "moderate",
+    governs: ["repo/run-hold.ts#MAINTENANCE_SHARE_OF_PEAK", "repo/run-hold.ts#MAINTENANCE_LONG_WEEK_SHARE"],
+    source_status: "source_only",
+  },
+  {
+    id: "three-runs-cross-training",
+    claim:
+      "Three runs a week beside two cross-training sessions prepared recreational runners for a marathon in small uncontrolled studies.",
+    source_title: "Furman Institute of Running and Scientific Training (FIRST) programme",
+    url: "https://www.furman.edu/first/services-training-programs/",
+    year: 2007,
+    certainty: "low",
+    governs: ["repo/run-ramp.ts#TWO_RUN_LONG_SHARE_CAP", "repo/run-ramp.ts#THREE_RUN_SHARE_OF_STANDARD"],
+    source_status: "source_only",
   },
 ];
 

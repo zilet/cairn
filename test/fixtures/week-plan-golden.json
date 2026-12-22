@@ -35,8 +35,7 @@
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "Placed the runs on the days you run — Sunday (long), Tuesday (easy), Thursday (quality).",
-      "This trajectory supports something near 34 km a week come race day, and that time tends to want around 42. Worth knowing rather than chasing — keep going as you are, or pick a softer number to aim at.",
-      "Arriving on the usual curve by race day would mean adding a little more mileage each week than a body reliably absorbs, so the week builds at the pace that actually sticks."
+      "Race day is shaping up around 34 km a week, a touch under the 37 km a week that time usually asks. Worth knowing; nothing to change today."
      ]
     },
     {
@@ -99,8 +98,7 @@
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality).",
-      "Running the way you're running now, race day arrives on roughly 34 km a week; a time like that usually sits closer to 42. Both are good options — take the day as it comes, or move the target.",
-      "Arriving on the usual curve by race day would mean adding a little more mileage each week than a body reliably absorbs, so the week builds at the pace that actually sticks."
+      "You're near the mileage that time tends to want: this build heads toward about 34 km a week, and that time usually goes with weeks near 37 km. Small enough gap to leave open."
      ]
     },
     {
@@ -163,7 +161,7 @@
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality).",
-      "Running the way you're running now, race day arrives on roughly 15 km a week; a time like that usually sits closer to 42. Both are good options — take the day as it comes, or move the target."
+      "Running the way you're running now, race day arrives on roughly 15 km a week; a time like that usually goes with weeks near 37 km. Both are good options — take the day as it comes, or move the target."
      ]
     },
     {
@@ -333,14 +331,14 @@
    [
     "2026-10-19",
     "taper",
-    21.7,
-    9.8
+    22.9,
+    10.5
    ],
    [
     "2026-10-26",
     "race",
-    9.8,
-    5.4
+    10.3,
+    5.7
    ]
   ],
   "budget": [
@@ -376,14 +374,14 @@
        "easy",
        2,
        "Easy run",
-       9.2,
+       9.1,
        null
       ],
       [
        "quality",
        4,
        "Tempo run",
-       5.8,
+       4.9,
        null
       ],
       [
@@ -395,8 +393,8 @@
       ]
      ],
      "rationale": [
-      "Building conservatively — about a 10% step on last week.",
-      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "The running stays near 27 km a week while the lifting leads, with no climb and nothing to make up.",
+      "Running is supporting the higher durable priorities, so the week stays at three runs at most.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "Placed the runs on the days you run — Sunday (long), Tuesday (easy), Thursday (quality)."
@@ -436,14 +434,14 @@
        "easy",
        2,
        "Easy run",
-       9.2,
+       9.1,
        null
       ],
       [
        "quality",
        4,
        "Tempo run",
-       5.8,
+       4.9,
        null
       ],
       [
@@ -455,8 +453,8 @@
       ]
      ],
      "rationale": [
-      "Building conservatively — about a 10% step on last week.",
-      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "The running stays near 27 km a week while the lifting leads, with no climb and nothing to make up.",
+      "Running is supporting the higher durable priorities, so the week stays at three runs at most.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality)."
@@ -517,7 +515,7 @@
      "rationale": [
       "No mileage logged yet — starting conservatively around 15 km.",
       "Rebuilding the base back gently — steady, not a jump.",
-      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "Running is supporting the higher durable priorities, so the week stays at three runs at most.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality)."
@@ -578,7 +576,7 @@
      "rationale": [
       "No mileage logged yet — starting conservatively around 15 km.",
       "Rebuilding the base back gently — steady, not a jump.",
-      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "Running is supporting the higher durable priorities, so the week stays at three runs at most.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "Kept the runs on the days you named — Sunday (long), Tuesday (easy), Thursday (quality)."

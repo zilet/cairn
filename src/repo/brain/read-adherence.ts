@@ -50,7 +50,7 @@ import { impactFamily, isKnownCrossTrainingDate } from "../cross-training-day.js
 import { recentEnduranceImpacts } from "../hybrid-load.js";
 import { isEnduranceHoldDirective, listActiveDirectives } from "../directives-read.js";
 import { longPeakTargetKm } from "../run-ramp.js";
-import { rampLeversForRace } from "../build-levers.js";
+import { rampInputsForRace } from "../race-sizing.js";
 import { mondayOf } from "../../lib/dates.js";
 import { readinessBand, readsRestGradeReadiness, SUPPORTIVE_READINESS } from "../readiness-bands.js";
 import {
@@ -2779,10 +2779,10 @@ function plannedDoseOn(
     return {
       long: kinds.has("long"),
       quality: kinds.has("quality") && !qualityDropped(date),
-      // The build's ceiling with the last race's lessons on it (build-levers.ts) — the
-      // same long-run peak the week and the ladder plan toward.
+      // The build's ceiling as the week and the ladder plan toward it: sized to the race
+      // and the person, with the last race's lessons on it (race-sizing.ts).
       long_ceiling_km: building
-        ? longPeakTargetKm(distance, previousLongestKm, rampLeversForRace(distance, mondayOf(date)))
+        ? longPeakTargetKm(distance, previousLongestKm, rampInputsForRace(goal, mondayOf(date)))
         : null,
     };
   } catch {
