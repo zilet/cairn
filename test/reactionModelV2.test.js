@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { readTrackingActive } from "../dist/readTracking.js";
 import assert from "node:assert/strict";
 import { db, repo } from "./_seed.js";
 import { recordDecision, transitionBrainDecision } from "../dist/repo/brain-decisions.js";
@@ -185,17 +186,16 @@ test("personal modifiers stay bounded and cannot weaken universal safety constra
 // over the whole ledger. These pin BOTH halves of the contract: an unchanged version
 // serves one compute, and a bump recomputes rather than serving a stale model.
 
-test("two reads on the same training version compute the model once", () => {
+test("a verdict that changed is news, and no caller shares the kept arrays", () => {
   recordOutcome("1", "not_aligned");
   recordOutcome("2", "not_aligned");
   const first = whatWorksForYou();
   assert.equal(first.learnings[0].missed_n, 2);
 
-  // Row-touch evidence: flip a stored verdict UNDERNEATH the memo, touching nothing
-  // the key can see (no insert, no delete, no decision status). A recompute would
-  // read the new verdict; the memo must not.
+  // A write the signature cannot see (no insert, no delete, no decision status): the table it
+  // was read from was written, so where reads are tracked the new verdict is what it says.
   db.prepare(`UPDATE brain_evaluations SET verdict = 'aligned'`).run();
-  assert.equal(whatWorksForYou().learnings[0].missed_n, 2, "the second read was served from the memo");
+  assert.equal(whatWorksForYou().learnings[0].missed_n, readTrackingActive() ? 0 : 2);
 
   // …and the memo hands out a COPY, so one caller's edit cannot reach the next.
   const copy = whatWorksForYou();

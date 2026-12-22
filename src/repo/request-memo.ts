@@ -69,6 +69,8 @@ type MemoEntry = {
   tz: string | undefined;
   at: number;
   guard: string | null;
+  /** Which guards it consulted, one bit each. */
+  consulted: number;
   value: unknown;
   /** What it was read from: a read that hits this one depends on all of it. */
   reads: ReadRecord;
@@ -112,19 +114,56 @@ function outlivesWrites(key: string): boolean {
 
 type ReentrancyGuard = () => { active: boolean; reads: number };
 const guards: ReentrancyGuard[] = [raceLadderWalkGuard];
-// Guard reads replayed by memo hits on guard-dependent values, so an enclosing compute
-// that hit one is itself recorded as guard-dependent.
-let replayedGuardReads = 0;
+// Guard reads replayed, guard by guard, by hits on guard-dependent values, so an enclosing
+// compute that hit one is itself recorded as dependent on the same guards.
+const replayedGuardReads: number[] = [];
 
 /** A module with a re-entrancy guard registers it here (see the header). */
 export function registerMemoGuard(guard: ReentrancyGuard): void {
   guards.push(guard);
 }
 
-function guardReads(): number {
-  let n = replayedGuardReads;
-  for (const guard of guards) n += guard().reads;
-  return n;
+function guardReads(): number[] {
+  return guards.map((guard, i) => guard().reads + (replayedGuardReads[i] ?? 0));
+}
+
+function consultedSince(before: number[]): number {
+  let consulted = 0;
+  guardReads().forEach((reads, i) => {
+    if (reads !== (before[i] ?? 0)) consulted |= 1 << i;
+  });
+  return consulted;
+}
+
+function replayGuards(consulted: number): void {
+  for (let i = 0; consulted >>> i; i++) if (consulted & (1 << i)) replayedGuardReads[i] = (replayedGuardReads[i] ?? 0) + 1;
+}
+
+/** The guard states a compute answered under, "-" for each guard it never asked. */
+function maskedGuards(state: string, consulted: number): string {
+  return state.replace(/./g, (active, i: number) => (consulted & (1 << i) ? active : "-"));
+}
+
+/** For a cache of its own (kept-read.ts): `compute`, with the guards it consulted. */
+export function recordGuards<T>(compute: () => T): { result: T; guard: { consulted: number; state: string } | null } {
+  const before = guardReads();
+  const state = guardState();
+  const result = compute();
+  const consulted = consultedSince(before);
+  if (!consulted) return { result, guard: null };
+  return { result, guard: { consulted, state: maskedGuards(state, consulted) } };
+}
+
+/**
+ * Whether a value recorded under `guard` may be served now; serving it consults the same
+ * guards. One computed with none of them active is the whole answer and serves anywhere; one
+ * computed inside a pass serves only that pass.
+ */
+export function guardsStillHold(guard: { consulted: number; state: string } | null | undefined): boolean {
+  if (!guard) return true;
+  if (guard.state.includes("1") && maskedGuards(guardState(), guard.consulted) !== guard.state) return false;
+  replayGuards(guard.consulted);
+  return true;
 }
 
 function guardState(): string {
@@ -186,10 +225,7 @@ function entryIsFresh(entry: MemoEntry, gen: number, rollbacks: number, tz: stri
 export function requestMemo<T>(key: string, compute: () => T, copy: (value: T) => T): T {
   const memos = activeSnapshotMemos();
   if (!memos) return compute();
-  if (!checkedScopes.has(memos)) {
-    checkedScopes.add(memos);
-    noticeOutsideWrites();
-  }
+  noticeOutsideWritesIn(memos);
   const gen = writeOdometer();
   if (gen == null) return compute();
   const rollbacks = sqliteRollbackCount();
@@ -209,7 +245,7 @@ export function requestMemo<T>(key: string, compute: () => T, copy: (value: T) =
   const guardedKey = `${key}\u0001${state}`;
   const guarded = memos.get(guardedKey) as MemoEntry | undefined;
   if (guarded !== undefined && entryIsFresh(guarded, gen, rollbacks, tz, now) && guarded.guard === state) {
-    replayedGuardReads++;
+    replayGuards(guarded.consulted);
     replayReads(guarded.reads);
     return copy(guarded.value as T);
   }
@@ -219,7 +255,7 @@ export function requestMemo<T>(key: string, compute: () => T, copy: (value: T) =
   const recent = shareable ? recentEntry(key, guardedKey, state, gen, rollbacks, tz, now) : undefined;
   if (recent !== undefined) {
     memos.set(recent.guard === null ? key : guardedKey, recent);
-    if (recent.guard !== null) replayedGuardReads++;
+    replayGuards(recent.consulted);
     replayReads(recent.reads);
     return copy(recent.value as T);
   }
@@ -231,7 +267,7 @@ export function requestMemo<T>(key: string, compute: () => T, copy: (value: T) =
       // As good as read now: the rest of this request treats it as its own.
       const entry: MemoEntry = { ...kept, gen, rollbacks, at: now };
       memos.set(kept.guard === null ? key : guardedKey, entry);
-      if (kept.guard !== null) replayedGuardReads++;
+      replayGuards(kept.consulted);
       replayReads(kept.reads);
       return copy(kept.value as T);
     }
@@ -239,8 +275,9 @@ export function requestMemo<T>(key: string, compute: () => T, copy: (value: T) =
   countCompute(memos, key, plain !== undefined || guarded !== undefined);
   const readsBefore = guardReads();
   const { value, reads } = recordReads(compute);
-  const guard = guardReads() === readsBefore ? null : state;
-  const entry: MemoEntry = { gen, rollbacks, tz, at: now, guard, value, reads };
+  const consulted = consultedSince(readsBefore);
+  const guard = consulted ? state : null;
+  const entry: MemoEntry = { gen, rollbacks, tz, at: now, guard, consulted, value, reads };
   memos.set(guard === null ? key : guardedKey, entry);
   if (outlives) remember(guard === null ? key : guardedKey, entry);
   if (shareable) share(guard === null ? key : guardedKey, entry);
@@ -312,12 +349,69 @@ function share(slot: string, entry: MemoEntry): void {
   }
 }
 
-// ACROSS WRITES (see the header). Bounded: the least recently computed go first.
+// ACROSS WRITES (see the header). Bounded by count and by rough size (a Pi's container has
+// little to spare): past either, what no longer holds goes first, then the least recently used.
 const REMEMBERED_MAX = 6_000;
-const remembered = new Map<string, MemoEntry>();
-// The request scopes that have already looked for writes made outside this process.
-const checkedScopes = new WeakSet<Map<string, unknown>>();
-registerTrainingCacheClear(() => remembered.clear());
+const REMEMBERED_MAX_BYTES = 24 * 1024 * 1024;
+type RememberedEntry = MemoEntry & { bytes: number };
+const remembered = new Map<string, RememberedEntry>();
+let rememberedBytes = 0;
+// When each request scope last looked for writes made outside this process: once is enough for
+// a request, while a job that inherited one works on for minutes.
+const checkedScopes = new WeakMap<Map<string, unknown>, number>();
+const LOOK_AGAIN_MS = 2_000;
+
+/** Look for another process's writes: once per request, and on every ask outside one. */
+export function noticeOutsideWritesIn(memos: Map<string, unknown> | null): void {
+  if (memos) {
+    const looked = checkedScopes.get(memos);
+    const now = performance.now();
+    if (looked !== undefined && now - looked < LOOK_AGAIN_MS) return;
+    checkedScopes.set(memos, now);
+  }
+  noticeOutsideWrites();
+}
+registerTrainingCacheClear(() => {
+  remembered.clear();
+  rememberedBytes = 0;
+});
+
+function forget(slot: string): void {
+  const entry = remembered.get(slot);
+  if (entry === undefined) return;
+  rememberedBytes -= entry.bytes;
+  remembered.delete(slot);
+}
+
+/** About what a value takes on the heap: near enough to bound it by, cheap enough to ask. */
+function roughBytes(value: unknown): number {
+  if (typeof value === "string") return 16 + value.length;
+  if (value === null || typeof value !== "object") return 8;
+  let bytes = 48;
+  if (Array.isArray(value)) for (const item of value) bytes += 8 + roughBytes(item);
+  else if (value instanceof Map) for (const [key, item] of value) bytes += 32 + roughBytes(key) + roughBytes(item);
+  else if (value instanceof Set) for (const item of value) bytes += 24 + roughBytes(item);
+  else for (const key in value) bytes += 8 + roughBytes((value as Record<string, unknown>)[key]);
+  return bytes;
+}
+
+const overBound = (share = 1): boolean =>
+  remembered.size > REMEMBERED_MAX * share || rememberedBytes > REMEMBERED_MAX_BYTES * share;
+
+// Down to nine tenths at once, so a full memo is not swept again at the very next read.
+function makeRoom(): void {
+  if (!overBound()) return;
+  for (const [slot, entry] of remembered) if (!readsStillHold(entry.reads)) forget(slot);
+  for (const slot of remembered.keys()) {
+    if (!overBound(0.9)) return;
+    forget(slot);
+  }
+}
+
+/** What is remembered across writes now, for diagnostics and the bound's own test. */
+export function rememberedSize(): { entries: number; bytes: number } {
+  return { entries: remembered.size, bytes: rememberedBytes };
+}
 
 function rememberedEntry(
   key: string,
@@ -328,18 +422,26 @@ function rememberedEntry(
   for (const slot of [key, guardedKey]) {
     const entry = remembered.get(slot);
     if (entry === undefined || entry.guard !== (slot === key ? null : state)) continue;
-    if (entry.tz === tz && readsStillHold(entry.reads)) return entry;
-    remembered.delete(slot);
+    if (entry.tz === tz && readsStillHold(entry.reads)) {
+      remembered.delete(slot);
+      remembered.set(slot, entry); // the newest use goes last
+      return entry;
+    }
+    forget(slot);
   }
   return undefined;
 }
 
 function remember(slot: string, entry: MemoEntry): void {
-  remembered.delete(slot);
+  forget(slot);
   // Written to while it was being read (or it read something no table names): not worth keeping.
   if (!readsStillHold(entry.reads)) return;
-  remembered.set(slot, entry);
-  if (remembered.size > REMEMBERED_MAX) remembered.delete(remembered.keys().next().value as string);
+  const bytes = 400 + 2 * slot.length + roughBytes(entry.value); // the entry, its record and its key
+  // One answer that would crowd out most of the rest is not kept.
+  if (bytes > REMEMBERED_MAX_BYTES / 4) return;
+  remembered.set(slot, { ...entry, bytes });
+  rememberedBytes += bytes;
+  makeRoom();
 }
 
 type RememberedAudit = (key: string, kept: unknown, recompute: () => unknown) => void;

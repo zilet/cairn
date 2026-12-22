@@ -8344,11 +8344,27 @@ guard is a no-op, exactly as before.
   and it reads no in-memory state outside them. A read that compares with the time of day declares it
   through `shared.ts` (`daysSinceInstant`, `localDateDaysAgo`, `sameUntil(instant)`); one that calls
   `Date.now()` directly is not listable. `keptRead` (`src/repo/kept-read.ts`) gives single-slot caches
-  the same rule; `nothingWritten` is its signature when a read has no cheaper one. A stamp a row
+  the same rule: a recorded table that was written means read again, whatever the slot's signature
+  says, so a signature speaks only for a value read partly from something no table names, or on a
+  runtime without the authorizer (`nothingWritten` when a read has no cheaper one). Both record the
+  re-entrancy guards a value consulted; one computed inside a guard's pass is served only there. Another process's writes
+  are looked for once per request scope (again after 2 s, for a job that inherited one) and on every
+  ask outside one (`noticeOutsideWritesIn`). What is kept is bounded by count and by rough size
+  (24 MB, about 20 MB of heap; one Today and its neighbours take 13-16): what no longer holds goes
+  first, then the least recently used. A stamp a row
   gets for being SHOWN (`memory.last_referenced_at`, `STAMP_COLUMNS`) is tracked as its own column:
   only a statement naming it reads it. `test/rememberedReads.test.js` (saves) and
   `test/rememberedReadsPerson.test.js` (what a person says, and each Undo) recompute every remembered
   answer from nothing and compare; the first counts the plan's progression passes per Today open.
+  `test/twoProcesses.test.js` compares the process that lived through every kind of save with one
+  started cold on a copy of the database, which also sees a cache the recomputing audit does not know:
+  a new kind of save belongs in it.
+- **Today's instant paint** (`src/client/today-instant-paint-client.ts`): the frame a closed app reopens
+  on is the Brief's shape alone (kicker, lift line, Start). It never holds the read's sentences (they
+  come from the Brief's own remembered read, and without that there is no frame), a run line, a caveat,
+  the weight, or a steered read. Any write that drops the day's session, aggregate or the plan drops
+  the frame. A Start tapped on it is answered only after the server's read and open session agree it is
+  still that session, and is given back on a failed render or after ten seconds.
 - **Fan-ins** (`src/routes/today-responses.ts`, `src/routes/screen-responses.ts`):
   `/today?surface=today` carries `responses` — the exact body of every other GET a Today
   open makes, keyed by path — and `/today?surface=session` (Session), `/horizon-race?dates=`

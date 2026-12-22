@@ -66,6 +66,8 @@ test("a request right after another takes its reads; a write, a later clock or a
         state: getProgramState(),
         impacts: recentEnduranceImpacts(42, SUN),
         cross: crossTrainingDays(SUN),
+        // The three above may outlive the window (OUTLIVES_WRITES); a read not listed there never does.
+        unlisted: requestMemo("test:hot-window", () => 1, copyFlat),
       };
       return { value, computed: Object.values(activeRequestMemoStats().computes).reduce((a, b) => a + b, 0) };
     });
