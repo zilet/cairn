@@ -77,6 +77,8 @@ type TodayOfflineStageInput = {
   plan: Array<Record<string, unknown>>;
   selectedDay: number | null;
   suggestedSession?: Record<string, unknown> | null;
+  /** The composition last read for this start; its doses are the ones staged. */
+  preview?: import("../contracts/client-api.js").ClientDailySessionPreview | null;
   localPrepareId: string;
 };
 
@@ -159,6 +161,22 @@ type TodaySnapshotRecovery = {
   // waiting in the existing outbox. It deliberately carries no composition or
   // session ID: `_local_prepare_id` pairs the two local records without ever
   // impersonating server identity.
+  // Today's composed doses (the preview Start was offered from) over the cached plan rows,
+  // which carry the notes and pairing: offline opens the same numbers Today just showed.
+  function composedOver(
+    planItems: Array<Record<string, unknown>>,
+    preview: TodayOfflineStageInput["preview"],
+  ): Array<Record<string, unknown>> {
+    const composed = preview?.items;
+    if (!composed?.length) return planItems;
+    const key = (value: unknown) => String(value ?? "").trim().toLowerCase();
+    return composed.map((dose) => {
+      const row = planItems.find((item) => key(item.exercise) === key(dose.exercise));
+      const item = { ...row, ...dose };
+      return dose.eased ? { ...item, note: null } : item;
+    });
+  }
+
   function stagedPrepareResponse(input: TodayOfflineStageInput): Record<string, unknown> | null {
     const source = String(input.request.source || "");
     // A train-anyway composition is authored by the server's current decision
@@ -181,7 +199,7 @@ type TodaySnapshotRecovery = {
             ? pickOfflineDayVariant(SESSION_WHY_OVERRIDE, input.date, "adaptive-session:why:override")
             : null, // the start already said "saved on this device" once
         est_minutes: null,
-        items: recordArray(planDay.items),
+        items: composedOver(recordArray(planDay.items), input.preview),
       };
     } else if (source === "agent_suggest") {
       payload = input.suggestedSession || null;
@@ -206,6 +224,7 @@ type TodaySnapshotRecovery = {
       focus: payload.focus ?? null,
       why: payload.why ?? null,
       est_minutes: payload.est_minutes ?? null,
+      ...(planSource && input.preview?.eased_line ? { eased_line: input.preview.eased_line } : {}),
       items: recordArray(payload.items).map((item, position) => ({ ...item, position })),
       constraints: input.request.constraints ?? null,
       provenance: input.request.provenance ?? null,
@@ -267,9 +286,12 @@ type TodaySnapshotRecovery = {
       est_minutes: daily.est_minutes == null ? null : Number(daily.est_minutes),
       items: cloneSnapshotValue(items) as Array<Record<string, unknown>>,
     };
+    // Names its plan day, so the server never links the saved card to the day it composed instead.
+    const dayNumber = Number(request.day_number);
     const body = {
       date,
       source: "athlete_override",
+      ...(Number.isInteger(dayNumber) && dayNumber > 0 ? { day_number: dayNumber } : {}),
       session,
       constraints,
       provenance,

@@ -9,6 +9,7 @@ type OutboxReplayApi = {
   canonicalPreparedReplay(item: OutboxItem, value: unknown): PreparedReplayTruth | null;
   replayHasSemanticFailure(item: OutboxItem, value: unknown): boolean;
   queuedAdaptivePreviewDrift(item: OutboxItem, error: unknown): boolean;
+  recomposedElsewhere(item: OutboxItem, value: unknown): boolean;
   supersededByOwner(item: OutboxItem, error: unknown): boolean;
   openSupersededDays(dates: string[]): void;
   storePreparedReplayTruth(truth: PreparedReplayTruth): void;
@@ -115,6 +116,20 @@ declare const CairnOutboxReplay: OutboxReplayApi;
     });
   }
 
+  function sameLifts(item: OutboxItem, dailySession: Record<string, unknown>): boolean {
+    const lifts = (value: unknown) =>
+      (Array.isArray(value) ? value : []).map((row) => String((row as Record<string, unknown>)?.exercise ?? "").trim().toLowerCase());
+    const intent = item.prepare_intent;
+    return !!intent && sameNormalizedPrepareValue(lifts(intent.items), lifts(dailySession.items));
+  }
+
+  /** An adaptive start answered with a fresh session of OTHER lifts, and the card it was lifted from is on hand. */
+  function recomposedElsewhere(item: OutboxItem, value: unknown): boolean {
+    const request = item.body && typeof item.body === "object" ? (item.body as Record<string, unknown>) : {};
+    const response = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+    return request.source === "adaptive_plan" && !!item.retry_body && response.ok === true && response.reused !== true;
+  }
+
   function canonicalPreparedReplay(item: OutboxItem, value: unknown): PreparedReplayTruth | null {
     if (item.kind !== "daily_session_prepare" || !value || typeof value !== "object") return null;
     const response = value as Record<string, unknown>;
@@ -139,7 +154,16 @@ declare const CairnOutboxReplay: OutboxReplayApi;
       // athlete asked for "a session today" and has one. It is the truth, not a mismatch.
       return { date, session, dailySession };
     } else if (String(dailySession.source || "") !== String(request.source || "")) return null;
-    if (!samePrepareIntent(item, dailySession)) return null;
+    // A start from the plan is the same session while it holds the same lifts, whatever dose
+    // the server composed since: parking it over a number this device could not ask about
+    // would hold back every set already lifted. What the athlete or an agent AUTHORED has to
+    // come back as written.
+    const provenance = request.provenance as Record<string, unknown> | null | undefined;
+    const planStart =
+      request.source === "adaptive_plan" ||
+      request.source === "manual_plan" ||
+      provenance?.entry === "offline_snapshot_recovery"; // this device's own frozen card
+    if (!(planStart && sameLifts(item, dailySession)) && !samePrepareIntent(item, dailySession)) return null;
     return { date, session, dailySession };
   }
 
@@ -243,6 +267,7 @@ declare const CairnOutboxReplay: OutboxReplayApi;
     canonicalPreparedReplay,
     replayHasSemanticFailure,
     queuedAdaptivePreviewDrift,
+    recomposedElsewhere,
     supersededByOwner,
     openSupersededDays,
     storePreparedReplayTruth,

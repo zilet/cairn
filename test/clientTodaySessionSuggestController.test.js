@@ -519,6 +519,7 @@ test("offline recovery freezes the accepted composition and its full context as 
     body: {
       date: accepted.date,
       source: "athlete_override",
+      day_number: 2,
       session: {
         name: "Upper",
         focus: "Push",

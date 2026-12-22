@@ -509,6 +509,71 @@ test("queued adaptive fingerprint drift becomes attention and keeps dependent wr
   assert.equal(queued[1].state, undefined);
 });
 
+for (const source of ["adaptive_plan", "manual_plan"]) {
+  test(`an offline ${source} start composed at other doses on the server still releases every set`, async () => {
+    const date = "2026-06-30";
+    const lift = { position: 0, exercise: "Bench", sets: 3, rep_low: 5, rep_high: 8, target_weight: 150 };
+    const daily = { date, source, plan_day_id: 22, title: "Upper", focus: "Push", est_minutes: null };
+    const composed = { ...daily, id: 92, session_id: 55, est_minutes: 25, items: [{ ...lift, sets: 2, target_weight: 120, note: null }] };
+    const runtime = loadOutboxRuntime({
+      responses: [
+        { status: 200, body: { ok: true, daily_session: composed, session: { id: 55, date } } },
+        { status: 200, body: { id: 101, session_id: 55, date, exercise: "Bench", reps: 5 } },
+        { status: 200, body: { id: 102, session_id: 55, date, exercise: "Bench", reps: 6 } },
+      ],
+    });
+    const prepare = await runtime.context.outboxEnqueue(
+      "daily_session_prepare",
+      "/daily-session/prepare",
+      { date, source, replace: false },
+      { prepareIntent: { ...daily, items: [lift] } },
+    );
+    for (const reps of [5, 6])
+      await runtime.context.outboxEnqueue("set", "/sets", { date, exercise: "Bench", reps }, { dependsOn: prepare.id });
+    await runtime.context.flushOutbox();
+    assert.deepEqual(runtime.requests.map((r) => r.url), ["/api/daily-session/prepare", "/api/sets", "/api/sets"]);
+    assert.deepEqual(runtime.requests.slice(1).map((r) => JSON.parse(r.init.body).reps), [5, 6], "in the order they were lifted");
+    assert.equal(runtime.context.CairnOutbox.count(), 0);
+  });
+}
+
+test("a day recomposed to other lifts while offline keeps the card the sets were lifted from", async () => {
+  const date = "2026-06-30";
+  const client = loadClient(storage());
+  const accepted = {
+    date, source: "adaptive_plan", plan_day_id: 22, title: "Pull", focus: "Back", why: null, est_minutes: null,
+    constraints: {}, provenance: { entry: "brief_start" },
+    items: [{ position: 0, exercise: "Row", sets: 2, rep_low: 8, rep_high: 10, target_weight: 110 }],
+  };
+  const request = { date, source: "adaptive_plan", replace: false, constraints: {}, provenance: { entry: "brief_start" } };
+  const recovery = client.CairnTodaySessionSuggestController.snapshotRecovery(accepted, request);
+  const other = { ...accepted, id: 92, session_id: 55, plan_day_id: 21, title: "Lower", items: [{ position: 0, exercise: "Squat", sets: 2 }] };
+  const kept = { ...plain(recovery.intent), id: 93, session_id: 56, status: "active" };
+  const runtime = loadOutboxRuntime({
+    responses: [
+      { status: 200, body: { ok: true, daily_session: other, session: { id: 55, date } } },
+      { status: 200, body: { ok: true, daily_session: kept, session: { id: 56, date } } },
+      { status: 200, body: { id: 101, session_id: 56, date, exercise: "Row", reps: 8 } },
+      { status: 200, body: { id: 102, session_id: 56, date, exercise: "Row", reps: 9 } },
+    ],
+  });
+  const prepare = await runtime.context.outboxEnqueue("daily_session_prepare", "/daily-session/prepare", request, {
+    prepareIntent: accepted,
+    retryBody: recovery.body,
+    retryIntent: recovery.intent,
+  });
+  for (const reps of [8, 9])
+    await runtime.context.outboxEnqueue("set", "/sets", { date, exercise: "Row", reps }, { dependsOn: prepare.id });
+  await runtime.context.flushOutbox();
+  const sent = runtime.requests.map((r) => [r.url, JSON.parse(r.init.body)]);
+  assert.deepEqual(sent.map(([url]) => url), ["/api/daily-session/prepare", "/api/daily-session/prepare", "/api/sets", "/api/sets"]);
+  assert.equal(sent[1][1].source, "athlete_override");
+  assert.equal(sent[1][1].session.items[0].exercise, "Row");
+  assert.notEqual(runtime.requests[1].init.headers["X-Idempotency-Key"], runtime.requests[0].init.headers["X-Idempotency-Key"]);
+  assert.deepEqual([sent[2][1].reps, sent[3][1].reps], [8, 9]);
+  assert.equal(runtime.context.CairnOutbox.count(), 0);
+});
+
 test("weekly-plan drift retries with the immutable saved composition and then releases its dependent log", async () => {
   const date = "2026-06-30";
   const { accepted, request, recovery } = savedPlanRecovery(date);
