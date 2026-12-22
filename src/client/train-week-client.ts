@@ -305,15 +305,9 @@ function twkWire(root: HTMLElement): void {
     if (start) {
       state.dayPicked = false;
       state.dayPickedOn = null;
-      if (typeof openSession === "function") {
-        void openSession(localISO(), {
-          source: "adaptive_plan",
-          trigger: start,
-          provenance: { entry: "train_week" },
-          shownDay: twkRecord<TwkWeek>(peekCached(TWK_WEEK[1])?.data)?.strength_line?.day_number ?? null,
-          onMoved: () => renderTrainWeek(),
-        });
-      }
+      if (typeof openSession !== "function") return;
+      const shownDay = twkRecord<TwkWeek>(peekCached(TWK_WEEK[1])?.data)?.strength_line?.day_number;
+      void openSession(localISO(), { source: "adaptive_plan", trigger: start, provenance: { entry: "train_week" }, shownDay, onMoved: renderTrainWeek });
       return;
     }
     // The order / empty states' doors (Program's week-ahead body, reused here).

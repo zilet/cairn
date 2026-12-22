@@ -1080,6 +1080,12 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
   );
   if (adopted !== null) return adopted;
 
+  // Train's week can Start before Today ever loaded the plan: a list not read yet is not an empty plan.
+  if (source === "adaptive_plan" && !todayState.plan.length) {
+    const plan = await todayApi("/plan").catch(() => null);
+    if (Array.isArray(plan)) todayState.plan = plan;
+  }
+
   let customSession = options.session || null;
   // An empty weekly plan still has a useful durable destination: an explicit,
   // zero-item athlete override where exercises can be added as the session unfolds.
@@ -1119,8 +1125,7 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
         // Entry points without a visible preview (for example the Brief's direct
         // Start action) may fetch one immediately before prepare.
         adaptivePreview = await loadAdaptiveSessionPreview(targetDate, override, options.trainAnyway === true);
-        const shown = todayState.plan.find((day) => Number(day.day_number) === Number(options.shownDay)) as { id?: unknown } | undefined;
-        if (options.shownDay != null && shown?.id != null && adaptivePreview?.plan_day_id != null && Number(shown.id) !== Number(adaptivePreview.plan_day_id)) {
+        if (CairnTodayOneDay.opensAnother(todayState.plan, options.shownDay, adaptivePreview)) {
           // Start opens the day on screen or shows the new one first, never a day unseen.
           prepareSay(trigger, "Today’s session changed since this was drawn. Here it is now.");
           CairnWriteInvalidation.invalidateWrite("day_moved");

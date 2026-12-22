@@ -244,6 +244,8 @@ function createTodayScreenRuntime(input: TodayScreenRuntimeInput): TodayScreenRu
 
   async function upgradeBriefInPlace(date: string, isToday: boolean) {
     await CairnTodayBriefController.upgradeBriefInPlace(date, isToday, bridge().briefDeps());
+    // The read is in: when the rest of the screen names another plan day, Today repaints whole.
+    (globalThis as { CairnTodayOneDay?: Window["CairnTodayOneDay"] }).CairnTodayOneDay?.settle();
   }
 
   async function reshapeToday() {
@@ -252,6 +254,7 @@ function createTodayScreenRuntime(input: TodayScreenRuntimeInput): TodayScreenRu
 
   async function refreshBriefInPlace() {
     await CairnTodayBriefController.refreshBriefInPlace(bridge().briefDeps());
+    (globalThis as { CairnTodayOneDay?: Window["CairnTodayOneDay"] }).CairnTodayOneDay?.settle();
   }
 
   function briefHtml(

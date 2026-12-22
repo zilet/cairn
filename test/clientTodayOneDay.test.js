@@ -62,6 +62,26 @@ test("the drop takes every answer that names the day, and leaves the fresh read"
 test("Start names the day it stood under, from the Brief and from Train's week", () => {
   const read = (file) => readFileSync(new URL(`../src/client/${file}`, import.meta.url), "utf8");
   assert.match(read("today-brief-actions-client.ts"), /shownDay:/);
-  assert.match(read("train-week-client.ts"), /shownDay:/);
-  assert.match(read("today-screen.ts"), /shownDay != null[\s\S]{0,700}return false;/);
+  assert.match(read("train-week-client.ts"), /shownDay, onMoved/);
+  assert.match(read("today-screen.ts"), /opensAnother\([\s\S]{0,600}return false;/);
+  assert.match(
+    read("today-screen.ts"),
+    /todayApi\("\/plan"\)[\s\S]{0,300}customSession/,
+    "an unread plan is not an empty one"
+  );
+});
+
+test("Start is held only when it would open another plan day", () => {
+  const context = { Date };
+  context.globalThis = context;
+  vm.runInNewContext(readFileSync(new URL("../public/js/today-one-day-client.js", import.meta.url), "utf8"), context);
+  const { opensAnother } = context.CairnTodayOneDay;
+  const plan = [
+    { id: 11, day_number: 1 },
+    { id: 12, day_number: 2 },
+  ];
+  assert.equal(opensAnother(plan, 1, { plan_day_id: 12 }), true);
+  assert.equal(opensAnother(plan, 1, { plan_day_id: 11 }), false);
+  assert.equal(opensAnother(plan, null, { plan_day_id: 12 }), false);
+  assert.equal(opensAnother(plan, 1, null), false);
 });

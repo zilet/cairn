@@ -75,6 +75,18 @@
     };
   }
 
-  const CAIRN_TODAY_ONE_DAY = { disagrees, settle };
+  /** Whether what Start would open is another plan day than the one it stood under. */
+  function opensAnother(
+    plan: readonly object[],
+    shownDay: unknown,
+    preview: { plan_day_id?: unknown } | null
+  ): boolean {
+    if (shownDay == null || preview?.plan_day_id == null) return false;
+    const days = plan as readonly { id?: unknown; day_number?: unknown }[];
+    const shown = days.find((day) => Number(day.day_number) === Number(shownDay));
+    return shown?.id != null && Number(shown.id) !== Number(preview.plan_day_id);
+  }
+
+  const CAIRN_TODAY_ONE_DAY = { disagrees, settle, opensAnother };
   Object.assign(globalThis, { CairnTodayOneDay: CAIRN_TODAY_ONE_DAY });
 }
