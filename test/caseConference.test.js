@@ -1377,7 +1377,7 @@ const liveBundleContext = () => ({
 });
 
 const LIVE_PARALLEL_ACTIONS = [
-  "Hold 2,407 kcal and 175 g protein through the settling window.",
+  "Hold 2,400 kcal and 160 g protein through the settling window.",
   "Close the logged-intake gap on training days.",
   "Hold strength aggression at RIR 1-2 during the cut.",
   "Size sessions to 30-40 minutes.",
@@ -1405,7 +1405,7 @@ test("a mixed bundle: the fueling hold lands with a heads-up, only the clinical 
           revision: {
             type: "nutrition_target",
             summary: "Hold the settling-window target",
-            nutrition: { target_kcal: 2407, protein_g: 175, carbs_g: null, fat_g: null, delta_kcal: 0 },
+            nutrition: { target_kcal: 2400, protein_g: 160, carbs_g: null, fat_g: null, delta_kcal: 0 },
             notes: "Hold through the settling window.",
           },
         }),
@@ -1504,7 +1504,7 @@ test("a referral or a lab retest is filed for the doctor, but only clinical word
     assert.equal(clinicianNoteText(line), true, line);
     assert.equal(clinicalActionText(line), false, `${line} — a note, never the floor`);
   }
-  assert.equal(clinicianNoteText("Hold 2,407 kcal and 175 g protein through the settling window."), false);
+  assert.equal(clinicianNoteText("Hold 2,400 kcal and 160 g protein through the settling window."), false);
   assert.equal(clinicianNoteText("Keep easy runs under the aerobic ceiling."), false);
   assert.equal(clinicianNoteText("Review the medication dosage."), true, "the floor's words are notes too");
 });

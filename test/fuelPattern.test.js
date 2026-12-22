@@ -16,14 +16,14 @@ const ago = (n) => addDaysISO(today(), -n);
 function whyInput(overrides = {}) {
   return {
     mode: "lose",
-    kg: 69.5,
-    weight_words: "153 lb",
+    kg: 72.5,
+    weight_words: "160 lb",
     weight_unit: "lb",
-    kcal: 2163,
-    protein_g: 175,
+    kcal: 2150,
+    protein_g: 160,
     own_target: true,
     carbs: { tier: "high", band: { low: 6, high: 10 }, within_target: true, high_g: 250, yours: false },
-    fat: { low_g: 50, yours: false, share_low_g: 48.1, share_high_g: 84.1 },
+    fat: { low_g: 50, yours: false, share_low_g: 47.8, share_high_g: 83.6 },
     fiber: { per_kcal: true, lab_led: false },
     saturated_fat: { lipid: true },
     ...overrides,
@@ -33,11 +33,11 @@ function whyInput(overrides = {}) {
 test("each number is explained in the athlete's own weight, with its effect and its source", () => {
   const whys = fuelGuideWhys(whyInput());
   assert.deepEqual(Object.keys(whys).sort(), ["carbs", "energy", "fat", "fiber", "omega_3", "protein", "saturated_fat"]);
-  assert.match(whys.protein.made_of, /^175 g is 2\.5 g per kg at 153 lb\.$/);
-  assert.match(whys.carbs.made_of, /6–10 g per kg, 415–695 g at 153 lb\. Your target holds less than that while you cut, so this is the top third/);
+  assert.match(whys.protein.made_of, /^160 g is 2\.2 g per kg at 160 lb\.$/);
+  assert.match(whys.carbs.made_of, /6–10 g per kg, 435–725 g at 160 lb\. Your target holds less than that while you cut, so this is the top third/);
   assert.match(whys.carbs.effect, /30–60 g an hour/);
-  assert.match(whys.fat.made_of, /is 48–84 g, with a fallback minimum of half a gram per kg \(35 g at 153 lb\)/);
-  assert.match(whys.energy.made_of, /^Your own number is the week's average; each day's number moves around it.*at 153 lb that is 0\.8–1\.5 lb a week\.$/);
+  assert.match(whys.fat.made_of, /is 48–84 g, with a fallback minimum of half a gram per kg \(36 g at 160 lb\)/);
+  assert.match(whys.energy.made_of, /^Your own number is the week's average; each day's number moves around it.*at 160 lb that is 0\.8–1\.6 lb a week\.$/);
   assert.match(whys.fat.effect, /^Fat is not one thing\. Unsaturated fat \(olive oil, avocado, nuts\)/);
   assert.match(whys.saturated_fat.made_of, /^6% of today's energy/);
   for (const [key, why] of Object.entries(whys)) {
@@ -52,6 +52,7 @@ test("the explanation follows the goal and the day: no cut words outside a cut, 
   const whys = fuelGuideWhys(
     whyInput({
       mode: "maintain",
+      kg: 70,
       weight_words: "70 kg",
       weight_unit: "kg",
       carbs: { tier: "light", band: { low: 3, high: 5 }, within_target: false, high_g: 300, yours: false },

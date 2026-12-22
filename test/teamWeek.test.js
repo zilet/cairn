@@ -974,7 +974,7 @@ test("seats: at most three, most material first, each with one spoken call", () 
     []
   );
   // Fuel, Recovery and Run: one material call each, Fuel the newest.
-  recordDecision(decision("f-target", { summary: "Hold the target at 2,163 kcal.", applied_at: tsDaysAgo(1) }), []);
+  recordDecision(decision("f-target", { summary: "Hold the target at 2,200 kcal.", applied_at: tsDaysAgo(1) }), []);
   recordDecision(
     decision("r-easy", {
       kind: "recovery_adjustment",
@@ -1007,7 +1007,7 @@ test("seats: at most three, most material first, each with one spoken call", () 
   assert.match(strength.did, /^Bench Press moved up to 145 lb/, "the seat's most material call, not its smallest");
   assert.equal(strength.when, isoDaysAgo(2));
   assert.equal(fuel.role, "Fuel");
-  assert.equal(fuel.did, "Hold the target at 2,163 kcal.");
+  assert.equal(fuel.did, "Hold the target at 2,200 kcal.");
   assert.equal(read.changes_count, 5);
   assert.match(
     read.lead,
@@ -1085,7 +1085,7 @@ test("a seat's expects and landed come from the ledger's own expectation and ver
 });
 
 test("a seat with no open expectation and no concluded call says so with nulls, never filler", () => {
-  recordDecision(decision("q-fuel", { summary: "Hold the target at 2,163 kcal.", applied_at: tsDaysAgo(1) }), []);
+  recordDecision(decision("q-fuel", { summary: "Hold the target at 2,200 kcal.", applied_at: tsDaysAgo(1) }), []);
   const [fuel] = repo.teamWeekRead({ asOf: ASOF }).seats;
   assert.equal(fuel.seat, "fuel");
   assert.equal(fuel.expects, null);
