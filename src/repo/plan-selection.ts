@@ -976,10 +976,8 @@ function thisWeekPlanDayMapRead(
     });
     return { start, map: cleared.map, swaps: placed.swaps, crossSwaps: cleared.swaps };
   };
-  // In a week the athlete asked for, or one that holds every session of the plan, a session
-  // done out of order trades places with the one it displaced, so every session still has its
-  // day. Re-dealing the ring from it would drop the ones it skipped over. Undefined: the ring
-  // deals on (a repeating or a longer plan, or a session the week had no later place for).
+  // A session done out of order trades places with the one it displaced, so every session of
+  // the week still has its day. Undefined: the week had no later place for it.
   const tradeWithin = (dow: number, did: number, onDate: string): Map<number, PlanDayCandidate> | undefined => {
     const map = new Map(placed.map);
     const displaced = map.get(dow);
@@ -990,9 +988,9 @@ function thisWeekPlanDayMapRead(
     } else if (!asked) return undefined;
     return map;
   };
-  const tradesPlaces = asked || pool.length === lift.length;
-  // A shorter plan repeats, so the ring usually brings a skipped session round again. When it
-  // no longer can this week and a trade would, the trade it is.
+  // The ring deals on from a session done out of order: the order the athlete is really in, so
+  // the next plan day follows the one they did. When that drops a session this week and a
+  // trade would hold it, the trade it is. A week they asked for always trades.
   const missedIn = (at: ReadonlyMap<number, PlanDayCandidate>, onDate: string) =>
     pool.filter(
       (day) =>
@@ -1010,7 +1008,7 @@ function thisWeekPlanDayMapRead(
     if (!wholeWeek && pinnedDays.has(anchor.resolved.day_number)) continue;
     if (placed.map.get(dow)?.day_number === anchor.resolved.day_number) continue;
     const traded = pool.length <= lift.length || asked ? tradeWithin(dow, anchor.resolved.day_number, anchor.date) : undefined;
-    const dealt = tradesPlaces && traded ? null : placeFrom(anchor);
+    const dealt = asked && traded ? null : placeFrom(anchor);
     const trade = traded && (!dealt || missedIn(traded, anchor.date) < missedIn(dealt.map, anchor.date));
     placed = trade || !dealt ? placeFrom(anchor, traded) : dealt;
   }

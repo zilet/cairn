@@ -256,6 +256,20 @@ for (const outOfOrder of [false, true])
     }
   });
 
+test("a session done out of order is followed by the plan's next one when that keeps every session", (t) => {
+  // Friday's leg day came round again on Monday, so Upper (due then) is still next: trading
+  // the two would put the other leg day right behind it.
+  const order = ["Push A", "Push B", "Lower A", "Upper", "Lower B"];
+  athlete(t, { order, asked: false, rides: [], runs: [2] });
+  assert.equal(thisWeekPlanDayMap(MON).map.get(1).name, "Upper", "precondition: the leg day is out of order");
+  lift(MON, "Lower A");
+  t.mock.timers.setTime(Date.parse(`${day(1)}T12:00:00Z`));
+  repo.addActivity({ type: "run", date: day(1), duration_min: 38, distance_km: 6.1, text: "run" });
+  assert.equal(pickOn(day(1)).name, "Upper");
+  const week = [...thisWeekPlanDayMap(day(1)).map.values()].map((d) => d.name);
+  assert.deepEqual(week.sort(), [...order].sort(), "and every session still has its day");
+});
+
 test("a session they put on a day themselves is never offered early", (t) => {
   athlete(t, { weekendMin: 420 });
   assert.equal(pickOn(MON).name, "Push A", "precondition: deep legs would trade with Tuesday");
