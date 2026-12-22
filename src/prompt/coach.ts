@@ -47,6 +47,7 @@ import {
   CAIRN_PERSONA,
   PROGRESS_BY_MOVEMENT_RULE,
   PLATEAU_LADDER_RULE,
+  SET_RAISE_RULE,
   standingAsksRule,
 } from "./shared.js";
 import { liftCallStands } from "../repo/capability-consumers.js";
@@ -390,6 +391,7 @@ ${MOVEMENT_NOTES_CONTRACT}
 - Prefer 1-3 focused, well-justified changes over a sweeping rewrite. Restructure the split (a "days"
   rewrite) only when frequency/recovery/plateaus clearly call for it.
 ${VOLUME_FLOOR_RULE}
+- ${SET_RAISE_RULE}
 
 ${buildEliteGuardrails(ctx)}
 

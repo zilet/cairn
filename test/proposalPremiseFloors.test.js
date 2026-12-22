@@ -8,6 +8,7 @@ import {
   applyDueAnnouncedDecisions,
   applyProposalWithAutonomy,
 } from "../dist/domain/brain/autonomy-service.js";
+import { brainChangesRead } from "../dist/domain/brain/changes-feed.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 import { askIsQuiet } from "../dist/repo/standing-asks.js";
 import { clockAt, MONTH_START, seedMonthPlan, slot, startClock } from "./_premiseMonth.js";
@@ -208,22 +209,52 @@ test("Today shows the oldest open ask first, and says several above three", () =
 
 // ---------- how many sets an agent may add ----------
 
-const logHabit = (sets) => {
+const logHabit = (sets, exercise = BENCH) => {
   for (const back of [5, 12, 19, 26])
     for (let s = 0; s < sets; s++)
-      repo.logSetByName({ exercise: BENCH, weight: 135, reps: 9, rir: 2, date: addDaysISO(MONTH_START, -back) });
+      repo.logSetByName({ exercise, weight: 135, reps: 9, rir: 2, date: addDaysISO(MONTH_START, -back) });
 };
 
-test("no set is added past the habit of the weeks before", () => {
+test("no habit on record, no added set, and the feed says nothing of it", () => {
   begin();
-  logHabit(3);
   const p = draft("A set for the bench", [[1, BENCH, { sets: 4 }]]);
   const routed = applyProposalWithAutonomy(Number(p.id), { requested_tier: "announce" });
   assert.equal(routed.retired, "superseded_set_bound");
   assert.equal(slot(BENCH).sets, 3);
+  assert.deepEqual(brainChangesRead().set_aside, []);
 });
 
-test("a set the habit already holds is added, and only that far", () => {
+test("one set above the habit is added, though 1.2x of three rounds back to three", () => {
+  begin();
+  logHabit(3);
+  const p = draft("Sets for the bench", [[1, BENCH, { sets: 5 }]]);
+  const routed = applyProposalWithAutonomy(Number(p.id), { requested_tier: "announce" });
+  clockAt(routed.effective_date, 7);
+  applyDueAnnouncedDecisions(routed.effective_date);
+  assert.equal(slot(BENCH).sets, 4);
+});
+
+test("two raises in one draft share the group's week", () => {
+  begin();
+  repo.upsertExercise({ name: "Pec Deck", muscle_group: "chest", mode: "reps" });
+  const plan = repo.getPlan();
+  plan[0].items.push({ exercise: "Pec Deck", sets: 2, rep_low: 8, rep_high: 12, target_weight: 60 });
+  repo.replacePlan(plan);
+  logHabit(3);
+  logHabit(2, "Pec Deck");
+  const p = draft("Two more", [
+    [1, BENCH, { sets: 4 }],
+    [1, "Pec Deck", { sets: 3 }],
+  ]);
+  applyProposalWithAutonomy(Number(p.id), { requested_tier: "announce" });
+  assert.deepEqual(
+    parsed(p).changes.map((c) => c.exercise),
+    [BENCH],
+    "five a week is the habit, so six is the most"
+  );
+});
+
+test("five is the most sets a lift may reach", () => {
   begin();
   logHabit(5);
   const p = draft("Two more sets", [
@@ -231,11 +262,11 @@ test("a set the habit already holds is added, and only that far", () => {
     [1, ROW, longer],
   ]);
   const routed = applyProposalWithAutonomy(Number(p.id), { requested_tier: "announce" });
-  assert.equal(parsed(p).changes[0].sets, 6);
-  assert.match(parsed(p).summary, /from 3 to 6 sets/);
+  assert.equal(parsed(p).changes[0].sets, 5);
+  assert.match(parsed(p).summary, /from 3 to 5 sets/);
   clockAt(routed.effective_date, 7);
   applyDueAnnouncedDecisions(routed.effective_date);
-  assert.equal(slot(BENCH).sets, 6);
+  assert.equal(slot(BENCH).sets, 5);
 });
 
 test("a rep range beside a refused set stands without it, and their own ask is theirs", () => {
@@ -264,12 +295,14 @@ test("a full week for the group, or an affirmed cut, adds no set", () => {
   };
   begin();
   const plan = repo.getPlan();
-  for (const name of ["Cable Crossover", "Pec Deck", "Chest Fly Machine", "Dumbbell Fly"]) {
+  const flies = ["Cable Crossover", "Pec Deck", "Chest Fly Machine", "Dumbbell Fly"];
+  for (const name of flies) {
     repo.upsertExercise({ name, muscle_group: "chest", mode: "reps" });
     plan[1].items.push({ exercise: name, sets: 4, rep_low: 8, rep_high: 12, target_weight: 30 });
   }
   repo.replacePlan(plan);
   repo.setProfile({ strength_schedule: { days: [{ dow: 1 }, { dow: 2 }] } });
+  for (const name of flies) logHabit(4, name);
   assert.deepEqual(raise(), [4, null], "nineteen chest sets leave room for one");
   seedMonthPlan();
   repo.setProfile({ goal_mode: "lose", goal_weight_lb: 140 });

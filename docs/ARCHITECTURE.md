@@ -5994,10 +5994,11 @@ receipt and one line in the changes feed (`PREMISE_SET_ASIDE`, `src/domain/brain
 every lead mode. A person's own edit stops an unattended landing but leaves an ask waiting on them where
 it is. A clinical, locked or floored ask, and an athlete's own request, are never retired this way.
 
-**Sets a team draft adds** pass the bounds the server's own catch-up asks (`boundSetRaises`,
-`src/repo/agent-set-bound.ts`: `VOLUME_BOUNDS` and no added set in an affirmed cut; no logged habit, no
-raise), at every gate that reads the premise. A raise past them is lowered or left out, and a draft that
-asked for nothing else ends as `set_bound`. Only a draft the team raised unasked is
+**Sets a team draft adds** pass the bounds of the server's own volume step (`boundSetRaises`,
+`src/repo/agent-set-bound.ts`, over `src/repo/volume-habit.ts`: one set above the lift's habit and five at
+most, the group's planned week within 1.2x its habit and twenty sets, none in an affirmed cut, no logged
+habit no raise), at every gate that reads the premise. A raise past them is lowered or left out, and a draft that
+asked for nothing else ends as `set_bound`, with no feed line. Only a draft the team raised unasked is
 held to it: not the person's own request or what-if, the server's give-back of sets it took, a lift the
 draft adds or a rebuilt week.
 

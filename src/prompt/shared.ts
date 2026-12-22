@@ -2249,6 +2249,10 @@ function stringifySafe(v: any): string {
   try { return JSON.stringify(v); } catch { return ""; }
 }
 
+/** What the server lets a team draft add (repo/agent-set-bound.ts), said before it is drafted. */
+export const SET_RAISE_RULE =
+  "Raising a lift's sets: at most one set above what they have been doing on it, five at most, none in an affirmed cut.";
+
 /**
  * What is already in front of the athlete, and what they lately said no to. `data` is the
  * projected block itself, for a prompt that carries no DATA of its own.

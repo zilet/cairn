@@ -41,7 +41,7 @@ import {
 } from "./conference-conflicts.js";
 import { getCoachContext } from "../../repo/coach.js";
 import { projectCoachContext, promptData } from "../../prompt/context-projection.js";
-import { renderStatedInputLine, standingAsksRule } from "../../prompt/shared.js";
+import { renderStatedInputLine, SET_RAISE_RULE, standingAsksRule } from "../../prompt/shared.js";
 import { addDaysISO, clipText, localDateISO, clipProse } from "../../repo/shared.js";
 import { resolveExerciseName } from "../../repo/exercise-canon.js";
 import { seatOpinions, type SeatOpinion } from "../../repo/brain/seat-opinions.js";
@@ -865,7 +865,7 @@ function conductorPrompt(
     })
     .join("; ");
   return `You are Cairn's conductor. Reconcile the structured specialist opinions into ONE CaseConferenceDecision JSON object. The literal contract is ${CONFERENCE_PROMPT_SCHEMA}. kind MUST be "case_conference". A resolved_conflicts entry is only counted when its evidence_key is one of the evidence_keys of a specialist whose domain is a party to that conflict, and its resolution says in one line how that evidence settles it — naming a conflict without a real citation leaves it unresolved and the decision is safely demoted, so leave a conflict you cannot honestly close out of the array. ${conflicts.length ? `Conflicts open here: ${resolvable}.` : "No deterministic conflicts were detected, so resolved_conflicts should be empty."} revision is null for advice only, exactly {"type":"plan_update","summary":"...","changes":[...]} for bounded existing-plan changes, {"type":"plan_restructure","summary":"...","days":[...]} for a full split rewrite, or {"type":"nutrition_target","summary":"...","nutrition":{"target_kcal":1200,"protein_g":0,"carbs_g":null,"fat_g":null,"delta_kcal":0},"notes":"..."} for a bounded fueling adjustment. Fill only the keys of the shape you chose. A negative target_weight is ASSISTANCE (-30 = 30 lb of help, and less help is harder): use one only for a lift whose plan slot already shows a negative load. ${predictionLines("expectations", input.measurable)}
-Never claim a change is live in prose; the server owns proposal creation, safety clamps, autonomy, and natural-boundary application. Never output a debate transcript. Clinical decisions stay clinician-directed: keep any clinical step (a medication, a referral, a clinical test) in its own parallel_actions sentence and out of the revision — the server routes it to the athlete and their doctor, and it never holds the non-clinical changes beside it. ${input.standing}${
+Never claim a change is live in prose; the server owns proposal creation, safety clamps, autonomy, and natural-boundary application. Never output a debate transcript. Clinical decisions stay clinician-directed: keep any clinical step (a medication, a referral, a clinical test) in its own parallel_actions sentence and out of the revision — the server routes it to the athlete and their doctor, and it never holds the non-clinical changes beside it. ${SET_RAISE_RULE} ${input.standing}${
     priority.length
       ? `RECONCILE BY THE BLOCK'S PRIORITY ORDER: ${priority.map((track) => TRACK_WORDS[track]).join(" > ")}. When two opinions pull against each other, the earlier goal's next step wins and the later goal's step is protected or deferred, never silently dropped; name the deferral in deferred. `
       : ""

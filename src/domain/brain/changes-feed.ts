@@ -966,8 +966,10 @@ function setAsideRead(decisions: BrainDecision[], floor: string, asOf: string): 
     try {
       const context = (decision.context ?? {}) as Record<string, unknown>;
       if (decision.status !== "superseded" || context.thaw_receipt !== true || decision.id == null) continue;
-      // The plan already does what it asked: nothing was taken away, so there is nothing to say.
-      if ((decision.action as any)?.outcome === PREMISE_OUTCOME.fulfilled) continue;
+      // The plan already does what it asked, or it asked for more sets than the bounds give and
+      // was never shown: nothing was taken away, so there is nothing to say.
+      const outcome = (decision.action as any)?.outcome;
+      if (outcome === PREMISE_OUTCOME.fulfilled || outcome === PREMISE_OUTCOME.set_bound) continue;
       const day = localDayOfStamp(decision.created_at);
       if (!day || day < floor || day > asOf) continue;
       // One line per draft: a later sweep that files a second receipt for it says nothing new.
