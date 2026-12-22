@@ -16,7 +16,7 @@ function memoryKindOptionsHtml(selected: ClientMemoryKind | null | undefined = "
 
 function memoryRowHtml(row: ClientMemory, index?: number): string {
   const reveal = typeof index === "number";
-  const date = String(row.created_at || "").slice(0, 10);
+  const date = stampLocalDay(row.created_at);
   const source = row.source && row.source !== "user" ? ` · ${escHtml(row.source)}` : "";
   return `<div class="memrow${reveal ? " reveal" : ""}"${reveal ? ` style="${stagger(index)}"` : ""} data-mem="${escAttr(row.id)}">
       <div class="memrow-main">

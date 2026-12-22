@@ -1082,15 +1082,16 @@ export function buildDailyCompositionPrompt(envelope: any, ctx?: CoachContext): 
     stress?.scope === "standing" && Array.isArray(stress.trim_exercises)
       ? stress.trim_exercises.map((name: unknown) => String(name ?? "").trim()).filter(Boolean)
       : [];
+  const eveOf = stress?.code === "cross_training_eve" ? "a hard day for the legs is tomorrow" : "a key run is close";
   const loadHeldLine = !loadHeldAreas.length
     ? ""
     : stress?.scope === "standing"
-      ? `\n- ONE SET OFF, SAME WEIGHT (a key run is close): ${
+      ? `\n- ONE SET OFF, SAME WEIGHT (${eveOf}): ${
           standingTrims.length ? standingTrims.join(", ") : "the lower accessories"
         } ${standingTrims.length === 1 ? "is the ONLY lift" : "are the ONLY lifts"} that lose a set today — one set each, at the prescribed weight; do NOT lower the load. Every compound in ${loadHeldAreas.join(", ")} (a squat, a deadlift, a lunge) stays exactly as written: all its sets, its weight.${
           holdLift ? ` ${holdLift} is the day's main lift and stays exactly as written.` : ""
         }`
-      : `\n- FEWER SETS, SAME WEIGHT (a key run is close): ${loadHeldAreas.join(", ")}. Keep every lift here at its prescribed weight and write fewer sets — do NOT lower the load; the server caps the sets whatever you write.${
+      : `\n- FEWER SETS, SAME WEIGHT (${eveOf}): ${loadHeldAreas.join(", ")}. Keep every lift here at its prescribed weight and write fewer sets — do NOT lower the load; the server caps the sets whatever you write.${
           holdLift
             ? ` ${holdLift} is the day's main lift and stays exactly as written (all its sets, its weight) — the trim is for the other lifts in these areas.`
             : ""

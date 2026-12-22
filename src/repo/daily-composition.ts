@@ -1606,7 +1606,7 @@ export function normalizeComposedSession(
     if (boundedSets !== requestedSets || boundedSets !== authorizedSets) changed = true;
     // Recorded like every other trim (`day_set_budget`): what the standing eve took off.
     if (standingEveItem && boundedSets < authorizedSets)
-      rejected.push({ exercise: String(next.exercise ?? ""), reason: "key_run_eve", sets_from: authorizedSets, sets_to: boundedSets });
+      rejected.push({ exercise: String(next.exercise ?? ""), reason: envelope.stress?.code ?? "key_run_eve", sets_from: authorizedSets, sets_to: boundedSets });
     next.sets = boundedSets;
     if (!planSourced) remainingSets = Math.max(0, remainingSets - boundedSets);
 

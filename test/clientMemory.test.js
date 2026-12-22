@@ -14,6 +14,7 @@ function loadMemoryClient() {
     stagger: (index) => `--i:${index}`,
   };
   context.window = context;
+  vm.runInNewContext(readFileSync(join(root, "public/js/date-utils.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/html-utils.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/memory-client.js"), "utf8"), context);
   return context.CairnMemory;

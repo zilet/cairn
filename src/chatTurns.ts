@@ -3820,6 +3820,16 @@ export function applyChatActions(
             break;
           }
           const statesOptionalLongRun = typeof a.optional_long_run === "boolean";
+          const easyRun = a.easy_km !== undefined ? { easy_km: a.easy_km } : {};
+          // Only the easy-run length was said: that alone changes (profile.ts).
+          if (a.easy_km !== undefined && !Array.isArray(a.days) && !statesQuality && !statesOptionalLongRun) {
+            applied.push({
+              type: a.type,
+              result: repo.setProfile({ endurance_schedule: { ...easyRun, source: "chat" } }),
+            });
+            recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
+            break;
+          }
           // Only the quality session or optional_long_run was said: change it alone; the run week stands.
           if (!Array.isArray(a.days)) {
             if (!statesQuality && !statesOptionalLongRun) {
@@ -3834,7 +3844,7 @@ export function applyChatActions(
                 }
                 applied.push({
                   type: a.type,
-                  result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, source: "chat" } }),
+                  result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, ...easyRun, source: "chat" } }),
                 });
               } else {
                 applied.push({
@@ -3845,6 +3855,7 @@ export function applyChatActions(
                       note: scheduleBefore.note,
                       source: "chat",
                       optional_long_run: a.optional_long_run,
+                      ...easyRun,
                       ...(statesQuality ? { quality: a.quality ?? null } : {}),
                     },
                   }),
@@ -3853,7 +3864,7 @@ export function applyChatActions(
             } else {
               applied.push({
                 type: a.type,
-                result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, source: "chat" } }),
+                result: repo.setProfile({ endurance_schedule: { quality: a.quality ?? null, ...easyRun, source: "chat" } }),
               });
             }
             recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });
@@ -3869,7 +3880,7 @@ export function applyChatActions(
           applied.push({
             type: a.type,
             result: repo.setProfile({
-              endurance_schedule: { ...schedule, ...(a.optional_long_run !== undefined ? { optional_long_run: a.optional_long_run } : {}), ...(statesQuality ? { quality: a.quality ?? null } : {}) },
+              endurance_schedule: { ...schedule, ...(a.optional_long_run !== undefined ? { optional_long_run: a.optional_long_run } : {}), ...easyRun, ...(statesQuality ? { quality: a.quality ?? null } : {}) },
             }),
           });
           recordStatedRunWeek({ before: scheduleBefore, words: message, via: "chat" });

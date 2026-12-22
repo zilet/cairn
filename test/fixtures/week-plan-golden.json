@@ -1,0 +1,807 @@
+{
+ "race build": {
+  "weeks": [
+   [
+    "2026-10-05",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       10.4,
+       null
+      ],
+      [
+       "quality",
+       4,
+       "Threshold intervals",
+       5.9,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Long run",
+       15.2,
+       null
+      ]
+     ],
+     "rationale": [
+      "Building conservatively — about a 10% step on last week.",
+      "Stepping up a touch more than the usual 10% — City Half is 4 weeks out, and this is the biggest step that still sits inside a safe build.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "Two things you've told Cairn: a time to chase, and running kept light. The week follows the lighter setting and leaves the run days where they are.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
+      "Placed the runs on the days you run — Sunday (long), Tuesday (easy), Thursday (quality).",
+      "This trajectory supports something near 34 km a week come race day, and that time tends to want around 42. Worth knowing rather than chasing — keep going as you are, or pick a softer number to aim at.",
+      "Arriving on the usual curve by race day would mean adding a little more mileage each week than a body reliably absorbs, so the week builds at the pace that actually sticks."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-08",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       10.4,
+       null
+      ],
+      [
+       "quality",
+       4,
+       "Threshold intervals",
+       5.9,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Long run",
+       15.2,
+       null
+      ]
+     ],
+     "rationale": [
+      "Building conservatively — about a 10% step on last week.",
+      "Stepping up a touch more than the usual 10% — City Half is 4 weeks out, and this is the biggest step that still sits inside a safe build.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "The race time is on the calendar and running is still in a supporting role — this week honours the role, and the number of runs is unchanged.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
+      "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality).",
+      "Running the way you're running now, race day arrives on roughly 34 km a week; a time like that usually sits closer to 42. Both are good options — take the day as it comes, or move the target.",
+      "Arriving on the usual curve by race day would mean adding a little more mileage each week than a body reliably absorbs, so the week builds at the pace that actually sticks."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-12",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       3,
+       null
+      ],
+      [
+       "quality",
+       4,
+       "VO2 intervals",
+       5,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Long run",
+       7,
+       null
+      ]
+     ],
+     "rationale": [
+      "No mileage logged yet — starting conservatively around 15 km.",
+      "Rebuilding the base back gently — steady, not a jump.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "The race time is on the calendar and running is still in a supporting role — this week honours the role, and the number of runs is unchanged.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
+      "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality).",
+      "Running the way you're running now, race day arrives on roughly 15 km a week; a time like that usually sits closer to 42. Both are good options — take the day as it comes, or move the target."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-19",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       3,
+       null
+      ],
+      [
+       "quality",
+       4,
+       "VO2 intervals",
+       5,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Long run",
+       5.8,
+       null
+      ]
+     ],
+     "rationale": [
+      "No mileage logged yet — starting conservatively around 15 km.",
+      "The week before race week — trimming volume by about a third so the legs arrive fresh; the long run comes down with it.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "Running sits under your other priorities by your own choice, race time or not; the plan keeps that setting and shapes the week inside it.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
+      "Kept the runs on the days you named — Sunday (long), Tuesday (easy), Thursday (quality)."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-26",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       3,
+       null
+      ],
+      [
+       "easy",
+       4,
+       "Easy run",
+       3,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Race day — City Half",
+       21.1,
+       null
+      ]
+     ],
+     "rationale": [
+      "No mileage logged yet — starting conservatively around 15 km.",
+      "Race week — tapering volume right down so you arrive fresh.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "You've set running to support your other priorities, and there's a race time on the calendar — this week follows the supporting role, so the run count stays where you put it.",
+      "Base is still thin — keeping every run easy until aerobic volume is established.",
+      "Your run days are set — Sunday (long), Tuesday (easy), Thursday (quality) — so the week follows them.",
+      "Race day is this week's long run — no separate long run, and the other runs stay light around it."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ]
+  ],
+  "ladder": [
+   [
+    "2026-10-05",
+    "build",
+    31.5,
+    15.2
+   ],
+   [
+    "2026-10-12",
+    "peak",
+    34.3,
+    17.5
+   ],
+   [
+    "2026-10-19",
+    "taper",
+    21.7,
+    9.8
+   ],
+   [
+    "2026-10-26",
+    "race",
+    9.8,
+    5.4
+   ]
+  ],
+  "budget": [
+   [
+    "2026-10-07",
+    null
+   ],
+   [
+    "2026-10-10",
+    null
+   ],
+   [
+    "2026-10-20",
+    {
+     "race_week_kind": "taper",
+     "race_phase": "taper",
+     "days_to_race": 12
+    }
+   ],
+   [
+    "2026-10-28",
+    null
+   ]
+  ]
+ },
+ "quality and long": {
+  "weeks": [
+   [
+    "2026-10-05",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       9.2,
+       null
+      ],
+      [
+       "quality",
+       4,
+       "Tempo run",
+       5.8,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Long run",
+       13.2,
+       null
+      ]
+     ],
+     "rationale": [
+      "Building conservatively — about a 10% step on last week.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
+      "Placed the runs on the days you run — Sunday (long), Tuesday (easy), Thursday (quality)."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-08",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       9.2,
+       null
+      ],
+      [
+       "quality",
+       4,
+       "Tempo run",
+       5.8,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Long run",
+       13.2,
+       null
+      ]
+     ],
+     "rationale": [
+      "Building conservatively — about a 10% step on last week.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
+      "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality)."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-12",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       3,
+       null
+      ],
+      [
+       "quality",
+       4,
+       "Tempo run",
+       4,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Long run",
+       8,
+       null
+      ]
+     ],
+     "rationale": [
+      "No mileage logged yet — starting conservatively around 15 km.",
+      "Rebuilding the base back gently — steady, not a jump.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
+      "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality)."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-19",
+    {
+     "runs": [
+      [
+       "easy",
+       2,
+       "Easy run",
+       3,
+       null
+      ],
+      [
+       "quality",
+       4,
+       "Tempo run",
+       4,
+       null
+      ],
+      [
+       "long",
+       7,
+       "Long run",
+       8,
+       null
+      ]
+     ],
+     "rationale": [
+      "No mileage logged yet — starting conservatively around 15 km.",
+      "Rebuilding the base back gently — steady, not a jump.",
+      "Running is supporting the higher durable priorities, so the race build stays at a minimum-effective three runs.",
+      "It's been all one pace lately — adding a single quality session to lift your ceiling.",
+      "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
+      "Kept the runs on the days you named — Sunday (long), Tuesday (easy), Thursday (quality)."
+     ]
+    },
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ]
+  ],
+  "budget": [
+   [
+    "2026-10-07",
+    null
+   ],
+   [
+    "2026-10-09",
+    null
+   ]
+  ]
+ },
+ "lifter": {
+  "weeks": [
+   [
+    "2026-09-28",
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-02",
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-05",
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       5
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-07",
+    {
+     "days": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       5
+      ],
+      [
+       3,
+       1
+      ],
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       3
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-12",
+    {
+     "days": [
+      [
+       1,
+       4
+      ],
+      [
+       2,
+       5
+      ],
+      [
+       3,
+       1
+      ],
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       3
+      ]
+     ],
+     "swaps": null
+    }
+   ],
+   [
+    "2026-10-19",
+    {
+     "days": [
+      [
+       1,
+       4
+      ],
+      [
+       2,
+       5
+      ],
+      [
+       3,
+       1
+      ],
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       3
+      ]
+     ],
+     "swaps": null
+    }
+   ]
+  ],
+  "budget": [
+   [
+    "2026-10-07",
+    null
+   ],
+   [
+    "2026-10-09",
+    null
+   ]
+  ]
+ }
+}

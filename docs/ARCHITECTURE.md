@@ -1515,6 +1515,44 @@ reaches Sunday's morning as `harm_yesterday` by intensity alone. A hard run that
 still counts, and the next-morning physiology arm still judges what it cost. Run km stays run km: cross-training is in the whole-week read, the muscle dose and fuel, never ACWR,
 capacity or the ladder.
 
+### A week planned around the person (`run-capacity.ts`, `plan-selection.ts`, 2026-12-21)
+
+**Fewer runs are not shorter runs.** On a week whose runs are all easy (one or two stated days, or an
+optional long run) the run comes first and the total follows: each one is `usualEasyRunKm`, the median
+running day of the last six weeks, a race, a harmed day and the longest of any week with three or more
+runs left out. The week's own protective factor eases it, the total stays inside the ACWR ceiling, a
+closed week that did harm gets no more than the week's own total, and a return from a gap starts at
+`EASY_RUN_REENTRY_SHARE`. The every-fourth-week reset does not apply to runs that are not building. A
+taper, race week and the post-race window are untouched, and a dated race keeps its own volume. A week
+still ahead reads the last lived week, never the starter default. Splitting a weekly total here once
+stacked a protective cut, a cut for a third run the calendar never had and a cap off an unscheduled
+long run into 3 km runs for a 7 km runner. A stated calendar's constrained week is charged only for the
+runs it names.
+
+**The length they ask for is stored**: `endurance_schedule.easy_km` (chat and MCP
+`set_endurance_schedule`, null clears; kept by every write that does not state it, on the ledger with
+Undo). It sizes the easy runs of any week, one step past the running already shown at most, and a week
+that holds under it says so. A complaint about run length is this action, never an explanation.
+
+**A hard cross-training day has an eve.** `hardCrossTrainingDays(asOf)` names the recurring non-run days
+that load the legs (ride, hike, ski, snow, court) or the pulling muscles (climb, paddle, row), stated and
+observed together. A day stated as `other` takes its sport from the schedule note when it names exactly
+one; a walk counts only as a hike or when logged at moderate load. It has a SEASON: a stated day is live
+while the log has shown it in the last six weeks, or for `CROSS_TRAINING_SEASON_WEEKS` after it was last
+said (`cross_training_stated_on`, which a run-day write never renews). `thisWeekPlanDayMap` then runs
+`crossTrainingAwarePlacement` after the key-run trade: over the weekdays still open it takes the order
+with no leg (or pulling) day on an eve, never nearer a key run or beside another leg day than before,
+then sparing the day after, then the fewest moves. Every session and stated weekday stays. When no order
+clears it, the standing eve trims through the ordinary `reduced` list (`cross_training_eve`, one set off
+each lower accessory, load held, every stand-down of `key_run_eve`).
+
+**An order they asked for holds.** When the last applied whole-week rewrite was the athlete's own request
+and the plan holds as many days as they lift, plan day 1 is their first lifting weekday every week
+(`weekOrderAskedOn`), not the ring's phase. A session done out of order trades places with the one it
+displaced, so no session of the week is lost. A cross-training day already stated when they asked does
+not reorder it (the eve trim answers); one said later does. `test/weekAroundThePerson.test.js`;
+`test/weekPlanGolden.test.js` holds the weeks that must not change.
+
 ### Every logged activity is a dose (`endurance-sports.ts`, `heavy-load.ts`, 2026-10-04)
 
 No Garmin type reads as dose 0 except an empty row or a strength row (a lift is a Cairn session).
@@ -1587,6 +1625,8 @@ that speaks:
    a group that guarantee holds (`weekHeldGroups`), stands down when `lowerSafetyFloor` already governs
    the legs, and stands down when the endurance-led key-run protect already lightens every lower group
    for the same run (one rule per run).
+   **The eve of a hard cross-training day** (`cross_training_eve`) is the standing eve's trim for a leg
+   day the week could not move off it, whatever the endurance role ("A week planned around the person").
 4. No day-after-a-hard-run rule of its own — `acuteGate` (hybrid-load.ts) already answers that
    question.
 

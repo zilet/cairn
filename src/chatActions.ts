@@ -11,6 +11,7 @@ import {
   type EnduranceScheduleQuality,
   normalizeEnduranceSchedule,
   normalizeRunDays,
+  normalizeEasyRunKm,
   normalizeStatedQuality,
   normalizeStrengthSchedule,
 } from "./repo/profile.js";
@@ -140,6 +141,8 @@ export interface SetEnduranceGoalAction extends ChatActionBase {
 export interface SetEnduranceScheduleAction extends ChatActionBase {
   type: "set_endurance_schedule";
   optional_long_run?: boolean;
+  /** How long they want an easy run, km; null hands it back to the engine. */
+  easy_km?: number | null;
   // A stated cross-training day rides here as {dow, kind: <sport>, optional: true}: the
   // schedule parser moves it into `cross_training`, never onto a run day.
   // Omitted when the turn only states the quality session ("my Thursday is a hard
@@ -646,7 +649,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `A ONE-WEEK skip or move ("skip tomorrow's run", "move this week's intervals to Friday", "I'll run Saturday instead this week") is sent with "scope": "this_week", and "days" lists THIS week's run days still to come as they should now be, each with its kind (skip Thursday's quality and move it to Friday → [{"dow": 5, "kind": "quality"}, {"dow": 0, "kind": "long"}]). Only this week changes: their standing days (DATA.endurance_schedule.days) stay, and next week goes back to them by itself — say so. A standing run they say to skip goes in "skip": [dow] (an unmentioned standing long or quality day still ahead this week is kept for them, so a skip must be said). A move about a day in NEXT week (said on a Sunday about Monday: "skip tomorrow's run") adds "week": "next" and lists next week's run days instead. When they name what the moved session IS ("do the 5K intervals on Friday instead"), send it in "quality" with the move: there it is that week's session only (it runs whole even in a lighter week), and their standing session is untouched. DATA.endurance_schedule.this_week / next_week, when present, is a move already in force for that week.`,
       `A STANDING change needs their words to make it standing ("from now on", "every week", "always", "my run days are…"). Its "days" (no scope) REPLACES the whole standing run week and stands every week, so resend every run day they keep with only the changed one different — a day you leave out is deleted, and with fewer than three run days the engine plans no quality run at all. When you cannot tell whether they mean this week or every week, ask once.`,
       `Emit set_endurance_schedule when the athlete states which days they run. Map named weekdays only; do not fill in a third day they did not mention. Duplicate weekdays keep the first kind. For an optional long run alongside their standing weekdays, send "optional_long_run": true and leave the optional run out of days. Set false when they take that option back.`,
-      `A run's distance, time or zone is not stored anywhere: Cairn sizes each week's runs from the run days and recent running (DATA.run_plan shows this week's), so explain the week's run in words. Changing WHICH days they run, or the kind a day carries, is this action — never plan_update or plan_restructure: plan days hold lifting only, and a run sent that way is refused.`,
+      `How long an EASY run should be is stored: "easy_km". "Why are my runs so short", "make them longer", "I want 8 km easy runs" is a request to change the plan, not a question to explain away — send {"type": "set_endurance_schedule", "easy_km": <km>} alone (no days) with their number (miles converted to km), or, when they gave none, the distance their recent runs usually were (DATA). It lasts every week; the engine still holds a week under it when their recent running or recovery calls for less, and says so. "easy_km": null hands the length back to the engine. Any other distance, time or zone is not stored: Cairn sizes the long and quality runs from the run days and recent running (DATA.run_plan shows this week's), so explain those in words. Changing WHICH days they run, or the kind a day carries, is this action — never plan_update or plan_restructure: plan days hold lifting only, and a run sent that way is refused.`,
       `A ride, swim, walk, paddle or other sport they keep on a weekday ("Saturday optional, MTB or other") is a cross-training day, NEVER a run day: send it as {"dow": 6, "kind": "ride", "optional": true} beside the run days. The engine plans the runs around it (a ride the day before the long run is a known pattern, not a conflict). Never turn it into an easy or "any" run. A cross-training day already stated is kept when you resend only the run days.`,
     ],
   },
@@ -1284,10 +1287,13 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
           ...(statedQuality ? { quality: statedQuality } : {}),
         };
       }
-      const optionalLongRun =
-        typeof value.optional_long_run === "boolean" ? { optional_long_run: value.optional_long_run } : {};
+      const easyKm = value.easy_km === null ? null : normalizeEasyRunKm(value.easy_km);
+      const optionalLongRun = {
+        ...(typeof value.optional_long_run === "boolean" ? { optional_long_run: value.optional_long_run } : {}),
+        ...(easyKm !== undefined ? { easy_km: easyKm } : {}),
+      };
       if (!Array.isArray(value.days)) {
-        return statedQuality !== undefined || typeof value.optional_long_run === "boolean"
+        return statedQuality !== undefined || Object.keys(optionalLongRun).length
           ? { type: "set_endurance_schedule", ...quality, ...optionalLongRun }
           : null;
       }
@@ -1302,7 +1308,7 @@ export function normalizeChatAction(value: unknown): ChatAction | null {
           ...(schedule.cross_training ?? []).map((c) => ({ dow: c.dow, kind: c.sport, optional: true as const })),
         ],
         note: schedule.note,
-        ...(typeof value.optional_long_run === "boolean" ? { optional_long_run: value.optional_long_run } : {}),
+        ...optionalLongRun,
         ...quality,
       };
     }
