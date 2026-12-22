@@ -4378,8 +4378,9 @@ make it last. It lands as their request and the server asks, as the reply's last
 permanent (`withKeepQuestion`; a question of the model's about keeping it goes, its others stay). A plain yes
 is acted on by the server only while that question is the last one the message asks (`endsOnKeepQuestion`):
 `keepTodaysPlanChange` calls the restore off and rewrites the decision, so the ledger no longer says the change
-ends. A different plan change beside that yes is not made and is said; a yes after the day is over keeps
-nothing and says so.
+ends. A different plan change of the model's beside a bare yes is not made and is said; what they ask for in the same
+message ("make it permanent and move Friday's lifts", `keepAnswer().more`) goes through the ordinary gates and
+lands beside the keep. A yes after the day is over keeps nothing and says so.
 "Only for today" over a plan change that stays (no row has `until`, or it is queued for a later day) is
 corrected by `groundReply` (`planChangeStays`); a change that does end today leaves the sentence alone.
 

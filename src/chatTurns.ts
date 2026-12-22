@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { planChangeIsOver } from "./repo/plan-adaptations.js";
-import { endsOnKeepQuestion, listsTodaysLifts, saysKeepIt } from "./chat-listed-swap.js";
+import { endsOnKeepQuestion, keepAnswer, listsTodaysLifts } from "./chat-listed-swap.js";
 import { reconcileStrengthGoalChangeReply, strengthGoalChange } from "./chatStrengthGoal.js";
 import {
   strengthGoalDropInContext,
@@ -1251,12 +1251,26 @@ function todaysLiftNames(): string[] {
   }
 }
 
-/** Do these changes only say again the swap that proposal made? */
-function repeatsSwapOf(proposalId: number, changes: unknown): boolean {
+/** What a bare yes to the keep question never carries with it. */
+const PLAN_CHANGE_ACTIONS: ReadonlySet<string> = new Set([
+  "plan_update",
+  "plan_restructure",
+  "flag_training_structure",
+  "move_training",
+  "set_strength_schedule",
+  "set_endurance_schedule",
+  "set_run",
+]);
+const KEPT_ONLY = "Your yes kept today's change. Say the other one again and I'll make it.";
+
+/** The changes that do not just say again the swap that proposal made. */
+function changesBesideSwapOf(proposalId: number, changes: any[]): any[] {
   const swapsIn = (rows: unknown) => (Array.isArray(rows) ? rows : []).map((row) => String((row as any)?.swap?.to ?? ""));
   const made = sameLiftAsAny(swapsIn((repo.getProposal(proposalId) as any)?.parsed?.changes).filter(Boolean));
-  const said = swapsIn(changes);
-  return said.length > 0 && said.every((to) => !!to && made(to));
+  return changes.filter((change) => {
+    const [to] = swapsIn([change]);
+    return !to || !made(to);
+  });
 }
 
 /** A plan change that landed and is over when today is. */
@@ -1297,15 +1311,16 @@ function todayPlanUpdateChanges(message: string | null | undefined, changes: unk
   // session just because the prose happened to mention today.
   if (namedDays.size > 1) return changes;
   const today = localDateISO();
-  const selected = repo.selectedPlanDayForDate(today);
-  if (!selected) return changes;
+  // A day the calendar leaves free has no plan day of its own: the change keeps the day it
+  // named, and still ends today.
+  const todaysDay = repo.selectedPlanDayForDate(today)?.day_number ?? null;
   // Today's words make it today's change: it ends today, exactly as a change dated
   // today does (normalizePlanChangeDates), and the plan is itself again tomorrow. Only
   // their own "from now on" (or a change already scoped) keeps it open.
   const lasting = PLAN_LASTING_WORDS_RE.test(text);
   return rows.map((change) => {
     const scoped = change.lasting === true || lasting || (typeof change.until === "string" && change.until !== "");
-    return { ...change, day_number: selected.day_number, ...(scoped ? {} : { until: today }) };
+    return { ...change, ...(todaysDay == null ? {} : { day_number: todaysDay }), ...(scoped ? {} : { until: today }) };
   });
 }
 
@@ -4042,7 +4057,8 @@ export function applyChatActions(
   // "Want me to make it permanent?" is the server's question, so a yes is acted on here,
   // whatever the model made of it. One that came late is put to them again like any other
   // offer, unless the change is over and there is nothing left to keep.
-  const keeps = saysKeepIt(message)
+  const keepSaid = keepAnswer(message);
+  const keeps = keepSaid
     ? ((ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).asksPermanent ?? staleOffer?.asksPermanent ?? null)
     : null;
   const keep =
@@ -4075,7 +4091,7 @@ export function applyChatActions(
     applied.push(result.ok ? { type: "set_equipment", result } : { type: "set_equipment", error: result.error });
   }
   if (keep === "over") {
-    applied.push({ type: "plan_update", result: { ok: false, keep_over: true, proposal_id: keeps } });
+    applied.push({ type: "plan_update", result: { ok: false, keep_over: true, more: keepSaid?.more != null, proposal_id: keeps } });
   } else if (keep === "kept") {
     applied.push({ type: "plan_update", result: { ok: true, applied: true, persisted: true, committed: true, verified: true, kept: true, proposal_id: keeps } });
   }
@@ -4083,12 +4099,15 @@ export function applyChatActions(
   const restoreGoal = strengthGoalChange("restore", gates.strengthGoalRestore);
   for (const a of actions) {
     try {
-      // Their yes went to the server's question. The same swap beside it is that yes said twice;
-      // anything else on the plan is a change they have not said yes to.
+      // Their yes went to the server's question. The same swap beside it is that yes said twice.
+      // Any other plan change is theirs when they asked for more in the same message, and goes
+      // through the ordinary gates; beside a bare yes it is one they have not said yes to.
       if (keep && a.type === "plan_update") {
-        if (keep === "kept" && !repeatsSwapOf(Number(keeps), a.changes)) {
-          applied.push({ type: a.type, error: "your yes kept today's change. Say the other one again and I'll make it." });
-        }
+        a.changes = changesBesideSwapOf(Number(keeps), a.changes);
+        if (!a.changes.length) continue;
+      }
+      if (keep && keepSaid?.more == null && PLAN_CHANGE_ACTIONS.has(a.type)) {
+        if (keep === "kept") applied.push({ type: a.type, error: KEPT_ONLY });
         continue;
       }
       if (staleOffer && (staleOffer.bare || !chatActionGateOpen(a.type, gates))) {
@@ -4873,7 +4892,7 @@ export function applyChatActions(
             const result = applyBackgroundPlanUpdate(
               ctx.agent,
               a.summary,
-              todayPlanUpdateChanges(message, dated.changes, planUpdateTodayScoped, listedLiftEdit),
+              todayPlanUpdateChanges(keep && keepSaid?.more ? keepSaid.more : message, dated.changes, planUpdateTodayScoped, listedLiftEdit),
               explicitPlanEdit,
               clinicalProvenance,
               // A change dated to another day is not today's, whatever the sentence said.

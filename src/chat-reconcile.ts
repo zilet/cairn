@@ -5,7 +5,7 @@
 // false claim. The refusal VARIANT sets they rotate through live here too.
 //
 // chatTurns.ts re-exports every public name below, so existing importers are unchanged.
-import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, PERMANENT_QUESTION_VARIANTS, withoutKeepQuestions } from "./chat-listed-swap.js";
+import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, PERMANENT_QUESTION_VARIANTS, withoutKeepClaims, withoutKeepQuestions } from "./chat-listed-swap.js";
 import * as repo from "./repo.js";
 import type { ChatActionType, MisfiledCaptureNote } from "./chatActions.js";
 import {
@@ -648,8 +648,16 @@ export function reconcileChatPlanReply(
 ): string {
   const plans = applied.filter((entry) => entry.type === "plan_update").map((entry) => recordOrNull(entry.result) ?? {});
   // Their yes came after the change had ended: nothing the reply says about it can be true.
-  if (plans.some((result) => result.keep_over === true)) {
-    return pickDayVariant(CHANGE_OVER_VARIANTS, localDateISO(), "chat-listed-swap-over");
+  const over = plans.find((result) => result.keep_over === true);
+  if (over) {
+    const line = pickDayVariant(CHANGE_OVER_VARIANTS, localDateISO(), "chat-listed-swap-over");
+    if (over.more !== true) return line;
+    // What else they asked for keeps its own account.
+    const others = applied.filter((entry) => recordOrNull(entry.result)?.keep_over !== true);
+    return appendReceipt(
+      reconcileChatPlanReply(withoutKeepClaims(withoutPlanSuccessClaims(reply)), message, others, drafts, explicitPlanEdit, factKept),
+      line
+    );
   }
   const out = reconcilePlanReplyCore(reply, message, applied, drafts, explicitPlanEdit, factKept);
   const receipts = [

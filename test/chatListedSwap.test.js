@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db, localDaysAgo, repo } from "./_seed.js";
 import { applyChatActions, runQueuedChatTurn } from "../dist/chatTurns.js";
-import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, PERMANENT_QUESTION_VARIANTS } from "../dist/chat-listed-swap.js";
+import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, PERMANENT_QUESTION_VARIANTS, keepAnswer } from "../dist/chat-listed-swap.js";
 import { withKeepQuestion } from "../dist/chat-reconcile.js";
 import { expirePlanAdaptations, revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { activePlanAdaptations } from "../dist/repo/plan-adaptations.js";
@@ -42,6 +42,17 @@ test("a place in today's list is a change for today: the regular lift is back to
     assert.ok(lifts().includes("Lateral Raise"), "back");
     assert.ok(!lifts().includes("Upright Row"));
   }
+});
+
+test("on a day the calendar leaves free, a swap off today's list still ends today", () => {
+  seed();
+  const free = (new Date(`${localDaysAgo(0)}T12:00:00`).getDay() + 2) % 7;
+  repo.setProfile({ strength_schedule: { days: [{ dow: free }], source: "chat" } });
+  const { applied } = say("swap the second one", `Here is today:\n${PLAIN_LIST}`);
+  assert.equal(applied[0].result.applied[0].until, localDaysAgo(0));
+  assert.equal(applied[0].result.asks_permanent, true);
+  expirePlanAdaptations(TOMORROW);
+  assert.ok(lifts().includes("Lateral Raise"));
 });
 
 test("a list for another day, and their own 'from now on', are not today's", () => {
@@ -189,4 +200,84 @@ test("a yes the morning after keeps nothing, and the reply does not claim it", a
       reset();
     }
   }
+});
+
+test("what a yes says, and what else it asks for", () => {
+  for (const [said, more] of [
+    ["Yes", null],
+    ["yes please, make it permanent", null],
+    ["I'd like to keep it that way", null],
+    ["Make it permanent and move Friday's lifts to Saturday", "move friday's lifts to saturday"],
+    ["yes, and also move Friday to Saturday", "move friday to saturday"],
+    ["Yes. Can you move Friday to Saturday?", "can you move friday to saturday?"],
+    ["Yes, keep it, and don't move my runs", "don't move my runs"],
+  ]) {
+    assert.deepEqual(keepAnswer(said), { more }, said);
+  }
+  for (const said of ["yes and no", "yes, but just today", "yes, and keep it for today", "yeah, long day", "yeah and that was rough", "swap bench for dips from now on", "make it permanent?", "don't keep it", "keep it at 20 lb"]) {
+    assert.equal(keepAnswer(said), null, said);
+  }
+});
+
+const FRIDAY = { type: "move_training", what: null, from: 5, to: 6, scope: "standing" };
+const MORE_SETS = { type: "plan_update", summary: "More", changes: [{ day_number: 1, exercise: "Overhead Press", sets: 4 }] };
+const raw = (reply, ...actions) => `===CAIRN_REPLY===\n${reply}\n===CAIRN_ACTIONS===\n${JSON.stringify({ actions })}`;
+const pressSets = () => repo.getPlanDay(1).items.find((item) => item.exercise === "Overhead Press").sets;
+const liftDows = () => repo.getStrengthSchedule().days.map((day) => day.dow).sort();
+const liftsOnFriday = () => {
+  repo.setProfile({ strength_schedule: { days: [{ dow: 5 }], source: "chat" } });
+};
+
+test("a keep and a second change in one message: both land, and both are said", async () => {
+  for (const answer of [
+    "Make it permanent and move Friday's lifts to Saturday",
+    "yes, and also move Friday to Saturday",
+  ]) {
+    const reply = await swapThen(answer, raw("Done, both.", swap("Upright Row", { lasting: true }), FRIDAY), { between: liftsOnFriday });
+    assert.ok(lifts().includes("Upright Row"), `${answer}: kept`);
+    assert.deepEqual(liftDows(), [6], `${answer}: ${reply}`);
+    assert.ok(CHANGE_KEPT_VARIANTS.some((line) => reply.includes(line)), reply);
+    assert.match(reply, /Saturday/, reply);
+    assert.doesNotMatch(reply, /not saved|not live/, reply);
+    reset();
+  }
+});
+
+test("a second plan change they asked for lands beside the keep, even in the same action", async () => {
+  const both = swap("Upright Row", { lasting: true });
+  both.changes.push(...MORE_SETS.changes);
+  for (const actions of [[MORE_SETS], [both]]) {
+    const reply = await swapThen("Make it permanent and add a set to the overhead press", raw("Done.", ...actions));
+    assert.ok(lifts().includes("Upright Row"));
+    assert.equal(pressSets(), 4, reply);
+    assert.doesNotMatch(reply, /not saved|not live/, reply);
+    reset();
+  }
+});
+
+test("a bare yes never carries a change they did not ask for", async () => {
+  for (const answer of ["yes", "make it permanent"]) {
+    const reply = await swapThen(answer, raw("Done.", MORE_SETS, FRIDAY), {
+      said: "Upright rows are in. I can move Friday's lifts too, if you like?",
+      between: liftsOnFriday,
+    });
+    assert.ok(lifts().includes("Upright Row"));
+    assert.equal(pressSets(), 3);
+    assert.deepEqual(liftDows(), [5], "nor a moved day");
+    assert.match(reply, /Say the other one again/, reply);
+    reset();
+  }
+});
+
+test("a yes too late for the keep still lets the second change land, and says both", async () => {
+  const reply = await swapThen("Make it permanent and add a set to the overhead press", raw("I've made it permanent.", MORE_SETS), {
+    between: () => {
+      expirePlanAdaptations(TOMORROW);
+      db.prepare("UPDATE plan_adaptations SET until_date = ?").run(localDaysAgo(1));
+    },
+  });
+  assert.ok(lifts().includes("Lateral Raise"));
+  assert.equal(pressSets(), 4, reply);
+  assert.ok(CHANGE_OVER_VARIANTS.some((line) => reply.includes(line)), reply);
+  assert.doesNotMatch(reply, /made it permanent/, reply);
 });
