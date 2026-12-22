@@ -98,7 +98,7 @@ function cardioIntervalStructure(interval: unknown, targetZone: unknown): string
 function cardioPrescription(item: CardioPlanItem | null | undefined): string {
   const row = cardioRecord(item);
   const bits: string[] = [];
-  if (row.target_distance_km != null) bits.push(`${fmtKm(row.target_distance_km)} km`);
+  if (row.target_distance_km != null) bits.push(CairnFmt.distance(row.target_distance_km));
   else if (row.target_duration_min != null) bits.push(`${Math.round(Number(row.target_duration_min))} min`);
   const structure = cardioIntervalStructure(row.interval, row.target_zone);
   if (structure) {

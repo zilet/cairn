@@ -270,7 +270,7 @@ function ownersSay(screen, chunks) {
 
 // ---------- Today, composed from its renderers in screen order ----------
 
-function renderToday() {
+function renderToday(read = brief) {
   const win = loadClientModule(
     [
       "html-utils",
@@ -299,7 +299,7 @@ function renderToday() {
   const esc = { escapeHtml: win.escHtml, escapeAttr: win.escAttr, formatKm: win.fmtKm };
   const compass = win.CairnTodayCompass.build(stats, esc, { currentWeight: stats.weight_lb, isToday: true, weightTile: false });
   const parts = [
-    ["today.brief", win.CairnTodayBrief.briefHtml(brief, { isToday: true, showPlan: true })],
+    ["today.brief", win.CairnTodayBrief.briefHtml(read, { isToday: true, showPlan: true })],
     ["today.push-line", win.CairnTodayPush.stateHtml(pushRead, "done")],
     ["today.week-strip", win.CairnTodayStrip.stripHtml(planWeek, TODAY)],
     ["today.horizon-glance", win.CairnTodayPath.glanceHtml(todayPath)],
@@ -427,7 +427,9 @@ test("Today: no 8+ word sentence twice, no owner's sentence it does not own, and
   const chunks = renderToday();
   assert.deepEqual(duplicateSentences(chunks), []);
   assert.deepEqual(strayOwnerSentences(chunks), []);
-  assert.deepEqual(ownersSay("today", chunks), []);
+  // While the lift is open the Brief says it; once in, the hero and "How it went" do.
+  assert.deepEqual(ownersSay("today", renderToday({ ...brief, kind: "easy" })), []);
+  assert.ok(!chunks[0].html.includes(strengthLine.text), "a done day never repeats its lift under the hero");
   // The road ahead is one glance line into Horizon, not the Path card or Coming up.
   const glance = chunks.find((c) => c.component === "today.horizon-glance").host.querySelector("a.tglance");
   assert.equal(glance.getAttribute("href"), "/app/horizon");

@@ -14,6 +14,7 @@
 //     the life-context events active on the day.
 //
 // Changes nothing. No score: words, logged numbers and kilometres.
+import { tripEventOn } from "../../repo/travel-days.js";
 import type {
   DayRecord,
   DayRecordActivity,
@@ -168,8 +169,19 @@ function runOf(day: PlanWeekDay | null): DayRecordPlannedRun | null {
   return { kind, label: RUN_KIND_LABELS[kind] ?? (text(run.label) || "Run"), km: num(run.km) };
 }
 
+/** An event with no date of its own is on no particular day. */
+function isDated(event: any): boolean {
+  return !!(event?.start_date || event?.end_date);
+}
+
+/** The title of the dated trip `date` falls in, or null. An undated trip is on no day. */
+export function awayTitleOn(date: string): string | null {
+  const trip = safe(() => tripEventOn(date), null);
+  return trip && isDated(trip) ? trip.title : null;
+}
+
 function caveatsOf(date: string): string[] {
-  const events = safe(() => listContextEvents({ activeOnly: true, on: date }) as any[], []);
+  const events = safe(() => listContextEvents({ activeOnly: true, on: date }) as any[], []).filter((e) => isDated(e) || e?.kind === "injury");
   const out: string[] = [];
   for (const e of events) {
     const title = text(e?.title);
@@ -255,6 +267,9 @@ export function dayRecord(date: string, opts: { today?: string } = {}): DayRecor
   const lift = relation === "past" ? null : liftOf(day, date, today);
   const run = relation === "past" ? null : runOf(day);
 
+  // A day ahead (or today) inside a trip is named by the trip; a past day is its log.
+  const away = relation === "past" ? null : awayTitleOn(date);
+
   return {
     date,
     relation,
@@ -269,6 +284,12 @@ export function dayRecord(date: string, opts: { today?: string } = {}): DayRecor
     run,
     rest: relation !== "past" && !lift && !run,
     caveats: caveatsOf(date),
-    line: relation === "past" ? pastLine(session, activities, { intake, weight }) : futureLine(lift, run, day?.cross?.label),
+    ...(away ? { away } : {}),
+    line:
+      relation === "past"
+        ? pastLine(session, activities, { intake, weight })
+        : away
+          ? `Away: ${away}.`
+          : futureLine(lift, run, day?.cross?.label),
   };
 }

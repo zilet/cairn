@@ -242,10 +242,37 @@
 .tdebrief{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--line)}
 .tdebrief-k{color:var(--muted);margin-bottom:var(--space-1)}
 .tdebrief-h{margin:0 0 var(--space-2);font-family:var(--font-display);font-size:var(--text-base);font-weight:var(--weight-medium);color:var(--ink)}
-.tdebrief-lines{margin:0;padding-left:var(--space-7);color:var(--ink2);font-size:var(--text-sm);line-height:var(--leading-normal)}
-.tdebrief-lines li + li{margin-top:var(--space-1)}
-.tdebrief-rem{margin:var(--space-2) 0 0;color:var(--ink2);font-size:var(--text-sm)}
-.tdebrief-ask{min-height:44px;margin-top:var(--space-1);color:var(--accent);font-size:var(--text-sm)}
+/* "How it went" (today-debrief-client.ts): what is in, once — the lift, the run, three quiet actions */
+.tdone{display:grid;gap:var(--space-2)}
+.tdone .tdebrief-h{margin:0}
+.tdone-open{display:flex;align-items:center;justify-content:space-between;gap:var(--space-5);width:100%;min-height:44px;padding:0;
+  background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.tdone-open .tdebrief-h{min-width:0;font-size:var(--text-lg);line-height:var(--leading-tight);overflow-wrap:anywhere}
+.tdone-open:active,.tdone-watch:active{transform:var(--press-lg)}
+.tdone-go{flex:none;color:var(--muted)}
+.tdone-facts{margin:0;color:var(--ink);font-size:var(--text-md);line-height:var(--leading-normal);font-variant-numeric:tabular-nums}
+.tdone-note,.tdone-best{margin:0;color:var(--ink2);font-size:var(--text-sm);line-height:var(--leading-normal)}
+.tdone-best{display:flex;align-items:baseline;gap:var(--space-2);white-space:nowrap}
+.tdone-best-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tdone-best-n{flex:none}
+.tdone-best-k{line-height:1;color:var(--dawn);margin-right:var(--space-2)}
+.tdone > :is([data-done-best],[data-done-run],[data-done-watch]):empty:not([data-hold]){display:none}
+/* held for a read still on its way: each fills the height the first frame gave it */
+.tdone > [data-done-best][data-hold]{min-height:calc(var(--text-sm) * var(--leading-normal))}
+.tdone > [data-done-watch][data-hold]{min-height:44px}
+.tdone > [data-hold] .tdone-run{grid-template-rows:auto auto minmax(calc(2 * var(--text-sm) * var(--leading-normal)),auto)}
+.tdone[data-done-lift] .tdone-run{margin-top:var(--space-4);padding-top:var(--space-5);border-top:1px solid var(--line)}
+.tdone-run{display:grid;gap:var(--space-1);justify-items:start}
+.tdone-feel:empty{display:none}
+.tdone-acts{display:flex;flex-wrap:wrap;gap:0 var(--space-8)}
+.tdone-act{min-height:44px;color:var(--accent);font-size:var(--text-sm)}
+.tdone-week:empty{display:none}
+.tdone-watch{display:flex;align-items:baseline;gap:var(--space-4);width:100%;min-height:44px;padding:var(--space-4) 0;background:none;
+  border:0;border-top:1px solid var(--line);color:var(--ink2);font:inherit;font-size:var(--text-sm);text-align:left;cursor:pointer}
+.tdone-watch .lbl{flex:none;color:var(--muted)}
+.tdone-watch-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the run line under the block opens with its own rule only when something stands above it */
+[data-brief-activities] > :is(#todayDebriefSlot,#todayRunSlot):empty{display:none}
 .adjust-opts{display:flex;flex-direction:column;gap:var(--space-3);margin-bottom:var(--space-6)}
 .adjust-opt{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1);width:100%;min-height:44px;
   padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--card);text-align:left;cursor:pointer}

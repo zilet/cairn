@@ -70,6 +70,7 @@ type TodayBriefHtmlOptions = {
   // The plan surface's "nothing to launch" witness (undefined: Start still offered), and the
   // server's open session, whose `label` is every start action's one wording.
   nothingToStart?: boolean;
+  activitiesHtml?: string; // the lift's own card and what is logged, built by the screen
   open?: import("../contracts/client-api.js").ClientOpenSession | null;
   // Set only when the Brief carries the start AND the launch card below was
   // dropped for it; see TodayBriefSessionFold.
@@ -447,13 +448,15 @@ type TodayBriefHtmlOptions = {
     return open && line!.suggestion === kind ? String(line!.suggestion_label || "").trim() : "";
   }
 
-  function todayBriefStrengthLineHtml(read: TodayBriefRead | null | undefined, kind: string, kicker = "Today's lift"): string {
+  function todayBriefStrengthLineHtml(read: TodayBriefRead | null | undefined, kind: string, kicker?: string): string {
+    const state = read?.strength_line?.state;
+    if (kind === "done" && state !== "not_started" && state !== "in_progress") return ""; // "How it went" says it
     // Guarded: the reading primitives live in the core bundle, absent under a partial boot.
     const reads = (globalThis as { CairnUiReads?: { strengthLineHtml?: Window["CairnUiReads"]["strengthLineHtml"] } })
       .CairnUiReads;
     if (typeof reads?.strengthLineHtml !== "function") return "";
     const quiet = kind === "rest" || kind === "easy";
-    const html = reads.strengthLineHtml(read?.strength_line, { kicker, compact: quiet });
+    const html = reads.strengthLineHtml(read?.strength_line, { kicker: kicker ?? (state === "rest_day" || state === "no_lift" ? "Today" : "Today's lift"), compact: quiet });
     const held = quiet ? todayBriefHeldLabel(read, kind) : "";
     // The held label sits inside the line, under its text (the line's own caveat column).
     const said = held ? html.replace(/<\/div>$/, `<span class="brief-strength-held">${escHtml(held)}</span></div>`) : html;
@@ -493,10 +496,7 @@ type TodayBriefHtmlOptions = {
       todayBriefDistinctLine(read?.focus, read?.headline || meta.lead, strengthLine ? line?.text : "")
     );
     const updated = todayBriefUpdatedHtml(read, kind, options.isToday !== false);
-    // Today only, under the state line and the check-in: "What's ahead" (the week's days)
-    // then the one Horizon glance line, then the push offer when the coach has one open; the push state
-    // line rides under the why. The lazy today-ahead bundle fills them (aria-live off, like fuel); the evening "Tomorrow: …" line leads (train-week-tomorrow-client.ts).
-    const pathSlot = today ? `<div class="brief-tomorrow-slot" data-brief-tomorrow>${(globalThis as { CairnTrainWeekTomorrow?: { heldHtml(): string } }).CairnTrainWeekTomorrow?.heldHtml() ?? ""}</div><div id="todayStripSlot" class="tstrip-slot" aria-live="off"></div><div id="todayPathSlot" class="tpath-slot" aria-live="off"></div><div id="todayPushOfferSlot" class="tpush-offer-slot" aria-live="off"></div>` : "";
+    // The push state line, filled by the lazy today-ahead bundle.
     const pushSlot = today ? `<div id="todayPushSlot" class="tpush-slot" aria-live="off"></div>` : "";
     const reason = todayBriefReasonHtml(read, kind);
     const lookBack = todayBriefLookBackHtml(read, options.isToday !== false);
@@ -629,8 +629,8 @@ type TodayBriefHtmlOptions = {
       ${recovery}
       ${quietDay && !liftLeads ? now : ""}
       ${steer}
-      ${today ? '<div data-brief-activities></div>' : ""}
-      ${pathSlot}${(globalThis as unknown as { CairnTodayBriefAsks?: { slotFor(r: unknown, today: boolean): string } }).CairnTodayBriefAsks?.slotFor(read, today) ?? "" /* the quiet questions, today-brief-asks-client.ts */}
+      ${today ? `<div data-brief-activities>${options.activitiesHtml || ""}</div>` : ""}
+      ${(globalThis as unknown as { CairnTodayBriefAsks?: { slotFor(r: unknown, today: boolean): string } }).CairnTodayBriefAsks?.slotFor(read, today) ?? "" /* the quiet questions, today-brief-asks-client.ts */}
       ${weekWins}
       ${context}
     </section>`;

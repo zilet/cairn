@@ -485,3 +485,24 @@ test("no trigger reads a new rung as a stall, a deload or a food problem", () =>
   }
   assert.notEqual(state.mesocycle?.phase, "deload-due");
 });
+
+test("an illness holds the step up and never the step back", () => {
+  plan([[["Push-Up", 11, 15]]]);
+  log("Push-Up", -5, TOP);
+  log("Push-Up", -2, TOP);
+  const ill = addContextEvent({ kind: "life_event", title: "Head cold", start_date: today() });
+  const held = settleUnitPlateau({ act: true });
+  assert.notEqual(held.status, "routed", JSON.stringify(held));
+  assert.ok(held.blocked.some((b) => b.code === "illness"));
+  assert.deepEqual(names(), ["Push-Up"]);
+  repo.resolveContextEvent(ill.id);
+  assert.equal(settleUnitPlateau({ act: true }).to_lift, "Feet-Elevated Push-Up", "it comes once it ends");
+});
+
+test("an illness lets the easier rung in", () => {
+  plan([[["Feet-Elevated Push-Up", 8, 12]]]);
+  log("Feet-Elevated Push-Up", -5, [7, 6, 5]);
+  log("Feet-Elevated Push-Up", -2, [7, 6, 5]);
+  addContextEvent({ kind: "life_event", title: "Head cold", start_date: today() });
+  assert.equal(settleUnitPlateau({ act: true }).to_lift, "Push-Up");
+});

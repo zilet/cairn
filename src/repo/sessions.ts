@@ -1851,11 +1851,17 @@ function mondayOfISO(dateISO: string): string {
 // Plain-language summary — a ratio, never a grade. Prefer distance (the runner's
 // native unit); fall back to session count when there's no prescribed mileage.
 // Shared with the live-plan fallback so the two bases read identically.
+/** ", one run optional": said beside the owed figure, never inside it. "" with none. */
+export function optionalRunsWords(n: number): string {
+  return n > 0 ? `, ${n === 1 ? "one run" : n === 2 ? "two runs" : `${n} runs`} optional` : "";
+}
+
 export function runComplianceInWords(parts: {
   prescribed_sessions: number;
   prescribed_km: number;
   actual_sessions: number;
   actual_km: number;
+  optional_open?: number;
 }): string {
   if (parts.prescribed_sessions === 0) {
     return parts.actual_sessions > 0
@@ -1864,7 +1870,7 @@ export function runComplianceInWords(parts: {
   }
   if (parts.prescribed_km > 0) {
     const units = athleteUnits().distance;
-    return `${distanceWords(parts.actual_km, units)} logged this week · ${distanceWords(parts.prescribed_km, units)} planned`;
+    return `${distanceWords(parts.actual_km, units)} logged this week · ${distanceWords(parts.prescribed_km, units)} planned${optionalRunsWords(parts.optional_open ?? 0)}`;
   }
   return `${parts.actual_sessions} of ${parts.prescribed_sessions} run${parts.prescribed_sessions === 1 ? "" : "s"} this week`;
 }

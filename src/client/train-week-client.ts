@@ -1,10 +1,12 @@
 // @ts-check
 // ---------- Train: This week (the training home's landing) ----------
 // What Train opens to: the week as a dated agenda the athlete can act on. The next
-// session leads, opened up (its movements with their sets × reps and load, its run in
-// the athlete's units with the zone or pace band), with Start session when it is
-// today's; then the week Mon–Sun, a row a day (done ✓ with what was logged, today
-// washed, a day ahead with its lift and run); then next week behind one fold. Every row
+// session leads (its title, its eased-week sentence, its movements with sets × reps and
+// load behind one "7 movements ›" row, its run in the athlete's units with the zone or
+// pace band), with Start session when it is today's; once today is in, that card is one
+// line to History. Then the week Mon–Sun, a row a day (done ✓ with what was logged,
+// today washed, today's and tomorrow's key lifts named); then next week, open, as
+// compact rows. Every row
 // opens its day page through the app's one `data-open-day` opener. Where the training
 // stands (focus, the muscle map, what moved) is the Progress leaf, one row deeper.
 //
@@ -109,12 +111,16 @@ function twkNextOf(week: TwkWeek | null, ahead: TwkAhead | null): TwkNext | null
   return candidates.find((c) => !c.glance.rest && !c.glance.done) || null;
 }
 
+function twkTomorrow(today: string): string {
+  const next = new Date(`${today}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
 /** "Today", "Tomorrow", else "Thu 23". */
 function twkWhen(date: string, today: string, glance: ClientDayGlance): string {
   if (date === today) return "Today";
-  const next = new Date(`${today}T12:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  if (date === next.toISOString().slice(0, 10)) return "Tomorrow";
+  if (date === twkTomorrow(today)) return "Tomorrow";
   return `${glance.weekday} ${glance.num}`;
 }
 
@@ -127,27 +133,18 @@ function twkExerciseHtml(ex: import("../contracts/day-detail.js").DayDetailExerc
   }</li>`;
 }
 
-/** The run in a line or two: distance · zone · pace band, then its structure when it has parts. */
-function twkRunHtml(run: NonNullable<TwkDetail["run"]> | null, fallback: string, titled = true): string {
-  if (!run) return fallback ? `<div class="twk-run"><span class="twk-run-t">${escHtml(fallback)}</span></div>` : "";
-  const M = CairnDayDetailModel;
-  const zone = run.zone ? [run.zone.key, run.zone.label].filter(Boolean).join(" · ") : "";
-  const meta = [M.distText(run.km, run.run_units), zone, M.paceText(run.pace, run.run_units)].filter(Boolean).join(" · ");
-  const segs = M.runSegments(run);
-  const structure =
-    segs.length > 1
-      ? segs.map((s) => (s.part === "main" && s.text ? s.text : [s.label, s.dist].filter(Boolean).join(" "))).join(" → ")
-      : "";
-  return `<div class="twk-run">
-    ${titled ? `<span class="twk-run-t">${escHtml(twkText(run.label) || "Run")}</span>` : ""}
-    ${meta ? `<span class="twk-run-m num">${escHtml(meta)}</span>` : ""}
-    ${structure ? `<span class="twk-run-s">${escHtml(structure)}</span>` : ""}
-    ${run.adjusted ? `<span class="twk-run-s">${escHtml(run.adjusted)}</span>` : ""}
-  </div>`;
+/** Today's work all in (every half it held): what was done, else "". */
+function twkDoneToday(week: TwkWeek | null, ahead: TwkAhead | null): string {
+  const today = localISO();
+  const day = twkDated(week).find((d) => d.date === today);
+  const g = day ? CairnDayDetailModel.glanceOfWeekDay(day, today, twkUnits(week, ahead), week?.strength_line) : null;
+  if (!g || (!g.lift && !g.run)) return "";
+  if ((g.lift && g.lift.state !== "done") || (g.run && g.run.state !== "done")) return "";
+  return [g.lift?.words, g.run?.words].filter(Boolean).join(" · ");
 }
 
 /**
- * The next session, opened up. Before its day detail lands it says what the week knows
+ * The next session. Before its day detail lands it says what the week knows
  * (the lift's name and key lifts, the run's words); the detail adds the movements.
  */
 function twkNextHtml(next: TwkNext | null, detail: TwkDetail | null, today: string, line: TwkLine | null): string {
@@ -166,17 +163,13 @@ function twkNextHtml(next: TwkNext | null, detail: TwkDetail | null, today: stri
     const title = twkText(d?.lift?.title) || g.lift!.name;
     const caveat = isToday ? twkText(twkTodayLine(line, next.date)?.caveat) : "";
     const eased = twkText(d?.lift?.eased_line);
-    const exercises = d?.lift?.exercises?.length
-      ? `<ol class="twk-exs">${d.lift.exercises.map(twkExerciseHtml).join("")}</ol>`
-      : next.lifts
-        ? `<p class="twk-lifts">${escHtml(next.lifts)}</p>`
-        : "";
+    const exercises = CairnTrainWeekFrame.movesHtml((d?.lift?.exercises || []).map(twkExerciseHtml), next.lifts);
     lift = `<div class="twk-lift"><h3 class="twk-next-t" id="twkNextTitle">${escHtml(title)}</h3>${
       caveat ? `<p class="twk-caveat">${escHtml(caveat)}</p>` : ""
     }${eased ? `<p class="twk-caveat">${escHtml(eased)}</p>` : ""}${exercises}</div>`;
   }
   const runWords = g.run?.words || "";
-  const run = runOpen ? twkRunHtml(d?.run || null, runWords, !!lift) : "";
+  const run = runOpen ? CairnTrainWeekFrame.runHtml(d?.run || null, runWords, !!lift) : "";
   const head = lift ? "" : `<h3 class="twk-next-t" id="twkNextTitle">${escHtml(g.run?.label || "Run")}</h3>`;
   const done = doneHalf.length ? `<p class="twk-done">${escHtml(doneHalf.join(" · "))} <span aria-hidden="true">✓</span><span class="sr-only"> done</span></p>` : "";
   // ONE primary action, off the states as served: today's open lift starts (or resumes) its
@@ -210,6 +203,8 @@ function twkDaysHtml(week: TwkWeek | null, ahead: TwkAhead | null): string {
   const units = twkUnits(week, ahead);
   const byDate = new Map(twkAheadDays(ahead).map((day) => [String(day.date), day]));
   const line = twkText(week?.progress?.line);
+  // A lift's key movements are previewed for today and tomorrow only; later days keep the name.
+  const previewed = new Set([today, twkTomorrow(today)]);
   let rows = "";
   const dated = twkDated(week);
   if (dated.length) {
@@ -221,7 +216,7 @@ function twkDaysHtml(week: TwkWeek | null, ahead: TwkAhead | null): string {
         // A reshaped today names its own movements on the line; the plan's list would contradict it.
         return CairnDayGlanceView.rowHtml(glance, {
           line,
-          lifts: line?.reshaped ? "" : twkLiftsFor(glance, byDate.get(glance.date)),
+          lifts: line?.reshaped || !previewed.has(glance.date) ? "" : twkLiftsFor(glance, byDate.get(glance.date)),
           hard: day.hard === true,
           note: twkNote(day),
         });
@@ -234,7 +229,9 @@ function twkDaysHtml(week: TwkWeek | null, ahead: TwkAhead | null): string {
     // With no lifting here the next slot above has already said the week is open.
     if (!group) return view?.no_lifting ? "" : `<div class="twk-week">${CairnProgramWeek.bodyHtml(view)}</div>`;
     rows = group.rows
-      .map((row) => CairnDayGlanceView.rowHtml(row.glance, { line: row.line, lifts: row.lift?.lifts || "", hard: row.hard }))
+      .map((row) =>
+        CairnDayGlanceView.rowHtml(row.glance, { line: row.line, lifts: previewed.has(row.glance.date) ? row.lift?.lifts || "" : "", hard: row.hard })
+      )
       .join("");
   }
   // A displaced day no weekday could take is said under the strip, never silently dropped.
@@ -248,19 +245,6 @@ function twkDaysHtml(week: TwkWeek | null, ahead: TwkAhead | null): string {
     ${line ? `<p class="twk-line">${escHtml(line)}</p>` : ""}
     <ol class="pahead-days" aria-label="This week, day by day">${rows}</ol>${unplaced}
   </div>`;
-}
-
-/** Next week behind one quiet fold; "" when the look-ahead has no next week. */
-function twkNextWeekHtml(ahead: TwkAhead | null): string {
-  const view = CairnProgramWeekModel.programWeekModel(ahead);
-  const group = view?.mode === "calendar" ? view.groups.find((g) => g.label === "Next week") : null;
-  if (!group?.rows.length) return "";
-  const marks = CairnTrainWeekFrame.marksHtml(ahead, "Next week");
-  const rows = group.rows
-    .map((row) => CairnDayGlanceView.rowHtml(row.glance, { line: null, lifts: row.lift?.lifts || "", hard: row.hard }))
-    .join("");
-  return `<summary class="twk-fold-sum"><span class="lbl">Next week</span>${marks}<span class="twk-fold-go" aria-hidden="true">›</span></summary>
-    <ol class="pahead-days" aria-label="Next week, day by day">${rows}</ol>`;
 }
 
 /** The view's paint over whatever has landed: each slot rewritten only on a change. */
@@ -285,17 +269,30 @@ function twkPaint(reads: { week: TwkWeek | null; ahead: TwkAhead | null; detail:
   const today = localISO();
   const next = twkNextOf(week, ahead);
   if (week && typeof trainNavSetLifting === "function") trainNavSetLifting(week);
-  const off = !next && (week as { no_lifting?: { lead: string } } | null)?.no_lifting;
-  const empty = off ? CairnTrainEmpty.lineHtml("twk-none", off.lead, "Nothing is scheduled this week.") : "";
-  set("[data-twk-next]", empty || twkNextHtml(next, reads.detail, today, week?.strength_line || ahead?.strength_line || null));
+  // Today all in: one line. Someone who doesn't lift has no card at all, only the week's rows.
+  const off = (week as { no_lifting?: { lead: string } } | null)?.no_lifting;
+  const done = off ? "" : twkDoneToday(week, ahead);
+  const card = off
+    ? next
+      ? ""
+      : CairnTrainEmpty.lineHtml("twk-none", off.lead, "Nothing is scheduled this week.")
+    : done
+      ? CairnTrainWeekFrame.doneHtml(done)
+      : twkNextHtml(next, reads.detail, today, week?.strength_line || ahead?.strength_line || null);
+  const slot = root.querySelector<HTMLElement>("[data-twk-next]");
+  // A repaint keeps what the athlete opened: the movements, next week.
+  const reopen = [".twk-moves", ".twk-nx"].filter((sel) => root.querySelector<HTMLDetailsElement>(sel)?.open);
+  set("[data-twk-next]", card);
+  slot?.toggleAttribute("hidden", !card);
   set("[data-twk-days]", twkDaysHtml(week, ahead));
   const fold = root.querySelector<HTMLElement>("[data-twk-ahead]");
   if (fold) {
-    const html = twkNextWeekHtml(ahead);
+    const html = CairnTrainWeekFrame.nextWeekHtml(ahead);
     if (fold.innerHTML !== html) fold.innerHTML = html;
     if (html) fold.removeAttribute("hidden");
     else fold.setAttribute("hidden", "");
   }
+  for (const sel of reopen) root.querySelector(sel)?.setAttribute("open", "");
 }
 
 function twkWire(root: HTMLElement): void {
@@ -319,6 +316,7 @@ function twkWire(root: HTMLElement): void {
       return;
     }
     if (target?.closest("[data-pahead-edit]")) void PROGRESS_HANDLERS.plan?.();
+    if (target?.closest("[data-twk-history]")) void PROGRESS_HANDLERS.sessions?.();
   });
 }
 
@@ -393,7 +391,8 @@ const CAIRN_TRAIN_WEEK = {
   nextOf: twkNextOf,
   nextHtml: twkNextHtml,
   daysHtml: twkDaysHtml,
-  nextWeekHtml: twkNextWeekHtml,
+  nextWeekHtml: (ahead: TwkAhead | null) => CairnTrainWeekFrame.nextWeekHtml(ahead),
+  doneToday: twkDoneToday,
 };
 
 Object.assign(globalThis, { renderTrainWeek, CairnTrainWeek: CAIRN_TRAIN_WEEK });

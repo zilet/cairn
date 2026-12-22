@@ -405,3 +405,23 @@ test("outside the taper the block line still names its week", (t) => {
   assert.notEqual(read.week.race?.kind, "taper");
   assert.match(read.why, /Week 1 of 6 of the hypertrophy block/);
 });
+
+// A trip day is the trip's: its own name leads, never a rest-day or cross-training line,
+// and an event with no date is on no day.
+test("a day inside a trip leads with the trip, and lists only events dated onto it", (t) => {
+  seedHybridWeek(t);
+  repo.addContextEvent({ kind: "trip", title: "Lisbon offsite", start_date: WEDNESDAY, end_date: SUNDAY });
+  repo.addContextEvent({ kind: "life_event", title: "Business trip habits" });
+  for (const date of [WEDNESDAY, SATURDAY]) {
+    const day = dayDetail(date);
+    assert.equal(day.headline, "Away: Lisbon offsite.");
+    assert.equal(day.cross, undefined);
+    assert.equal(day.caveats.length, 1);
+    assert.match(day.caveats[0], /^Lisbon offsite — /);
+  }
+  assert.notEqual(dayDetail(TUESDAY).headline, "Away: Lisbon offsite.", "the day before the trip is its own");
+  assert.deepEqual(dayDetail(TUESDAY).caveats, []);
+  // An active injury is on every day it has not healed, dated or not.
+  repo.addContextEvent({ kind: "injury", title: "Left achilles" });
+  assert.ok(dayDetail(TUESDAY).caveats.some((c) => c.startsWith("Left achilles")));
+});

@@ -22,12 +22,12 @@
     },
     "public/js/bundle-02-today.js": {
       "measured": {
-        "raw": 624143,
-        "brotli": 128250
+        "raw": 657483,
+        "brotli": 136031
       },
       "budget": {
-        "raw": 655360,
-        "brotli": 135168
+        "raw": 691200,
+        "brotli": 143360
       }
     },
     "public/js/bundle-03-capture.js": {
@@ -261,12 +261,12 @@
     "public/js/bundle-25-health-arrival.js": {
       "lazy": "health-arrival",
       "measured": {
-        "raw": 12954,
-        "brotli": 3560
+        "raw": 17029,
+        "brotli": 4743
       },
       "budget": {
-        "raw": 15360,
-        "brotli": 6144
+        "raw": 19456,
+        "brotli": 7168
       }
     },
     "public/js/bundle-26-changes.js": {

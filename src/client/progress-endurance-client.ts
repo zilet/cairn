@@ -30,8 +30,8 @@ function enduranceStatusWord(status: unknown): string {
 function enduranceBlockHtml(end: ProgramEnduranceBlock | null | undefined, idx: number): string {
   if (!end) return "";
   const figs: string[] = [];
-  if (end.last_week_km != null) figs.push(`${fmtKm(end.last_week_km)} km last week`);
-  if (end.longest_km_4wk != null) figs.push(`${fmtKm(end.longest_km_4wk)} km longest · 4wk`);
+  if (end.last_week_km != null) figs.push(`${CairnFmt.distance(end.last_week_km)} last week`);
+  if (end.longest_km_4wk != null) figs.push(`${CairnFmt.distance(end.longest_km_4wk)} longest · 4wk`);
   const statusWord = end.by_choice ? "Holding" : enduranceStatusWord(end.status);
   return `<div class="pend reveal" style="${stagger(idx)}">
     <div class="pend-head lbl">Endurance</div>
@@ -45,7 +45,7 @@ function paceTrendWord(trend: unknown): string {
   const paceTrend = (trend ?? {}) as EndurancePaceTrend;
   if (!paceTrend || paceTrend.dir == null || paceTrend.this_min_per_km == null) return "";
   if (paceTrend.dir === "steady") return "holding about the same pace as last week";
-  if (paceTrend.prev_min_per_km == null) return `averaging ${fmtPaceKm(paceTrend.this_min_per_km)}/km`;
+  if (paceTrend.prev_min_per_km == null) return `averaging ${fmtPaceUnit(paceTrend.this_min_per_km)}`;
   const delta = Math.abs(Number(paceTrend.this_min_per_km) - Number(paceTrend.prev_min_per_km));
   const magnitude = delta < 0.15 ? "a touch" : delta < 0.5 ? "a little" : "noticeably";
   return paceTrend.dir === "faster" ? `${magnitude} faster than last week` : `${magnitude} easier than last week`;
@@ -84,7 +84,7 @@ function enduranceBestRows(group: EnduranceSportGroup | null | undefined): Endur
   if (sport.longest_km) {
     rows.push({
       label: "Longest distance",
-      val: `${fmtKm(sport.longest_km.value)} km`,
+      val: CairnFmt.distance(sport.longest_km.value),
       date: sport.longest_km.date,
       type: sport.longest_km.type,
     });
@@ -101,7 +101,7 @@ function enduranceBestRows(group: EnduranceSportGroup | null | undefined): Endur
     for (const bestPace of sport.best_pace || []) {
       rows.push({
         label: `Best ${prDistLabel(bestPace.distance_km)} pace`,
-        val: `${fmtPaceKm(bestPace.min_per_km)}/km`,
+        val: fmtPaceUnit(bestPace.min_per_km) || "—",
         date: bestPace.date,
         type: bestPace.type,
       });
@@ -109,7 +109,7 @@ function enduranceBestRows(group: EnduranceSportGroup | null | undefined): Endur
   } else if (sport.best_speed_kmh) {
     rows.push({
       label: "Best speed",
-      val: `${fmtSpeedKmh(sport.best_speed_kmh.value)} km/h`,
+      val: fmtSpeedUnit(sport.best_speed_kmh.value),
       date: sport.best_speed_kmh.date,
       type: sport.best_speed_kmh.type,
     });
@@ -150,7 +150,7 @@ function hybridLoadCardHtml(hybrid: HybridLoadState | null | undefined, idx = 1)
   if (impact) {
     const dose = [
       impact.detail ? `${impact.detail} ${impact.label}` : impact.label,
-      impact.distance_km != null ? `${fmtKm(impact.distance_km)} km` : null,
+      impact.distance_km != null ? CairnFmt.distance(impact.distance_km) : null,
       impact.duration_min != null ? `${Math.round(Number(impact.duration_min))} min` : null,
       impact.load,
     ].filter(Boolean).join(" · ");

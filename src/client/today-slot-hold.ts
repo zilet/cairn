@@ -78,6 +78,11 @@ type TodaySlotHoldApi = {
     "todayStripSlot",
     "todayPushSlot",
     "todayPushOfferSlot",
+    // Body & recovery's gauges stand above the week now, and the changes line above the
+    // rail: blanked and refilled, either would push everything under it.
+    "tweekGauges",
+    "tweekSpark",
+    "todayDigestSlot",
   ] as const;
   // Open folds worth keeping open across a rewrite: any <details> with an id, plus
   // the Brief's "around today" fold, which has none.

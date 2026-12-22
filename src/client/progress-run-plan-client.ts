@@ -78,9 +78,9 @@ function racePace(secPerKm: unknown, units?: unknown): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+const raceUnits = (units?: unknown): unknown => units ?? (typeof CairnFmt !== "undefined" ? CairnFmt.units().distance : undefined);
 function racePaceLine(secPerKm: unknown, units?: unknown): string {
-  const suffix = typeof fmtRunUnitSuffix === "function" ? fmtRunUnitSuffix(units) : "/km";
-  return `${racePace(secPerKm, units)} ${suffix}`;
+  return `${racePace(secPerKm, units)} ${typeof fmtRunUnitSuffix === "function" ? fmtRunUnitSuffix(units) : "/km"}`;
 }
 
 function raceDist(km: unknown, units?: unknown): string {
@@ -105,7 +105,7 @@ const RACE_WEEK_KIND_WORD: Record<string, string> = {
 
 function raceBuildCard(build: RaceBuild | null | undefined, opts?: { underGoal?: boolean; legMap?: boolean; compact?: boolean; units?: unknown }): string {
   if (!build || build.available === false || !build.race) return "";
-  const units = opts?.units;
+  const units = raceUnits(opts?.units);
   const race = build.race;
   const p = build.prediction;
   const target = race.target;
@@ -231,7 +231,7 @@ function trainingAgendaDate(date: unknown): string {
 function trainingAgendaDose(intent: FlexibleRunIntent): string {
   const parts: string[] = [];
   if (intent.target_distance_km != null && Number(intent.target_distance_km) > 0) {
-    parts.push(`${fmtKm(intent.target_distance_km)} km`);
+    parts.push(raceDist(intent.target_distance_km, raceUnits()));
   } else if (intent.target_duration_min != null && Number(intent.target_duration_min) > 0) {
     parts.push(`${Math.round(Number(intent.target_duration_min))} min`);
   }
@@ -251,7 +251,7 @@ function trainingAgendaCard(agenda: FlexibleTrainingAgenda | null | undefined): 
       const completion = intent.completion;
       const bits: string[] = [];
       if (completion.distance_km != null && Number(completion.distance_km) > 0) {
-        bits.push(`${fmtKm(completion.distance_km)} km`);
+        bits.push(raceDist(completion.distance_km, raceUnits()));
       }
       if (completion.duration_min != null && Number(completion.duration_min) > 0) {
         bits.push(`${Math.round(Number(completion.duration_min))} min`);
@@ -303,7 +303,7 @@ function trainingAgendaCard(agenda: FlexibleTrainingAgenda | null | undefined): 
 
 function enduranceGoalCard(goal: EnduranceGoal | null | undefined, opts?: { units?: unknown }): string {
   if (!goal || !goal.mode) return "";
-  const units = opts?.units;
+  const units = raceUnits(opts?.units);
   const dist = goal.distance_km ? raceDist(goal.distance_km, units) : null;
   if (goal.mode === "race") {
     const days = typeof goal.days_to_race === "number" ? goal.days_to_race : null;
@@ -371,7 +371,7 @@ const RUN_BANKED_QUALITY = [
 
 function runIntentDose(completion: NonNullable<FlexibleRunIntent["completion"]>): string {
   if (completion.distance_km != null && Number(completion.distance_km) > 0) {
-    return `${fmtKm(completion.distance_km)} km`;
+    return raceDist(completion.distance_km, raceUnits());
   }
   if (completion.duration_min != null && Number(completion.duration_min) > 0) {
     return `${Math.round(Number(completion.duration_min))} min`;
@@ -426,7 +426,7 @@ function enduranceCoachLine(
   const quality = plan.runs.find((run) => run.kind_label === "quality");
   let sentence: string;
   if (long) {
-    const distance = long.target_distance_km ? `${fmtKm(long.target_distance_km)} km ` : "";
+    const distance = long.target_distance_km ? `${raceDist(long.target_distance_km, raceUnits())} ` : "";
     sentence = `This week, your ${distance}long run is the one that matters.`;
   } else if (quality) {
     sentence = `This week, your quality session is the one that matters.`;

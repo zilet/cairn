@@ -16,7 +16,8 @@ function loadProgressEnduranceController() {
         : "",
     cardioSyncLine: undefined,
     wireCardioSync: undefined,
-    fmtKm: (value) => String(value),
+    CairnFmt: { units: () => ({ distance: "km", weight: "lb" }), ready: async () => {}, distance: (km) => `${km} km`, pace: (sec) => String(sec) },
+    fmtRunUnitSuffix: () => "/km",
     fmtPaceKm: (value) => String(value),
     escHtml: (value) => String(value ?? "").replace(/[&<>]/g, ""),
     stagger: (index) => `--i:${index}`,
@@ -94,7 +95,7 @@ test("progress endurance controller fans out reads and paints the empty enduranc
     "/program-state",
     "/calibration/status?date=2026-06-30",
   ]);
-  assert.match(view.querySelector("#endBody").innerHTML, /hero:Endurance:0/);
+  assert.doesNotMatch(view.querySelector("#endBody").innerHTML, /hero:/, "one heading: the header's own");
   assert.match(view.querySelector("#endBody").innerHTML, /agenda:open/);
   assert.match(view.querySelector("#endBody").innerHTML, /No runs or rides logged yet/);
 });

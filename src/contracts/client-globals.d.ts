@@ -782,7 +782,7 @@ declare global {
         | (Partial<ClientDayRead> & { _provisional?: unknown; _failed?: unknown; override?: unknown })
         | null
         | undefined,
-      options: { showPlan?: unknown; showDone?: unknown; isToday?: unknown; nothingToStart?: unknown }
+      options: { showPlan?: unknown; showDone?: unknown; isToday?: unknown; nothingToStart?: unknown; activitiesHtml?: string }
     ): string;
     briefSignalsText(read: Partial<ClientDayRead> | null | undefined): string;
     revealPlanThen(after: (() => unknown) | null | undefined, opts?: { blank?: boolean }): void;
@@ -1389,6 +1389,8 @@ declare global {
   ): string;
   declare function fmtSpeedKmh(kmh: unknown): string;
   declare function prDistLabel(km: unknown): string;
+  declare function fmtPaceUnit(minPerKm: unknown, units?: unknown): string;
+  declare function fmtSpeedUnit(kmh: unknown, units?: unknown): string;
   declare function joinList(items: string[]): string;
   declare function authToken(): string;
   declare function withToken(url: string): string;
@@ -1644,6 +1646,10 @@ declare global {
     frameHtml(held: boolean): string;
     slotsHtml(): string;
     marksHtml(ahead: import("./client-api.js").ClientPlanLookAhead | null, label: string, kind?: string): string;
+    runHtml(run: import("./day-detail.js").DayDetail["run"] | null, fallback: string, titled?: boolean): string;
+    movesHtml(rows: string[], lifts: string): string;
+    doneHtml(words: string): string;
+    nextWeekHtml(ahead: import("./client-api.js").ClientPlanLookAhead | null): string;
   };
   // Every api() failure: `kind` says whether Cairn answered (http, invalid_json)
   // or could not be reached (network, timeout). See api-cache.ts.
@@ -2470,9 +2476,21 @@ declare global {
   declare const CairnYouFollowup: {
     mount(
       root: HTMLElement,
-      deps: { openRow(viewName: string, section: string): void; openRecords(docId: number | null): void }
+      deps: {
+        openRow(viewName: string, section: string): void;
+        openRecords(docId: number | null): void;
+        placeRow?(row: HTMLElement): void;
+      }
     ): void;
   };
+  declare function oldResultRowHtml(row: {
+    id: number;
+    label: string;
+    date?: string | null;
+    previousDate?: string | null;
+    review?: boolean;
+  }): string;
+  declare function isOldResult(day: string | null | undefined): boolean;
   declare function healthArrivalHtml(
     r: import("./health-records.js").ClientHealthResultArrival,
     today: boolean,
@@ -4912,7 +4930,6 @@ declare global {
       ): void;
       runFallbackRail(isToday: boolean, deps: ClientTodayRailControllerDeps): void;
       promoteAttentionLead(root: ParentNode, attention: ClientTodayAttention | null | undefined): void;
-      mountChangesLine(root: ParentNode, deps: ClientTodayRailControllerDeps): () => void;
       loadFuelToday(date: string, deps: ClientTodayRailControllerDeps): Promise<void>;
       loadWeekAhead(deps: ClientTodayRailControllerDeps): Promise<void>;
       loadProgramAdjustmentsBanner(deps: ClientTodayRailControllerDeps): Promise<void>;
@@ -4960,15 +4977,9 @@ declare global {
       open(deps: Record<string, unknown>): void;
     };
 
-    CairnChangesLine: {
-      model(read: Partial<import("./brain-changes.js").ClientBrainChanges> | null | undefined): ClientChangesLineModel | null;
-      html(model: ClientChangesLineModel | null, opts?: { enter?: boolean }): string;
-    };
-
     CairnChangesLineController: {
       key: string;
       path: "/brain/changes";
-      mount(host: Element, deps: ClientChangesLineDeps): () => void;
     };
 
     CairnTodaySideLoaders: ClientTodaySideLoaders;
@@ -5246,15 +5257,8 @@ declare global {
 
     /** Lazy (today-ahead bundle): reached only through withBundle("today-ahead", …). */
     CairnTodayDigest: {
-      html(digest: import("./today-digest.js").TodayDigest | null | undefined, ask?: ClientTodayAgendaCandidate | null): string;
+      html(digest: import("./today-digest.js").TodayDigest | null | undefined, ask?: ClientTodayAgendaCandidate | null, feed?: readonly import("./brain-changes.js").ClientBrainChange[], today?: { date: string; notices: readonly number[] } | null): string;
       askHtml(ask: ClientTodayAgendaCandidate | null | undefined): string;
-      changeHtml(
-        change: import("./today-digest.js").TodayDigestChange,
-        opts?: { limit?: number; explain?: boolean }
-      ): string;
-      ARROW: Record<string, { glyph: string; cls: string; word: string }>;
-      /** The most lift rows Today shows; the rest are counted on the "All changes" link. */
-      MAX_ROWS: number;
     };
 
     /** Lazy (today-ahead bundle). */
@@ -5322,6 +5326,7 @@ declare global {
           briefHtml: string;
           conductorHtml: string;
           currentWeight: unknown;
+          weekHtml?: string;
         },
         deps: {
           escapeHtml(value: unknown): string;
@@ -5335,10 +5340,13 @@ declare global {
           trendWords?: string | null;
           runs?: boolean;
           weekCardio?: unknown;
+          gauges?: boolean;
         }
       ): string;
       digestSlotHtml(): string;
       aheadSlotsHtml(): string;
+      knowsRecovery(): boolean;
+      threadEchoesStage(title: unknown, read: unknown): boolean;
       wrapHtml(content: string, options: { railHtml: string }): string;
     };
 
@@ -5706,6 +5714,7 @@ declare global {
           showDone?: boolean;
           isToday?: boolean;
           nothingToStart?: boolean;
+          activitiesHtml?: string;
           open?: import("./client-api.js").ClientOpenSession | null;
           activeOverride?: unknown;
           morph?: boolean;
@@ -5775,7 +5784,7 @@ declare global {
           | (Partial<ClientDayRead> & { _provisional?: unknown; _failed?: unknown; override?: unknown })
           | null
           | undefined,
-        options: { showPlan?: unknown; showDone?: unknown; isToday?: unknown; nothingToStart?: unknown },
+        options: { showPlan?: unknown; showDone?: unknown; isToday?: unknown; nothingToStart?: unknown; activitiesHtml?: string },
         deps: ClientTodayBriefControllerDeps
       ): string;
       briefSignalsText(read: Partial<ClientDayRead> | null | undefined): string;
@@ -6408,17 +6417,8 @@ declare global {
         refreshToday(options: { soft: boolean }): unknown;
       }
     ): void;
-    mountChangesLine(
-      root: ParentNode,
-      deps: {
-        state: { logDate: string; planJump?: string | null };
-        api(path: string, opts?: RequestInit & { headers?: Record<string, string> }): Promise<unknown>;
-        activateTab(tab: string): unknown;
-        toast(message: string): void;
-        invalidate(key: string): void;
-        refreshToday(options: { soft: boolean }): unknown;
-      }
-    ): () => void;
+    todayNotices(read: import("./brain-changes.js").ClientBrainChanges | null | undefined, today: string): import("./brain-changes.js").ClientBrainChange[];
+    mountToday(root: ParentNode, deps: Parameters<typeof CairnTodayMoveNotice.syncMoveNotices>[2]): void;
     wireAdjustTrigger(
       root: Element,
       getCtx: () => {
@@ -6450,14 +6450,35 @@ declare global {
       }
     ): () => void;
   };
+  type ClientTodayDoneInput = {
+    date: string;
+    session?: Record<string, unknown> | null;
+    liftOpen?: boolean;
+    dayName?: unknown;
+    debrief?: unknown;
+    watching?: readonly string[] | null;
+    runIn?: { km: number | null } | null;
+  };
   declare const CairnTodayDebrief: {
-    debriefHtml(debrief: import("./client-api.js").ClientActivityDebrief | null | undefined): string;
+    debriefKey(date: string): string;
+    debriefPath(date: string): `/sessions/debrief?${string}`;
+    doneBlockHtml(input: ClientTodayDoneInput): string;
+    activitiesHtml(input: ClientTodayDoneInput & { liftHtml?: string; runLineHtml?: string }): string;
+    runLineOnce(html: string, debrief: unknown, runIn?: { km: number | null } | null): string;
+    watching(date: string): string[] | null;
+    loadWatching(date: string, api: (path: string) => Promise<unknown>): Promise<string[]>;
     mountTodayDebrief(
       root: ParentNode,
       deps: {
         date: string;
         peek<T>(key: string): { data: T; fresh: boolean } | null;
         load<T>(path: string, options: { key: string }): Promise<T>;
+        liftOpen?: boolean;
+        runIn?: { km: number | null } | null;
+        watching?: Promise<string[]>;
+        openSession?(): void;
+        openEndurance?(): void;
+        openHistory?(): void;
       }
     ): () => void;
     groupTodayRunSlot(root: ParentNode): void;
@@ -6476,16 +6497,7 @@ declare global {
     loadSnapshot(key: string, date: string): string | null;
   };
   declare const CairnTodayRailLoaders: Window["CairnTodayRailLoaders"];
-  declare const CairnChangesLine: Window["CairnChangesLine"];
   declare const CairnChangesLineController: Window["CairnChangesLineController"];
-  type ClientChangesLineModel = { count: number; line: string; ids: number[] };
-  type ClientChangesLineDeps = {
-    onRead?(read: import("./brain-changes.js").ClientBrainChanges): void;
-    peek(key: string): { data: import("./brain-changes.js").ClientBrainChanges; fresh: boolean } | null;
-    load(path: "/brain/changes", options: { key: string }): Promise<import("./brain-changes.js").ClientBrainChanges>;
-    open(): void;
-    reducedMotion(): boolean;
-  };
   declare const CairnTodaySideLoaders: Window["CairnTodaySideLoaders"];
   declare const CairnTodayPlanSelection: Window["CairnTodayPlanSelection"];
   declare const CairnTodayPlanSessionModel: Window["CairnTodayPlanSessionModel"];

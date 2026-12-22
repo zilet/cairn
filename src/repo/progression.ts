@@ -152,6 +152,7 @@ import {
   openVolumeRestoreTargets,
   volumeRestorePayload,
 } from "./volume-guard.js";
+import { illnessActiveOn } from "./context-effect.js";
 import { type LiftState, getProgramState, LIFT_CURRENT_WINDOW_DAYS } from "./program-state.js";
 import { coachContextBackstopSignature, registerTrainingCacheClear } from "./training-cache.js";
 import { addDaysISO, daysBetweenISO, localDateISO, localDayOfStamp, round2_5 } from "./shared.js";
@@ -4279,6 +4280,18 @@ function planDayProgressionRead(
     affirmedCutMemo ??= affirmedCutHoldsSetCount(readDay);
     return affirmedCutMemo;
   };
+  // An illness holds the catch-up too (context-effect.ts). Lazy, once a pass; unreadable holds.
+  let illnessMemo: boolean | null = null;
+  const illness = (): boolean => {
+    if (illnessMemo == null) {
+      try {
+        illnessMemo = illnessActiveOn(readDay);
+      } catch {
+        illnessMemo = true;
+      }
+    }
+    return illnessMemo;
+  };
   // When every slot was prescribed — ONE read for the pass (prescription-authorship.ts).
   const slotStamps = planSlotStamps();
   // The plateau ladder a vary / introduce defers to: at most ONE read for the pass, and
@@ -4330,6 +4343,7 @@ function planDayProgressionRead(
         ),
         lightWeek,
         affirmedCut,
+        illness,
         readDay,
       });
       out.push({ ...stepped, plan_item_id: it.plan_item_id, day_number: dayNumber });
@@ -4505,6 +4519,8 @@ function setCatchUp(
     // An affirmed cut is running (volume-tolerance.ts affirmedCutHoldsSetCount). Optional:
     // a caller that does not pass it is read as no cut.
     affirmedCut?: () => boolean;
+    // An illness is active on the read day. Optional: absent, it is read as none.
+    illness?: () => boolean;
     // The read day, for the weekly volume bound. Optional: absent, that bound is not read.
     readDay?: string;
   }
@@ -4555,6 +4571,8 @@ function setCatchUp(
   // Inside an affirmed cut the plan's set count holds: more sets in a deficit are
   // tolerated, not shown to add lean mass (volume-tolerance.ts).
   if (ctx.affirmedCut?.()) return p;
+  // No set is added while they are ill; the exposures still stand, so it comes afterwards.
+  if (ctx.illness?.()) return p;
   // The bounds every catch-up honours (volume-tolerance.ts VOLUME_BOUNDS): about 1.2× the
   // lift's own habitual set count — read from the weeks BEFORE these exposures, so it is
   // a baseline the step is measured against rather than the counts it already follows —
