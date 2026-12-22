@@ -32,7 +32,7 @@ import { log } from "./log.js";
 import { noteContractRejection, noteSchemaRejection } from "./contractRejection.js";
 import { isAgentBusyError } from "./agent-busy.js";
 import { AgentFallbackError } from "./agents.js";
-import { clearDayReadAgentFailure, noteDayReadAgentFailure } from "./dayread-refresh.js";
+import { clearDayReadAgentFailure, noteDayReadAgentFailure, scheduleDayReadRefresh } from "./dayread-refresh.js";
 
 // The PWA drives every request with its LOCAL calendar date (state.logDate), so
 // the cache key — and the nightly precompute — must use the server's local date
@@ -949,7 +949,15 @@ export function pinnedDayReadProse(date: string, baseline: any, identity: string
 // overrides ("rough night" / "train anyway") are transient and never cached so
 // they can't poison tomorrow's instant open. Always resolves to a real read.
 export async function computeDayRead(
-  opts: { date?: string; override?: string; agent?: string; priority?: AgentPriority; signal?: AbortSignal } = {}
+  opts: {
+    date?: string;
+    override?: string;
+    agent?: string;
+    priority?: AgentPriority;
+    signal?: AbortSignal;
+    /** This run already answers work that landed during an earlier one. */
+    rerun?: boolean;
+  } = {}
 ): Promise<any> {
   const { date, override, agent, priority, signal } = opts;
   const steered = !!override?.trim();
@@ -1081,6 +1089,29 @@ export async function computeDayRead(
       error: e?.message,
       agent_issue: agentIssueFor(e),
     };
+  }
+  // Work logged while the agent wrote: the sentence may name a day the log has moved past.
+  const evidence = dayPickEvidence(resolvedDate);
+  if (evidence !== pickEvidence) {
+    const landed = dayRead(resolvedDate);
+    const landedIdentity = dayReadProseIdentity(resolvedDate, landed);
+    // Their own steer is answered again, once, on what is true now.
+    if (landedIdentity !== identity && steered && !opts.rerun && !signal?.aborted)
+      return computeDayRead({ ...opts, rerun: true });
+    const kept = landedIdentity === identity;
+    // The same call: the words stand on the new evidence. Another one: the plain read now,
+    // and the agent's sentence for it behind (never the old day's words).
+    const read = kept
+      ? { ...out, signals: landed.signals, input_fingerprint: landed.input_fingerprint }
+      : { ...landed, headline: dayReadHeadline(landed, resolvedDate), source: "deterministic" };
+    const done = finishDayRead(read, landed, {
+      override,
+      date: resolvedDate,
+      identity: landedIdentity,
+      pickEvidence: evidence,
+    });
+    if (!kept && !steered) scheduleDayReadRefresh(resolvedDate);
+    return done;
   }
   return finishDayRead(out, baseline, { override, date: resolvedDate, identity, pickEvidence });
 }

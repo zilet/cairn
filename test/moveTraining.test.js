@@ -9,6 +9,7 @@ import { moveTraining } from "../dist/domain/training/lift-move.js";
 import { applyProposalWithAutonomy, revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { thisWeekPlanDayMap } from "../dist/repo/plan-selection.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
+import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
 import { mondayOf } from "../dist/lib/dates.js";
 
 const TODAY = localDateISO();
@@ -214,4 +215,24 @@ test("a rebuild that would lose a lifting day waits for a yes, unless they asked
   assert.match(JSON.stringify(held.decision), /four lifting sessions where you have five now/);
   assert.notEqual(route("make it four days a week").decision.status, "review");
   assert.notEqual(route("drop a day please").decision.status, "review");
+});
+
+test("the same muscles two days running, or one session twice, gets one calm line", () => {
+  repo.savePlanDay(1, "Push", "Chest", [item("Barbell Bench Press")]);
+  repo.savePlanDay(2, "Pull", "Back", [item("Barbell Row")]);
+  repo.savePlanDay(3, "Upper", "Chest again", [item("Incline Dumbbell Press")]);
+  repo.setProfile({ strength_schedule: { days: [1, 3, 5].map((dow) => ({ dow })), source: "chat" } });
+  assert.deepEqual(week(MON), { 1: "Push", 3: "Pull", 5: "Upper" });
+  const near = moveTraining({ what: "Upper", to: 2, scope: "this_week", today: MON });
+  assert.match(near.sentence, /everything else stays as it was\. That works your chest on both Monday and Tuesday, so the second day may feel heavier\.$/);
+  const clear = moveTraining({ what: "Upper", to: 6, scope: "this_week", today: MON });
+  assert.match(clear.sentence, /everything else stays as it was\.$/);
+  for (const out of [near, clear]) assert.equal(violatesReadingGrammar(out.sentence), null);
+});
+
+test("a short plan's session landing beside its own repeat says so", () => {
+  seed({ sessions: 1, dows: [1, 5] });
+  assert.deepEqual(week(MON), { 1: "Push", 5: "Push" });
+  const out = moveTraining({ what: null, from: 5, to: 2, scope: "this_week", today: MON });
+  assert.match(out.sentence, /That puts Push on Monday and again on Tuesday\.$/);
 });

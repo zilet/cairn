@@ -138,6 +138,9 @@ function writeDayRead(
         ? { prose_identity: read.prose_identity }
         : {}),
       ...(curated ? { curated: true } : {}),
+      // What the row's plan day rests on: a row written on evidence that has since moved
+      // names a day nobody holds any more (heldPlanDay, plan-selection.ts).
+      ...(curated ? {} : { pick_evidence: opts.pickEvidence || dayPickEvidence(date) }),
     },
   };
   db.prepare(

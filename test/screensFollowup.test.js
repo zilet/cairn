@@ -51,6 +51,18 @@ test("a re-test stands only for a lift in the rotation, and not weeks past its d
   assert.equal(retestSignalStands({ signal_key: "marker:apob", domain: "health", next_due: "2026-05-01" }, state, TODAY), true);
 });
 
+test("a checkpoint that found nothing to re-test is not listed", () => {
+  const says = (signal_key, domain, status) => retestSignalStands({ signal_key, domain, status, next_due: TODAY }, { lifts: [] }, TODAY);
+  for (const quiet of ["clean", "stable", "normal"]) {
+    assert.equal(says("training:endurance:benchmark", "running", quiet), false, quiet);
+    assert.equal(says("training:strength:back-squat", "training", quiet), false, quiet);
+    assert.equal(says("training:strength:test-week", "training", quiet), false, quiet);
+  }
+  assert.equal(says("training:endurance:benchmark", "running", "flagged"), true);
+  assert.equal(says("training:strength:back-squat", "training", "flagged"), true);
+  assert.equal(says("training:strength:test-week", "training", "active"), true);
+});
+
 test("a draw awaiting results covers the blood rechecks, not a pressure reading", () => {
   rememberStatedBloodDraw("I had blood drawn today", TODAY);
   const row = (signal_key, reason = "") => ({ signal_key, reason, next_due: TODAY });

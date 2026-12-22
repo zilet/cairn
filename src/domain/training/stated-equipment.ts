@@ -20,7 +20,7 @@ import {
   standingCapability,
 } from "../../repo/equipment-capability.js";
 import { equipmentBar } from "../../repo/equipment-fit.js";
-import { equipmentOn, getEquipmentProfile, setEquipmentProfile, stateEquipment } from "../../repo/equipment.js";
+import { equipmentOn, equipmentStatedOn, getEquipmentProfile, setEquipmentProfile, stateEquipment } from "../../repo/equipment.js";
 import { addContextEvent, deleteContextEvent, getContextEvent, updateContextEvent } from "../../repo/health.js";
 import { getPlan } from "../../repo/plan.js";
 import { WEEKDAY_NAMES } from "../../repo/profile.js";
@@ -33,7 +33,7 @@ export type StatedEquipmentResult =
   | { ok: false; error: string };
 
 type EquipmentRollback =
-  | { version: 1; applied: string | null; previous: string | null }
+  | { version: 1; applied: string | null; previous: string | null; previous_on?: string | null }
   | { version: 1; event_id: number; applied_detail: string; previous: { detail: string | null; end_date: string | null } | null };
 
 const TODAY_ONLY = /\b(?:today|tonight|right now|this (?:morning|afternoon|evening)|tomorrow)\b/i;
@@ -250,7 +250,9 @@ export function recordStatedEquipment(input: {
       error: `You have been lifting with more than that, so your training still goes by the gym. If home is where you train from now on, say so and I'll switch it to ${setupWords(capability)}.`,
     };
   if (next === previous) return { ok: true, until: null, decision_id: null, sentence: `That is already what I have: ${setupWords(capability)}.` };
-  stateEquipment(next);
+  // A thing added to a list leaves the rest of it as old as it was; new words are said today.
+  const previous_on = equipmentStatedOn();
+  stateEquipment(next, previous && next !== words ? previous_on : today);
   settle(today);
   const setup = setupWords(capability);
   const change = whatChanges(capability);
@@ -258,6 +260,7 @@ export function recordStatedEquipment(input: {
     version: 1,
     applied: getEquipmentProfile().equipment,
     previous,
+    previous_on,
   });
   return { ok: true, until: null, decision_id, sentence: `Saved: from now on your training goes by ${setup}.${change}` };
 }
@@ -287,7 +290,7 @@ export function revertStatedEquipment(payload: unknown): void {
   } else {
     if (getEquipmentProfile().equipment !== p.applied)
       throw new UndoRefusal("Your equipment has changed since, so your newer word stands.");
-    setEquipmentProfile(p.previous);
+    setEquipmentProfile(p.previous, p.previous_on ?? null);
   }
   settle(localDateISO());
 }

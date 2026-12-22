@@ -484,6 +484,7 @@ CREATE TABLE IF NOT EXISTS profile (
   allergies TEXT,                        -- free-text food allergies (HARD safety exclusion for meals)
   dietary_restrictions TEXT,             -- free-text diet (vegetarian, pescatarian, no pork, …) — respected strongly
   equipment TEXT,                        -- free-text description of the equipment actually available (v52); NULL = not captured
+  equipment_stated_on TEXT,              -- the local day that was said (v139); NULL = before this was kept
   primary_discipline TEXT DEFAULT 'strength', -- strength | endurance | hybrid — shapes coach framing + day-read + stats (v35)
   endurance_sport TEXT,                  -- optional free text: running | cycling | triathlon | rowing | … (v35)
   endurance_goal_json TEXT,              -- the endurance OBJECTIVE (race | standing), orthogonal to discipline (v37)
@@ -1687,6 +1688,16 @@ CREATE TABLE IF NOT EXISTS day_reads (
   agent TEXT,                         -- which agent produced it (when source='agent')
   override TEXT,                      -- the athlete's persisted steer for the day (null = canonical read)
   computed_at TEXT DEFAULT (datetime('now'))
+);
+
+-- The plan day a date was given, held while the evidence it was chosen on stands
+-- (src/repo/day-pick.ts). Its own table so that holding one retires only the reads that
+-- look at it. Regenerable: with none held the selector answers live.
+CREATE TABLE IF NOT EXISTS day_picks (
+  date TEXT PRIMARY KEY,
+  selection_json TEXT NOT NULL,
+  evidence TEXT NOT NULL,
+  held_at TEXT DEFAULT (datetime('now'))
 );
 
 -- Agent-run telemetry (one row per agent ATTEMPT, written from the runChosen /

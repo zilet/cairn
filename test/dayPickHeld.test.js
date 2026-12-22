@@ -16,7 +16,9 @@ import { reportTrainingSymptom } from "../dist/repo/training-symptoms.js";
 import { previewAdaptiveDailySession } from "../dist/repo/adaptive-session.js";
 import { SESSION_WHY_ROTATION, sessionWhyRotation } from "../dist/repo/session-why.js";
 import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
-import { storedDayPick } from "../dist/repo/day-pick.js";
+import { dayPickStands, holdDayPick, storedDayPick } from "../dist/repo/day-pick.js";
+import { getAppState } from "../dist/repo/app-state.js";
+import { readsAreCurrent, recordReads } from "../dist/readTracking.js";
 
 const TODAY = localDaysAgo(0);
 const row = (exercise) => ({ exercise, sets: 3, rep_low: 6, rep_high: 10, target_weight: 80 });
@@ -96,7 +98,8 @@ test("a recompute with no new evidence keeps the day", async () => {
 
 test("a read written before picks were kept is held from its first open", async () => {
   const { held } = morning();
-  db.prepare(`DELETE FROM app_state WHERE key = 'day_pick'`).run();
+  db.prepare(`DELETE FROM day_picks`).run();
+  db.prepare(`UPDATE day_reads SET signals = json_remove(signals, '$._day_read_meta.pick_evidence')`).run();
   allSay(held);
   await readToday({ date: TODAY });
   assert.equal(storedDayPick(TODAY)?.selection.selected.day_number, held);
@@ -119,6 +122,72 @@ for (const [what, happen] of [
     repo.invalidateDayRead(TODAY);
     allSay(live);
   });
+
+// The same number of sets on other lifts, and every other fact the choice is made from.
+const benchId = () => db.prepare(`SELECT id FROM exercises WHERE name = 'Barbell Bench Press'`).get().id;
+for (const [what, happen] of [
+  [
+    "a lift's muscle group is corrected",
+    () => repo.upsertExercise({ name: "Barbell Bench Press", muscle_group: "shoulders" }),
+  ],
+  [
+    "a session's sets turn out to be another lift",
+    () => db.prepare(`UPDATE logged_sets SET exercise_id = (SELECT id FROM exercises WHERE name = 'Back Squat')`).run(),
+  ],
+  ["they correct how long the ride was", () => db.prepare(`UPDATE activities SET duration_min = 200`).run()],
+  [
+    "a week they asked for lands",
+    () =>
+      db
+        .prepare(
+          `INSERT INTO brain_decisions
+             (created_at, kind, domain, summary, status, autonomy_tier, risk_class, context_json, action_json, applied_at)
+           VALUES (?, 'training_structure', 'training', 'Week laid out', 'applied', 'ask', 'moderate', ?, ?, ?)`
+        )
+        .run(
+          `${TODAY}T01:00:00.000Z`,
+          JSON.stringify({ explicit_user_request: true }),
+          JSON.stringify({ plan_proposal_id: 7, day_count: 3 }),
+          `${TODAY}T01:00:00.000Z`
+        ),
+  ],
+])
+  test(`${what}: the pick rests on something else now`, () => {
+    for (let i = 0; i < 3; i++)
+      repo.logSetByName({ date: localDaysAgo(2), exercise: "Barbell Bench Press", weight: 80, reps: 8 });
+    repo.addActivity({ type: "ride", date: localDaysAgo(1), duration_min: 40, text: "ride" });
+    morning();
+    assert.equal(dayPickStands(TODAY), true);
+    assert.ok(benchId());
+    happen();
+    assert.equal(dayPickStands(TODAY), false);
+  });
+
+test("a restated watch activity, a corrected rep count or a retitled lift is no new evidence", () => {
+  const set = repo.logSetByName({ date: localDaysAgo(2), exercise: "Barbell Bench Press", weight: 80, reps: 8 });
+  assert.ok(set);
+  const run = repo.addActivity({
+    type: "run",
+    date: localDaysAgo(1),
+    duration_min: 40,
+    distance_km: 7,
+    source: "garmin",
+    external_id: "g1",
+  });
+  const { held } = morning();
+  db.prepare(`UPDATE activities SET duration_min = 43, distance_km = 7.4 WHERE id = ?`).run(run.id);
+  db.prepare(`UPDATE logged_sets SET reps = 9`).run();
+  db.prepare(`UPDATE exercises SET name = 'Barbell bench press' WHERE id = ?`).run(benchId());
+  assert.equal(dayPickStands(TODAY), true);
+  assert.equal(selectAdaptivePlanDay(TODAY).day_number, held);
+});
+
+test("holding a pick retires only the reads that look at it", () => {
+  const { value, reads } = recordReads(() => getAppState("some_other_key"));
+  assert.equal(value, null);
+  holdDayPick(TODAY, { selected: { day_number: 1 } }, "one");
+  assert.equal(readsAreCurrent(reads), true);
+});
 
 test("a workout that lands while the agent is writing leaves that read's pick unheld", () => {
   const live = selectAdaptivePlanDay(TODAY);

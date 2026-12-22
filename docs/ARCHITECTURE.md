@@ -288,15 +288,23 @@ is taken, else the mapped day stands. `swapKeepsWeek` prices the week before and
 `weekPlacementCost`, the costing `crossTrainingAwarePlacement` uses (legs near a key run, legs beside legs,
 work on a hard cross-training eve, legs on or after a hard leg day), and no cost may rise. It prices both
 weeks a swap makes: the trade the strip shows, and the rest of the week as re-laid once the pick is logged.
+A swap may not lose a session either (`keepsSessions`): when the plan fits the lifting days, both weeks must
+still hold every plan day the laid week held; a longer plan keeps its leg day. A session the athlete put on a
+later weekday (`placed_dows`) is never taken off it.
 In a week the athlete asked for (`weekOrderAskedOn`, or a weekday they placed) the mapped day moves only
 when most of its groups are DEEP in the acute gate; anything less is eased where it stands. "Just trained"
 counts yesterday's session, or a group the gate does not yet read fresh. `test/askedWeekPick.test.js`.
 
 **The day's pick stands.** `selectAdaptivePlanDay` answers with the day the date was already given
-(`src/repo/day-pick.ts`, `app_state` key `day_pick`) while a digest of its evidence holds: logged sets and
-activities, plan days, stated schedules, symptoms. A meal, a check-in, a sync of sleep or an app update is
+(`src/repo/day-pick.ts`, table `day_picks`, its own so that holding one retires only the reads that look at it)
+while a digest of its evidence holds: which lifts were logged with their groups and set counts, activities, plan
+days, stated schedules, symptoms, a week they asked for, a recovery week. Facts only: a watch's restated numbers,
+the reps inside a counted set and the residual's own decay stay out, and the module header says why. A meal, a check-in, a sync of sleep or an app update is
 not a reason to move it; a new read the athlete asks for (`discardDayRead`) is. A read whose evidence moved
-while the agent wrote holds nothing. Every surface reads that one selector; on the client
+while the agent wrote holds nothing: the row carries the evidence it was written on
+(`_day_read_meta.pick_evidence`), so its own selection cannot answer either, and `computeDayRead` keeps the
+words only when the call is still the same one, else serves the floor and asks again behind it
+(`test/dayPickMidRun.test.js`). Every surface reads that one selector; on the client
 `CairnTodayOneDay.settle` drops held answers and repaints once when two of them name different days, and
 Start compares the day it stood under (`shownDay`) before it opens one. `test/dayPickHeld.test.js`.
 
@@ -1568,7 +1576,9 @@ each lower accessory, load held, every stand-down of `key_run_eve`).
 **An order they asked for holds.** When the last applied whole-week rewrite was the athlete's own request
 and the plan holds as many days as they lift, plan day 1 is their first lifting weekday every week
 (`weekOrderAskedOn`), not the ring's phase. A session done out of order trades places with the one it
-displaced, so no session of the week is lost, and the rest of that week keeps its leg days apart where an
+displaced, so no session of the week is lost (`tradeWithin`; the same in a week the coach laid when the plan
+holds as many days as they lift, or when a shorter plan's ring would not bring the skipped one round again),
+and the rest of that week keeps its leg days apart where an
 order allows it. A cross-training day already stated when they asked does
 not reorder it (the eve trim answers); one said later does. `test/weekAroundThePerson.test.js`;
 `test/weekPlanGolden.test.js` holds the weeks that must not change.
@@ -1586,7 +1596,8 @@ lift moves alone: its `plan_items` row changes day and nothing else. Each move i
 (rollback kind `strength_schedule`) and one server sentence naming a real cost (heavy legs beside a hard
 cross-training day, a key run or another leg day). `asksToMoveTraining` (`chat-intent.ts`) is the gate.
 A drafted week with fewer lifting days than the plan has waits for a yes unless their words asked for fewer
-(`lostLiftingDays`, `src/domain/brain/lost-lifting-days.ts`). `test/moveTraining.test.js`.
+(`lostLiftingDays`, `src/domain/brain/lost-lifting-days.ts`). A move that puts one session, or one big muscle
+group, on two days running says so in one line (`backToBack`). `test/moveTraining.test.js`.
 
 ### Every logged activity is a dose (`endurance-sports.ts`, `heavy-load.ts`, 2026-10-04)
 
@@ -6044,7 +6055,8 @@ fails too, the conclusion is kept as advice and its text says nothing was change
 tiers and the conflict checks run on whatever survives, exactly as before.
 A negative `target_weight` (assistance) is accepted only on a lift the plan already carries as assisted
 (`planAssistance`); on any other lift it drops the revision as `change_assisted_weight`. An unsigned load
-within 1.5x of that assistance is read as assistance, the logger's own rule; a larger one is refused.
+one plausible step from that assistance (10 lb or a tenth, the apply clamp's own step, and inside the logger's
+1.5x band) is read as assistance; any other is refused.
 
 **A model picks a prediction from what can be measured here
 (`src/domain/brain/measurable-predictions.ts`).** The conference and the insight are shown the metrics this
@@ -9100,10 +9112,11 @@ styles in `src/styles/horizon/behind.css`.
 **One capability.** `src/repo/equipment-capability.ts` is the only equipment vocabulary and parser.
 A statement is one of four things: `unstated` (nothing said, or nothing recognised: today's gym
 reading), `none` ("no equipment", "bodyweight only"), `partial` (a named list), `gym` (gym words,
-or a barbell beside machines or cables). Only `none` and `partial` restrict anything. The store
-keeps no date for the statement, so `none` and any "only / just / no ..." wording is strict: the
-log never overrides it. An open partial list gains an implement the log shows on two different
-days inside 42 days, never one the person ruled out (`standingEquipment`, `src/repo/equipment.ts`).
+or a barbell beside machines or cables). Only `none` and `partial` restrict anything. `none` and any "only / just / no ..." wording is strict:
+the log never overrides it. An open partial list gains an implement the log shows on two different days
+inside 42 days and AFTER the day it was said (`profile.equipment_stated_on`), never one the person ruled out
+(`standingEquipment`, `src/repo/equipment.ts`). Words from before that day was kept count only the last two
+weeks of training, measured from the latest session. A load ceiling in the words ("up to 25 lb") is not read.
 `equipmentOn(date)` is the day's answer: a request for the session wins, then a trip whose own
 words speak of equipment, then the standing statement. Plan-level reads use the standing one.
 **What they say they have** (chat's `set_equipment`, the welcome's `equipment` field) goes through

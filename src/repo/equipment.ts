@@ -24,6 +24,8 @@ import { tripWindowEnd } from "./underfueling.js";
 /** How far back a logged implement counts as one they have, and on how many days it has to show up. */
 const LOGGED_EQUIPMENT_DAYS = 42;
 const LOGGED_EQUIPMENT_MIN_DAYS = 2;
+/** Words from before their day was kept: only the lifting of the latest stretch speaks beside them. */
+const UNDATED_STATEMENT_DAYS = 14;
 
 function statedText(): string | null {
   try {
@@ -33,9 +35,15 @@ function statedText(): string | null {
   }
 }
 
+/** The day the standing words were said; null when that was never kept. */
+export function equipmentStatedOn(): string | null {
+  return (getProfile() as any)?.equipment_stated_on ?? null;
+}
+
 // The implements recent sets were really done with. Only a lift that takes ONE thing says
 // anything: a "bench press" could be three.
-function loggedEquipment(asOf: string): SessionEquipment[] {
+function loggedEquipment(asOf: string, statedOn: string | null): SessionEquipment[] {
+  const window = isoDaysAgo(asOf, LOGGED_EQUIPMENT_DAYS);
   const days = new Map<SessionEquipment, Set<string>>();
   try {
     const rows = db
@@ -44,12 +52,19 @@ function loggedEquipment(asOf: string): SessionEquipment[] {
            FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id JOIN exercises e ON e.id = ls.exercise_id
           WHERE s.date >= ? AND s.date <= ?`
       )
-      .all(isoDaysAgo(asOf, LOGGED_EQUIPMENT_DAYS), asOf) as Array<{
+      .all(window, asOf) as Array<{
       name: string;
       equipment: string | null;
       date: string;
     }>;
+    // What they say now outranks what they lifted before saying it. The day itself is left
+    // out: its session may have come first. With no day on record the words are at least as
+    // old as this rule, so the last two weeks they trained show what they still use; a
+    // break from training is measured from its last session and takes nothing away.
+    const latest = rows.reduce((max, row) => (row.date > max ? row.date : max), window);
+    const counts = (on: string) => (statedOn ? on > statedOn : on > isoDaysAgo(latest, UNDATED_STATEMENT_DAYS));
     for (const row of rows) {
+      if (!counts(row.date)) continue;
       const needs = exerciseNeeds(row.name, row.equipment);
       if (needs?.length !== 1) continue;
       for (const implement of needs[0]) {
@@ -65,8 +80,8 @@ function loggedEquipment(asOf: string): SessionEquipment[] {
 
 /**
  * What they have at home or at their gym, trips aside: the standing statement, plus what an
- * open list left out and the log shows. A statement carries no date in the store, so
- * whether the log is newer cannot be known: "none" and "only ..." wording always win.
+ * open list left out and the log has shown SINCE it was said. "None" and "only ..." wording
+ * always win.
  */
 export function standingEquipment(asOf: string = localDateISO()): EquipmentCapability {
   return requestMemo(
@@ -74,7 +89,7 @@ export function standingEquipment(asOf: string = localDateISO()): EquipmentCapab
     () => {
       const stated = standingCapability(parseEquipmentCapability(statedText()));
       if (stated.statement !== "partial" || stated.strict) return stated;
-      return withLoggedEquipment(stated, loggedEquipment(asOf));
+      return withLoggedEquipment(stated, loggedEquipment(asOf, equipmentStatedOn()));
     },
     copyDeep
   );
@@ -134,11 +149,17 @@ export function getEquipmentProfile(): { equipment: string | null; parsed: Equip
   return { equipment: eq, parsed: parseEquipment(eq) };
 }
 
-export function setEquipmentProfile(equipment: string | null): { equipment: string | null; parsed: Equipment[] } {
+/** `on`: the day it was said, today unless an Undo puts older words back. */
+export function setEquipmentProfile(
+  equipment: string | null,
+  on: string | null = localDateISO()
+): { equipment: string | null; parsed: Equipment[] } {
   const val = equipment == null ? null : String(equipment).trim().slice(0, 1000) || null;
+  // The same words saved again (a settings form) were not said again.
+  if (val && val === statedText()) on = equipmentStatedOn();
   const existing = db.prepare(`SELECT id FROM profile WHERE id = 1`).get();
-  if (existing) db.prepare(`UPDATE profile SET equipment = ? WHERE id = 1`).run(val);
-  else db.prepare(`INSERT INTO profile (id, equipment) VALUES (1, ?)`).run(val);
+  if (existing) db.prepare(`UPDATE profile SET equipment = ?, equipment_stated_on = ? WHERE id = 1`).run(val, val && on);
+  else db.prepare(`INSERT INTO profile (id, equipment, equipment_stated_on) VALUES (1, ?, ?)`).run(val, val && on);
   bumpTrainingDataVersion(); // what can be loaded shapes program state and today's card
   return { equipment: val, parsed: parseEquipment(val) };
 }
@@ -148,13 +169,16 @@ export function setEquipmentProfile(equipment: string | null): { equipment: stri
  * answer what was understood. Words nothing can be read from are refused and change
  * nothing: a sentence about something else must not wipe a list that was stated.
  */
-export function stateEquipment(text: string): {
+export function stateEquipment(
+  text: string,
+  on?: string | null
+): {
   ok: boolean;
   equipment: string | null;
   capability: EquipmentCapability;
 } {
   const capability = parseEquipmentCapability(text);
   if (!capability.recognized) return { ok: false, equipment: statedText(), capability: standingEquipment() };
-  const { equipment } = setEquipmentProfile(text);
+  const { equipment } = setEquipmentProfile(text, on);
   return { ok: true, equipment, capability: standingEquipment() };
 }
