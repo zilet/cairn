@@ -243,7 +243,7 @@ test("strength journey Progress states are explicit, calm, and plan-backed", () 
     projection_withheld_reason: "Need four exact-lift exposures.",
   };
   const establishing = card(base);
-  assert.match(establishing, /160\.0 lb estimated 1RM · <span title="absolute:2026-07-07">about 3 weeks ago<\/span>/);
+  assert.match(establishing, /160 lb estimated 1RM · <span title="absolute:2026-07-07">about 3 weeks ago<\/span>/);
   assert.doesNotMatch(establishing, /2026-07-07<\/span>|· 2026-07-07/, "recency never prints a bare ISO date");
   assert.match(establishing, /Checkpoint/);
   assert.match(establishing, /Need four exact-lift exposures/);
@@ -326,10 +326,10 @@ test("every active anchor reaches the Progress card, in words and pounds", () =>
     null
   );
   assert.match(fresh, /no exposure logged yet · still establishing/);
-  assert.match(fresh, /225\.0 lb target/, "with no estimate the row shows the target alone");
+  assert.match(fresh, /225 lb target/, "with no estimate the row shows the target alone");
   assert.match(many, /protected for now/);
   assert.match(many, /milestone complete/);
-  assert.match(many, /185\.0 → 225\.0 lb/);
+  assert.match(many, /185 → 225 lb/);
   // Never a 0-100 grade, a percentage, or a completion meter (the constitution).
   assert.doesNotMatch(many, /\d+\s*%|progress-bar|score/i);
 

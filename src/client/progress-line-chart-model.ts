@@ -114,7 +114,8 @@ function buildProgressLineChartModel(
     ys,
     slopes: progressLineChartSlopes(xs, ys),
     padding,
-    peakIndex: progressLineChartPeakIndex(values),
+    // The peak is one that counts.
+    peakIndex: progressLineChartPeakIndex(values.map((value, index) => (points[index].off ? -Infinity : value))),
     x,
     y,
   };

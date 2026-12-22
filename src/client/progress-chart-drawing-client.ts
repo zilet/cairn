@@ -114,9 +114,18 @@ function drawProgressChartBase(
     ctx.stroke();
     ctx.fillStyle = colors.accent;
     for (let index = 0; index < count - 1; index++) {
+      // A day left out of the number is an open grey ring: shape as well as colour.
+      const off = points[index].off;
       ctx.beginPath();
-      ctx.arc(xs[index], ys[index], 2, 0, 7);
-      ctx.fill();
+      ctx.arc(xs[index], ys[index], off ? 3 : 2, 0, 7);
+      if (off) {
+        ctx.fillStyle = colors.card;
+        ctx.strokeStyle = colors.label;
+        ctx.lineWidth = 1.4;
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = colors.accent;
+      } else ctx.fill();
     }
   }
   if (options.peak && count > 1) {
@@ -162,14 +171,16 @@ function drawProgressChartHighlight(ctx: CanvasRenderingContext2D, args: Progres
   ctx.fill();
   ctx.beginPath();
   ctx.arc(hx, hy, radius, 0, 7);
-  ctx.fillStyle = colors.accent;
+  const off = points[index].off;
+  ctx.fillStyle = off ? colors.label : colors.accent;
   ctx.fill();
   ctx.beginPath();
   ctx.arc(hx, hy, radius, 0, 7);
   ctx.strokeStyle = colors.card;
   ctx.lineWidth = 1.6;
   ctx.stroke();
-  const badgeText = withDate ? `${formatValue(vals[index])} · ${fmtShortDate(points[index].date)}` : formatValue(vals[index]);
+  const value = off ? `${formatValue(vals[index])} · ${off}` : formatValue(vals[index]);
+  const badgeText = withDate ? `${value} · ${fmtShortDate(points[index].date)}` : value;
   ctx.font = "600 11px system-ui, sans-serif";
   const textWidth = ctx.measureText(badgeText).width;
   const badgeX = Math.min(Math.max(hx - textWidth / 2 - 8, padL), width - padR - textWidth - 16);

@@ -101,8 +101,8 @@ function screenHour(hourQuery: unknown): number | null {
 }
 
 /**
- * Train in one request: `view=week` (Train's landing, This week: the week, the look-ahead
- * and the next session's day detail), `view=overview` (the Progress leaf's reads), `program`
+ * Train in one request: `view=week` (Train's landing, This week: the week, the look-ahead,
+ * the next session's day detail and the big lifts), `view=overview` (the Progress leaf's reads), `program`
  * (Program's state, the capability read, anchors, performance, block, adjustments, test week, trajectory,
  * DEXA targeting) or `endurance` (the Endurance screen's week). Two screens that grew
  * out of Train's reads ride the same fan-in: `goal` (Horizon -> Goal line: the journey
@@ -133,6 +133,8 @@ export function trainHomeResponses(viewQuery: unknown, dateQuery: unknown, hourQ
     put(out, "/plan/look-ahead", () => (ahead = withLiftingScreens(planLookAhead())));
     const next = trainWeekNextDate(week, ahead, date);
     if (next) put(out, `/plan/day-detail?date=${q(next)}`, () => dayDetail(next));
+    // The big lifts above the week.
+    put(out, "/muscle-trajectory", () => muscleTrajectoryRead(undefined));
     return out;
   }
   if (view === "fuel") {

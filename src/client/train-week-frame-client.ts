@@ -13,12 +13,12 @@
     const rows = Array.from({ length: 7 }, () => `<div class="hshimmer pahead-skel-row"></div>`).join("");
     const lines = Array.from({ length: 3 }, () => `<div class="hshimmer twk-skel-l"></div>`).join("");
     const card = `<div class="card twk-next twk-skel-next"><div class="hshimmer twk-skel-k"></div><div class="hshimmer twk-skel-t"></div>${lines}</div>`;
-    return `<div class="twk-skel" aria-busy="true" aria-label="This week">${card}<div class="pahead-skel"><div class="hshimmer pahead-skel-k"></div>${rows}</div></div>`;
+    return `<div class="twk-skel" aria-busy="true" aria-label="This week">${CairnTrainBigLifts.slot()}${card}<div class="pahead-skel"><div class="hshimmer pahead-skel-k"></div>${rows}</div></div>`;
   }
 
-  /** The landing's three slots: the next session, the week's days, next week. */
+  /** The landing's slots: the big lifts, the next session, the week's days, next week. */
   function slotsHtml(): string {
-    return `<div class="twk-next-slot" data-twk-next></div>
+    return `${CairnTrainBigLifts.slot()}<div class="twk-next-slot" data-twk-next></div>
     <div data-twk-days></div>
     <div class="twk-week pahead-group" data-twk-ahead hidden></div>`;
   }

@@ -1996,7 +1996,7 @@ test("Today session controller saves feedback and merges the returned row", asyn
   assert.deepEqual(harness.toasts.map((toast) => toast.message), ["Noted"]);
 });
 
-// ---- "beat this" last-set quiet target line (lastSetScore / lastSetLineText / wireLastSetLine) ----
+// ---- "beat this" last-set quiet target line (setBeats / lastSetLineText / wireLastSetLine) ----
 
 test("lastSetLineText formats every weight encoding and appends a humanized date", () => {
   const harness = loadController();
@@ -2020,16 +2020,19 @@ test("lastSetLineText omits the date suffix when absent and renders nothing for 
   assert.equal(setModel.lastSetLineText({ weight: "not-a-number", reps: 5 }, deps), "");
 });
 
-test("lastSetScore compares timed/loaded/bodyweight/assisted sets on the same scale as progress history", () => {
-  const harness = loadController();
-  const { setModel } = harness;
+test("a set beats the last one only as more of one and no less of the other, with no estimate", () => {
+  const { setModel } = loadController();
+  const beats = (w, n, lastW, lastN) => setModel.setBeats({ weight: w, count: n }, { weight: lastW, count: lastN });
 
-  assert.equal(setModel.lastSetScore(165, 10, null), 165 * (1 + 10 / 30));
-  assert.equal(setModel.lastSetScore(null, 12, null), 12);
-  assert.equal(setModel.lastSetScore(-30, 8, null), 8);
-  assert.equal(setModel.lastSetScore(null, null, 90), 90);
-  // duration_sec wins even if weight/reps are also present (defensive — shouldn't happen).
-  assert.equal(setModel.lastSetScore(999, 999, 45), 45);
+  assert.equal(beats(165, 11, 165, 10), true);
+  assert.equal(beats(170, 10, 165, 10), true);
+  assert.equal(beats(165, 10, 165, 10), false);
+  // A trade of reps for load is not called either way.
+  assert.equal(beats(175, 8, 165, 10), false);
+  assert.equal(beats(null, 13, null, 12), true);
+  // Less help on an assisted lift is more load.
+  assert.equal(beats(-20, 8, -30, 8), true);
+  assert.equal(beats(-40, 8, -30, 8), false);
 });
 
 test("wireLastSetLine swaps the quiet line for a sage affirmation once the typed set beats last time, and back", async () => {

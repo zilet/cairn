@@ -75,7 +75,7 @@ type StrengthRepsWords = { current: string; date: string | null; target: string;
             : reps
               ? `Anchor lift — ${reps.current}, toward ${reps.target}.`
               : current
-              ? `Anchor lift — ${Number(current.est_1rm).toFixed(1)} lb estimated 1RM on ${CairnFmt.date(current.date)}${Number(gap) > 0 ? ` · ${Number(gap).toFixed(1)} lb to target` : ""}.`
+              ? `Anchor lift — ${CairnFmt.est(current.est_1rm)} estimated 1RM on ${CairnFmt.date(current.date)}${Number(gap) > 0 ? ` · ${CairnFmt.weight(gap)} to target` : ""}.`
               : "Anchor lift — establish one clean exact-lift checkpoint today.";
       return { ...item, journey_role: "anchor", journey_line: line };
     }

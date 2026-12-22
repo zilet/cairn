@@ -37,6 +37,7 @@
 .detail-num{font-size:2.7rem;font-weight:var(--weight-semibold);letter-spacing:var(--tracking-tight);
   font-variant-numeric:lining-nums tabular-nums}
 .detail-unit{letter-spacing:var(--tracking-widest)}
+.detail-strength{margin:var(--space-2) 0 0;text-align:center;font-size:var(--text-sm);color:var(--ink-2);line-height:var(--leading-normal)}
 .detail-ctx{margin-top:var(--space-4);letter-spacing:var(--tracking-widest)}
 .detail-spark{display:flex;justify-content:center;margin-top:var(--space-5)}
 .spark{width:132px;height:30px;opacity:.9;color:var(--accent)}

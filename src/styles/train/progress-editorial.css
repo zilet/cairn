@@ -127,6 +127,7 @@
 .trend-values thead th{font-family:var(--font-mono);font-size:var(--text-2xs);letter-spacing:var(--tracking-mono);text-transform:uppercase;color:var(--muted);font-weight:var(--weight-medium)}
 .trend-values tbody th{font-weight:var(--weight-medium);color:var(--ink-2);white-space:nowrap}
 .trend-values tbody td{color:var(--ink);font-variant-numeric:tabular-nums lining-nums}
+.trend-values tr.is-off :is(th,td){color:var(--muted)}
 .trend-values :is(td,th){padding:var(--space-3) var(--space-2);border-bottom:1px solid var(--line)}
 .trend-values :is(td,th):first-child{padding-left:0}
 .trend-values :is(td,th):last-child{padding-right:0}

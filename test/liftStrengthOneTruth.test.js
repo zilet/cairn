@@ -16,6 +16,7 @@ import { goalStanding, liftStrength } from "../dist/repo/lift-strength.js";
 import { strengthSummary } from "../dist/repo/lift-strength-words.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 import { programRouter } from "../dist/routes/program.js";
+import { trainHomeResponses } from "../dist/routes/screen-responses.js";
 import { trainingLogRouter } from "../dist/routes/training-log.js";
 import { db, repo } from "./_seed.js";
 
@@ -151,6 +152,18 @@ test("the chat reads and the prompts say what the one read says", () => {
   for (const key of ["strength", "latest", "best", "trend"]) assert.ok(!(key in ctx.strength_journey), key);
 });
 
+test("the Train payload's big lifts say what the one read says", () => {
+  const truth = seedAthlete();
+  for (const view of ["week", "overview"]) {
+    const { big_lifts } = trainHomeResponses(view, TODAY)["/muscle-trajectory"];
+    assert.deepEqual(big_lifts.map((tile) => tile.exercise).sort(), [...LIFTS].sort(), view);
+    for (const tile of big_lifts) {
+      same(tile.strength, truth[tile.exercise], `${view} ${tile.exercise}`);
+      assert.deepEqual(plain(tile.goal), plain(truth[tile.exercise].goal), tile.exercise);
+    }
+  }
+});
+
 // ---------- nobody else works it out ----------
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
@@ -163,8 +176,6 @@ test("the formula is written once", () => {
   const FORMULA = /\b1 \+ [^;\n]*\/ ?30(?:\.0)?\b/;
   const allowed = [
     "repo/outcome-comparability.ts", // `epleyLoad`, the one copy
-    "client/progress-history-model-client.ts", // the charts' own, until they read `now`
-    "client/today-session-set-model.ts",
   ];
   const found = sources.filter(({ name, text }) => !name.startsWith("migrations/") && FORMULA.test(text));
   assert.deepEqual(found.map(({ name }) => name).sort(), [...allowed].sort());

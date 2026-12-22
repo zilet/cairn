@@ -65,6 +65,14 @@ function fmtLb(lb: unknown, units?: unknown, bare?: boolean): string {
   return bare ? n : `${n} ${kg ? "kg" : "lb"}`;
 }
 
+/** An estimated max the way the server's words say it: the nearest 5 lb, or 2.5 kg. */
+function fmtEst(lb: unknown, units: unknown, bare?: boolean): string {
+  const kg = units === "kg";
+  const step = kg ? 2.5 : 5;
+  const n = Math.round((Number(lb) * (kg ? KG_PER_LB : 1)) / step) * step;
+  return bare ? String(n) : `${n} ${kg ? "kg" : "lb"}`;
+}
+
 // ---- dates: one parser, one Intl door ----
 
 type FmtStyle = "short" | "long" | "label" | "ago" | "age";
@@ -223,6 +231,8 @@ const CairnFmt = {
   pace: (secPerKm: unknown, units?: unknown): string => fmtPaceFromSecPerKm(secPerKm, units ?? CairnFmt.units().distance),
   /** Stored pounds as "159.6 lb" / "72.4 kg". */
   weight: (lb: unknown, units?: unknown, bare?: boolean): string => fmtLb(lb, units ?? CairnFmt.units().weight, bare),
+  /** A stored estimated max (lb), rounded as the server says it. */
+  est: (lb: unknown, bare?: boolean): string => fmtEst(lb, CairnFmt.units().weight, bare),
   /** The write edge: a number typed in the athlete's weight unit, as stored pounds (0 for nothing). */
   toLb: (value: unknown, units?: unknown): number => {
     const v = Number(value) || 0;

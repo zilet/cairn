@@ -142,6 +142,7 @@ const PERSISTED_KEYS = {
   "cairn-outbox-v1": ["outbox-runtime"], // the Web Locks name old and new tabs coordinate on
   "cairn-outbox-page:": ["outbox-runtime"], // the Web Lock a live page holds
   "cairn.chat.draft": ["chat-turn-records-client"],
+  "cairn.biglifts.v1": ["train-big-lifts-client"], // the last big lifts, to hold the tiles' height
   "cairn.rest.v1": ["rest-timer"],
   restSec: ["rest-timer"],
   "cairn.fuelLogDraft": ["fuel-deps"],
