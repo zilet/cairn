@@ -1576,10 +1576,10 @@ each lower accessory, load held, every stand-down of `key_run_eve`).
 **An order they asked for holds.** When the last applied whole-week rewrite was the athlete's own request
 and the plan holds as many days as they lift, plan day 1 is their first lifting weekday every week
 (`weekOrderAskedOn`), not the ring's phase. A session done out of order trades places with the one it
-displaced, so no session of the week is lost (`tradeWithin`; the same in a week the coach laid when the plan
-holds as many days as they lift, or when a shorter plan's ring would not bring the skipped one round again),
-and the rest of that week keeps its leg days apart where an
-order allows it. A cross-training day already stated when they asked does
+displaced, so no session of the week is lost (`tradeWithin`), and the rest of that week keeps its leg days
+apart where an order allows it. In a week the coach laid, the ring deals on from the session they did (the
+next plan day follows it), and the trade is taken only when the ring would drop a session this week that the
+trade keeps. A cross-training day already stated when they asked does
 not reorder it (the eve trim answers); one said later does. `test/weekAroundThePerson.test.js`;
 `test/weekPlanGolden.test.js` holds the weeks that must not change.
 
