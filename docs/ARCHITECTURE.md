@@ -4653,6 +4653,27 @@ boolean `-p` and reads stdin; Codex replaces `{prompt}` with `-` and reads stdin
 passes `--prompt-file`; Antigravity drops value-taking `-p` and reads the prompt on stdin as
 `--input-format text`. A spawn that still throws `E2BIG` retries once on that overflow path.
 
+## The stable prefix (`src/stablePrefix.ts`, `RunOpts.stablePrefix`)
+
+A provider serves a repeated prompt from its cache only up to a boundary the CLI marks. claude marks its
+system prompt and nothing inside a single user message, so chat paid for its whole instruction text on
+every turn. An agent whose config declares `stable_prefix` is handed that text as a file appended to its
+system prompt, and the rest as the message; `applyToolPolicy` still leads the message, so the tool rule and
+the flags keyed on it are unchanged. Only chat names a prefix; every other op launches as before.
+
+- **The flag is asked of the installed CLI, never assumed.** `probeStablePrefix` runs the config's `probe`
+  argv with a file that does not exist: a CLI that knows the flag complains about the path before calling a
+  model, one that does not complains about the flag. The answer is warmed with the other probes and dropped
+  when the CLI is installed or updated. Until it is in, and on any other answer, the prompt goes whole. A run
+  that fails over the flag anyway is run once more, whole, under the same permit
+  (`stable_prefix_unsupported`), and the file is not tried again.
+- **The file holds instructions only**: `DATA_DIR/cache/prompt-prefix/<sha256>.txt`, mode 0600 in a 0700
+  directory, written by rename so two processes can share it, checked on every use, cleared after 7 unused
+  days. Any failure to write it means the whole prompt goes inline.
+- **What is left is mostly DATA**, so a run with a prefix file always sends it on stdin, whatever its size.
+- The prompt loop's read contract stays after DATA, where its results follow it; the agents that use it
+  take no prefix file.
+
 ## The process-wide agent spawn cap (`src/agents.ts`, `src/agent-busy.ts`)
 
 Six lanes spawn coaching CLIs — chat, the agent-job runner, the enrichment queue, the proactive pass,
@@ -5089,8 +5110,9 @@ Verified support:
 
 **The chat prompt's layout (2026-11-11).** `buildChatPromptParts` returns the lean coach/deep prompt
 as `{head, tail}` around the read-contract slot. `head` is the static instruction bulk — persona,
-guardrails, the action prose, the claims rules, the OUTPUT CONTRACT, the ACTION SHAPES; `tail` is
-everything that moves turn to turn — the lane and escalation line, RIGHT NOW, the data-derived state
+guardrails, the prose and shapes of every action no gate holds, the claims rules, the OUTPUT CONTRACT;
+`tail` is everything that moves turn to turn — the lane and escalation line, THIS TURN'S ACTIONS (the
+gated types open now with their wording and shapes, a NOT ON OFFER line for the rest), RIGHT NOW, the data-derived state
 blocks, a photo or linked page, then CONVERSATION, the message and DATA. The native contract goes between
 them (`head + contract + tail`), so the bytes ahead of the volatile blocks repeat across turns; the prompt
 loop's contract (and its results) still follow DATA. The capture lane and `chat_context: "full"` keep
@@ -5109,6 +5131,13 @@ OUTPUT CONTRACT, capture included, says actions only when the athlete asked to l
 `test/chatActionGates.test.js` holds that every omitted type is one the server refuses for that message
 (with and without a prior coach offer), and `test/chatGatedYes.test.js` drives whole stored turns: a yes
 to the coach's offer is offered AND applied, no intent is neither.
+
+**The head is the same bytes on every turn, for everyone** (`chatLeanHead` takes no context, date, lane or
+message; `parts.stable`). `chatStablePrefix` names it, with the native read contract that follows it, as
+`RunOpts.stablePrefix`; the prompt handed to the runner is always whole. See "The stable prefix" below for
+where it goes. A web turn leads with its web block instead and has no stable head, nor do capture and
+`"full"`. Put nothing about the person, the day or the turn in `chatLeanHead`: it is kept on disk, and one
+varying byte loses the cache for everyone (`test/chatPromptPrefix.test.js`).
 
 The **reply-marked chat contract** (`buildChatPrompt` + `CHAT_REPLY_SENTINEL`/`CHAT_ACTION_SENTINEL`
 + `parseChatReply`) is what makes streaming clean: the model writes a `===CAIRN_REPLY===` line, then

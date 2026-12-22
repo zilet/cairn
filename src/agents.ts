@@ -30,6 +30,16 @@ import {
 import { bumpAgentStateGeneration } from "./repo/agent-state-generation.js";
 import { failureTail, structuredErrorText } from "./agentFailureTail.js";
 import { stripStrictNulls, toOpenAiStrictSchema } from "./schema-dialects.js";
+import {
+  forgetStablePrefix,
+  noteStablePrefixRefused,
+  peekStablePrefix,
+  probeStablePrefix,
+  stablePrefixArgs,
+  stablePrefixFile,
+  stablePrefixRefused,
+  type AgentStablePrefixDef,
+} from "./stablePrefix.js";
 import { clearRefusedPins, noteRefusedPin, pinsAfterRefusals, type PinField } from "./agentModelPins.js";
 export { AGENT_ENV_DENYLIST, agentCliPath, agentExecutionCwd, buildAgentSpawnOptions, promptReferencesDataDir, sanitizeAgentEnv } from "./agentExecution.js";
 
@@ -230,6 +240,10 @@ export interface AgentDef {
     via: "stdin" | "stdin_plain" | "stdin_dash" | "file";
     args?: string[];
   };
+  // How this CLI takes the unchanging head of a prompt (RunOpts.stablePrefix) so its
+  // provider can cache it across runs (src/stablePrefix.ts). Absent, or on a CLI whose
+  // installed version refuses the flag ⇒ the head stays at the front of the prompt.
+  stable_prefix?: AgentStablePrefixDef;
   // Optional, server-owned lazy-install contract. The browser can select only an
   // agent name; package names, versions, URLs and checksums always come from this
   // bundled manifest. Installed files live under the persistent app HOME.
@@ -814,6 +828,7 @@ export function invalidateAgentConfigured(name?: string): void {
     if (cmd) {
       presenceCache.delete(cmd);
       versionCache.delete(cmd);
+      forgetStablePrefix(cmd);
     }
   } else {
     presenceCache.clear();
@@ -823,6 +838,7 @@ export function invalidateAgentConfigured(name?: string): void {
     modelsRawCache.clear();
     modelsCache.clear();
     versionCache.clear();
+    forgetStablePrefix();
   }
 }
 
@@ -865,6 +881,9 @@ export function warmAgentProbes(): void {
       try {
         // Normally a cache hit: the presence probe above kept its `--version` print.
         await refreshAgentVersion(name);
+      } catch { /* best effort */ }
+      try {
+        await warmStablePrefix(name);
       } catch { /* best effort */ }
     }
   };
@@ -1689,6 +1708,11 @@ export interface RunOpts {
   // (for example Claude's --mcp-config pointing at the loopback read-only coach
   // adapter). Expanded only at an explicit {mcp_config_args} slot.
   mcpConfigArgs?: string[];
+  // The unchanging instructions `prompt` BEGINS with, when it does. The prompt is always
+  // whole: this only names the part a CLI that declares `stable_prefix` may be handed
+  // through its system prompt instead. It is kept on disk between runs, so it must hold
+  // nothing about the person. Ignored when the prompt does not begin with it.
+  stablePrefix?: string;
   // Called once, the moment this run holds its spawn permit (after any queue wait, before
   // the spawn). The native coach-read listener re-arms its TTL here, so a long permit
   // wait can never close the listener under a run that has only just started. Never
@@ -2162,11 +2186,16 @@ export function buildAgentLaunch(
     forceLarge?: boolean;
     /** The run may reach the live web (tools "web" or "provider"): `{web_args}` expands. */
     webTools?: boolean;
+    /**
+     * The argv handing over the prompt's stable head as a file. What is left of the prompt
+     * is then mostly DATA, so it never goes in argv, whatever its size.
+     */
+    prefixArgs?: string[];
   } = {}
 ): AgentLaunch {
   const profile = { model: opts.model, reasoning: opts.reasoning };
   const configuredStdin = def.input === "stdin";
-  const oversized = opts.forceLarge || promptExceedsArgvLimit(prompt);
+  const oversized = opts.forceLarge || !!opts.prefixArgs || promptExceedsArgvLimit(prompt);
   let via: AgentPromptVia = "arg";
   if (configuredStdin) via = "stdin";
   else if (oversized) via = inferLargePromptVia(def);
@@ -2204,7 +2233,7 @@ export function buildAgentLaunch(
     opts.structuredArgs,
     { dropPromptFlag, promptFile, extraArgs, webTools: opts.webTools === true }
   );
-  return { args, stdin, promptDir, via };
+  return { args: opts.prefixArgs ? [...args, ...opts.prefixArgs] : args, stdin, promptDir, via };
 }
 
 function removePromptDir(promptDir: string | null): void {
@@ -2993,7 +3022,53 @@ export function runAgent(name: string, rawPrompt: string, opts: RunOpts | number
   const op = typeof opts === "number" ? undefined : opts.op;
   const onPermit = typeof opts === "number" ? undefined : opts.onPermit;
   const webTools = typeof opts !== "number" && runsWithWebTools(opts.tools);
-  return runAgentImpl(name, prompt, timeoutMs, signal, extract, mcpConfigArgs, model, reasoning, schema, priority, op, onPermit, webTools);
+  const prefixed = typeof opts === "number" ? null : prefixedPrompt(name, rawPrompt, opts);
+  return runAgentImpl(name, prompt, timeoutMs, signal, extract, mcpConfigArgs, model, reasoning, schema, priority, op, onPermit, webTools, prefixed);
+}
+
+// ---------- the prompt's stable head, handed over where a provider can cache it ----------
+/** A prompt split for a CLI that takes its stable head as a file: the rest, and the argv. */
+interface PrefixedPrompt {
+  prompt: string;
+  file: string;
+  args: string[];
+}
+
+/**
+ * The split form of this run, or null for the whole prompt inline. The tool policy leads
+ * what is left, exactly as it leads a whole prompt, so the CLI's no-tools and web flags
+ * (keyed on that lead) and the rule's place at the top of the message are unchanged.
+ */
+function prefixedPrompt(name: string, rawPrompt: string, opts: Pick<RunOpts, "stablePrefix" | "tools">): PrefixedPrompt | null {
+  const prefix = opts.stablePrefix;
+  if (!prefix || !rawPrompt.startsWith(prefix)) return null;
+  const def = loadAgents()[name];
+  if (!def?.stable_prefix || !def.large_prompt || !peekStablePrefix(def.command, def.stable_prefix)) return null;
+  const rest = rawPrompt.slice(prefix.length).replace(/^\n+/, "");
+  const file = rest ? stablePrefixFile(prefix) : null;
+  if (!file) return null;
+  return { prompt: applyToolPolicy(rest, opts.tools), file, args: stablePrefixArgs(def.stable_prefix, file) };
+}
+
+/** Spawn the split form, and once more with the whole prompt when the CLI refused the file or its flag. */
+async function spawnPrefixed(
+  def: AgentDef,
+  prefixed: PrefixedPrompt | null,
+  spawnForm: (form: PrefixedPrompt | null) => Promise<AgentResult>
+): Promise<AgentResult> {
+  const result = await spawnForm(prefixed);
+  if (!prefixed || !def.stable_prefix || result.code === 0) return result;
+  const said = `${result.stderr}\n${result.raw}\n${result.error_text ?? ""}`;
+  if (!stablePrefixRefused(def.stable_prefix, prefixed.file, said)) return result;
+  noteStablePrefixRefused(def.command);
+  log.info(`[agents] stable_prefix_unsupported: ${def.command} refused its prefix file; prompts go whole`);
+  return spawnForm(null);
+}
+
+/** Ask this agent's installed CLI whether it takes a prefix file, and wait for the answer. */
+export function warmStablePrefix(name: string): Promise<boolean> {
+  const def = loadAgents()[name];
+  return def && peekCommandPresent(def.command) ? probeStablePrefix(def.command, def.stable_prefix) : Promise.resolve(false);
 }
 
 // ---------- one process-wide cap on concurrent CLI subprocesses ----------
@@ -3202,6 +3277,8 @@ interface AgentSpawnRequest {
   op?: string;
   /** The run may reach the live web (tools "web" or "provider"). */
   webTools?: boolean;
+  /** Hands the prompt's stable head over as a file; `prompt` is then the rest. */
+  prefixArgs?: string[];
 }
 
 function notePermit(onPermit: (() => void) | undefined): void {
@@ -3225,7 +3302,8 @@ async function runAgentImpl(
   priority: AgentPriority = "background",
   op?: string,
   onPermit?: () => void,
-  webTools = false
+  webTools = false,
+  prefixed: PrefixedPrompt | null = null
 ): Promise<AgentResult> {
   const def = loadAgents()[name];
   if (!def) throw new Error(`Unknown agent "${name}"`);
@@ -3240,19 +3318,22 @@ async function runAgentImpl(
     // again could meet AgentBusyError, which must only ever mean "no permit", never a
     // consequence of this run's own failure.
     return await runWithModelAccessFallback(name, { model, reasoning }, op, signal, (pin) =>
-      spawnAgentProcess(def, {
-        name,
-        prompt,
-        timeoutMs,
-        signal,
-        extract,
-        mcpConfigArgs,
-        model: pin.model,
-        reasoning: pin.reasoning,
-        schema,
-        op,
-        webTools,
-      })
+      spawnPrefixed(def, prefixed, (form) =>
+        spawnAgentProcess(def, {
+          name,
+          prompt: form?.prompt ?? prompt,
+          timeoutMs,
+          signal,
+          extract,
+          mcpConfigArgs,
+          model: pin.model,
+          reasoning: pin.reasoning,
+          schema,
+          op,
+          webTools,
+          prefixArgs: form?.args,
+        })
+      )
     );
   } finally {
     releaseSlot();
@@ -3342,7 +3423,7 @@ function logFailedAttempt(
 }
 
 function spawnAgentProcess(def: AgentDef, request: AgentSpawnRequest): Promise<AgentResult> {
-  const { name, prompt, timeoutMs, signal, extract, mcpConfigArgs, model, reasoning, schema, op, webTools } = request;
+  const { name, prompt, timeoutMs, signal, extract, mcpConfigArgs, model, reasoning, schema, op, webTools, prefixArgs } = request;
   const startedAt = Date.now();
   // Enforced structured output, when BOTH the caller supplied a schema and this agent
   // declares how to take one. Everything below is best-effort by design: an agent with
@@ -3384,7 +3465,7 @@ function spawnAgentProcess(def: AgentDef, request: AgentSpawnRequest): Promise<A
   }
 
   const openLaunch = (forceLarge = false): AgentLaunch =>
-    buildAgentLaunch(def, def.args, prompt, { mcpConfigArgs, model, reasoning, structuredArgs, forceLarge, webTools });
+    buildAgentLaunch(def, def.args, prompt, { mcpConfigArgs, model, reasoning, structuredArgs, forceLarge, webTools, prefixArgs });
 
   let launch = openLaunch();
   // A provider whose schema flag rewrites stdout into an envelope needs unwrapping
@@ -3706,8 +3787,17 @@ export async function runAgentStreaming(
     // Resolved once here (not inside spawnAgentStream) so the refused-pin retry can
     // hand the spawn an explicitly EMPTY pin that a profile resolver cannot refill.
     const pin = withResolvedProfile(name, opts);
+    const prefixed = prefixedPrompt(name, rawPrompt, opts);
     return await runWithModelAccessFallback(name, pin, opts.op, opts.signal, (chosen) =>
-      spawnAgentStream(def, name, rawPrompt, { ...opts, profile: undefined, model: chosen.model, reasoning: chosen.reasoning })
+      spawnPrefixed(def, prefixed, (form) =>
+        spawnAgentStream(
+          def,
+          name,
+          rawPrompt,
+          { ...opts, profile: undefined, model: chosen.model, reasoning: chosen.reasoning },
+          form
+        )
+      )
     );
   } finally {
     releaseSlot();
@@ -3718,11 +3808,12 @@ function spawnAgentStream(
   def: AgentDef,
   name: string,
   rawPrompt: string,
-  opts: StreamRunOpts
+  opts: StreamRunOpts,
+  prefixed: PrefixedPrompt | null
 ): Promise<AgentResult> {
   const stream = def.stream;
   if (!stream?.args?.length) return runAgent(name, rawPrompt, opts);
-  const prompt = applyToolPolicy(rawPrompt, opts.tools);
+  const prompt = prefixed?.prompt ?? applyToolPolicy(rawPrompt, opts.tools);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const signal = opts.signal;
   const onDelta = opts.onDelta;
@@ -3740,6 +3831,7 @@ function spawnAgentStream(
       reasoning,
       forceLarge,
       webTools: runsWithWebTools(opts.tools),
+      prefixArgs: prefixed?.args,
     });
   let launch = openLaunch();
   const MAX_OUT = 4 * 1024 * 1024;

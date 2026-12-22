@@ -2293,13 +2293,24 @@ export function composeChatAttemptPrompt(
     : `${parts.head}${parts.tail}${promptLoopSuffix}`;
 }
 
+/**
+ * The part of that prompt that never changes, or undefined when it has none: what a CLI
+ * that can cache it is handed through its system prompt (RunOpts.stablePrefix). The
+ * native contract joins it, because it follows directly and is as fixed as the head.
+ */
+export function chatStablePrefix(parts: { head: string; stable: boolean }, native: boolean): string | undefined {
+  if (!parts.stable) return undefined;
+  return native ? `${parts.head}${chatNativeReadContract()}` : parts.head;
+}
+
 /** composeChatAttemptPrompt's bytes by part, for telemetry. `state` is whatever the named parts are not. */
 export function chatPromptSizes(parts: ChatPromptParts, native: boolean, promptLoopSuffix: string): repo.ChatPromptSizes {
   const bytes = (text: string) => Buffer.byteLength(text, "utf8");
   const reads_contract = bytes(native ? chatNativeReadContract() : promptLoopSuffix);
   const { history, data, photo } = parts.sizes;
-  const state = bytes(parts.head) + bytes(parts.tail) - history - data;
-  return { prefix: 0, reads_contract, state, history, data, photo };
+  const prefix = parts.stable ? bytes(parts.head) : 0;
+  const state = bytes(parts.head) + bytes(parts.tail) - prefix - history - data;
+  return { prefix, reads_contract, state, history, data, photo };
 }
 
 // A completed agent turn that is a bounded-read PROTOCOL turn (not the reply). A reply
@@ -2660,6 +2671,7 @@ export async function runChatCompletion(
   let lastPromptBytes = 0;
   // The size of the prompt the current attempt was handed, part by part (promptFor).
   let promptSizes: repo.ChatPromptSizes | null = null;
+  let stablePrefix: string | undefined;
 
   // Same pattern as listing a health-export folder: fetch pasted URLs HERE so a
   // headless CLI never reaches for curl (agy auto-denies `command` and exits
@@ -2906,6 +2918,7 @@ export async function runChatCompletion(
       const native = transport.transport === "native_mcp";
       const suffix = readSuffix(transport, lane);
       promptSizes = chatPromptSizes(parts, native, suffix);
+      stablePrefix = chatStablePrefix(parts, native);
       return composeChatAttemptPrompt(parts, native, suffix);
     };
 
@@ -2948,6 +2961,7 @@ export async function runChatCompletion(
               // The athlete is watching this stream: it takes the spawn cap's reserved
               // interactive permit rather than queueing behind batch lanes.
               priority: "interactive",
+              ...(stablePrefix ? { stablePrefix } : {}),
               op: lane ? `chat:${lane}` : "chat",
               ...(profile.execution ?? {}),
               onProgress: stream.progress,
@@ -2971,6 +2985,7 @@ export async function runChatCompletion(
                     error_message: "Native coach reads did not attach; retrying on the prompt loop",
                     exit_code: native.res?.code ?? null,
                     failure_tail: native.res?.failure_tail ?? null,
+                    ...usageColumns(native.res?.usage),
                     ...readTelemetry(transport, streamPrompt, nativeCallCount),
                   },
                   profile,
@@ -2997,6 +3012,7 @@ export async function runChatCompletion(
                     error_class: "empty_reply",
                     error_message: "Agent returned no reply",
                     exit_code: res.code,
+                    ...usageColumns(res.usage),
                     ...readTelemetry(transport, streamPrompt, nativeCallCount),
                   },
                   profile,
@@ -3152,6 +3168,7 @@ export async function runChatCompletion(
             ...(extras.mcpConfigArgs ? { mcpConfigArgs: extras.mcpConfigArgs } : {}),
             ...(extras.onPermit ? { onPermit: extras.onPermit } : {}),
             priority: "interactive",
+            ...(stablePrefix ? { stablePrefix } : {}),
             op: lane ? `chat:${lane}` : "chat",
             ...(profile.execution ?? {}),
           });
@@ -3173,6 +3190,7 @@ export async function runChatCompletion(
                   error_message: "Native coach reads did not attach; retrying on the prompt loop",
                   exit_code: native.res?.code ?? null,
                   failure_tail: native.res?.failure_tail ?? null,
+                  ...usageColumns(native.res?.usage),
                   ...readTelemetry(transport, runPrompt, nativeCallCount),
                 },
                 profile,
@@ -3203,6 +3221,7 @@ export async function runChatCompletion(
                 error_class: "empty_reply",
                 error_message: "Agent returned no reply",
                 exit_code: res.code,
+                ...usageColumns(res.usage),
                 ...readTelemetry(transport, runPrompt, nativeCallCount),
               },
               profile,

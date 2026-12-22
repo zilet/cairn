@@ -1148,6 +1148,18 @@ const OMITTED_GATED_ACTION_LINES: Readonly<Partial<Record<ChatActionType, string
   start_session: `start_session: only their ask opens today's session. If it fits, ask "Want me to open today's session?"`,
 };
 
+/**
+ * The types a server gate opens and shuts by the athlete's words (CHAT_ACTION_GATE_FOR,
+ * src/chatTurns.ts), and the ones on offer every turn. The lean prompt's unchanging head
+ * renders the second list; its tail says which of the first are open (renderTurnActions).
+ */
+export const CHAT_GATED_ACTION_TYPES: readonly ChatActionType[] = CHAT_PROMPT_ACTION_TYPES.filter(
+  (type) => type in OMITTED_GATED_ACTION_LINES
+);
+export const CHAT_UNGATED_ACTION_TYPES: readonly ChatActionType[] = CHAT_PROMPT_ACTION_TYPES.filter(
+  (type) => !(type in OMITTED_GATED_ACTION_LINES)
+);
+
 // Rendered only on a turn whose own words say it (chatActionGates `lifting`), so every
 // other prompt is untouched. "lifts" is rendered only while "none" is on file.
 const LIFTING_FACT_LINES = {
@@ -1189,6 +1201,22 @@ export function renderChatActionPromptProse(
 - Every sentence that says you logged, moved, added, swapped, put on their timeline, or set something is checked against the actions this turn actually carries. One with no matching action is replaced with a plain "that hasn't happened yet", so a change you are only suggesting is written as a suggestion ("I'd move the easy run to your Pull day — want me to?"), never as done.
 ${renderActionGuidance(immediateTypes)}
 ${draftSection}${omittedSection ? `\n${omittedSection}` : ""}`;
+}
+
+/** The gated actions this turn: the full wording and shape of each open one, a NOT ON OFFER line for the rest. */
+export function renderTurnActions(offered: readonly ChatActionType[]): string {
+  const open = CHAT_GATED_ACTION_TYPES.filter((type) => offered.includes(type));
+  const drafts = open.filter((type) => (CHAT_ACTION_PROMPT_SPECS[type] as ChatActionPromptSpec).applyMode === "draft");
+  const guidance = renderActionGuidance(open);
+  const openSection = open.length
+    ? `
+- ALSO OPEN NOW, as much as any action above: ${open.join(", ")}. They go in the same "actions" array.${drafts.length ? `
+- ${drafts.join(" and ")} are saved as DRAFTS for the user to review and apply — never assume they're live.` : ""}${guidance ? `\n${guidance}` : ""}
+Their shapes:
+${renderChatActionSchema(open)}`
+    : "";
+  const shut = renderOmittedGatedActions(CHAT_GATED_ACTION_TYPES.filter((type) => !offered.includes(type)));
+  return `THIS TURN'S ACTIONS:${openSection}${shut ? `\n${shut}` : ""}`;
 }
 
 function isRecord(value: unknown): value is ChatActionRecord {
