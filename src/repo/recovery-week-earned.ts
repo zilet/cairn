@@ -128,7 +128,8 @@ export function earnedRecoveryWeek(asOf: string, landsOn: string): EarnedRecover
   } catch {
     return { status: "unknown" };
   }
-  if (meso?.phase === "deload-due") {
+  // Earned is the evidence, whether or not the open question eases days (recovery-ask.ts).
+  if (meso?.phase === "deload-due" || meso?.deload_question != null) {
     const basis = meso.deload_basis;
     const loaded = Number(basis?.loaded_weeks);
     const evidence: "streak" | "fatigue" = basis?.arm === "fatigue" ? "fatigue" : "streak";
@@ -247,6 +248,8 @@ export interface RecoveryWeekMark {
   loaded_weeks: number | null;
   lands_on: string;
   signature: string;
+  /** The day the question was first put, when a new Monday carried it on (recovery-ask.ts). */
+  asked_on?: string;
   /** A `scheduled` week the loaded weeks also earned: which evidence (for the sentence). */
   basis?: "streak" | "fatigue";
 }
@@ -263,6 +266,7 @@ export function recoveryWeekMark(parsed: any): RecoveryWeekMark | null {
     loaded_weeks: Number.isFinite(loaded) && loaded > 0 ? Math.trunc(loaded) : null,
     lands_on: landsOn,
     signature: String(mark?.signature ?? ""),
+    ...(ISO_DAY.test(String(mark?.asked_on ?? "")) ? { asked_on: String(mark.asked_on) } : {}),
     ...(mark?.basis === "streak" || mark?.basis === "fatigue" ? { basis: mark.basis } : {}),
   };
 }
@@ -453,6 +457,8 @@ export interface RecoveryWeekPayloadInput {
   lands_on: string;
   plan: readonly any[];
   signature?: string;
+  /** Set when this carries on a question an earlier Monday passed by. */
+  asked_on?: string;
 }
 
 /**
@@ -482,6 +488,7 @@ export function recoveryWeekProposalPayload(input: RecoveryWeekPayloadInput): an
       lands_on: landsOn,
       signature: input.signature ?? `${input.arm}:${landsOn}`,
       ...(input.basis ? { basis: input.basis } : {}),
+      ...(input.asked_on ? { asked_on: input.asked_on } : {}),
     },
   };
 }

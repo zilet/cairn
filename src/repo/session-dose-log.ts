@@ -21,6 +21,7 @@ import { db } from "../db.js";
 // The signed load comparison and the full-load reference pick have ONE home.
 // outcome-comparability.ts imports nothing, so this costs no cycle — and a local
 // copy is how the two readings drift apart.
+import { cardEasedLift } from "./lift-comparability.js";
 import {
   doseAdoptedAfterLog,
   harderLoad,
@@ -132,10 +133,15 @@ function doseOwnShortfall(dose: DoseRow): boolean {
   return reasons.includes("partial") || ownSetShortfall(dose);
 }
 
-function hasOwnDoseShortfall(facts: OutcomeFacts | null): boolean {
+// A lift the day itself made lighter is neither a missed dose nor a carried one.
+function easedBy(sessionId: number): (exercise: unknown) => boolean {
+  return (exercise) => cardEasedLift(sessionId, String(exercise ?? "")) != null;
+}
+
+function hasOwnDoseShortfall(facts: OutcomeFacts | null, eased: (exercise: unknown) => boolean): boolean {
   if (!facts) return false;
-  if (skippedExercises(facts).length > 0) return true;
-  return doseRows(facts).some(doseOwnShortfall);
+  if (skippedExercises(facts).some((name) => !eased(name))) return true;
+  return doseRows(facts).some((dose) => !eased(dose.exercise) && doseOwnShortfall(dose));
 }
 
 function isMetOrExceeded(dose: DoseRow): boolean {
@@ -343,13 +349,14 @@ export function laterCompletedSessionMetDoses(afterDate: string, throughDate: st
 export function sessionHasComparableDoseShortfall(sessionId: number): boolean {
   const facts = outcomeFactsForSession(sessionId);
   if (!facts) return false;
-  if (hasOwnDoseShortfall(facts)) return true;
+  const eased = easedBy(sessionId);
+  if (hasOwnDoseShortfall(facts, eased)) return true;
   // Per-dose comparable is a schema-3+ field. Schema-2 rows never carried it;
   // a repair that materialized comparable:true onto those doses must not feed
   // this arm of deload-due.
   if (factsSchemaVersion(facts) < 3) return false;
   return doseRows(facts)
-    .filter((dose) => dose?.comparable === true)
+    .filter((dose) => dose?.comparable === true && !eased(dose.exercise))
     .some(isPartialOrUnderPrescribed);
 }
 
@@ -402,6 +409,7 @@ export function countComparableDoseShortfallSessions(date: string, days = 14): n
 export function sessionCarriedPlannedVolume(sessionId: number): boolean | null {
   const facts = outcomeFactsForSession(sessionId);
   if (!facts) return null;
+  if (doseRows(facts).some((dose) => cardEasedLift(sessionId, String(dose.exercise ?? "")) != null)) return null;
   if (skippedExercises(facts).length > 0) return false;
   // A card the day's budget DEFERRED plan-day lifts off never vouches (second review,
   // item 9): the dose evidence covers only the card's own items, so the remaining lifts

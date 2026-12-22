@@ -32,6 +32,7 @@ Cairn fits itself to the person: food and protein targets that follow their body
 ### Fixed
 
 - **The week you asked for stays the week you asked for.** Today's lift moves off its weekday only when most of that day's muscles are still deep in recovery, and no swap may put two leg days together or legs on the eve of a hard day. A session you placed on a day yourself stays there.
+- **An easy day never costs you strength.** Lighter work Cairn asked for no longer counts as getting weaker, so it cannot lower your weights, and a lighter-week question left unanswered eases nothing and closes by itself after a week.
 - **No session goes missing from the week.** When your plan fits your lifting days, a swap or a session done out of order moves the others around it, so every session still gets its day.
 - **One day, one answer.** The day picked in the morning stands until you train, change the plan or ask again, and every screen names the same one. A workout that lands while the read is being written moves the day and its words together.
 - **What you say you have to train with outranks your old log.** Only lifting done after you said it can add to the list.

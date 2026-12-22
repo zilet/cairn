@@ -6,6 +6,7 @@
 //
 // Consumed by progression.ts. Must never: write to the plan itself, change what counts
 // as a stall, or move a barbell compound off its deload ladder.
+import { exposureEasing } from "./lift-comparability.js";
 import { db } from "../db.js";
 import { USER_VETO_SQL } from "./brain-decisions.js";
 import {
@@ -120,6 +121,17 @@ export function repRangeAtTopWeight(repLow: number, repHigh: number): { rep_low:
   return high > repHigh ? { rep_low: Math.max(Math.trunc(repLow), high - TOP_WEIGHT_RANGE), rep_high: high } : null;
 }
 
+/** Is this the range the lift climbed to because it had no heavier weight to go to? */
+export function rangeRaisedAtTopWeight(
+  exerciseName: string,
+  repLow: number | null,
+  repHigh: number | null,
+  asOf: string = localDateISO()
+): boolean {
+  const last = lastAppliedRepRangeMove(exerciseName, asOf);
+  return last != null && last.top_weight && !last.vetoed && last.rep_low === repLow && last.rep_high === repHigh;
+}
+
 /** They undid or refused the last range move on this lift: it is not offered again. */
 export function repRangeMoveRefused(exerciseName: string, asOf: string = localDateISO()): boolean {
   try {
@@ -192,7 +204,7 @@ function localDayOf(stamp: unknown): string | null {
 export function lastAppliedRepRangeMove(
   exerciseName: string,
   asOf: string = localDateISO()
-): { day: string; rep_low: number | null; rep_high: number | null; vetoed: boolean } | null {
+): { day: string; rep_low: number | null; rep_high: number | null; vetoed: boolean; top_weight: boolean } | null {
   const key = normalizedExerciseKey(String(exerciseName ?? ""));
   if (!key) return null;
   const until = String(asOf ?? "").slice(0, 10);
@@ -229,7 +241,13 @@ export function lastAppliedRepRangeMove(
     );
     if (!hit) continue;
     const num = (v: unknown): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
-    return { day, rep_low: num(hit.rep_low), rep_high: num(hit.rep_high), vetoed: Number(row?.vetoed) === 1 };
+    return {
+      day,
+      rep_low: num(hit.rep_low),
+      rep_high: num(hit.rep_high),
+      vetoed: Number(row?.vetoed) === 1,
+      top_weight: hit.progression_rule === "top_weight",
+    };
   }
   return null;
 }
@@ -246,12 +264,12 @@ export function bouncedOffLoadStep(name: string, load: number, repLow: number, l
   if (!Number.isFinite(w) || w <= 0 || !Number.isFinite(floor)) return false;
   const ids = progressionLineageIds(name);
   if (!ids.length) return false;
-  let rows: Array<{ date: string; top: number | null; reps: number | null }> = [];
+  let rows: Array<{ id: number; date: string; top: number | null; reps: number | null }> = [];
   try {
     const inIds = ids.map(() => "?").join(",");
     rows = db
       .prepare(
-        `SELECT s.date AS date, MAX(ls.weight) AS top,
+        `SELECT s.id AS id, s.date AS date, MAX(ls.weight) AS top,
                 (SELECT MAX(l2.reps) FROM logged_sets l2
                   WHERE l2.session_id = s.id AND l2.exercise_id IN (${inIds})
                     AND l2.weight = (SELECT MAX(l3.weight) FROM logged_sets l3
@@ -261,6 +279,8 @@ export function bouncedOffLoadStep(name: string, load: number, repLow: number, l
           GROUP BY s.id ORDER BY s.date DESC, s.id DESC LIMIT ?`
       )
       .all(...ids, ...ids, ...ids, Math.max(3, Math.trunc(lookbackSessions))) as typeof rows;
+    // A day we made lighter is no return from the heavier weight.
+    rows = rows.filter((row) => exposureEasing(Number(row.id), name) !== "eased");
   } catch {
     return false;
   }

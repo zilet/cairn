@@ -1,5 +1,6 @@
 import { db } from "../db.js";
 import { exerciseIdentityKey } from "./exercise-canon.js";
+import { exposureEasing } from "./lift-comparability.js";
 import { ADOPTED_AFTER_LOG, readStoredDose } from "./outcome-comparability.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
 
@@ -95,7 +96,7 @@ function recentMovementResponseRead(
     ids.add(dose.id);
     if (ids.size === limit) break;
   }
-  const facts = db.prepare(`SELECT facts_json FROM daily_session_outcomes WHERE id = ?`);
+  const facts = db.prepare(`SELECT session_id, facts_json FROM daily_session_outcomes WHERE id = ?`);
   const rows = [...ids].map((id) => facts.get(id)) as any[];
   const verdicts: ChallengeVerdict[] = [];
   let considered = 0;
@@ -117,6 +118,8 @@ function recentMovementResponseRead(
     // adopted (`adopted_after_log`, never done against the card) are skipped outright —
     // not counted as considered, never a verdict — whatever the day's own comparability.
     if (doseIsNotThisLiftsResponse(dose)) continue;
+    // Nor is a load the day itself lowered (lift-comparability.ts).
+    if (exposureEasing(Number(row.session_id), String(dose.exercise ?? "")) === "eased") continue;
     if (matchedIntent == null) matchedIntent = String(dose.intent_key);
     if (dose.intent_key !== matchedIntent) continue;
     considered++;

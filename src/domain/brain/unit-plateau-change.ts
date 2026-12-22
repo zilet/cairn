@@ -63,7 +63,7 @@ import { bodyweightLadderSteps, type LadderStep, type LadderStepContext } from "
 import { neighbourRung } from "../../repo/bodyweight-ladder.js";
 import { standingEquipment } from "../../repo/equipment.js";
 import { steadyRungsOnly } from "../../repo/steadiness.js";
-import { recoveryWeekStatus } from "../../repo/recovery-week.js";
+import { recoveryWeekComing } from "../../repo/recovery-week.js";
 import { addDaysISO, localDateISO } from "../../repo/shared.js";
 import {
   blockBoundary,
@@ -407,7 +407,7 @@ function rungStepStillFits(change: any, date: string, ownId: number | null): Uni
   if (change.needs_yes === true) return rungQuestionStands(change, step, date);
   if (!step || step.direction !== change.ladder || step.to?.name !== String(change.to_lift ?? "")) return "gone";
   if (step.code === "on_plan" || step.code === "declined") return "gone";
-  if (step.code !== "step" || recoveryWeekStatus(date) != null) return "held";
+  if (step.code !== "step" || recoveryWeekComing(date)) return "held";
   return otherStructuralChangeOnLift([step.lift, String(change.to_lift)], date, {
     self: STRUCTURAL_CHANGE_AGENTS.unit_plateau,
     before: ownId ?? Number.MAX_SAFE_INTEGER,
@@ -739,7 +739,7 @@ function runPass(date: string, act: boolean, dry: boolean): UnitPlateauOutcome {
     if (step.code !== "step" || !step.to || thisWeek.has(step.unit_key)) continue;
     const block: UnitPlateauBlock | null = rows.some((r) => r.unit_key === step.unit_key && r.answer === "open")
       ? "open_draft"
-      : recoveryWeekStatus(date) != null
+      : recoveryWeekComing(date)
         ? "recovery_week"
         : otherStructuralChangeOnLift([step.lift, step.to.name], date, { self: STRUCTURAL_CHANGE_AGENTS.unit_plateau })
           ? "volume_step_this_week"

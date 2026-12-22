@@ -4,6 +4,7 @@ import {
   normalizeProposedExpectation,
 } from "../../brain/expectation-contract.js";
 import { addDaysISO } from "../shared.js";
+import { exposureEasing } from "../lift-comparability.js";
 import { verifiedStrengthAnchor } from "../calibration.js";
 import { statedPainOccasions } from "./pain-reports.js";
 
@@ -190,6 +191,12 @@ export function buildTrainingFeedbackExpectations(
   return out;
 }
 
+// A day we made lighter is no reading of the lift (lift-comparability.ts).
+function easedIn(exerciseId: number): (sessionId: number) => boolean {
+  const name = (db.prepare(`SELECT name FROM exercises WHERE id = ?`).get(exerciseId) as { name?: string } | undefined)?.name;
+  return (sessionId) => name != null && exposureEasing(sessionId, name) === "eased";
+}
+
 /**
  * Best Epley est-1RM for one lift over the trailing window, or null when the
  * lift has no LOADED history to estimate from.
@@ -204,15 +211,17 @@ export function recentEst1rm(exerciseId: number, asOf: string, lookbackDays = LO
   const start = addDaysISO(asOf, -Math.max(1, Math.trunc(lookbackDays))) ?? asOf;
   const rows = db
     .prepare(
-      `SELECT ls.weight, ls.reps FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+      `SELECT ls.session_id AS session_id, ls.weight, ls.reps FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
        WHERE ls.exercise_id = ? AND s.date BETWEEN ? AND ? LIMIT 1000`
     )
-    .all(exerciseId, start, end) as Array<{ weight: number | null; reps: number | null }>;
+    .all(exerciseId, start, end) as Array<{ session_id: number; weight: number | null; reps: number | null }>;
+  const eased = easedIn(exerciseId);
   let best = 0;
   for (const row of rows) {
     const weight = Number(row.weight);
     const reps = Number(row.reps);
     if (!Number.isFinite(weight) || !Number.isFinite(reps) || weight <= 0 || reps <= 0) continue;
+    if (eased(row.session_id)) continue;
     best = Math.max(best, weight * (1 + reps / 30));
   }
   return best > 0 ? rounded(best, 1) : null;
@@ -223,13 +232,14 @@ export function recentEst1rm(exerciseId: number, asOf: string, lookbackDays = LO
 export function loadedExposureDays(exerciseId: number, asOf: string, lookbackDays = LOOKBACK_DAYS): number {
   const end = addDaysISO(asOf, -1) ?? asOf;
   const start = addDaysISO(asOf, -Math.max(1, Math.trunc(lookbackDays))) ?? asOf;
-  const row = db
+  const rows = db
     .prepare(
-      `SELECT COUNT(DISTINCT s.date) AS n FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+      `SELECT DISTINCT s.id AS id, s.date AS date FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
        WHERE ls.exercise_id = ? AND s.date BETWEEN ? AND ? AND ls.weight > 0 AND ls.reps > 0`
     )
-    .get(exerciseId, start, end) as { n?: number } | undefined;
-  return Number(row?.n ?? 0);
+    .all(exerciseId, start, end) as Array<{ id: number; date: string }>;
+  const eased = easedIn(exerciseId);
+  return new Set(rows.filter((row) => !eased(row.id)).map((row) => row.date)).size;
 }
 
 export interface LiftProgressionSubject {

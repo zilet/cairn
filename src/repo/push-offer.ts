@@ -36,6 +36,7 @@ import { db } from "../db.js";
 import { dayPlanningSignalState } from "./day-read.js";
 import { listActiveDirectives } from "./directives-read.js";
 import { healthFocus } from "./health-focus.js";
+import { deloadEarnedNow } from "./recovery-ask.js";
 import { getProgramState, liftTrainedRecently } from "./program-state.js";
 import { activeRecoveryWeek } from "./recovery-week.js";
 import { freshDecidingBrakeFields } from "./signal-state.js";
@@ -281,7 +282,7 @@ export function pushOfferFacts(date?: string | null): PushOfferFacts {
     open_symptoms: openSymptomCount(d),
     clinical_training_hold: clinicalTrainingHold(),
     recovery_week: safe(() => activeRecoveryWeek(d) != null, false),
-    deload: phase === "deload" || phase === "deload-due" || program?.mesocycle?.deload_evidence === true,
+    deload: phase === "deload" || phase === "deload-due" || deloadEarnedNow(program?.mesocycle),
     dismissed_on: lastDismissedOfferDay(),
     stance_ended_on: lastStanceEndDay(d),
   };

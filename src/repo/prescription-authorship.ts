@@ -34,6 +34,7 @@ import { isoDate, isoDay } from "../lib/dates.js";
 import { daysBetweenISO, localDateISO } from "./shared.js";
 import { plausibleRir } from "../lib/numbers.js";
 import { progressionLineageIds } from "./exercise-canon.js";
+import { latestSpeakingSession, SPEAKING_LOOKBACK } from "./lift-comparability.js";
 import { atWorkingLoad, sessionWorkingLoad } from "./working-load.js";
 
 /** How long a freshly written prescription runs before a plateau read may judge it. */
@@ -384,13 +385,16 @@ export function latestWorkingSets(name: string, repLow?: number | null): Working
   const ids = progressionLineageIds(name);
   if (!ids.length) return [];
   const inIds = ids.map(() => "?").join(",");
-  const latestSession = db
-    .prepare(
-      `SELECT s.id, s.date FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-       WHERE ls.exercise_id IN (${inIds}) AND ls.reps IS NOT NULL
-       ORDER BY s.date DESC, s.id DESC LIMIT 1`
-    )
-    .get(...ids) as any;
+  const latestSession = latestSpeakingSession(
+    db
+      .prepare(
+        `SELECT DISTINCT s.id AS id, s.date AS date FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+         WHERE ls.exercise_id IN (${inIds}) AND ls.reps IS NOT NULL
+         ORDER BY s.date DESC, s.id DESC LIMIT ?`
+      )
+      .all(...ids, SPEAKING_LOOKBACK) as Array<{ id: number; date: string }>,
+    name
+  );
   if (!latestSession?.date || latestSession?.id == null) return [];
   const rows = db
     .prepare(
@@ -421,13 +425,16 @@ export function latestLiftExposure(name: string): Exposure {
   if (!ids.length) return null;
   try {
     const inIds = ids.map(() => "?").join(",");
-    const row = db
-      .prepare(
-        `SELECT s.id AS id, s.date AS date FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-          WHERE ls.exercise_id IN (${inIds}) AND ls.reps IS NOT NULL
-          ORDER BY s.date DESC, s.id DESC LIMIT 1`
-      )
-      .get(...ids) as { id?: number; date?: string } | undefined;
+    const row = latestSpeakingSession(
+      db
+        .prepare(
+          `SELECT DISTINCT s.id AS id, s.date AS date FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+            WHERE ls.exercise_id IN (${inIds}) AND ls.reps IS NOT NULL
+            ORDER BY s.date DESC, s.id DESC LIMIT ?`
+        )
+        .all(...ids, SPEAKING_LOOKBACK) as Array<{ id: number; date: string }>,
+      name
+    );
     if (!row?.date || row.id == null) return null;
     return { date: row.date, first_at: sessionFirstSetAt(row.id, ids) };
   } catch {

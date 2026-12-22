@@ -41,6 +41,7 @@ import {
 } from "./plan-selection.js";
 import { sessionWhyRotation } from "./session-why.js";
 import { getProgramState } from "./program-state.js";
+import { exposureEasing, SPEAKING_LOOKBACK } from "./lift-comparability.js";
 import { muscleGroupsForPainArea, painAreaLoadsExercise } from "./pain-relevance.js";
 import { planDayProgression, recentAutoregulation, workingWeightUnderPrescription } from "./progression.js";
 import { personalResponseModifierFor } from "./reaction-model.js";
@@ -1513,15 +1514,22 @@ function earnedLifts(date: string, planItems: any[], progression: any[]): Map<st
     // slot trained once since a cut is not floored back up by the heavier sets before it.
     const authorship = slotAuthorship(stamps.get(Number(item?.id)) ?? null, null, date);
     const since = sinceClause(authorship);
-    const dates = (
-      db
-        .prepare(
-          `SELECT DISTINCT s.date AS d FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
-            WHERE ls.exercise_id = ? AND ls.weight > 0 AND ls.reps IS NOT NULL AND s.date < ? AND ${since.sql}
-            ORDER BY s.date DESC LIMIT ?`
+    // …and only on days that asked for the full load (lift-comparability.ts).
+    const dates = [
+      ...new Set(
+        (
+          db
+            .prepare(
+              `SELECT DISTINCT s.id AS id, s.date AS d FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+                WHERE ls.exercise_id = ? AND ls.weight > 0 AND ls.reps IS NOT NULL AND s.date < ? AND ${since.sql}
+                ORDER BY s.date DESC LIMIT ?`
+            )
+            .all(resolved.exercise_id, date, ...since.args, SPEAKING_LOOKBACK) as Array<{ id: number; d: string }>
         )
-        .all(resolved.exercise_id, date, ...since.args, EARNED_EXPOSURES) as Array<{ d: string }>
-    ).map((row) => String(row.d));
+          .filter((row) => safe(() => exposureEasing(row.id, name), null) !== "eased")
+          .map((row) => String(row.d))
+      ),
+    ].slice(0, EARNED_EXPOSURES);
     if (dates.length < EARNED_MIN_QUALIFYING) continue;
     let qualifying = 0;
     // The floor is the load the range was actually CAPPED at — the heaviest top among

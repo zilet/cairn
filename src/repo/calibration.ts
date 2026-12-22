@@ -15,6 +15,7 @@
 import { db } from "../db.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { normalizedExerciseKey } from "./exercise-canon.js";
+import { exposureEasing } from "./lift-comparability.js";
 import { getHrModel, type HrModel } from "./hr-model.js";
 import { getEnduranceGoal } from "./profile.js";
 import { appliedPlanChanges } from "./applied-plan-changes.js";
@@ -358,8 +359,8 @@ function liftDays(exerciseIds: number[], asOf: string): LiftDay[] {
   const placeholders = exerciseIds.map(() => "?").join(",");
   const rows = db
     .prepare(
-      `SELECT s.date AS date, ls.weight AS weight, ls.reps AS reps, ls.note AS note
-       FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+      `SELECT s.id AS session_id, e.name AS exercise, s.date AS date, ls.weight AS weight, ls.reps AS reps, ls.note AS note
+       FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id JOIN exercises e ON e.id = ls.exercise_id
        WHERE ls.exercise_id IN (${placeholders})
          AND ls.weight IS NOT NULL AND ls.weight > 0
          AND ls.reps IS NOT NULL AND ls.reps > 0
@@ -367,6 +368,8 @@ function liftDays(exerciseIds: number[], asOf: string): LiftDay[] {
        ORDER BY s.date ASC`
     )
     .all(...exerciseIds, asOf, shiftISO(asOf, -STRENGTH_HISTORY_DAYS)) as Array<{
+    session_id: number;
+    exercise: string;
     date: string;
     weight: number;
     reps: number;
@@ -379,6 +382,8 @@ function liftDays(exerciseIds: number[], asOf: string): LiftDay[] {
     const reps = num(row.reps);
     if (weight == null || reps == null || weight <= 0 || reps <= 0) continue;
     const date = isoDay(row.date);
+    // A day we made lighter is no slide (lift-comparability.ts).
+    if (exposureEasing(row.session_id, row.exercise) === "eased") continue;
     const est = epley(weight, reps);
     const amrap = AMRAP_NOTE.test(String(row.note ?? ""));
     const day = byDate.get(date);

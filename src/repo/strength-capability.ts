@@ -91,7 +91,7 @@ import {
   resolveExerciseName,
 } from "./exercise-canon.js";
 import { classifyPattern, effectiveVolumeByGroup, type VolumeSet } from "./exercise-variations.js";
-import { sessionCountsTowardLiftTrajectory } from "./lift-comparability.js";
+import { exposureCounts, sessionCountsTowardLiftTrajectory } from "./lift-comparability.js";
 import { isCompoundLift, type LiftLeadTier, liftLeadTier } from "./movement-standing.js";
 import { movementRegionKey } from "./movement-region.js";
 import { progressRegionKey } from "./capability-region.js";
@@ -681,12 +681,14 @@ function buildVariant(variant: Variant, bw: number | null, ctx: ReadContext, asi
     }
     if (!best) continue;
     // The session counts (not a compliant recovery session), so what remains of
-    // exposureLighterOnPurpose is the card's own ask: only a carded session can have one.
+    // exposureLighterOnPurpose is the card's own ask: only a carded session can have one (a
+    // session logged with no card under an easy read is asked last, exposureCounts).
     // Asked through the read's one batched reader (every carded session's outcome row in
     // one query), with the recovery-dose read skipped because the line above just did it.
     const lighter =
       aside.onDate(date) ||
-      ((aside.carded == null || aside.carded.has(sessionId)) && safe(() => aside.lighter(sessionId, variant.name), false));
+      ((aside.carded == null || aside.carded.has(sessionId)) && safe(() => aside.lighter(sessionId, variant.name), false)) ||
+      safe(() => !exposureCounts(sessionId, variant.name), false);
     variant.exposures.push({ ...best, session_id: sessionId, aside: lighter });
   }
   variant.exposures.sort((a, b) => a.date.localeCompare(b.date) || a.session_id - b.session_id);

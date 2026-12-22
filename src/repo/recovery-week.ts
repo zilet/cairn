@@ -12,7 +12,8 @@ import {
   RECOVERY_WEEK_ACTIVE_DAYS,
   RECOVERY_WEEK_INSTRUCTION_PREFIX,
 } from "./recovery-week-ledger.js";
-import { localDateISO } from "./shared.js";
+import { ASK_WAIT_DAYS } from "./recovery-ask.js";
+import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
 
 // Keep these public through recovery-week/repo without duplicating the ledger's
 // source of truth. The explicit local export is also legible to source-contract checks.
@@ -173,6 +174,17 @@ export function recoveryWeekStatus(date = localDateISO()): RecoveryWeekStatus {
     return { state: "drafted", proposal_id: draft.id, summary: proposalSummary(p) };
   }
   return null;
+}
+
+/**
+ * A recovery week running, on its way, or freshly put to them: nothing is added on top of it.
+ * One left unanswered stops holding anything after ASK_WAIT_DAYS (recovery-ask.ts).
+ */
+export function recoveryWeekComing(date = localDateISO()): boolean {
+  const status = recoveryWeekStatus(date);
+  if (status?.state !== "drafted") return status != null;
+  const asked = stampLocalDay(getProposal(status.proposal_id)?.created_at);
+  return asked == null || (daysBetweenISO(date, asked) ?? 0) < ASK_WAIT_DAYS;
 }
 
 // Autonomy Undo restores the plan and retires only the recovery proposal that

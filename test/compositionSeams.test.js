@@ -235,7 +235,9 @@ test("a lower day with a reduced area composes exactly as before the seams", () 
   const env = lowerEnvelope({
     muscles: { required: [], allowed: [], reduced: ["hamstrings"], excluded: [], saturated: [], deep: [] },
   });
-  assertGolden(deterministicComposedSession(env), GOLDEN_LOWER_REDUCED, "lower_reduced");
+  const { eased, ...card } = deterministicComposedSession(env);
+  assertGolden(card, GOLDEN_LOWER_REDUCED, "lower_reduced");
+  assert.ok(eased.some((lift) => lift.exercise === "Romanian Deadlift"), "the lift the day lowered is named");
 });
 
 test("a snapshot computed for one date words the same whenever it runs", () => {

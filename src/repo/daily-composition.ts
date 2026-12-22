@@ -35,6 +35,7 @@ import { applyWeeklyDose, cardWorkMinutes } from "./composition-dose.js";
 import { weeklyDoseSoftLine } from "./weekly-dose-ledger.js";
 import { nextLoadStep } from "./progression.js";
 import { easedOnTheirs, easeWithin, holdToLimit, loadLimitFor } from "./load-ceiling.js";
+import type { EasedLift } from "./lift-comparability.js";
 import { easedLoad } from "./load-grid.js";
 import type { LoadLimit } from "./load-limit-words.js";
 import { NO_LIGHTER_WEIGHT_EASE } from "./progression-voice.js";
@@ -74,6 +75,10 @@ export interface ComposedSession {
   // adaptive-session.ts) so the log never reads a card that left plan lifts behind as
   // having carried the plan (session-dose-log.ts sessionCarriedPlannedVolume).
   deferred?: string[];
+  // The lifts the DAY made lighter, each with what it would have asked for on a full one.
+  // Persisted as `eased_lifts` beside the card, so no later read takes the lighter work for
+  // a weaker athlete (lift-comparability.ts exposureEasing).
+  eased?: EasedLift[];
 }
 
 export interface CompositionValidation {
@@ -1611,6 +1616,7 @@ export function normalizeComposedSession(
     envelope.caps.intensity === "deload";
   let hasEasyCardio = false;
   const capped: any[] = [];
+  const eased: EasedLift[] = [];
   for (const item of admitted) {
     const next = { ...item };
     const candidate = candidates.get(String(next.exercise ?? "").toLowerCase());
@@ -1644,7 +1650,9 @@ export function normalizeComposedSession(
       changed = true;
     }
     const beforeEasing = finite(next.target_weight);
-    if (applyRecoveryCycleTarget(next, envelope)) changed = true;
+    const secondsBeforeEasing = finite(next.target_seconds);
+    const recoveryEased = applyRecoveryCycleTarget(next, envelope);
+    if (recoveryEased) changed = true;
     Object.assign(next, trustedCandidateMetadata(candidate));
     // After trustedCandidateMetadata, never before: a stand-in has no candidate of
     // its own (it was never on today's template), and the blanket metadata assign
@@ -1702,6 +1710,7 @@ export function normalizeComposedSession(
     let intensityFactor = 1;
     if (envelope.caps.intensity === "easy") intensityFactor = 0.8;
     else if (envelope.caps.intensity === "deload") intensityFactor = 0.9;
+    const dayEases = intensityFactor < 1 || (isReduced && !loadHeld);
     // An authoritative progression deload target is already reduced by the
     // progression engine. Apply the legacy 10% fallback only when no exact
     // target crossed the decision boundary; independent day-level safety caps
@@ -1762,6 +1771,8 @@ export function normalizeComposedSession(
       );
       changed = true;
     }
+    const fullWeight = recoveryEased ? beforeEasing : finite(next.target_weight);
+    const fullSeconds = recoveryEased ? secondsBeforeEasing : finite(next.target_seconds);
     if (intensityFactor < 1) {
       if (next.mode === "timed" && next.target_seconds != null) {
         const seconds = Math.max(1, Math.round(Number(next.target_seconds) * intensityFactor));
@@ -1825,6 +1836,25 @@ export function normalizeComposedSession(
         next.note = adaptationNote(next.note, compositionNoteFor(NO_LIGHTER_WEIGHT_EASE, envelope.date, "no_lighter", next.exercise));
     }
     if (reconcileLoadReason(next)) changed = true;
+    const weight = finite(next.target_weight);
+    const seconds = finite(next.target_seconds);
+    // The lift's own step back is stamped too, with the load it stepped back from.
+    const own = candidate?.action === "deload" && candidate.authorized_target ? candidate.current_target : null;
+    if (!dayEases && !recoveryEased && own) {
+      const from = finite(own.target_weight);
+      const fromSeconds = finite(own.target_seconds);
+      const lift = { exercise: String(next.exercise ?? ""), ...(finite(next.rep_low) != null ? { rep_low: Number(next.rep_low) } : {}) };
+      const reps = finite(next.rep_high) ?? finite(next.rep_low);
+      if (next.mode === "timed" && fromSeconds != null && seconds != null && seconds < fromSeconds)
+        eased.push({ ...lift, seconds: fromSeconds, step_back: seconds });
+      else if (from != null && from > 0 && weight != null && weight < from && reps != null)
+        eased.push({ ...lift, weight: from, step_back: reps });
+    } else if (dayEases || recoveryEased) {
+      const lift = { exercise: String(next.exercise ?? ""), ...(finite(next.rep_low) != null ? { rep_low: Number(next.rep_low) } : {}) };
+      if (next.mode === "timed" && fullSeconds != null && seconds != null && seconds < fullSeconds)
+        eased.push({ ...lift, seconds: fullSeconds });
+      else if (fullWeight != null && weight != null && weight < fullWeight) eased.push({ ...lift, weight: fullWeight });
+    }
     capped.push(next);
   }
   // ---- the day's set budget on the athlete's own plan day ----
@@ -2137,6 +2167,7 @@ export function normalizeComposedSession(
       est_minutes: est,
       items: finalItems,
       ...(deferredNames.length ? { deferred: deferredNames } : {}),
+      ...(eased.length ? { eased } : {}),
     },
     validation: {
       ok: true,

@@ -24,6 +24,7 @@ import { type DayRead, dayPlanningSignalState, dayRead } from "./day-read.js";
 import { plainGroupWords } from "./exercise-canon.js";
 import { freshDecidingBrakeFields } from "./signal-state.js";
 import { getProgramState } from "./program-state.js";
+import { deloadEarnedNow } from "./recovery-ask.js";
 import {
   type PushOfferBlocker,
   clinicalTrainingHold,
@@ -354,7 +355,7 @@ export function stanceHeldBy(date?: string | null): string[] {
   if (clinicalTrainingHold()) out.push(HELD_WORDS.clinical as string);
   if (safe(() => activeRecoveryWeek(d) != null, false)) out.push(HELD_WORDS.recovery_week as string);
   // Only an EARNED deload outranks a push; a scheduled one is what the push sets aside.
-  if (safe(() => getProgramState(d).mesocycle?.deload_evidence === true, false)) out.push(HELD_WORDS.deload as string);
+  if (safe(() => deloadEarnedNow(getProgramState(d).mesocycle), false)) out.push(HELD_WORDS.deload as string);
   return out.slice(0, 4);
 }
 
