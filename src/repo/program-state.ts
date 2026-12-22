@@ -12,6 +12,7 @@
 // never a 0-100 score, never a gate. "Plateaued ~4 weeks" is information; the
 // athlete (and the coach proposal) drive.
 // ============================================================================
+import { chosenRunVolume, CHOSEN_RUN_WORDS } from "./chosen-run-volume.js";
 import { db } from "../db.js";
 import { daysBetweenISO, localDateISO, stampLocalDay } from "./shared.js";
 import { latestWorkingSets, newestSlotByExercise, testedSlotAuthorship } from "./prescription-authorship.js";
@@ -250,6 +251,8 @@ export interface EnduranceState {
   has_quality: boolean; // any tempo/interval/Z4+ effort in the window
   pace_trend: "improving" | "declining" | "stable" | null; // easy-pace efficiency
   status: "building" | "maintaining" | "detraining" | "spiking" | null;
+  /** A lighter stretch the athlete chose: never read it as fading (chosen-run-volume.ts). */
+  by_choice?: boolean;
   suggested_action: "build" | "hold" | "add-quality" | "ease" | null;
   why: string;
   by_sport: Record<string, EnduranceSportVolumeEvidence>;
@@ -1834,12 +1837,18 @@ function enduranceState(date: string): EnduranceState {
         : acwr != null && acwr >= 1.1
           ? "building"
           : "maintaining";
+  // `status` stays the load trajectory the run engine reads; a chosen step down changes
+  // what is said and suggested about it, never the figure.
+  const byChoice = status === "detraining" && primarySport === "run" ? chosenRunVolume(date) : null;
   let action: EnduranceState["suggested_action"];
   let why: string;
   const volumeWord = primarySport === "run" ? "Mileage" : `${primaryDescriptor.label} distance`;
   if (status === "spiking") {
     action = "ease";
     why = `${volumeWord} jumped this week — hold it here and let it absorb before adding more.`;
+  } else if (status === "detraining" && byChoice) {
+    action = "hold";
+    why = `${CHOSEN_RUN_WORDS[byChoice].charAt(0).toUpperCase()}${CHOSEN_RUN_WORDS[byChoice].slice(1)} — holding here.`;
   } else if (status === "detraining") {
     action = "build";
     why = `${primaryDescriptor.label} has tapered off — a gentle, steady rebuild will bring the base back.`;
@@ -1866,6 +1875,7 @@ function enduranceState(date: string): EnduranceState {
     has_quality: hasQuality,
     pace_trend: paceTrend,
     status,
+    ...(byChoice ? { by_choice: true } : {}),
     suggested_action: action,
     why,
     by_sport: bySport,

@@ -151,15 +151,14 @@ test("each key is handed out once — a second draw refetches", async () => {
 
 test("one prime feeds several different panels", async () => {
   const loaders = loadSideLoaders();
-  const bands = makeDeps("#wearBands", { dimensions: [] });
+  const events = makeDeps("#ctxEvents", []);
   const health = makeDeps("#ctxHealth", null);
 
   loaders.primeTodaySide("2026-07-30", Promise.resolve(COMPOSITE));
-  await loaders.loadRecoveryBands(bands.deps);
+  await loaders.loadContextBanner(events.deps);
   await loaders.loadHealthFocusBanner(health.deps);
 
-  assert.deepEqual(bands.asked, [], "no /recovery/baseline request");
+  assert.deepEqual(events.asked, [], "no /context-events request");
   assert.deepEqual(health.asked, [], "no /health/synthesis request");
-  assert.match(bands.slot.innerHTML, /HRV/);
   assert.equal(health.slot.innerHTML, "focus:apoB");
 });

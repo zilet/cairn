@@ -2632,6 +2632,7 @@ export interface ClientProgramEnduranceState {
   has_quality: boolean;
   pace_trend: "improving" | "declining" | "stable" | null;
   status: "building" | "maintaining" | "detraining" | "spiking" | null;
+  by_choice?: boolean;
   suggested_action: "build" | "hold" | "add-quality" | "ease" | null;
   why: string;
 }
