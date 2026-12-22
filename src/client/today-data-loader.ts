@@ -230,11 +230,9 @@ type TodayDataLoaderApi = {
       // resolves after this render, so its agenda/prep payloads only fill holes;
       // a slice is written (and a soft repaint earned) only when this key has not
       // moved under us while the request was in flight.
-      // Read the SAME source the compare below reads (peekCached), not `peeks` —
-      // `peeks.plan` may be a synthetic peek built off deps.state.plan, which can
-      // be stale relative to the cache. Baselining off state here would make the
-      // compare below see a mismatch that was never a genuine in-flight write and
-      // silently drop a fresh aggregate slice.
+      // Read the SAME source the compare below reads (peekCached), not `peeks`: a
+      // synthetic `peeks.plan` off deps.state.plan can be stale, and that mismatch
+      // would silently drop a fresh aggregate slice.
       const before = new Map<string, string>();
       for (const key of [openKey, "plan", sessKey, "stats", "profile", "exercises"]) {
         const peek = deps.peekCached(key);
@@ -249,10 +247,12 @@ type TodayDataLoaderApi = {
             for (const slice of sliceOf(data)) {
               const current = deps.peekCached(slice.key);
               const currentJson = stableJson(current ? current.data : slice.key === openKey ? null : undefined);
-              // Someone newer (a logged set, a mutation write) owns this key now.
-              if (currentJson !== before.get(slice.key)) continue;
-              const nextJson = stableJson(slice.data);
-              if (nextJson === currentJson) continue;
+              const moved = currentJson !== before.get(slice.key);
+              // Moved to this same answer: a render beside this one stored it first, and this
+              // paint predates it. Moved to another: someone newer (a logged set) owns the key.
+              const same = stableJson(slice.data) === currentJson;
+              if (same && moved) anyChanged = true;
+              if (same || moved) continue;
               deps.storeCached(slice.key, slice.data);
               anyChanged = true;
             }

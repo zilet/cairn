@@ -5,7 +5,7 @@
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
-import { getProgramState } from "./program-state.js";
+import { getProgramState, stateFlavor } from "./program-state.js";
 import { computeGoalCheck } from "./profile.js";
 import { localDateISO } from "./shared.js";
 import {
@@ -84,7 +84,7 @@ function currentUnderfuelingReadCached(d: string, opts: UnderfuelingSnapshotOpti
   if (hasExplicitSnapshot(opts)) return hydratedUnderfuelingRead(d, opts);
   currentReadCache = keptRead(
     currentReadCache,
-    d,
+    `${stateFlavor()}|${d}`,
     () => `${trainingBackstopSignature()}|${foodBackstopSignature()}|${underfuelingBackstopSignature()}`,
     () => hydratedUnderfuelingRead(d, opts)
   );

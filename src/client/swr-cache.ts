@@ -83,10 +83,8 @@ function swrStamp(key: string): string {
 }
 
 // Health-sensitive surfaces stay in the MEMORY tier only, never written to disk.
-// Lab markers, recovery (HRV / RHR / sleep / body-battery), and the Stand health
-// tools (records / learned / directives), the goal check and memory (they can name a
-// pregnancy) are the most personal data the app holds: painted from _swrMem within a
-// session, never persisted to localStorage across a cold start (as everything else is).
+// Lab markers, recovery, the Stand health tools (records / learned / directives), the goal check and
+// memory (they can name a pregnancy) paint instantly within a session, from _swrMem alone.
 function _swrMemOnly(key: string): boolean {
   return /^(markers:|recovery:|health:|me:goal$|me:memory$|progress:intake(?:$|:))/.test(key || "");
 }
@@ -311,6 +309,8 @@ function _swrHeld(key: string): boolean {
 }
 function swrInvalidate(keyOrPrefix: string, force = false): void {
   if (!keyOrPrefix) return;
+  // Today's stored frame is drawn from these: a closed app never reopens on the one from before a write.
+  if (/^(plan$|today:(aggregate|session|daily-session):)/.test(keyOrPrefix)) swrInvalidate("today:frame");
   const prefix = keyOrPrefix.endsWith(":") || keyOrPrefix.endsWith(".");
   if (prefix) {
     _swrPrefixRevision.set(keyOrPrefix, (_swrPrefixRevision.get(keyOrPrefix) || 0) + 1);

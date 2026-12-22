@@ -2162,7 +2162,8 @@ registerTrainingCacheClear(() => {
 // a deload fatigue arm with no movement witnesses.
 let capabilityPassDepth = 0;
 let capabilityPassReads = 0;
-const stateFlavor = (): "full" | "partial" => {
+/** Which program state a read gets now; a cache over one keys on it. */
+export const stateFlavor = (): "full" | "partial" => {
   capabilityPassReads++;
   return capabilityPassDepth > 0 ? "partial" : "full";
 };
