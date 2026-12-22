@@ -32,7 +32,15 @@ const CALENDAR_CLAIMS: readonly RegExp[] = [
   /\bon\s+(?:the|a|an|its|this)\s+(?:[\w’'-]+\s+){0,2}day\b/i,
   /\b(?:(?:threshold|tempo|quality|long|easy|interval|hill)[- ]run|shakeout|race|run)[- ]day\b/i,
   /\b(?:before|after|ahead\s+of|following|between)\s+(?:the\s+|a\s+|an\s+|its\s+)?(?:[\w-]+\s+)?(?:runs?|threshold|tempo|race|intervals?|quality)\b/i,
+  // "Easy run in the morning, this session later", "No run nearby", "the next morning".
+  /\b(?:run|ride|swim)s?\s+(?:(?:in|this)\s+(?:the\s+)?(?:morning|afternoon|evening)|first|earlier|later|nearby|close\s+by|next\s+to\s+it)\b/i,
+  /\b(?:lift|lifting|session)\s+later\b/i,
+  /\bthis\s+(?:session|lift|one)\s+(?:later|after|second|in\s+the)\b/i,
+  /\bthe\s+next\s+(?:morning|afternoon|evening)\b/i,
+  /\bfreshest\s+(?:legs|day)\s+of\s+the\s+week\b/i,
 ];
+// Said inside a clause that names the work: the claim goes, the work stays.
+const FRESHEST_OF_WEEK = /\s+(?:on|with)\s+(?:the|your)\s+freshest\s+(?:legs|day)\s+of\s+the\s+week\b/gi;
 
 export function hasCalendarClaim(text: string): boolean {
   return CALENDAR_CLAIMS.some((re) => re.test(text));
@@ -49,7 +57,7 @@ function capitalize(text: string): string {
 /** One sentence with its calendar-claiming clauses dropped, or "" when nothing is left. */
 function stripSentence(sentence: string): string {
   // A parenthetical that names the calendar goes first, whole: "(Thursday's threshold)".
-  let body = sentence.replace(/\s*\(([^()]*)\)/g, (match, inner: string) => (hasCalendarClaim(inner) ? "" : match));
+  let body = sentence.replace(FRESHEST_OF_WEEK, "").replace(/\s*\(([^()]*)\)/g, (match, inner: string) => (hasCalendarClaim(inner) ? "" : match));
   if (!hasCalendarClaim(body)) return body.trim();
   const end = /[.!?]+$/.exec(body)?.[0] ?? ".";
   body = body.replace(/[.!?]+$/, "");

@@ -69,6 +69,8 @@ interface SessionAnchor {
 interface PlanSelectionScore {
   day_number: number;
   focus: string | null;
+  /** What a sentence calls the day ("Lower A"), or null when it has no short name. */
+  spoken: string | null;
   score: number;
   due: string[];
   fresh_due: string[];
@@ -1299,6 +1301,7 @@ function scorePlanDay(params: {
   return {
     day_number: day.day_number,
     focus: planDayFocus(day),
+    spoken: spokenDayName(day),
     score: Math.round(score * 10) / 10,
     due: dueGroups,
     fresh_due: freshDue,
@@ -1431,11 +1434,20 @@ function selectionLeadClause(selected: PlanSelectionScore, rotation: PlanSelecti
   return pickDayVariant(SELECTION_LEAD_FALLBACK, date, "plan-selection:lead:fallback");
 }
 
-// The avoid clause: what the athlete's USUAL (rotation) day would have cost —
-// `rotation.focus` is a plan-day label ("Lower body", "Push") and is lowercased
-// before it lands mid-sentence.
+// A plan day as a word inside a sentence: its name without the subtitle, never its focus
+// prose ("Heavy squats, plus single-leg work. No run nearby." is not something a day is
+// called). Lowercased, unless a letter tells it from its sibling ("Lower A").
+export function spokenDayName(day: Pick<PlanDayCandidate, "name" | "focus" | "day_number">): string | null {
+  const name = planDayLabel(day).split(/\s*[—–:(]\s*|\s+-\s+/)[0].trim();
+  if (!name || /[.;,!?]/.test(name) || /^day\s*\d+$/i.test(name) || name.split(/\s+/).length > 4) return null;
+  return /\b[A-Z\d]\b/.test(name) ? name : lc(name).replace(/\s+day$/, "");
+}
+
+// The avoid clause: what the athlete's USUAL (rotation) day would have cost. A day with no
+// short name to call it by gets no clause.
 function selectionAvoidClause(rotation: PlanSelectionScore, date: string): string {
-  const day = lc(rotation.focus) || "that";
+  const day = rotation.spoken;
+  if (!day) return "";
   if (rotation.recovering.length) {
     return fillDayAndGroups(
       pickDayVariant(SELECTION_AVOID_RECOVERING, date, "plan-selection:avoid:recovering"),
