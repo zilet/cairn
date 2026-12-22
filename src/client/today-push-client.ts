@@ -3,7 +3,7 @@
 //
 //   - THE PUSH LINE, one quiet line under the Brief's why while push is in force:
 //     "Push · until Oct 20 — room for one heavier top set today", or, when something
-//     holds the day back, "Push · until Oct 20 — holding today:" with the holds as
+//     holds the day back, "Push · until Oct 20 — why not more today:" with the holds as
 //     two or three plain chips ("short night", "chest still recovering"). A chip opens
 //     the Brief's own "tap to see why", where the holds are said in full. A stance that
 //     just ran out is said once, never silently dropped.
@@ -90,7 +90,7 @@
       case "preference":
         return ["longevity first"];
       case "not_vouched":
-        return ["nothing vouching yet"];
+        return ["no clear sign yet"];
       default:
         return words ? [clause(words)] : [];
     }
@@ -153,12 +153,12 @@
     const tail = today?.reaching
       ? `room for ${reachWords(today.reach_hosts)} today`
       : chips.length
-        ? "holding today:"
+        ? "why not more today:"
         : "";
     const said = [until ? `until ${until}` : "", tail].filter(Boolean).join(" — ");
     const line = `<p class="tpush-line"><span class="lbl tpush-k">Push</span>${said ? ` <span class="tpush-t">${escHtml(said)}</span>` : ""}</p>`;
     const chipRow = chips.length
-      ? `<div class="tpush-chips" role="group" aria-label="What is holding today back">${chips
+      ? `<div class="tpush-chips" role="group" aria-label="Why not more today">${chips
           .map(
             (c) =>
               `<button type="button" class="tpush-chip" data-tpush-why aria-expanded="false" aria-label="${escAttr(chipName(c))}"><span class="tpush-chip-t">${escHtml(c.label)}</span></button>`

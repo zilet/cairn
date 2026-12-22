@@ -232,7 +232,7 @@ export function pushHolds(input: {
           push({
             code: "not_vouched",
             words:
-              "nothing has vouched for a heavier look yet — no strong rated session, no full recovery read, no clean run of your own week",
+              "nothing clearly calls for a heavier set yet — no session rated strong, no full recovery read, no clean week of your own",
           });
         }
       }
