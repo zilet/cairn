@@ -850,14 +850,10 @@ test("your road: the trail draws to scale and Week composes it, every mark a row
     /from Sep 8 through today to Goal weight · 154 lb, Dec 15/
   );
   // What makes it read as ground covered: a step per full week walked, a far ridge, first
-  // light at the summit; "Behind you" as stones in each area's hue.
+  // light at the summit.
   assert.equal(road.querySelectorAll(".hjour-step").length, 3, "28 days walked: a step a week, none under today");
   assert.ok(road.querySelector(".hjour-ridge"));
   assert.ok(road.querySelector(".hjour-dawn"));
-  assert.deepEqual(
-    road.querySelectorAll(".hjour-b").map((b) => b.getAttribute("class")),
-    ["hjour-b stone-endurance", "hjour-b stone-body"]
-  );
   // The opened mark's words; a mark with a page makes the card a link the controller routes.
   assert.equal(road.querySelector(".hjour-detail .hjour-d-name").textContent, journey().marks[0].label);
   const linked = journey();
@@ -1139,27 +1135,29 @@ test("the hero leads with the purpose, says the other once under it, and the rib
   assertClean(host, "the new landing");
 });
 
-test("since you started: three hairline rows, a picture each, before → after, links where a page exists", () => {
+test("since you started: two hairline rows, a picture each, before → after, links where a page exists", () => {
   const win = load();
   const host = landing(win, newRead());
   const rows = host.querySelectorAll(".hwk-sec.is-proof .proof-row");
-  assert.equal(rows.length, 3);
   assert.deepEqual(
     rows.map((r) => r.querySelector(".proof-label").textContent),
-    ["Weightsince Jun 6", "Bench presssince Jul 2", "Running"]
+    ["Weightsince Jun 6", "Bench presssince Jul 2"],
+    "the band keeps two; the rest is Behind you's"
   );
+  // The columns picture (runs) reads when it is one of the two.
+  const runs = landing(win, { ...newRead(), proof: newRead().proof.slice(2) }).querySelector(".proof-row");
   assert.ok(rows[0].classList.contains("stone-body"));
   // Before → after, the after in the display face; a single fact prints its after alone.
   assert.equal(rows[0].querySelector(".proof-after").textContent, "153.9 lb");
   assert.match(rows[0].querySelector(".proof-ba").textContent, /^183 lb → +to +153\.9 lb$/);
-  assert.equal(rows[2].querySelector(".proof-ba").textContent, "First half marathon · 2:10:18");
+  assert.equal(runs.querySelector(".proof-ba").textContent, "First half marathon · 2:10:18");
   // The pictures: a line with an end dot, steps, columns with the last in the deep hue.
   const line = rows[0].querySelector("svg.proof-svg");
   assert.equal(line.getAttribute("aria-hidden"), "true");
   assert.ok(line.classList.contains("is-line"));
   assert.ok(rows[0].querySelector("path.proof-line") && rows[0].querySelector("path.proof-end"));
   assert.match(rows[1].querySelector("path.proof-line").getAttribute("d"), /H.*V/);
-  const cols = rows[2].querySelectorAll("rect.proof-col");
+  const cols = runs.querySelectorAll("rect.proof-col");
   assert.equal(cols.length, 4);
   assert.deepEqual(
     cols.map((c) => c.classList.contains("is-last")),
@@ -1434,7 +1432,7 @@ function walkedJourney() {
   };
 }
 
-test("your road: what was done sits on the walked part as filled stones; Behind you says the same sentences", () => {
+test("your road: what was done sits on the walked part as filled stones, each opening its own words", () => {
   const win = load();
   // A tablet's plot: room for a label on the walked side (a phone's is held below).
   const road = trail(win, walkedJourney(), { width: 700 });
@@ -1466,24 +1464,9 @@ test("your road: what was done sits on the walked part as filled stones; Behind 
     ]
   );
   assert.equal(labels[1].getAttribute("aria-label"), "Riverside 10K run in 48:20 on Sep 13.");
-  // Behind you: the stones' own sentences, newest first; then what has moved since the road
-  // began, as the summary under them (never hidden by the dated events).
-  assert.deepEqual(
-    road.querySelectorAll(".hjour-b").map((b) => [b.getAttribute("class"), b.textContent]),
-    [
-      ["hjour-b stone-strength", "A new best on the squat on Oct 4, an estimated 285 lb max."],
-      ["hjour-b stone-body", "Your weight trend went under 160 lb on Sep 27."],
-      ["hjour-b stone-endurance", "Riverside 10K run in 48:20 on Sep 13."],
-    ]
-  );
-  assert.equal(road.querySelector(".hjour-sum-k").textContent, "So far");
-  assert.deepEqual(
-    road.querySelectorAll(".hjour-sum-l .hjour-s").map((b) => [b.getAttribute("class"), b.textContent]),
-    [
-      ["hjour-s stone-endurance", "Race estimate 4 min faster since Sep 8"],
-      ["hjour-s stone-body", "−2.1 lb since Aug 30"],
-    ]
-  );
+  // The list of them is the "Behind you" view's alone: the foot of the road does not say it twice.
+  assert.equal(road.querySelector(".hjour-behind"), null);
+  assert.equal(road.querySelectorAll(".hjour-b").length, 0);
   // The plot still says one sentence; the next mark's words stay open by default.
   assert.match(road.querySelector(".hjour-plot").getAttribute("aria-label"), /^Your road from Sep 8 through today to Goal weight · 154 lb, Dec 15$/);
   assert.equal(road.querySelector(".hjour-detail .hjour-d-name").textContent, "Peak week · 48 km");
@@ -1566,10 +1549,6 @@ test("your road: an older read without stones renders exactly as before", () => 
   assert.equal(road.querySelectorAll(".hjour-stone").length, 0);
   assert.equal(road.querySelectorAll(".hjour-lbl.is-walked").length, 0);
   assert.equal(road.querySelectorAll(".hjour-step").length, 3);
-  assert.deepEqual(
-    road.querySelectorAll(".hjour-b").map((b) => b.textContent),
-    ["Race estimate 4 min faster since Sep 8", "−2.1 lb since Aug 30"]
-  );
   // Through the Week model too: an older read keeps no `walked` at all.
   const model = win.CairnWeekModel.landing({ ...newRead(), journey: journey() });
   assert.equal("walked" in model.journey, false);
@@ -1845,69 +1824,18 @@ test("a goal with no lifts, or an empty list, renders exactly as before", () => 
 
 test("the landing draws 'The whole picture' after the shape and goals, and nothing without standing", () => {
   const win = load();
-  assert.equal(landing(win).querySelector(".hwk-sec.is-standing"), null);
+  assert.equal(landing(win).querySelector(".hwk-whole"), null);
   const standing = [
     { key: "recovery", stone: "recovery", label: "Recovery", direction: "holding", direction_words: "Holding", words: "Steady.", since_words: "since Nov 1", lines: [], invite: null, href: null },
   ];
   const host = landing(win, { ...weekRead(), standing });
-  const secs = host.querySelectorAll(".hwk-sec").map((s) => s.className);
-  const at = (k) => secs.findIndex((c) => c.includes(`is-${k}`));
-  assert.ok(at("shape") < at("goals") && at("goals") < at("standing"));
-  assert.equal(host.querySelector("#hwkH-standing").textContent, "The whole picture");
-});
-
-test("your road: Behind you keeps the dated stones AND the ground covered since the road began", () => {
-  const win = load();
-  const j = {
-    ...walkedJourney(),
-    walked_words: "Five and a half months since Jun 6",
-    behind: [
-      { key: "race_done", words: "Riverside 10K run · 48:20" },
-      { key: "weight", words: "29.4 lb down since Jun 6" },
-      { key: "strength", words: "Squat 225 lb → 265 lb" },
-    ],
-  };
-  const road = trail(win, j);
-  const behind = road.querySelector(".hjour-behind");
-  assert.equal(behind.querySelector(".hjour-behind-k").textContent, "Behind you");
-  assert.equal(behind.querySelectorAll(".hjour-bs .hjour-b").length, 3, "every stone's sentence");
-  assert.equal(behind.querySelector(".hjour-sum .hjour-sum-k").textContent, "Five and a half months since Jun 6");
-  assert.deepEqual(
-    behind.querySelectorAll(".hjour-sum-l .hjour-s").map((li) => li.textContent),
-    ["29.4 lb down since Jun 6", "Squat 225 lb → 265 lb"],
-    "the race's own line gives way to its stone; the cumulative lines stay"
-  );
-  // The summary sits under the stones, never above them.
-  const markup = win.CairnJourneyGround.behindHtml(j, j.walked);
-  assert.ok(markup.indexOf("hjour-bs") < markup.indexOf("hjour-sum"), "stones first");
-  // Escaped.
-  const bad = { ...j, walked_words: "<img src=x>", behind: [{ key: "weight", words: "<script>x</script>" }] };
-  const out = renderHtml(win.CairnJourneyGround.behindHtml(bad, bad.walked), { document: win.document });
-  assert.equal(!!out.querySelector("img"), false);
-  assert.equal(!!out.querySelector("script"), false);
-  assert.equal(out.querySelector(".hjour-sum-k").textContent, "<img src=x>");
-  assertClean(road, "behind you with its summary");
-});
-
-test("your road: an empty walked road still says what is true (how long, and what moved), never filler", () => {
-  const win = load();
-  const empty = { ...journey(), walked: [], walked_words: "Seven weeks since Aug 1" };
-  const road = trail(win, empty);
-  assert.equal(road.querySelectorAll(".hjour-stone").length, 0);
-  const behind = road.querySelector(".hjour-behind");
-  assert.equal(behind.querySelector(".hjour-sum-k").textContent, "Seven weeks since Aug 1");
-  assert.deepEqual(
-    behind.querySelectorAll(".hjour-b").map((b) => b.textContent),
-    ["Race estimate 4 min faster since Sep 8", "−2.1 lb since Aug 30"],
-    "the cumulative lines are the list"
-  );
-  // Nothing moved and no named start: no section at all, never an invented line.
-  const bare = trail(win, { ...journey(), walked: [], walked_words: null, behind: [] });
-  assert.equal(!!bare.querySelector(".hjour-behind"), false);
-  // Only how long: one true line.
-  const span = trail(win, { ...journey(), walked: [], walked_words: "Three weeks since Sep 15", behind: [] });
-  assert.equal(span.querySelector(".hjour-behind .hjour-sum-k").textContent, "Three weeks since Sep 15");
-  assert.equal(span.querySelectorAll(".hjour-behind li").length, 0);
+  // One closed row after the goals; opening it shows the same rows as before.
+  const fold = host.querySelector("details.hwk-whole");
+  assert.equal(fold.hasAttribute("open"), false);
+  assert.equal(fold.querySelector("summary").textContent, "The whole picture");
+  assert.match(fold.textContent, /Recovery/);
+  const markup = win.CairnHorizonWeek.landingHtml(win.CairnWeekModel.landing({ ...weekRead(), standing }));
+  assert.ok(markup.indexOf("is-goals") < markup.indexOf("hwk-whole"));
 });
 
 test("your road at phone width: labels never overlap one another, Today or the start's date", () => {
@@ -2039,7 +1967,6 @@ test("your road: a long walked part keeps room ahead, and its week steps never c
   const stones = road.querySelectorAll(".hjour-stone").map(xOf);
   assert.ok(stones.length >= 4, `most of the six stones keep their place: ${stones.length}`);
   for (const x of stones) assert.ok(x < now);
-  assert.equal(road.querySelector(".hjour-sum-k").textContent, "Five and a half months since Jun 6");
   assertClean(road, "a long road");
 });
 
@@ -2067,7 +1994,8 @@ test("the shape distinguishes planned vs completed by shape/stroke/tick on two-a
   assert.equal(tueSegs[0].getAttribute("data-seg-status"), "planned");
   assert.equal(tueSegs[1].getAttribute("data-seg-status"), "done");
   assert.ok(tueSegs[1].classList.contains("is-done"));
-  assert.match(tueSegs[0].innerHTML, /stroke-dasharray=/);
+  assert.match(tueSegs[0].innerHTML, /fill="none".*stroke-width="1\.5"/, "planned is a solid hollow outline");
+  assert.doesNotMatch(tueSegs[0].innerHTML, /stroke-dasharray=/);
   assert.match(tueSegs[1].innerHTML, /fill="var\(--c\)"/);
   assert.ok(cols[1].classList.contains("is-partial"));
   assert.ok(cols[1].querySelector(".wkshape-tick.is-partial"));
@@ -2087,4 +2015,143 @@ test("the shape distinguishes planned vs completed by shape/stroke/tick on two-a
   const thuRow = host.querySelector('.hwk-days [data-open-day="2026-10-08"]');
   assert.ok(thuRow);
   assert.doesNotMatch(thuRow.textContent, /Easy run/);
+});
+
+// ---------- this week and next ----------
+
+/** Oct 12 – Oct 18, as the server sends it. */
+function nextWeek(over = {}) {
+  const w = words({ distance: "mi", weight: "lb" });
+  const day = (n, wd, opts) => chip(`2026-10-${n}`, wd, opts ? "upcoming" : "rest", opts);
+  return {
+    week_start: "2026-10-12",
+    week_end: "2026-10-18",
+    range_words: "Oct 12 – Oct 18",
+    stage_words: "Peak week",
+    days: [
+      day(12, "Mon", { lift: "Upper A", dose: "moderate" }),
+      day(13, "Tue", { dose: "easy", run: runOf("easy", "Easy run", "open", 6, w.easy) }),
+      day(14, "Wed"),
+      day(15, "Thu", { lift: "Lower B", dose: "hard" }),
+      day(16, "Fri"),
+      { ...day(17, "Sat"), rest: false, cross: { label: "Ski day" }, words: "Ski day" },
+      day(18, "Sun", { dose: "big", run: runOf("long", "Long run", "open", 15, w.long) }),
+    ],
+    spans: [],
+    ...over,
+  };
+}
+const span = (label, start_date, end_date, over = {}) => ({
+  kind: "trip",
+  label,
+  start_date,
+  end_date,
+  date_words: "Oct 9 – Oct 14",
+  from_before: false,
+  continues: false,
+  ...over,
+});
+const twoWeeks = (over = {}) => ({ ...weekRead(), spans: [], next_week: nextWeek(), trips: [], ...over });
+
+test("this week and next: two rows of seven, the second under its own range and stage", () => {
+  const win = load();
+  const host = landing(win, twoWeeks());
+  assert.equal(host.querySelector("#hwkH-shape").textContent, "This week and next");
+  const rows = host.querySelectorAll(".hwk-week");
+  assert.equal(rows.length, 2);
+  for (const row of rows) assert.equal(row.querySelectorAll("button.wkshape-day").length, 7);
+  assert.equal(rows[0].querySelector(".hwk-week-k span").textContent, "This week");
+  assert.equal(rows[1].querySelector(".hwk-week-k").textContent.trim(), "Oct 12 – Oct 18 · Peak week");
+  assert.equal(host.querySelectorAll("[data-hwk-fold]").length, 1, "both rows peek into the one fold");
+  assert.equal(host.querySelectorAll(".hwk-days [data-open-day]").length, 14);
+  // A planned day of their own is a hollow endurance stub, said in its label.
+  const sat = host.querySelector('[data-week-day="2026-10-17"]');
+  assert.ok(sat.querySelector(".wkshape-seg.stone-endurance"));
+  assert.match(sat.getAttribute("aria-label"), /Ski day/);
+  assertClean(host, "two weeks");
+});
+
+test("an older read, or one with no next week, draws one row and says nothing about it", () => {
+  const win = load();
+  for (const next_week of [undefined, null, { days: [] }]) {
+    const host = landing(win, twoWeeks({ next_week }));
+    assert.equal(host.querySelectorAll(".hwk-week").length, 1);
+    assert.equal(host.querySelector("#hwkH-shape").textContent, "This week's shape");
+  }
+});
+
+test("bands: a trip over both weeks, two that overlap and a one-day event each lie on their own days", () => {
+  const win = load();
+  const read = twoWeeks({
+    spans: [span("Work trip", "2026-10-09", "2026-10-11", { continues: true })],
+    next_week: nextWeek({
+      spans: [
+        span("Work trip", "2026-10-12", "2026-10-14", { from_before: true }),
+        span("Lisbon <b>", "2026-10-14", "2026-10-16"),
+        span("Wedding", "2026-10-17", "2026-10-17", { kind: "event" }),
+      ],
+    }),
+  });
+  const host = landing(win, read);
+  const [now, next] = host.querySelectorAll(".hwk-week");
+  const cls = (row) => row.querySelectorAll(".wkshape-span").map((e) => e.getAttribute("class"));
+  assert.equal(cls(now).length, 1);
+  assert.ok(cls(now)[0].includes("is-going-on") && cls(now)[0].includes("is-name-in"));
+  assert.equal(cls(next).length, 3, "overlapping spans take a line each");
+  assert.ok(cls(next)[0].includes("is-from-before"));
+  assert.ok(cls(next)[2].includes("is-name-before"), "a one-day name stands beside its band");
+  assert.ok(next.textContent.includes("Lisbon <b>"), "escaped, not parsed");
+  // The day's own label names what lies over it, for a reader that cannot see the band.
+  assert.match(next.querySelector('[data-week-day="2026-10-14"]').getAttribute("aria-label"), /Work trip.*Lisbon/);
+  // A span naming no drawn day, or with no words, draws nothing.
+  const none = landing(win, twoWeeks({ spans: [span("Far", "2027-01-01", "2027-01-03"), span("", TODAY, TODAY)] }));
+  assert.equal(none.querySelectorAll(".wkshape-span").length, 0);
+});
+
+test("no plan: the one empty line, trips as lines, and the door to the future stays", () => {
+  const win = load();
+  const trip = { kind: "trip", label: "Lake house", date: "2026-10-14", end_date: "2026-10-16", date_words: "Oct 14 – Oct 16", days_away: 8 };
+  const host = landing(win, twoWeeks({ days: [], next_week: null, trips: [trip] }));
+  assert.equal(host.querySelectorAll(".hwk-empty").length, 1);
+  assert.equal(host.querySelector(".hwk-trips li").textContent, "Lake house · Oct 14 – Oct 16");
+  assert.ok(host.querySelector("[data-hwk-plan]"));
+  assert.equal(landing(win, twoWeeks({ trips: [trip] })).querySelector(".hwk-trips"), null, "dated columns carry it instead");
+});
+
+test("a trip on the road is a mark with its words, never the next one nor the summit", () => {
+  const win = load();
+  const j = journey();
+  const trip = { ...j.marks[0], kind: "trip", label: "Lisbon", short: "Lisbon", date: "2026-10-08", end_date: "2026-10-10", days_away: 2, days_words: "in 2 days", summit: false, href: null };
+  const early = trail(win, { ...j, marks: [trip, ...j.marks] });
+  assert.ok(early.querySelector(".hjour-node.is-trip"));
+  assert.equal(early.querySelector(".hjour-detail .hjour-d-name").textContent, j.marks[0].label);
+  const late = trail(win, { ...j, marks: [...j.marks, { ...trip, date: "2026-12-20", days_away: 75 }] });
+  assert.match(late.querySelector(".hjour-plot").getAttribute("aria-label"), /Goal weight/);
+});
+
+test("a tap in the second row peeks in the same fold, holding room until the words land; open folds survive a repaint", async () => {
+  const CairnDrill = drillStub();
+  const win = load({ CairnDrill });
+  const slot = createHost(win.document);
+  let answer;
+  const opened = [];
+  win.CairnPlanAhead = { openSheet: () => opened.push("sheet") };
+  win.CairnHorizonWeekController.mount(slot, {
+    peek: (key) => (key === "plan:week-read" ? { data: twoWeeks(), fresh: true } : null),
+    load: (path) => (path === "/week" ? new Promise((r) => (answer = r)) : Promise.resolve(null)),
+  });
+  await flush();
+  await slot.querySelector('[data-week-day="2026-10-15"]').click();
+  assert.equal(CairnDrill.calls.at(-1).id, "2026-10-15");
+  assert.ok(slot.querySelector("[data-hwk-fold]").classList.contains("is-open"));
+  assert.equal(slot.querySelector('[data-week-day="2026-10-15"]').getAttribute("aria-expanded"), "true");
+  slot.querySelector(".hwk-days").setAttribute("open", "");
+  answer(twoWeeks({ summary: "Changed." }));
+  await flush();
+  await flush();
+  assert.equal(slot.querySelector(".hwk-summary").textContent, "Changed.");
+  assert.ok(slot.querySelector(".hwk-days").hasAttribute("open"));
+  assert.ok(slot.querySelector("[data-hwk-fold]").classList.contains("is-open"), "the peeked day stays open");
+  await slot.querySelector("[data-hwk-plan]").click();
+  assert.deepEqual(opened, ["sheet"]);
 });

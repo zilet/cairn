@@ -126,6 +126,8 @@ function wireHorizonBack(root: ParentNode): void {
       openHref: horizonOpenHref,
       fitSeg: (el: HTMLElement) => (typeof fitSeg === "function" ? fitSeg(el) : undefined),
       reducedMotion: () => (typeof reducedMotion === "function" ? reducedMotion() : false),
+      countView: (key: string) =>
+        (globalThis as { CairnUiViewCounter?: { note(view: string): void } }).CairnUiViewCounter?.note(key),
     });
   }
 

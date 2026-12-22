@@ -2,9 +2,10 @@
 // The week strip, the view (docs/IA.md "Shared objects: Week"): the week as seven
 // columns. The `shape` variant is Horizon's: each column a stone-coloured bar sized by
 // the day's planned dose (the server's relative height, never a number), the lift's
-// colour below the run's on a day that holds both; a done day solid and ticked, a key
-// session still ahead hollow, planned work a past day did not get dashed, a rest day a
-// low stub, today outlined in dawn. Each dated column is a real button whose label is
+// colour below the run's on a day that holds both; a done day solid and ticked, what is
+// still ahead hollow in its stone's deep line, planned work a past day did not get dashed,
+// a rest day a low stub, today outlined in dawn. What is dated over the days (a trip, an
+// event of theirs) lies above them as a thin band wearing its name once (`spansHtml`). Each dated column is a real button whose label is
 // the day in words with its dose WORD; tapping it peeks the day (the controller asks
 // CairnDrill). A day with no date (a week in plan order) is a still picture.
 //
@@ -50,13 +51,10 @@
     if (status === "done") {
       return `<svg class="wkshape-seg-svg" viewBox="0 0 18 18" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><rect width="18" height="18" fill="var(--c)"/></svg>`;
     }
-    if (status === "key") {
-      return `<svg class="wkshape-seg-svg" viewBox="0 0 18 18" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><rect x="1" y="1" width="16" height="16" fill="none" stroke="var(--cd)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
-    }
     if (status === "missed") {
       return `<svg class="wkshape-seg-svg" viewBox="0 0 18 18" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><rect x="0.75" y="0.75" width="16.5" height="16.5" fill="none" stroke="var(--line-strong)" stroke-width="1.25" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/></svg>`;
     }
-    return `<svg class="wkshape-seg-svg" viewBox="0 0 18 18" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><rect x="0.75" y="0.75" width="16.5" height="16.5" fill="none" stroke="var(--cd)" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/></svg>`;
+    return `<svg class="wkshape-seg-svg" viewBox="0 0 18 18" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><rect x="1" y="1" width="16" height="16" fill="none" stroke="var(--cd)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
   }
 
   function barHtml(day: ClientWeekShapeDay, glance: ClientDayGlance | null): { html: string; partialDone: boolean } {
@@ -135,7 +133,42 @@
     return `<ol class="wkshape" aria-label="${escAttr(label)}">${days.map((d, i) => cellHtml(d, i, opts)).join("")}</ol>`;
   }
 
-  const CAIRN_WEEK_STRIP = { shapeHtml };
+  /** A column and a letter of a band's name on a phone, in px: enough to tell whether the name fits. */
+  const SPAN_COL_PX = 51;
+  const SPAN_CHAR_PX = 6;
+  const SPAN_PAD_PX = 18;
+
+  /**
+   * Where a band's name stands: inside it when it fits; else beside it, where the days next
+   * to it leave the room; else inside, cut short (the days' labels say it whole).
+   */
+  function spanSide(span: ClientWeekSpan, name: string): "in" | "after" | "before" {
+    const need = name.length * SPAN_CHAR_PX + SPAN_PAD_PX;
+    if (need <= (span.to - span.from + 1) * SPAN_COL_PX) return "in";
+    if (need <= (6 - span.to) * SPAN_COL_PX) return "after";
+    if (need <= span.from * SPAN_COL_PX) return "before";
+    return "in";
+  }
+
+  /**
+   * The bands over a week: one lane each, over its own columns, its name said once. The
+   * columns' labels already say it, so the bands themselves are a picture.
+   */
+  function spansHtml(spans: ReadonlyArray<ClientWeekSpan>): string {
+    if (!spans.length) return "";
+    const rows = spans.map((s) => {
+      // U+FE0E keeps the plane a line glyph, never a colour emoji.
+      const name = `${s.kind === "trip" ? "✈\uFE0E " : ""}${s.label}`;
+      const side = spanSide(s, name);
+      const cls = ["wkshape-span", s.before ? "is-from-before" : "", s.after ? "is-going-on" : "", `is-name-${side}`]
+        .filter(Boolean)
+        .join(" ");
+      return `<div class="${cls}" style="--a:${s.from + 1};--b:${s.to + 2}"><span class="wkshape-span-bar"></span><span class="wkshape-span-t">${escHtml(name)}</span></div>`;
+    });
+    return `<div class="wkshape-spans" aria-hidden="true">${rows.join("")}</div>`;
+  }
+
+  const CAIRN_WEEK_STRIP = { shapeHtml, spansHtml };
 
   Object.assign(globalThis, { CairnWeekStrip: CAIRN_WEEK_STRIP });
 }

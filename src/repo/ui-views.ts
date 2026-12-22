@@ -14,9 +14,12 @@ const RETENTION_DAYS = 90;
 
 type RouteDefs = typeof CLIENT_ROUTE_DEFINITIONS;
 
+/** Views switched in place, without a route of their own (Horizon's Season segment). */
+const SEGMENT_KEYS = ["horizon/season"] as const;
+
 /** Every key the counter may store, sorted. Homes, views, `view/section`, and the home a view lives under. */
 export function uiViewKeys(defs: RouteDefs = CLIENT_ROUTE_DEFINITIONS): string[] {
-  const keys = new Set<string>();
+  const keys = new Set<string>(SEGMENT_KEYS);
   for (const home of defs.homes) keys.add(home);
   const homesByView = defs.viewHomes as Record<string, string>;
   for (const view of Object.keys(homesByView)) keys.add(view);

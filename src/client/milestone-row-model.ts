@@ -26,6 +26,7 @@
     bloodwork: { stone: "heart", mark: "diamond" },
     metabolic_test: { stone: "heart", mark: "diamond" },
     ecg: { stone: "heart", mark: "diamond" },
+    trip: { stone: "trip", mark: "dot" },
     imaging: { stone: "heart", mark: "diamond" },
     dexa: { stone: "body", mark: "diamond" },
     rescan: { stone: "body", mark: "diamond" },
