@@ -28,6 +28,8 @@ import { clampNutritionFloors } from "../repo/nutrition-safety.js";
 import { applyGoalDateAdaptationWithAutonomy, applyMealPlanWithAutonomy, applyProposalWithAutonomy } from "../domain/brain/autonomy-service.js";
 import { markProteinStep, type ProteinStep, proteinStepSentence, readProteinStep, routeProteinStep } from "../domain/brain/protein-step.js";
 import { log } from "../log.js";
+import { mealsTheyLeaveOut } from "../repo/food-guard.js";
+import { noteMealSwap } from "../repo/food-taste.js";
 import { personalizedNutritionStep } from "../domain/brain/underfueling-service.js";
 import { MEAL_PLAN_STRUCTURE_SCHEMA, MEAL_SWAP_SCHEMA, NUTRITION_CHECKIN_SCHEMA, RECIPE_SCHEMA, isMealPlanStructureResult, isMealSwapResult, isNutritionCheckinResult, isRecipeResult } from "../agent-contracts.js";
 import { agentFailure, agentStatusFor, runVerify } from "./shared.js";
@@ -275,7 +277,17 @@ export async function draftMealPlan(
   const { draft: verifiedParsed, verified } = await runVerify(
     agent,
     withDayEnergy(p),
-    (d) => mealPlanFloorPrecheck(d, { dietary_instruction: instruction, day_energy: dayEnergy }),
+    (d) => {
+      const pre = mealPlanFloorPrecheck(d, { dietary_instruction: instruction, day_energy: dayEnergy });
+      const out = mealsTheyLeaveOut(d).map((meal) => ({
+        code: "meal_plan_food_left_out",
+        field: "days[].meals[]",
+        observed: null,
+        floor: 0,
+        message: `${meal} names a food they dislike or that sits badly with them; plan another meal with the same calories and protein.`,
+      }));
+      return { ...pre, violations: [...pre.violations, ...out] };
+    },
     (d, violations) => buildPlanVerifyPrompt(withDayEnergy(d), violations, { dietary_instruction: instruction }),
     planSane,
     "meal_plan_verify",
@@ -283,10 +295,11 @@ export async function draftMealPlan(
     MEAL_PLAN_STRUCTURE_SCHEMA
   );
   const safety = validateMealPlanDraftForPersistence(withDayEnergy(verifiedParsed), instruction);
-  if (!safety.ok) {
+  const leftOut = mealsTheyLeaveOut(verifiedParsed);
+  if (!safety.ok || leftOut.length) {
     return {
       ok: false as const,
-      error: safety.error,
+      error: safety.ok ? `The week still names a food they leave out (${leftOut[0]}).` : safety.error,
       agent: chosen,
       tried,
       agent_status: agentStatusFor({ ok: false, agent: chosen, tried }),
@@ -646,8 +659,12 @@ export async function swapMealAgentic(
   const saneMeal =
     p && typeof p === "object" && typeof p.name === "string" && p.name.trim() && Number.isFinite(Number(p.kcal));
   if (!saneMeal) return { ok: false as const, error: "agent returned no usable meal", agent: chosen, tried };
+  if (mealsTheyLeaveOut({ days: [{ day, meals: [p] }] }).length)
+    return { ok: false as const, error: "the swap names a food they leave out", agent: chosen, tried };
+  const before = plan?.parsed?.days?.find((d: any) => d?.day === day)?.meals?.[mealIndex]?.name;
   const swapped = swapMealInPlan(id, day, mealIndex, p, { dietary_instruction: hint });
   if (!swapped) return { ok: false as const, error: "day or meal_index not found in plan", agent: chosen, tried };
+  noteMealSwap(before, swapped.meal?.name, hint);
   return { ok: true as const, plan: swapped.plan, meal: swapped.meal, agent: chosen, tried };
 }
 

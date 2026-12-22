@@ -7807,6 +7807,9 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
 - **Telling** (`food-care-voice.ts`): one line, once, appended by the server to the chat or welcome reply; each
   prompt carries `food_care` only while something holds. Nothing here is logged or in a health export.
 - **Fuel ideas** pass `foodIdeaGuard()` (`food-guard.ts`): the meal plan's allergy and diet guards plus stated dislikes.
+- **Foods they leave out** (`food-taste.ts`): a disliked food, or one that sits badly, is one `memory` line
+  (`source: "food_taste"`) read from the same words. Ideas, a drafted week and a meal swap leave it out, after the
+  allergy guard. Two or three stand-ins are offered in that one reply; one eaten on two days is kept as a line.
 
 ## Cairn's own protein number (`src/repo/protein-target.ts`)
 

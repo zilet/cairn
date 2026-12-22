@@ -15,6 +15,7 @@ import { learnFoodCare } from "../dist/repo/food-care-learn.js";
 import { mealPlanFloorRefs } from "../dist/repo/verify-floors.js";
 import { cutTargetState } from "../dist/repo/cut-target.js";
 import { brainChangesRead } from "../dist/domain/brain/changes-feed.js";
+import { buildChatPrompt } from "../dist/prompt/chat.js";
 import { recommendProtein } from "../dist/repo/protein-recommendation.js";
 import { keepProteinState, proteinState } from "../dist/repo/protein-target.js";
 import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
@@ -201,6 +202,9 @@ test("'do what you recommend', said to a reply about protein, hands the number b
   assert.equal(goal().care?.protein.target_g, 170, "about something else");
   learnFoodCare(yes, { reply_to: "170 g of protein is a bit more than you need." });
   assert.equal(goal().care, undefined);
+  assert.match(proteinPathRule(goal()), /handed the number back to Cairn/);
+  for (const context of ["lean", "full"])
+    assert.match(buildChatPrompt([], yes, undefined, { lane: "coach", context }), /handed the number back to Cairn/, context);
   assert.ok(readProteinStep().to_g <= 170);
 });
 

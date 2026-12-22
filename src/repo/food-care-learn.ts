@@ -13,6 +13,7 @@ import { db } from "../db.js";
 import { log } from "../log.js";
 import { careSentence, deficitOff, FOOD_CARE_SOURCE, type FoodCareFacts, foodCareFacts, readCareRow } from "./food-care.js";
 import { type CareStatement, type CareTopic, careStatements, lastCareStatements, takesOurProtein } from "./food-care-words.js";
+import { learnFoodTaste } from "./food-taste.js";
 import { computeGoalCheck, getProfile, setProfile } from "./profile.js";
 import { deriveDirectives } from "./propagation.js";
 import { invalidateDayRead } from "./day-read-cache.js";
@@ -158,6 +159,8 @@ export function learnFoodCare(
   opts: { date?: string | null; previous?: string | null; reply_to?: string | null } = {}
 ): LearnedCare[] {
   const words = String(text ?? "");
+  // What they leave out or no longer do is read from the same words (food-taste.ts).
+  if (opts.previous !== words) learnFoodTaste(words);
   const ours = takesOurProtein(words, opts.reply_to);
   if (!ours && !MAY_SPEAK_OF_IT.test(words)) return [];
   const today = localDateISO();

@@ -2,11 +2,21 @@
 // plain sentence the person gets, once. It says what was read and what Cairn will not do, points
 // to their own clinician, and never says what a condition means. After that Cairn is quiet.
 
+import { db } from "../db.js";
 import { getAppState, setAppState } from "./app-state.js";
-import { type DeficitReason, type FoodCare, foodCareFacts, resolveFoodCare } from "./food-care.js";
+import {
+  careSentence,
+  type DeficitReason,
+  FOOD_CARE_SOURCE,
+  type FoodCare,
+  foodCareFacts,
+  resolveFoodCare,
+} from "./food-care.js";
 import { careStatements } from "./food-care-words.js";
 import { computeGoalCheck, getProfile } from "./profile.js";
+import { markFoodSwapsTold } from "./food-taste.js";
 import { type ProteinPath, proteinHeadingLine } from "./protein-target.js";
+import { localDateISO } from "./shared.js";
 
 const REASON: Record<DeficitReason, string> = {
   pregnancy: "you're pregnant",
@@ -41,18 +51,30 @@ export function proteinPathRule(goal: any): string | null {
   if (!heading && !step) return null;
   return [
     `Protein today is ${path.in_force_g} g; use that number everywhere.`,
+    heading ? `What Cairn recommends for them is about ${path.heading_g} g.` : null,
+    heading && handedBackToday()
+      ? `Today they handed the number back to Cairn, so it is no longer their own fixed choice: when they ask for what you recommend, say that is done, that it is ${path.in_force_g} g today and moves towards ${path.heading_g} g.`
+      : null,
     heading ? `${heading}${path.why ? ` Why: ${path.why}` : ""}` : null,
-    step ? `It went from ${step.from_g} to ${step.to_g} g on ${step.date}.${step.why ? ` Why: ${step.why}` : ""} It can be undone in what changed.` : null,
+    step ? `It went from ${step.from_g} to ${step.to_g} g on ${step.date}.${step.why ? ` Why: ${step.why}` : ""} They can undo it in the app under what changed; never offer to put it back from chat.` : null,
     "The server moves it; never set it yourself, and speak of where it is heading only if they ask about protein. If they name a protein number of their own, it stands.",
   ]
     .filter(Boolean)
     .join(" ");
 }
 
-/** The goal check as a prompt carries it: Cairn's protein path in words, or not at all. */
-export function goalForPrompt(goal: any): any {
-  if (!goal?.protein) return goal;
-  const { protein: _path, ...rest } = goal;
+/** They ended a protein number of their own today, in words (food-care-learn.ts). */
+function handedBackToday(): boolean {
+  const said = careSentence({ topic: "own_protein", state: "off" }, localDateISO());
+  return !!db
+    .prepare(`SELECT 1 FROM memory WHERE source = ? AND superseded_by IS NULL AND content = ?`)
+    .get(FOOD_CARE_SOURCE, said);
+}
+
+/** The goal block as a prompt carries it (a site may have trimmed it): the protein path in words, or not at all. */
+export function goalForPrompt(block: any, goal: any): any {
+  if (!goal?.protein) return block;
+  const { protein: _path, ...rest } = block;
   const said = proteinPathRule(goal);
   return said ? { ...rest, protein: said } : rest;
 }
@@ -219,8 +241,14 @@ export function withFoodCare(reply: string, message: string | null | undefined):
     const owed = foodCareLineOwed(message);
     const kept = withoutCutTalk(reply);
     return owed
-      ? { reply: `${kept}\n\n${owed.line}`, sent: () => markFoodCareTold(owed.keys) }
-      : { reply: kept, sent: () => {} };
+      ? {
+          reply: `${kept}\n\n${owed.line}`,
+          sent: () => {
+            markFoodCareTold(owed.keys);
+            markFoodSwapsTold();
+          },
+        }
+      : { reply: kept, sent: markFoodSwapsTold };
   } catch {
     return plain;
   }

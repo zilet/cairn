@@ -387,6 +387,10 @@ const COELIAC = full(
 );
 const ONE_FOOD = new RegExp(String.raw`^(?:(?:all|any|most|raw|some|both) )?(${FOODS})$`);
 
+const A_FOOD = new RegExp(String.raw`\b(?:${FOODS}|yogh?urts?|skyr|kefir|oatmeal|bread|pasta|steak|ham|bacon|sausages?|broccoli|zucchini|peppers?|cauliflower|kale|cabbage|cucumbers?|coffee|protein (?:shakes?|powder|bars?)|edamame|tempeh|couscous|smoothies?|hummus|olives?|curry|chili)\b`);
+/** Does this short phrase name a food? "Running makes me feel sick" does not. */
+export const namesFood = (phrase: string): boolean => A_FOOD.test(phrase.toLowerCase());
+
 function foodsOf(list: string): string[] {
   return list
     .split(new RegExp(FOOD_JOIN))
