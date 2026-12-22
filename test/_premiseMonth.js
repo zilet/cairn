@@ -1,7 +1,8 @@
-// Four weeks of ordinary logging beside a team that keeps having the same kind of good idea:
-// one weekly evolution and one midweek conference, both from a stub. It answers one question:
-// how many of the team's drafts live long enough to be applied, announced or still standing as
-// an ask. The person, the lifts and the numbers are invented.
+// Four weeks of a real-shaped life beside a team that reviews it three times a week, twice
+// within a day: bundles of load, rep-range, set and swap ideas that overlap and rarely repeat
+// whole. The person changes the plan in chat in three of the four weeks, misses one session
+// and reports one pain. Nobody answers an ask. It answers one question: what becomes of each
+// draft, and why. The person, the lifts and the numbers are invented.
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, mock } from "node:test";
 import {
@@ -82,48 +83,91 @@ export function syncWatch(date, day = 0) {
   });
 }
 
-// What the stub would like, in order; it asks for the first idea the plan does not hold yet.
-const EVOLUTION_IDEAS = [
-  ["Barbell Row", { rep_low: 8, rep_high: 12 }],
-  ["Back Squat", { rep_low: 5, rep_high: 8 }],
-  ["Bench Press", { rep_low: 5, rep_high: 8 }],
+// One idea about a lift, from what the plan holds when it is drafted.
+const IDEAS = {
+  benchUp: ["Bench Press", (now) => ({ target_weight: now.target_weight + 5 })],
+  benchUpMore: ["Bench Press", (now) => ({ target_weight: now.target_weight + 10 })],
+  benchDown: ["Bench Press", (now) => ({ target_weight: now.target_weight - 10 })],
+  rowLong: ["Barbell Row", () => ({ rep_low: 8, rep_high: 12 })],
+  rowLonger: ["Barbell Row", () => ({ rep_low: 10, rep_high: 14 })],
+  pressLong: ["Overhead Press", () => ({ rep_low: 8, rep_high: 12 })],
+  pressSet: ["Overhead Press", (now) => ({ sets: now.sets + 1 })],
+  squatUp: ["Back Squat", (now) => ({ target_weight: now.target_weight + 10 })],
+  squatSet: ["Back Squat", (now) => ({ sets: now.sets + 1 })],
+  hingeSet: ["Romanian Deadlift", (now) => ({ sets: now.sets + 1 })],
+  hingeLong: ["Romanian Deadlift", () => ({ rep_low: 8, rep_high: 12 })],
+  pulldownSwap: ["Lat Pulldown", () => ({ swap: { from: "Lat Pulldown", to: "Seated Cable Row" } })],
+  pulldownLong: ["Lat Pulldown", () => ({ rep_low: 8, rep_high: 12 })],
+};
+// [day of the month, hour, who, ideas]
+const REVIEWS = [
+  [2, 20, "conference", ["benchUp", "rowLong"]],
+  [3, 10, "conference", ["benchUpMore", "squatSet"]],
+  [6, 20, "evolution", ["rowLonger", "hingeSet", "squatUp"]],
+  [9, 20, "conference", ["pressLong", "benchUp", "pulldownSwap"]],
+  [10, 10, "conference", ["rowLong", "pulldownLong"]],
+  [13, 20, "evolution", ["squatUp", "pressLong"]],
+  [16, 20, "conference", ["benchDown", "hingeLong"]],
+  [17, 10, "conference", ["pressSet", "hingeSet"]],
+  [20, 20, "evolution", ["squatSet", "rowLong", "benchUp"]],
+  [23, 20, "conference", ["hingeLong", "pulldownSwap"]],
+  [24, 10, "conference", ["squatUp", "pressSet"]],
+  [27, 20, "evolution", ["rowLonger", "pulldownSwap", "hingeSet"]],
 ];
-const CONFERENCE_IDEAS = [
-  ["Overhead Press", { rep_low: 8, rep_high: 12 }],
-  ["Romanian Deadlift", { rep_low: 8, rep_high: 12 }],
-  ["Lat Pulldown", { rep_low: 8, rep_high: 12 }],
-];
-function nextIdea(ideas) {
-  for (const [exercise, change] of ideas) {
-    const now = slot(exercise);
-    if (now && Object.entries(change).some(([k, v]) => now[k] !== v))
-      return { day_number: now.day_number, exercise, ...change, reason: "A fresh rep range for this lift." };
-  }
-  return null;
-}
+const CHAT_EDITS = { 4: ["Overhead Press", 80], 11: ["Romanian Deadlift", 165], 25: ["Barbell Row", 125] };
+const MISSED_BENCH_DAY = 7;
+const PAIN_DAY = 15;
+
+const direction = (key) => (/Down$/.test(key) ? -1 : /Swap$/.test(key) ? 0 : 1);
+/** Did the newer review say something else about a lift this one spoke of? */
+const disagrees = (mine, newer) =>
+  mine.some((a) =>
+    newer.some((b) => IDEAS[a][0] === IDEAS[b][0] && (direction(a) !== direction(b) || sameLever(a, b) === false))
+  );
+const lever = (key) => (/Set$/.test(key) ? "sets" : /Long/.test(key) ? "reps" : /Swap$/.test(key) ? "swap" : "load");
+const sameLever = (a, b) => lever(a) === lever(b);
+
+// Endings that name something that really happened to the lift, the person or the plan.
+const NAMED = /^superseded_(new_pain|illness|person_edit|week_changed|fulfilled|missed_session)$/;
 
 export function premiseMonth({ mode, days = 28 }) {
   startClock();
   repo.setSettings({ lead_mode: mode, proactive_enabled: true, training_drive: "steady", coach_day: 0 });
   seedMonthPlan();
-  const team = [];
-  const reached = new Set();
-  const propose = (agent, instruction, ideas, input) => {
-    const change = nextIdea(ideas);
-    if (!change) return;
-    const p = repo.createProposal(agent, instruction, "", {
-      summary: `A new rep range for ${change.exercise}`,
-      rationale: "The current range has done its work.",
-      changes: [change],
+  repo.upsertExercise({ name: "Seated Cable Row", muscle_group: "back", mode: "reps" });
+  const team = new Map();
+  const landed = new Set();
+  const review = (who, keys) => {
+    const said = keys.filter((key) => slot(IDEAS[key][0]));
+    const changes = said.map((key) => {
+      const [exercise, change] = IDEAS[key];
+      const now = slot(exercise);
+      const ask = change(now);
+      return {
+        day_number: now.day_number,
+        ...(ask.swap ? {} : { exercise }),
+        ...ask,
+        reason: "The log leaves room for it.",
+      };
     });
-    team.push(Number(p.id));
-    applyProposalWithAutonomy(Number(p.id), input);
-    if (instruction === repo.AUTO_EVOLUTION_INSTRUCTION) repo.supersedeAutoEvolutionDrafts(p.id);
+    const conference = who === "conference";
+    const p = repo.createProposal(
+      conference ? "case_conference" : "stub",
+      conference ? "case conference: how is the week going?" : repo.AUTO_EVOLUTION_INSTRUCTION,
+      "",
+      { summary: `Next for ${said.length} lifts`, rationale: "The team read the last sessions.", changes }
+    );
+    team.set(Number(p.id), said);
+    applyProposalWithAutonomy(Number(p.id), conference ? { requested_tier: "ask" } : {});
+    if (!conference) repo.supersedeAutoEvolutionDrafts(p.id);
   };
   const look = () => {
-    for (const id of team)
+    for (const id of team.keys())
       if (["applied", "announced", "pending"].includes(String(repo.getProposal(id)?.autonomy?.status ?? "")))
-        reached.add(id);
+        landed.add(id);
+  };
+  const reviewsAt = (day, hour) => {
+    for (const [on, at, who, keys] of REVIEWS) if (on === day && at === hour) review(who, keys);
   };
   let trained = 0;
   for (let day = 0; day < days; day++) {
@@ -135,31 +179,81 @@ export function premiseMonth({ mode, days = 28 }) {
     look();
     if (trained) buildProgressionWithAutonomy(trained);
     trained = 0;
+    clockAt(date, 10);
+    reviewsAt(day, 10);
+    if (CHAT_EDITS[day]) {
+      const [exercise, target_weight] = CHAT_EDITS[day];
+      const at = slot(exercise);
+      if (at) {
+        const said = repo.createProposal("chat", `chat: put my ${exercise} at ${target_weight}`, "", {
+          summary: `${exercise} at ${target_weight} lb`,
+          changes: [{ day_number: at.day_number, exercise, target_weight, reason: "They asked for it." }],
+        });
+        applyProposalWithAutonomy(Number(said.id), { explicit_user_request: true });
+      }
+    }
     const n = { 0: 1, 1: 2, 3: 1, 4: 2 }[day % 7];
     clockAt(date, 17);
     if (n) {
-      trainDay(n, date);
+      if (day === MISSED_BENCH_DAY)
+        for (const reps of [4, 3, 2])
+          repo.logSetByName({
+            exercise: "Bench Press",
+            weight: slot("Bench Press").target_weight,
+            reps,
+            date,
+            day_number: 1,
+          });
+      else trainDay(n, date);
       trained = n;
     }
+    if (day === PAIN_DAY) repo.reportTrainingSymptom({ area_text: "left knee", onset_on: date });
     clockAt(date, 20);
-    if (day % 7 === 2)
-      propose("case_conference", "case conference: how is the week going?", CONFERENCE_IDEAS, {
-        requested_tier: "ask",
-      });
-    if (day % 7 === 6) propose("stub", repo.AUTO_EVOLUTION_INSTRUCTION, EVOLUTION_IDEAS, {});
+    reviewsAt(day, 20);
     look();
     clockAt(date, 23);
     adoptOrphanedDrafts();
     look();
   }
-  const out = { mode, drafted: team.length, applied: 0, announced: 0, standing: 0, lost: 0, folded: 0 };
-  for (const id of team) {
-    const p = repo.getProposal(id);
-    if (p.status === "applied") out.applied += 1;
-    else if (p.status === "draft" && p.autonomy?.status === "review") out.standing += 1;
-    else if (p.status === "draft" && reached.has(id)) out.announced += 1;
-    else if (p.parsed?.proposal_truth?.folded_into) out.folded += 1;
-    else out.lost += 1;
+  const endings = new Map();
+  for (const d of repo.listBrainDecisions({ limit: 1000 })) {
+    const id = Number(d.source_ref_key);
+    if (d.source_ref_type !== "plan_proposal" || d.status !== "superseded") continue;
+    const outcome = d.action?.outcome ?? d.context?.retire_reason;
+    if (outcome && !endings.has(id))
+      endings.set(id, {
+        outcome: String(outcome),
+        newer: Number(d.action?.newer_proposal_id),
+        copy: Number(d.action?.regenerated_proposal_id),
+      });
   }
+  // `partly`: of those that reached or stand, how many carry only some of what they first said.
+  const out = { mode, drafted: team.size, reached: 0, standing: 0, partly: 0, folded: 0, retired: {}, lost: {} };
+  const count = (bag, key) => (bag[key] = (bag[key] ?? 0) + 1);
+  for (const [id, said] of team) {
+    let p = repo.getProposal(id);
+    let end = endings.get(id);
+    // Rewritten from today's picture: what became of the copy is what became of the idea.
+    if (end?.copy) {
+      p = repo.getProposal(end.copy);
+      if (["applied", "announced", "pending"].includes(String(p?.autonomy?.status ?? ""))) landed.add(Number(p.id));
+      end = endings.get(end.copy) ?? end;
+    }
+    if (p.status !== "superseded" && (p.parsed?.changes?.length ?? 0) < said.length) out.partly += 1;
+    if (p.status === "applied" || (p.status === "draft" && landed.has(Number(p.id)))) out.reached += 1;
+    else if (p.status === "draft" && p.autonomy?.status === "review") out.standing += 1;
+    else if (p.parsed?.proposal_truth?.folded_into) out.folded += 1;
+    else if (end && NAMED.test(end.outcome)) count(out.retired, end.outcome);
+    else if (end?.newer && team.has(end.newer) && disagrees(said, team.get(end.newer)))
+      count(out.retired, "newer_review_disagreed");
+    else count(out.lost, end?.outcome ?? "replaced_without_a_word");
+  }
+  if (process.env.SHOW)
+    console.log(
+      repo
+        .getPlan()
+        .flatMap((d) => d.items.map((i) => `${i.exercise} ${i.sets}x${i.rep_low}-${i.rep_high} @${i.target_weight}`))
+        .join(", ")
+    );
   return out;
 }

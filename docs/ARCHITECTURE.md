@@ -5967,31 +5967,54 @@ so one logged session or sync made every waiting draft stale. `captureProposalPr
 on, in `parsed_json.proposal_truth.premise`. The server derives it from the payload; an agent's own is
 dropped. It holds the slots the draft edits with every value it read there, the lifts, the named facts
 (`mesocycle.deload_due` and `cut.pressure` for a change that adds work; `week.run_days` and
-`week.lift_days` too for a rebuilt week), the pain, injury and illness already on record, and the count
-of the person's own plan edits (`src/repo/person-plan-edits.ts`, bumped by every person-authored plan
-write). `readProposalPremise()` answers one of three at every gate:
+`week.lift_days` too for a rebuilt week), the pain, injury and illness already on record, and the
+person's own plan-edit counts per day, per lift and for the week's structure
+(`src/repo/person-plan-edits.ts`, bumped by every person-authored plan write). A fact that cannot be
+read when the draft is written means no premise at all (the fingerprint decides); one that cannot be
+read later holds the draft, never "unchanged". `readProposalPremise()` answers at every gate:
 
-- `current`: a logged session, a sync, a check-in, or an engine step on another lift changed nothing.
-- `rebase`: the engine moved the load of an edited slot by one step. The same delta goes onto the new
-  load, the draft's words are requoted, `rebased: true` is recorded, and the apply clamps still run.
-- `changed`: an edited slot moved otherwise, a named fact reads differently, a pain, injury or illness
-  on a targeted lift's region is new, or the person edited the plan. A changed fact alone is read again
-  once (at a boundary as a fresh copy, for a waiting ask in place). Anything else, or a second change,
-  retires the draft with a receipt, and the changes feed says why in one line
-  (`PREMISE_SET_ASIDE`, `src/domain/brain/premise-words.ts`). A person's edit elsewhere in the plan
-  stops an unattended landing but leaves an ask waiting on them where it is.
+- `current`: a logged session, a sync, a check-in, an engine step on another lift, or the person's edit
+  of another lift on another day changed nothing. A fact that moved toward permission is noted in place.
+- `rebase`: the engine moved the load of an edited slot by one step, under a change that asks for **no**
+  load. The stored slot and the words follow (`rebased: true`), and a load the change merely restated
+  becomes the slot's own.
+- `changed`, with a reason: `fulfilled` (the slot reached or passed what was asked; no feed line),
+  `item` (it moved otherwise, which includes any move short of a load the change named: a named load is
+  **never** carried along, or two drafts would stack), `missed` (a change that adds load or sets, and the
+  lift's latest exposure failed it: `latestExposureMissed`, the load gate's own `failedHeavierAttempt`),
+  `fact` (toward restraint), `pain`, `illness`, or `person_edit` (that lift, that day, or the structure; a
+  rebuilt week is stopped by any edit).
+
+In a bundle, `item`, `fulfilled` and `missed` take only their own change with them (`readDraftOnPremise`
+→ `rewriteBundle`, `src/repo/standing-asks.ts`): the rest stands with a sentence built from its numbers
+(`bundleWords`), and predictions about a dropped lift are canceled. Otherwise the draft retires with a
+receipt and one line in the changes feed (`PREMISE_SET_ASIDE`, `src/domain/brain/premise-words.ts`), in
+every lead mode. A person's own edit stops an unattended landing but leaves an ask waiting on them where
+it is. A clinical, locked or floored ask, and an athlete's own request, are never retired this way.
 
 A recovery week, a nutrition target and any row stored before this carry no premise: the recovery week
-keeps its own read, the others keep the fingerprint gate below. An athlete's own request, a clinical or
-locked ask, and `review_everything` keep their hold instead of being retired at the boundary.
+keeps its own read, the others keep the fingerprint gate below.
 
-**One idea, one ask.** A newer automatic draft that says the same thing as one already standing (same
-lifts, same direction, less than a load step apart: `src/repo/proposal-overlap.ts`) is folded into it
-(`foldIntoStandingAsk`, `src/domain/brain/autonomy-service.ts`): the standing row and decision stay,
-marked `reaffirmed_at`, and the new copy retires as `folded_into`. It never folds when the new copy
-earned a harder tier or a floor; then the new one stands and the old one retires. A newer team review or
-weekly evolution replaces an earlier one only where their lifts overlap. A waiting ask's age counts from
-when it was last reaffirmed, with one day past the ceiling so a weekly review can reaffirm it.
+**One ask per lift.** `settleAgainstStandingAsks` (`src/domain/brain/autonomy-service.ts`) settles a new
+automatic bundle change by change against the open ones, before it is routed. The same lift, kind and
+direction at any dose or day (`sameAsk`, `src/repo/proposal-overlap.ts`) goes into the standing row, which
+keeps its place and decision and takes the newer numbers. The same slot with another lever or the other
+direction means the older draft loses that change and keeps the rest. A change is never folded into a
+quieter tier: there the new draft keeps it. **An ask on a floor is never rewritten**, because the
+clinician floor is read back from its words (`clinicianFloorHolds`): it absorbs only a full copy of
+itself, and gives way whole to a newer ask that is on a floor too. A bundle left empty retires (`folded_into`).
+Whole weeks and drafts without a premise still replace each other whole (`replacesWhole`).
+
+**No standing nag** (`src/repo/standing-asks.ts`). A change the person declined (set aside, held, undone)
+is not drafted again for `DECLINE_HOLDS_DAYS`, unless what it rested on really changed
+(`premiseMateriallyChanged`; one engine step is no news). After `QUIET_AFTER_REPEATS` repeats or
+`QUIET_AFTER_DAYS` days unanswered, an ask is stamped `quiet_since`: it leaves Today, stays answerable
+under Ask > Changes, and does not age out while its reasons hold. A redraft of an ask that aged out
+carries its count on. Clinical and safety asks are exempt from both. The evolution prompt and the
+conference's conductor are shown the open and declined asks (`standing_asks`; the conductor through the
+site `case_conference_asks`) and may return `replaces: [<id>]`; the server still refuses a floor, a louder
+tier or a request of the person's. The older per-lane refusals (recovery week, coverage, volume step,
+protein, calorie target, bodyweight rung) are unchanged.
 
 For a draft without a premise, quiet/announced changes compare that fingerprint again before scheduling and at the natural apply
 boundary. A plan edit or newly logged training evidence holds the draft for review; age is only a
