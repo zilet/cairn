@@ -6,7 +6,7 @@
 // target — and the evaluator returned a clean not_aligned that eases it. Each
 // evaluator case below is an A/B against the SAME data with no plan present, so the
 // verdict change is attributable to the adherence read and nothing else.
-import { test, beforeEach } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluateMatureExpectations } from "../dist/brainEvaluator.js";
 import { recordDecision } from "../dist/domain/brain/decision-service.js";
@@ -34,6 +34,7 @@ function logDay(date, kcal, proteinG) {
   return repo.addFoodNote("meal", "", { kcal, protein_g: proteinG }, undefined, { date });
 }
 
+afterEach(() => mock.timers.reset());
 beforeEach(() => {
   resetTables("meal_plans", "food_notes", "bodyweight_log", "brain_decisions", "brain_expectations", "brain_evaluations");
 });
@@ -129,6 +130,8 @@ function landPlan(createdAt, overrides = {}) {
 }
 
 test("a window is judged against the plan that was live THEN, not a later re-draft", () => {
+  // The food log is read about a year back, so these January days need their own spring.
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-03-01T15:00:00Z") });
   // What the athlete was actually eating against, then a fresh plan drafted after the
   // window closed with a very different target.
   const during = landPlan("2026-01-02 09:00:00", { daily_kcal: PLAN_KCAL, daily_protein_g: PLAN_PROTEIN });
