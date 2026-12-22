@@ -273,6 +273,7 @@ export function targetHoldsLine(claim: Pick<ServerClaim, "about" | "figure">, st
   return guarded || !own ? stands : `${stands} ${proteinInsistWords(claim.figure as number)}`;
 }
 export const ALLERGY_CLAIM_UNGROUNDED = `I haven't added an allergy to your record. If you have one, say "I'm allergic to" and the food, and I'll keep it out of your meals.`;
+export const LOAD_LIMIT_CLAIM_UNGROUNDED = `I don't have how heavy your weights go yet. Say it like "my dumbbells go up to 50 lb" and nothing I write goes past it.`;
 export const MEAL_PLAN_CLAIM_UNGROUNDED = "Your meal plan is as it was; I haven't changed it.";
 export const RECOVERY_WEEK_NONE_VARIANTS = [
   "There's no recovery week on your plan right now. If you want one, say so and we'll look at it.",
@@ -1068,6 +1069,9 @@ const notesKeptFact = (text: string) =>
 // your 4th set of squats at 225" is a set log, "Updated that run's effort to hard" a felt
 // effort, "Added your 5k run from this morning" an activity log — each true when its own
 // capture landed, though every one of them also reads as plan-shaped.
+const EQUIPMENT_TYPES: ReadonlySet<string> = new Set<string>(["set_equipment"]);
+const THEIR_EQUIPMENT =
+  /\b(?:dumbbells?|kettlebells?|barbell|power\s?blocks?|equipment|setup|ceiling|heaviest)\b/i;
 const SUBJECT_TYPES: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
   [/\bnotes?\b/i, ["add_session_note", "update_session_notes", "add_memory", "update_memory"]],
   [
@@ -1088,6 +1092,7 @@ const SUBJECT_TYPES: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
     /\b(?:mobility|knee[- ]to[- ]wall|toe[- ]touch|back[- ]scratch|deep\s+squat|ankles?|hamstrings?|shoulders?)\b/i,
     ["log_mobility_check"],
   ],
+  [THEIR_EQUIPMENT, [...EQUIPMENT_TYPES]],
   [/\b(?:supplements?|creatine|vitamin|omega|whey)\b/i, ["log_supplement"]],
   // "I've saved 1,700 as your number": a target, not a log entry.
   [/\b(?:calories?|kcal|your (?:own )?number|\d,\d{3})\b/i, ["set_nutrition_target"]],
@@ -1169,6 +1174,8 @@ function liftingFactLanded(applied: readonly AppliedEntry[]): "none" | "lifts" |
   return null;
 }
 const SAVED_THAT = /\b(?:saved|noted|recorded|updated)\s+(?:that|it|this)\b/i;
+const LOGGED_THAT =
+  /\b(?:logged|locked\s+in|logging|saving|noting|recording)\s+(?:that|it|this)\b|\b(?:that['’]?s|it['’]?s|got\s+(?:that|it))\s+(?:all\s+|now\s+)?(?:logged|saved|locked\s+in|noted|recorded)\b/i;
 
 function runWriteLanded(applied: readonly AppliedEntry[]): boolean {
   return applied.some((entry) => RUN_PLAN_TYPES.has(entry.type) && landed(entry));
@@ -1208,7 +1215,11 @@ function classGrounded(
     case "food":
       return any(FOOD_TYPES) || foodPutBack(applied);
     case "log":
-      return any(CAPTURE_TYPES) || (liftingFactLanded(applied) !== null && SAVED_THAT.test(text));
+      return (
+        any(CAPTURE_TYPES) ||
+        (liftingFactLanded(applied) !== null && SAVED_THAT.test(text)) ||
+        (any(EQUIPMENT_TYPES) && (SAVED_THAT.test(text) || LOGGED_THAT.test(text)))
+      );
     case "memory":
       return any(MEMORY_TYPES) || any(CAPTURE_TYPES) || liftingFactLanded(applied) !== null;
     case "goal":
@@ -1336,6 +1347,7 @@ const SERVER_CLAIM_CLASS: Readonly<Record<ServerClaimKind, ClaimClass>> = {
   care: "memory",
   allergy: "memory",
   meal_plan: "plan",
+  load_limit: "plan",
 };
 // The readings a true server claim also settles: "I've taken Nordic curls out of your plan"
 // reads as a plan change, and is so when their own no took them out.
@@ -2196,6 +2208,8 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       ? ALLERGY_CLAIM_UNGROUNDED
       : one.kind === "meal_plan"
       ? MEAL_PLAN_CLAIM_UNGROUNDED
+      : one.kind === "load_limit"
+      ? LOAD_LIMIT_CLAIM_UNGROUNDED
       : one.kind === "target"
       ? targetHoldsLine(one, serverState(), ctx.message, today, targetMoved())
       : one.kind === "care"
@@ -2203,6 +2217,9 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
       : one.kind === "recovery" && one.off
       ? pickDayVariant(RECOVERY_WEEK_STANDS_VARIANTS, today, "chat-ground-recovery-stands")
       : honestSentence(cls, { sentence, classes: [cls], goal: null }, today, applied, todayState, ctx.message);
+  const equipmentUnsettled = applied.some(
+    (entry) => entry.type === "set_equipment" && (!!entry.error || /\?$/.test(String((entry.result as any)?.sentence ?? "")))
+  );
   const lines = reply.split("\n").map((line) => {
     if (!line.trim()) return line;
     const kept: string[] = [];
@@ -2249,6 +2266,8 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
         for (const one of untrue) {
           const cls = SERVER_CLAIM_CLASS[one.kind];
           notes.push({ kind: "claim", class: cls, sentence: unit.trim() });
+          // The server's own sentence already asks about it, or says nothing was kept.
+          if (one.kind === "load_limit" && equipmentUnsettled) continue;
           if (corrected.has(cls) || classAlreadySpoken(cls, reply, ctx, applied)) continue;
           corrected.add(cls);
           kept.push(untrueLine(one, cls, unit.trim()));
@@ -2298,6 +2317,17 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
           }
         }
       } else if (claim && !claimGrounded(claim, claim.sentence)) {
+        // "I'm saving that with your equipment", over the server's own sentence that nothing is
+        // kept until they answer: that sentence stands alone.
+        if (
+          equipmentUnsettled &&
+          claim.classes.every((c) => c === "log" || c === "memory") &&
+          (THEIR_EQUIPMENT.test(unit) || SAVED_THAT.test(unit) || LOGGED_THAT.test(unit))
+        ) {
+          notes.push({ kind: "claim", class: claim.classes[0], sentence: claim.sentence });
+          touched = true;
+          continue;
+        }
         const cls = CLASS_ORDER.find(
           (candidate) => claim.classes.includes(candidate) && !classAlreadySpoken(candidate, reply, ctx, applied)
         );

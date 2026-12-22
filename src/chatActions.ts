@@ -725,7 +725,8 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     guidance: [
       `Use set_equipment when they say what they have to train with: "I only have two dumbbells and a band", "I joined a gym", "I just do bodyweight in the park", "I sold my barbell", or how heavy theirs go: "my dumbbells stop at 40 lb". Quote the whole sentence. For a stretch that ends ("at a hotel until Thursday, no gym") give "until" (and "from" when it has not started); it ends by itself, so add no context event for the same trip. When they gave no end date leave it null and the server picks one and says it.`,
       `Not for today alone ("the rack was taken", "no gym today"): that is today_session or just talk. Not for a question, a wish ("thinking about buying a kettlebell"), someone else's gym, what they used in a session they did, or a weight their body or a doctor sets.`,
-      `The server says what it understood and what changes in their training, so do not list it yourself.`,
+      `A statement about what they own never edits plan loads: "my dumbbells are 20 lb for curls and 50 lb for rows" is set_equipment alone, with no plan_update beside it. The server fits the plan to what they have.`,
+      `The server says what it understood and what changes in their training, so do not list it yourself, and do not say what you will cap their loads at.`,
     ],
   },
   set_movement_considerations: {

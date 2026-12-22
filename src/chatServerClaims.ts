@@ -15,13 +15,17 @@ import { concreteFoodWords, namesConcreteFood } from "./chatRouting.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
 import { nextWeekScheduledDeloadRuns, resolvedBlockPhase } from "./repo/block-phase.js";
 import { classifyMuscleGroup, normalizedExerciseKey } from "./repo/exercise-canon.js";
+import { LB_PER_KG } from "./repo/display-words.js";
+import { equipmentOn, standingEquipment } from "./repo/equipment.js";
 import { deficitOff, foodCareFacts, noFoodNumbers } from "./repo/food-care.js";
+import { weightWorthAsking } from "./repo/load-limit-words.js";
 import { getActiveNutritionTarget, getDayIntake } from "./repo/nutrition.js";
 import { planForReading } from "./repo/plan.js";
 import { recoveryWeekStatus } from "./repo/recovery-week.js";
+import { athleteUnits } from "./repo/settings.js";
 import { localDateISO } from "./repo/shared.js";
 
-export type ServerClaimKind = "undo" | "target" | "recovery" | "move" | "exercise" | "food_gone" | "care" | "allergy" | "meal_plan";
+export type ServerClaimKind = "undo" | "target" | "recovery" | "move" | "exercise" | "food_gone" | "care" | "allergy" | "meal_plan" | "load_limit";
 
 type AppliedEntry = { type: string; result?: unknown; error?: string };
 
@@ -52,6 +56,8 @@ export interface ServerState {
   plan: readonly string[];
   /** Riskier movements their own words asked for this turn (rung-answers.ts). */
   rungs_asked: readonly string[];
+  /** How heavy the weights they have go, in lb: every limit kept, none when it keeps none. */
+  load_limits?: readonly number[];
   /** The server kept something they said this turn: a refusal, a fact about their food. */
   server_heard?: boolean;
 }
@@ -148,6 +154,9 @@ export function readServerState(
         (Array.isArray(day?.items) ? day.items : []).map((item: any) => String(item?.exercise ?? item?.name ?? "")).filter(Boolean)
       ),
       rungs_asked: [...rungsAsked],
+      load_limits: [standingEquipment(today), equipmentOn(today)].flatMap((has) =>
+        Object.values(has.limits ?? {}).map((limit) => limit.max)
+      ),
     };
   }, null);
 }
@@ -799,6 +808,40 @@ function careClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null 
   return claim(heard || ctx.applied.some((e) => ctx.landed(e)));
 }
 
+// ── how heavy their weights go ───────────────────────────────────────────────
+const AT_MOST = String.raw`(?:at(?: or (?:under|below))?|under|below|to|within|past|over|above|beyond|than)\s+(?:the\s+|your\s+|that\s+)?(\d{1,3}(?:\.\d+)?)\s*(kgs?|kilos?|lbs?|pounds?)?\b`;
+const LOADS_CAPPED = new RegExp(
+  [
+    String.raw`\b(?:i|we)(?:['’]ll|['’]ve|['’]m|\s+will|\s+have|\s+am)?\s+(?:now\s+|also\s+|always\s+|just\s+)*(?:cap|capped|capping|keep|kept|keeping|hold|held|holding|limit|limited|limiting)\b(?!\s+(?:in\s+mind|protein|calories))[^.\d]{0,60}?\b${AT_MOST}`,
+    String.raw`\b(?:loads?|weights?|dumbbells?|kettlebells?|barbell|lifts?|everything|plan|sessions?)\b[^.\d]{0,40}\b(?:capped|(?:stays?|kept|held)|(?:won['’]t|will not|will never) (?:go|exceed))\b[^.\d]{0,20}?\b${AT_MOST}`,
+    String.raw`\b(?:nothing|no (?:loads?|weights?|lifts?))\b[^.\d]{0,40}\b(?:past|over|above|beyond|heavier than)\s+(\d{1,3}(?:\.\d+)?)\s*(kgs?|kilos?|lbs?|pounds?)?\b`,
+  ].join("|"),
+  "i"
+);
+/** "I'll work with that as your dumbbell ceiling": the same, with no number. */
+const TAKEN_AS_TOP =
+  /\b(?:i|we)(?:['’]ll|['’]ve|['’]m|\s+will|\s+have|\s+am)\s+(?:now\s+|just\s+)*(?:noting|saving|setting|using|treating|taking|keeping|work with|work to|use|used|treat|treated|take|taken|set|keep|kept|hold|save|saved|note|noted)\b[^.\d]{0,40}(?:\d[\d.]*\s*(?:kg|lb)s?\s+)?\bas\s+(?:your|the|a)\s+(?:hard\s+|new\s+)?(?:(?:dumbbells?|kettlebells?|barbell|weights?|loads?)\s+)?(?:ceiling|limit|max(?:imum)?|cap|top|heaviest)\b/i;
+const COND = /\b(?:if|unless|once|when|would|could|might|may|should|can|want|let me|last|yesterday|was|were|today|tonight|this (?:session|week)|for now|kcal|calories|protein|reps?|rir|rpe)\b/i;
+
+/** "I'll cap your loads at 25 lb", said to somebody naming what they have, when no such limit is kept. */
+function loadLimitClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
+  const m = LOADS_CAPPED.exec(clause.body);
+  const top = !m && TAKEN_AS_TOP.test(clause.body);
+  if ((!m && !top) || COND.test(clause.body) || COND.test(clause.before)) return null;
+  const message = String(ctx.message ?? "");
+  const unit = safe(() => athleteUnits().weight, "lb" as const);
+  // Only a statement about their weights: a cap for a sore shoulder is the plan's own business.
+  if (!ctx.applied.some((e) => e.type === "set_equipment") && !weightWorthAsking(message, unit)) return null;
+  if (ctx.applied.some((e) => e.type === "plan_update" && ctx.landed(e))) return null;
+  const limits = ctx.state()?.load_limits;
+  if (!limits) return null;
+  if (!m) return { kind: "load_limit", text: clause.text, so: limits.length > 0 };
+  const at = [1, 3, 5].find((i) => m[i]);
+  if (!at) return null;
+  const said = Number(m[at]) * ((m[at + 1]?.toLowerCase().startsWith("k") ?? unit === "kg") ? LB_PER_KG : 1);
+  return { kind: "load_limit", text: clause.text, so: limits.some((max) => max <= said + 1) };
+}
+
 // ── "Removed." ───────────────────────────────────────────────────────────────
 // A sentence that is only the verb. It names nothing, so it is false only when the turn moved
 // nothing at all, and what it was about is read off their message.
@@ -853,6 +896,7 @@ export function readServerClaims(
       moveClaim(clause, ctx) ??
       exerciseClaim(clause, ctx) ??
       mealPlanClaim(clause, ctx) ??
+      loadLimitClaim(clause, ctx) ??
       bareClaim(clause, ctx);
     if (found) claims.push(found);
   }
