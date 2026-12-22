@@ -20,9 +20,11 @@ import { pickDayVariant } from "./brain/day-read-rules.js";
 import { awayWords, countdownWords, dateWords, raceDistanceName } from "./display-words.js";
 import { activeBlockContext } from "./program-blocks.js";
 import { raceBuild, type RaceBuild } from "./race-build.js";
+import { activeRecoveryWeek } from "./recovery-week.js";
 import { raceRecoveryLine, raceRecoveryWindow } from "./race-recovery.js";
 import { localDateISO } from "./shared.js";
 import {
+  RECOVERY_WEEK_WORD,
   STAGE_PHRASE,
   STAGE_WEEK_WORD,
   STAGE_WORD,
@@ -43,6 +45,8 @@ export interface WeekStage {
   phrase: string;
   /** Which read named it: the race build's rung, or the block's phase. */
   source: "race" | "block";
+  /** A running recovery week names this one ("Recovery week"), whatever the calendar called it. */
+  recovery?: true;
 }
 
 export interface WeekFrame {
@@ -108,6 +112,15 @@ function safe<T>(read: () => T, fallback: T): T {
   }
 }
 
+const RECOVERY_STAGE: WeekStage = {
+  key: "down",
+  word: RECOVERY_WEEK_WORD,
+  week_word: RECOVERY_WEEK_WORD,
+  phrase: "a recovery week",
+  source: "block",
+  recovery: true,
+};
+
 function stageOf(key: WeekStageKey | null, source: WeekStage["source"]): WeekStage | null {
   return key
     ? { key, word: STAGE_WORD[key], week_word: STAGE_WEEK_WORD[key], phrase: STAGE_PHRASE[key], source }
@@ -117,6 +130,21 @@ function stageOf(key: WeekStageKey | null, source: WeekStage["source"]): WeekSta
 /** The stage of a race-ladder rung, in the one vocabulary. Null for an unknown rung. */
 export function rungStage(rung: { kind?: unknown; phase?: unknown } | null | undefined): WeekStage | null {
   return rung ? stageOf(stageKeyOf(rung.kind, rung.phase), "race") : null;
+}
+
+/** Stages a recovery week never renames: the race's own light weeks and the race itself. */
+const RACE_OWNED: ReadonlySet<WeekStageKey> = new Set<WeekStageKey>(["taper", "race"]);
+
+/**
+ * The stage as the week is lived: a recovery week running on `date` (or, for the week
+ * being lived, on `asOf`) names it, over the race build's rung and the block's phase alike.
+ * Every surface that prints a week's name goes through here, so "Recovery week" and "Base
+ * week" can never name one week.
+ */
+export function asLivedStage(stage: WeekStage | null, date: string, asOf: string = date): WeekStage | null {
+  if (stage && RACE_OWNED.has(stage.key)) return stage;
+  const days = mondayOf(date) === mondayOf(asOf) ? [date, asOf] : [date];
+  return days.some((day) => safe(() => activeRecoveryWeek(day), null) != null) ? RECOVERY_STAGE : stage;
 }
 
 /** Weeks from the as-of week to the week holding `date` (0 = the same week). */
@@ -132,6 +160,11 @@ function weekOffset(date: string, asOf: string): number {
  * (a later week is the block's week `offset` ahead).
  */
 export function weekStage(date: string, opts: { build?: RaceBuild | null; asOf?: string } = {}): WeekStage | null {
+  return asLivedStage(calendarStage(date, opts), date, opts.asOf ?? date);
+}
+
+// What the calendar calls the week: the race's rung, else the block's phase.
+function calendarStage(date: string, opts: { build?: RaceBuild | null; asOf?: string }): WeekStage | null {
   const asOf = opts.asOf ?? date;
   const build = opts.build !== undefined ? opts.build : safe(() => raceBuild(asOf, { templateRing: true }), null);
   if (build?.available) {
@@ -330,7 +363,7 @@ export function weekFrameLine(
   // count (2026-10-20, "Taper, wk 1 of 6" twelve days out). The block's week stays in
   // `line`, where it is named as the block's.
   const glanceStage =
-    stage?.source === "race"
+    stage?.source === "race" || stage?.recovery
       ? stage.week_word
       : stage
         ? `${stage.word}${block ? `, wk ${block.week} of ${block.of}` : ""}`

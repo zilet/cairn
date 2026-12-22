@@ -47,6 +47,7 @@ import type {
   DayDetailZoneKey,
 } from "../../contracts/day-detail.js";
 import { addDaysISO, mondayOf } from "../../lib/dates.js";
+import { type DayCard, composedDayCard, recoveryDayCard } from "./day-card.js";
 import { getActiveDailySession } from "../../repo/adaptive-session.js";
 import { round1 } from "../../lib/numbers.js";
 import { raceEffortRunLabel } from "../../repo/race-recovery.js";
@@ -78,7 +79,7 @@ import {
   loadWords,
   type WeightUnit,
 } from "../../repo/display-words.js";
-import { rungStage } from "../../repo/week-stage.js";
+import { asLivedStage, rungStage } from "../../repo/week-stage.js";
 import { STAGE_PHRASE, stageKeyOfBlockPhase } from "../../repo/stage-words.js";
 import { localDateISO } from "../../repo/shared.js";
 import { planDayStrengthGroups } from "../../repo/training-read.js";
@@ -535,8 +536,9 @@ function planDayExercisesOf(
   date: string,
   ahead: boolean,
   phase: string | null,
-  units: WeightUnit
-): { items: PlanItem[]; exercises: DayDetailExercise[]; byName: Map<string, Prescription> } {
+  units: WeightUnit,
+  today = localDateISO()
+): { items: PlanItem[]; exercises: DayDetailExercise[]; byName: Map<string, Prescription>; easedLine: string | null } {
   const items = planItemsFor(dayNumber);
   const progression = ahead ? safe(() => planDayProgression(dayNumber, { readDate: date }), [] as Prescription[]) : [];
   const byItem = new Map<number, Prescription>();
@@ -589,7 +591,85 @@ function planDayExercisesOf(
     if (e.load && slot.target_weight != null)
       e.load = { ...e.load, weight: slot.target_weight, text: loadWords(slot.target_weight, units), change: null };
   }
-  return { items, exercises, byName };
+  const card = ahead && !trim ? cardOf(dayNumber, date, today, items, prescriptionOf) : null;
+  if (!card) return { items, exercises, byName, easedLine: null };
+  return { items, exercises: cardExercises(card, exercises, byName, units), byName, easedLine: card.eased_line };
+}
+
+// The card this day opens as (day-card.ts): today's composition, or a later day of a
+// running recovery week under its overlay. Null leaves the plain prescription standing.
+function cardOf(
+  dayNumber: number,
+  date: string,
+  today: string,
+  items: PlanItem[],
+  prescriptionOf: (item: PlanItem) => Prescription | undefined
+): DayCard | null {
+  if (date === today) {
+    const composed = safe(() => composedDayCard(date, dayNumber), null);
+    if (composed?.items.length) return composed;
+  }
+  return safe(
+    () =>
+      recoveryDayCard(
+        date,
+        items.map((item) => {
+          const s = prescriptionOf(item)?.suggested as any;
+          const timed = String(item.mode ?? "") === "timed";
+          return {
+            ...item,
+            exercise: text(item.exercise),
+            note: text(item.note) || null,
+            sets: num(s?.sets) ?? num(item.sets),
+            rep_low: num(s?.rep_low) ?? num(item.rep_low),
+            rep_high: num(s?.rep_high) ?? num(item.rep_high),
+            target_weight: s && s.weight !== undefined ? num(s.weight) : num(item.target_weight),
+            target_seconds: timed ? (num(s?.seconds) ?? num(item.target_seconds)) : null,
+          };
+        })
+      ),
+    null
+  );
+}
+
+// The day's lifts at the card's doses. A lift whose dose the card kept keeps the engine's
+// own words about it; one the card changed drops them (`byName`), so a step the day does
+// not take is never the day's story. The card's list is the day's list.
+function cardExercises(
+  card: DayCard,
+  planned: DayDetailExercise[],
+  byName: Map<string, Prescription>,
+  units: WeightUnit
+): DayDetailExercise[] {
+  return card.items.map((item) => {
+    const name = text(item.exercise);
+    const key = name.toLowerCase();
+    const base =
+      planned.find((e) => e.name.toLowerCase() === key) ??
+      exerciseOf(item as unknown as PlanItem, undefined, false, units, true);
+    const weight = num(item.target_weight);
+    const seconds = base.mode === "reps" ? null : (num(item.target_seconds) ?? base.target_seconds);
+    const sets = num(item.sets) ?? base.sets;
+    const repLow = base.mode === "timed" ? null : (num(item.rep_low) ?? base.rep_low);
+    const repHigh = base.mode === "timed" ? null : (num(item.rep_high) ?? base.rep_high);
+    const eased = card.eased_line != null;
+    const sameLoad = weight == null ? !eased : base.load?.weight === weight;
+    if (eased || !sameLoad || seconds !== base.target_seconds) byName.delete(key);
+    return {
+      ...base,
+      sets,
+      rep_low: repLow,
+      rep_high: repHigh,
+      target_seconds: seconds,
+      prescription: prescriptionText(base.mode, sets, repLow, repHigh, seconds),
+      load: sameLoad
+        ? base.load
+        : weight == null
+          ? null
+          : { weight, text: loadWords(weight, units), source: "plan", change: null, action: null },
+      note: eased ? (text(item.note) || null) : base.note,
+    };
+  });
 }
 
 /**
@@ -677,9 +757,9 @@ function buildLift(
   if (!title) return null;
 
   const ahead = status === "today" || status === "upcoming";
-  const { items, exercises, byName } = plan
-    ? planDayExercisesOf(plan.day_number, date, ahead, phase, units)
-    : { items: [] as PlanItem[], exercises: [] as DayDetailExercise[], byName: new Map<string, Prescription>() };
+  const { items, exercises, byName, easedLine } = plan
+    ? planDayExercisesOf(plan.day_number, date, ahead, phase, units, ctx.today)
+    : { items: [] as PlanItem[], exercises: [] as DayDetailExercise[], byName: new Map<string, Prescription>(), easedLine: null };
   const anchor = exercises.find((e) => e.anchor) ?? null;
   const anchorP = anchor ? byName.get(anchor.name.toLowerCase()) : undefined;
   const totalSets = exercises.filter((e) => e.mode !== "mobility").reduce((n, e) => n + (e.sets ?? 0), 0);
@@ -703,9 +783,10 @@ function buildLift(
     focus: legTrimFocus(text(plan?.focus) || null, trim, date),
     trim,
     intent: plan ? liftIntent(date, exercises, anchor) : "A session off the plan — what was lifted is below.",
-    point: plan ? liftPoint(date, anchor, anchorP, phase, what, trim) : "The log is the record of this one.",
+    point: plan ? (easedLine ?? liftPoint(date, anchor, anchorP, phase, what, trim)) : "The log is the record of this one.",
     anchor: anchor?.name ?? null,
     exercises,
+    ...(easedLine ? { eased_line: easedLine } : {}),
     total_sets: totalSets,
     heavy_lower: plan ? ctx.heavyLower.has(plan.day_number) : false,
     today_line: isToday ? text(todayLine?.text) || null : null,
@@ -1210,7 +1291,7 @@ function weekOf(date: string, today: string, build: RaceBuild | null): DayDetail
   const rung = build?.available ? (build.weeks ?? []).find((w) => w.week_start === weekStart) : null;
   // The week's name is the ONE stage word (stage-words.ts), the same Horizon, Today and
   // the plan look-ahead print for this week.
-  const stage = rungStage(rung);
+  const stage = asLivedStage(rungStage(rung), date, today);
   const race =
     rung && stage
       ? {

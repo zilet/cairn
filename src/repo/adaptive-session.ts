@@ -17,7 +17,10 @@ import { isKnownBodyweightMovement, normalizedExerciseKey, resolveExerciseName }
 import { exerciseInputFor } from "./exercise-input.js";
 import { findExercise, findOrCreateExercise, recentWorkingSeconds, recentWorkingWeight } from "./exercises.js";
 import { getPlanDay } from "./plan.js";
+import { adaptationWordsAreOver } from "./plan-adaptations.js";
 import { selectedPlanDayForDate } from "./plan-selection.js";
+import { recoveryCycleAt } from "./recovery-cycles.js";
+import { recoveryEasedItem, recoverySessionLine, speaksOfEndedAdaptation, withoutUndoWords } from "./recovery-voice.js";
 import { getOrCreateSessionRow } from "./session-core.js";
 import { meaningfulSessionReasons, SESSION_STARTED_COUNTS } from "./session-started.js";
 import {
@@ -84,6 +87,18 @@ export interface PrepareDailySessionInput {
   force_recompose?: boolean;
 }
 
+export interface DailySessionPreviewItem {
+  exercise: string | null;
+  kind: string | null;
+  mode: string | null;
+  sets: number | null;
+  rep_low: number | null;
+  rep_high: number | null;
+  target_weight: number | null;
+  target_seconds: number | null;
+  eased?: "recovery";
+}
+
 export interface AdaptiveDailySessionPreview {
   date: string;
   source: "adaptive_plan";
@@ -96,6 +111,10 @@ export interface AdaptiveDailySessionPreview {
   est_minutes: number | null;
   constraints: string[];
   primary_rationale: string;
+  /** The doses Start would open, so a surface that names today's lift before then reads these. */
+  items: DailySessionPreviewItem[];
+  /** The recovery week's one line, when it eases this session. */
+  eased_line?: string;
 }
 
 export class DailySessionError extends Error {
@@ -980,6 +999,8 @@ export function buildAdaptiveDailySessionCandidate(
     constraints_json: constraintsJson,
     canonical_agent_job_id: null,
   });
+  const cycleStatus = decision.envelope.recovery_cycle?.effective_status;
+  const eased = cycleStatus === "active" || cycleStatus === "recheck";
   return {
     date,
     source,
@@ -997,6 +1018,18 @@ export function buildAdaptiveDailySessionCandidate(
       title: prepared.payload.title,
       focus: prepared.payload.focus,
       item_count: prepared.payload.items.length,
+      items: (prepared.payload.items as unknown as DailySessionPreviewItem[]).map((item) => ({
+        exercise: item.exercise ?? null,
+        kind: item.kind ?? null,
+        mode: item.mode ?? null,
+        sets: item.sets ?? null,
+        rep_low: item.rep_low ?? null,
+        rep_high: item.rep_high ?? null,
+        target_weight: item.target_weight ?? null,
+        target_seconds: item.target_seconds ?? null,
+        ...(eased && item.kind !== "cardio" ? { eased: "recovery" as const } : {}),
+      })),
+      ...(eased ? { eased_line: recoverySessionLine(date) } : {}),
       est_minutes: prepared.payload.est_minutes,
       constraints: athleteFacingPreviewConstraints(decision.envelope),
       primary_rationale:
@@ -1222,6 +1255,20 @@ function activeCompositionRow(date: string): any {
     .get(date);
 }
 
+const LEGACY_OVERLAY_NOTE = /\brecovery overlay\b/i;
+
+// Is this composition the plan's work at a running recovery week's dose? The envelope that
+// composed it says so; a card from before that was read here carries the overlay's old
+// note. A session the athlete wrote themselves is never eased by the week.
+function compositionEasedByRecovery(source: unknown, provenance: unknown, items: unknown, date: string): boolean {
+  // The card a phone froze from today's composition while it was offline is still that card.
+  const frozen = (provenance as any)?.entry === "offline_snapshot_recovery" && (provenance as any)?.recovered_from_source === "adaptive_plan";
+  if (source === "athlete_override" && !frozen) return false;
+  const cycle = frozen ? recoveryCycleAt(date) : (provenance as any)?.daily_decision?.recovery_cycle;
+  if (cycle?.effective_status === "active" || cycle?.effective_status === "recheck") return true;
+  return Array.isArray(items) && items.some((item: any) => LEGACY_OVERLAY_NOTE.test(String(item?.note ?? "")));
+}
+
 function hydrate(row: any) {
   if (!row) return null;
   const { items_json, constraints_json, provenance_json, request_fingerprint: _requestFingerprint, ...rest } = row;
@@ -1236,18 +1283,27 @@ function hydrate(row: any) {
         )
       )
     : [];
-  const appliedDecisionIds = new Set<number>(
+  const appliedDecisions = new Map<number, { action: unknown; context: unknown }>(
     decisionIds.length
       ? (
           db
             .prepare(
-              `SELECT id FROM brain_decisions
+              `SELECT id, action_json, context_json FROM brain_decisions
                 WHERE status = 'applied' AND id IN (${decisionIds.map(() => "?").join(",")})`
             )
-            .all(...decisionIds) as Array<{ id: number }>
-        ).map((decision) => Number(decision.id))
+            .all(...decisionIds) as Array<{ id: number; action_json: string | null; context_json: string | null }>
+        ).map((decision) => [
+          Number(decision.id),
+          { action: parseJson(decision.action_json), context: parseJson(decision.context_json) },
+        ])
       : []
   );
+  // While a recovery week eases the plan's lifts, their cards drop every word about the
+  // dose it replaced, and the session says it once (`eased_line`). Read live, so a card
+  // composed before this rule reads clean too.
+  const recoveryEases = compositionEasedByRecovery(rest.source, provenance, rawItems, String(rest.date));
+  const easeWords = <T extends Record<string, unknown>>(item: T): T =>
+    recoveryEases && item.kind !== "cardio" && item.added_mid_session !== true ? recoveryEasedItem(item) : item;
   const items = Array.isArray(rawItems)
     ? rawItems.map((item) =>
         item && typeof item === "object" && !Array.isArray(item)
@@ -1260,23 +1316,28 @@ function hydrate(row: any) {
                   ? { ...written, exercise: storedExerciseName(written.exercise) }
                   : written;
               const decisionId = boundedNumber(record.brain_decision_id, 1, Number.MAX_SAFE_INTEGER, true);
-              const decisionStillApplied = decisionId == null || appliedDecisionIds.has(decisionId);
+              const decisionStillApplied =
+                (decisionId == null ||
+                  (appliedDecisions.has(decisionId) &&
+                    !adaptationWordsAreOver(appliedDecisions.get(decisionId)!, record.exercise, String(rest.date)))) &&
+                !speaksOfEndedAdaptation(record.brain_change_reason) &&
+                !speaksOfEndedAdaptation(record.brain_change_summary);
               // What the card's log row asks for, read live (a stated override made
               // after the composition was written still lands). Strength items only.
               const input =
                 record.kind !== "cardio" && typeof record.exercise === "string" && record.exercise.trim()
                   ? exerciseInputFor(record.exercise, typeof record.mode === "string" ? record.mode : null)
                   : null;
-              return {
+              return easeWords({
                 ...record,
                 ...(input ? { input } : {}),
-                note: dedupeStartLight(record.note),
+                note: speaksOfEndedAdaptation(record.note) ? null : dedupeStartLight(record.note),
                 brain_decision_id: decisionStillApplied ? decisionId : null,
                 brain_change_summary: decisionStillApplied
-                  ? durableSnapshotText(record.brain_change_summary, 500)
+                  ? durableSnapshotText(withoutUndoWords(record.brain_change_summary), 500)
                   : null,
                 brain_change_reason: decisionStillApplied
-                  ? durableSnapshotText(record.brain_change_reason, 600)
+                  ? durableSnapshotText(withoutUndoWords(record.brain_change_reason), 600)
                   : null,
                 brain_change_reason_provenance: decisionStillApplied
                   ? record.brain_change_reason_provenance ?? null
@@ -1286,7 +1347,7 @@ function hydrate(row: any) {
                     ? null
                     : record.brain_change_reversible === true
                   : null,
-              };
+              } as Record<string, unknown>);
             })()
           : item
       )
@@ -1295,6 +1356,7 @@ function hydrate(row: any) {
     ...rest,
     why: durableSnapshotText(rest.why, 600),
     items,
+    ...(recoveryEases ? { eased_line: recoverySessionLine(String(rest.date)) } : {}),
     constraints: parseJson(constraints_json),
     provenance,
     decision:

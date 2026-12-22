@@ -1480,6 +1480,9 @@ export interface ClientDailySessionItem extends ClientSessionSuggestionItem {
   reach?: ClientDailySessionReach | null;
   // Present on an agent-composed one-set top set: the lift whose block it leads.
   top_set_of?: string | null;
+  // "recovery" while a running recovery week eases this lift: the card says nothing about
+  // the dose it replaced, and the session's `eased_line` says why once.
+  eased?: "recovery";
 }
 
 export interface ClientDailySessionComposition {
@@ -1495,6 +1498,8 @@ export interface ClientDailySessionComposition {
   why: string | null;
   est_minutes: number | null;
   items: ClientDailySessionItem[];
+  /** The one line a session eased by a recovery week says above its lifts; absent otherwise. */
+  eased_line?: string;
   constraints: unknown;
   provenance: unknown;
   /** The normalized daily-decision context that authored this accepted composition, when available. */
@@ -1545,6 +1550,20 @@ export interface ClientDailySessionPreview {
   est_minutes: number | null;
   constraints: string[];
   primary_rationale: string;
+  /** The composed doses Start would open (absent from an older cached read). */
+  items?: Array<{
+    exercise: string | null;
+    kind: string | null;
+    mode: string | null;
+    sets: number | null;
+    rep_low: number | null;
+    rep_high: number | null;
+    target_weight: number | null;
+    target_seconds: number | null;
+    eased?: "recovery";
+  }>;
+  /** Set while a recovery week eases the session (the composed session's own line). */
+  eased_line?: string | null;
 }
 
 export interface ClientDailySessionAthleteRead {

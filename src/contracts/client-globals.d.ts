@@ -646,7 +646,7 @@ declare global {
     sessionDoneCard(session: unknown, day: unknown, options: { isToday: boolean }): string;
     setsTonnage(sets: unknown): number;
     rxMoveCount(rxByEx: Record<string, unknown>): number;
-    exRxLineHtml(rx: unknown, options?: { supporting?: boolean }): string;
+    exRxLineHtml(rx: unknown, options?: { supporting?: boolean; sets?: unknown }): string;
     loadTrainingProvenance(isToday?: boolean): unknown;
     revealPlanThen(after: () => unknown, opts?: { blank?: boolean }): unknown;
     revealSessionComposer(): unknown;
@@ -764,7 +764,7 @@ declare global {
     deps(): ClientTodayDependenciesContext;
     planSurfaceRendererDeps(): ReturnType<ClientTodayDependenciesContext["planSurfaceRenderer"]>;
     mainShellDeps(): ReturnType<ClientTodayDependenciesContext["mainShell"]>;
-    exRxLineHtml(rx: Partial<ClientPrescription> | null | undefined, options?: { supporting?: boolean }): string;
+    exRxLineHtml(rx: Partial<ClientPrescription> | null | undefined, options?: { supporting?: boolean; sets?: unknown }): string;
     rxMoveCount(rxByEx: Record<string, Partial<ClientPrescription> | null | undefined>): number;
     applyDayProgression(button: Element | null | undefined, day: number | null | undefined): Promise<void>;
     exerciseCard(item: any, logged: any[], prefill: Record<string, unknown>, index: any, rx: any): string;
@@ -803,7 +803,7 @@ declare global {
       renderToday(): Promise<unknown> | unknown;
       micGlyph(): string;
       bridge(): ClientTodayCompatibilityBridgesContext;
-      exRxLineHtml(rx: Partial<ClientPrescription> | null | undefined, options?: { supporting?: boolean }): string;
+      exRxLineHtml(rx: Partial<ClientPrescription> | null | undefined, options?: { supporting?: boolean; sets?: unknown }): string;
       rxMoveCount(rxByEx: Record<string, Partial<ClientPrescription> | null | undefined>): number;
       applyDayProgression(button: Element | null | undefined, day: number | null | undefined): Promise<void>;
       exerciseCard(item: any, logged: any[], prefill: Record<string, unknown>, index: any, rx: any): string;
@@ -1640,7 +1640,11 @@ declare global {
     pathsFor(view: "overview" | "week" | "program" | "endurance" | "goal", date: string): string[];
   };
   // Train's landing frame (train-week-frame-client.ts): the slots, or the skeleton with the deeper rows hidden.
-  declare const CairnTrainWeekFrame: { frameHtml(held: boolean): string; slotsHtml(): string };
+  declare const CairnTrainWeekFrame: {
+    frameHtml(held: boolean): string;
+    slotsHtml(): string;
+    marksHtml(ahead: import("./client-api.js").ClientPlanLookAhead | null, label: string, kind?: string): string;
+  };
   // Every api() failure: `kind` says whether Cairn answered (http, invalid_json)
   // or could not be reached (network, timeout). See api-cache.ts.
   class CairnApiError extends Error {
@@ -4966,6 +4970,7 @@ declare global {
     };
 
     CairnTodayPlanSessionModel: {
+      composedOver(planItems: Array<Record<string, unknown>>, preview: { items?: unknown } | null | undefined): Array<Record<string, unknown>>;
       planItems(
         day: (Record<string, unknown> & { items?: Array<Record<string, unknown>> | null }) | null | undefined
       ): Array<Record<string, unknown>>;
@@ -5503,7 +5508,7 @@ declare global {
       RX_ACTION: Record<string, { word: string; cls: string }>;
       rxTargetText(rx: Partial<ClientPrescription> | null | undefined): string;
       exRxVaryMenuHtml(rx: Partial<ClientPrescription> | null | undefined): string;
-      exRxLineHtml(rx: Partial<ClientPrescription> | null | undefined, options?: { supporting?: boolean }): string;
+      exRxLineHtml(rx: Partial<ClientPrescription> | null | undefined, options?: { supporting?: boolean; sets?: unknown }): string;
       rxMoveCount(
         rxByExercise: Record<string, Partial<ClientPrescription> | null | undefined> | null | undefined
       ): number;
@@ -5515,7 +5520,7 @@ declare global {
         root: ParentNode;
         cachedApi(path: string, options?: { key?: string; freshFor?: number }): Promise<unknown>;
         invalidate(keyOrPrefix: string): void;
-        exRxLineHtml(rx: unknown, options?: { supporting?: boolean }): string;
+        exRxLineHtml(rx: unknown, options?: { supporting?: boolean; sets?: unknown }): string;
         moveCount(rxByEx: Record<string, unknown>): number;
         loadProgramAdjustmentsBanner(): unknown;
       }): void;
@@ -6013,7 +6018,6 @@ declare global {
       isNearTermContext(event: unknown, todayISO?: string): boolean;
       contextBannerLine(event: unknown, todayISO?: string): string;
       contextBannerHtml(events: unknown, todayISO?: string, spoken?: string): string;
-      goalLineHtml(stats: unknown, currentWeight: unknown, isToday: unknown, todayISO?: string): string;
       healthFocusLine(data: unknown): string;
       healthFocusBannerHtml(data: unknown): string;
     };
