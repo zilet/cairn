@@ -456,6 +456,62 @@ export function saidBesidesTheWeeks(rest: string, weeks: number): "loss" | "arri
 }
 const BORN_FROM_WEEK = 34;
 
+// ---- a no that puts something right ---------------------------------------------------------
+
+/** What an answer says after its "no". */
+export const afterNo = (said: string): string =>
+  said.replace(/^\W*(?:(?:oh|um|uh|well|sorry|no|nope|nah|wrong|incorrect|actually|wait)\b[ ,.!-]*)+/, "").trim();
+/** It is a no after all, or it is over. */
+const REALLY_NOT =
+  /\b(?:not|no|never|none|stopped|weaned|finished|done|fine|healthy|normal|she|he|her|his|they|if)\b|n't\b/;
+/** Words that belong to a yes, beside a "no": which of the two, only they can say. */
+const PUTS_RIGHT: Partial<Record<CareStatement["topic"], RegExp>> = {
+  pregnancy:
+    /\b(?:\d{1,2} ?(?:weeks?|w|months?)|(?:one|two|three|four|five|six|seven|eight|nine) months?|trimester|along|due)\b|^\d{1,2}\W*$/,
+  breastfeeding: /\b(?:pump\w*|express\w*|at night|combo|mixed|(?:half|some|part\w*) |sometimes|(?:weeks?|months?) old)/,
+  ckd: /\b(?:stage|early|mild|moderate|e?gfr)\b/,
+  dialysis: /\b(?:peritoneal|h[ae]+mo\w*|at home|(?:once|twice|\d|two|three|four) ?(?:x|times)? ?(?:a|per) week)\b/,
+  eating_disorder:
+    /\b(?:anorexi\w*|bulimi\w*|bing\w*|purg\w*|arfid|orthorexi\w*|disordered|recover\w*|(?:years?|long time) ago|as a (?:teen\w*|kid))\b/,
+};
+const A_STAGE = /^(?:(?:it's|i'm|i have|only|just|at|now|ckd|kidney disease|at) )*stage (?:[1-5][ab]?|one|two|three|four|five)(?: (?:now|ckd|kidney disease))*\W*$/;
+const PREGNANCY_OVER = /\b(?:ended|terminated|i was \d{1,2} ?w\w*|stopped at \d{1,2} ?w\w*)\b/;
+
+/**
+ * What a "no" to a question about something that protects them says besides: "yes" (the thing holds,
+ * a detail was wrong), "aside" (that, or a real no: asked once more), a pregnancy that is over
+ * ("ended", "loss"), or a plain "no".
+ */
+export function noThatCorrects(said: string, topic: CareStatement["topic"]): "yes" | "aside" | "ended" | "loss" | "no" {
+  // "It's stage 2, not 3."
+  const rest = afterNo(said).replace(/[ ,]*\bnot \d(?=\W*$)/, "");
+  if (!rest || ANOTHERS.test(rest) || /\b(?:no longer|not any ?more|no (?:baby|pregnan\w+|birth|loss))\b/.test(said)) return "no";
+  if (topic === "pregnancy") {
+    const over = SPEAKS_OF_A_LOSS.test(rest)
+      ? "loss"
+      : PREGNANCY_OVER.test(rest) || (/\b(?:born|gave birth|had|delivered|came|arrived|abortion|terminat\w+)\b/.test(rest) && SPEAKS_OF_AN_END.test(rest)) || (ARRIVED.test(rest) && !NOT_YET.test(rest))
+        ? "ended"
+        : null;
+    if (over) return NOT_LOST.test(rest) || NOT_THIS_LOSS.test(rest) ? "no" : over;
+    // "I'm not 14 weeks" says the number is wrong, "I'm not pregnant" says it all.
+    if (/\bnot (?:\w+ )?\d/.test(said) && !/\bpregnant\b/.test(rest)) return "aside";
+    if (/\b(?:period|late|post ?-?partum|pp)\b/.test(rest)) return "no";
+  }
+  if (REALLY_NOT.test(rest)) return "no";
+  if (topic === "ckd" && A_STAGE.test(rest)) return "yes";
+  return PUTS_RIGHT[topic]?.test(rest) ? "aside" : "no";
+}
+/**
+ * A "no" to "I'll take the pregnancy off your record. Did it end in the last six weeks?" takes it off,
+ * so it has to be a bare one, or one that says it ended before or never was.
+ */
+export const plainlyOver = (said: string): boolean =>
+  !/\p{L}|\d/u.test(afterNo(said)) ||
+  /\b(?:ago|ended|over|never|not (?:\w+ )?pregnant|i'm not(?! \d)|(?:no longer|not any ?more)|lost|miscarr\w*|terminated|abortion|mistake\w*|wrong person|earlier|before|longer|more than|last (?:year|month|summer|winter|spring|fall|autumn)|(?:it|that) was|i was \d|had (?:it|him|her|them|the|my)|born|gave birth|delivered|thanks?|thank you)\b|\bwasn't\b/.test(said);
+/** Whether a yes with the weeks in it goes on to take it back, or to speak of somebody else. */
+export const undoesIt = (rest: string): boolean => YES_BUT.test(rest) || ANOTHERS.test(rest);
+export const aboutAnother = (said: string): boolean => ANOTHERS.test(said);
+
 /** An offer a "yes" would take up, wherever in the reply it stands. */
 const OFFERS =
   /\b(?:(?:do you |would you )?(?:want|like) me to|(?:shall|should|can|could) i|would you like|do you want|let me know if|say the word|just say (?:yes|so|go)|if you(?:'d| would)? (?:like|want|prefer)\b[^.!?]*\b(?:i can|i could|i'll|we can|i will)|(?:i can|i could|i'll|we can|happy to|glad to)\b[^.!?]*\bif you(?:'d| would)? (?:like|want|prefer))\b/i;

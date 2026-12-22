@@ -885,18 +885,34 @@ const HOW_FAR_ALONG =
   /^(?:(?:i'm|i am|it's|its|but|at|now|about|around|roughly|approximately|approx|nearly|almost|only|just|already|actually|currently|exactly|like|probably|pregnant|expecting|with|twins|and|~)[ ,.!]*)*$/;
 /** "22 weeks left", "18 more weeks", "6 weeks postpartum": a time that is not how far along they are. */
 const ANOTHER_TIME =
-  /^[^,.;!?\n]*\b(?:ago|left|to go|go|more|until|till?|before|away|from now|remain\w*|post ?-?partum|pp|old|later|since|back|early|earlier|after|or)\b/;
+  /^[^,.;!?\n]*\b(?:ago|left|to go|go|more|until|till?|before|away|from now|remain\w*|post ?-?partum|pp|old|later|since|back|early|earlier|late|after|or)\b/;
+
+const YES_LEAD =
+  /^\W*(?:(?:oh|um|uh|well|haha|lol|omg)\b[ ,.!]*)*(?:yes+|yeah+|yep|yup|yea|ya|aye|correct|i am)\b(?!')[ ,.!-]*/;
+const NO_LEAD =
+  /^\W*(?:(?:oh|um|uh|well|haha|lol|omg|sorry)\b[ ,.!]*)*(?:(?:(?:no|nope|nah|wrong|incorrect|(?:that's|thats) (?:not right|wrong)|not (?:quite|really|right|exactly))\b[ ,.!-]*)+(?:(?:wait|way|sorry|actually)\b[ ,.!-]*)*|(?=not \d))/;
 
 /**
- * How far along they say they are after a "yes" (1 to 42 weeks), with the answer written plainly
+ * How far along they say they are after a "yes", or a "no" to the weeks on file (1 to 42), with the answer written plainly
  * ("yes, 22 weeks", so that no spelling of it hides the yes) and what they said besides. Null when no
  * week is given, more than one is, or the number may be something else ("due in 6 weeks", "she's 22").
  */
-export function weeksAnswered(said: string): { weeks: number; said: string; rest: string } | null {
-  const lead = /^\W*(?:(?:oh|um|uh|well|haha|lol|omg)\b[ ,.!]*)*(?:yes+|yeah+|yep|yup|yea|ya|aye|correct|i am)\b(?!')[ ,.!-]*/.exec(said)?.[0];
-  if (!lead) return null;
-  // "22 weeks, not 14" says 22.
-  const told = said.slice(lead.length).replace(/[ ,]*\b(?:and )?not (?:at )?\d{1,2}(?: ?(?:weeks?|w))?(?=\s*(?:$|[,.;!\n]))/g, "");
+export function weeksAnswered(
+  said: string,
+  onFile?: number | null
+): { weeks: number; said: string; rest: string; no: boolean } | null {
+  const yes = YES_LEAD.exec(said)?.[0];
+  const lead = yes ?? NO_LEAD.exec(said)?.[0];
+  if (lead == null) return null;
+  // "22 weeks, not 14" says 22, and so does "not 14, 22" where 14 is on file.
+  let notThat = false;
+  const told = said
+    .slice(lead.length)
+    .replace(/[ ,]*\b(?:and )?not (?:at )?(\d{1,2})(?: ?(?:weeks?|w))?(?=\s*(?:$|[,.;!\n]|but\b))/g, (_all, n) => {
+      notThat ||= Number(n) === onFile;
+      return "";
+    })
+    .replace(/^(\W*(?:(?:but|i'm|it's) )*\d{1,2})(?=\W*$)/, (bare) => (notThat ? `${bare} weeks` : bare));
   const found = [...told.matchAll(GESTATION)].flatMap((hit) => {
     const high = numberOf(hit.groups?.n?.replace(/\s+/g, " ") ?? hit.groups?.plus);
     const low = numberOf(hit.groups?.low);
@@ -911,7 +927,7 @@ export function weeksAnswered(said: string): { weeks: number; said: string; rest
   const [{ weeks, before, after }] = found;
   // "38 weeks healthy boy": the baby is said beside it, not asked for.
   const besides = after.replace(/^ (?=(?:(?:and|with|it's|its|a|healthy|beautiful|little|baby) )*(?:boy|girl|baby|twins)\b)/, ", ");
-  return { weeks, said: `yes, ${before ? `${before} ` : ""}${weeks} weeks${besides}`, rest: `${before} ${after}`.trim() };
+  return { weeks, said: `yes, ${before ? `${before} ` : ""}${weeks} weeks${besides}`, rest: `${before} ${after}`.trim(), no: yes == null };
 }
 
 const DAYS: Record<string, number> = { d: 1, w: 7, m: 30, y: 365 };

@@ -164,3 +164,172 @@ test("a loss in the yes is asked about gently at any week, and is never a mistak
     assert.equal(state(), "after", words);
   }
 });
+
+test("a no that puts the weeks right is a yes with their weeks", () => {
+  for (const words of [
+    "no, 22 weeks",
+    "no 22 weeks",
+    "no I'm 22 weeks",
+    "nope, 22w",
+    "not 14, 22",
+    "not 14 weeks, 22 weeks",
+    "no, not 14 weeks but 22",
+    "no, it's 22 weeks, not 14",
+    "wrong, 22 weeks",
+    "no, 22 weeks, it's a boy",
+  ]) {
+    answered(words);
+    assert.deepEqual([state(), asked()], [22, []], words);
+  }
+  answered("no, 38 weeks, healthy boy");
+  assert.deepEqual([state(), asked()], [38, ["ending"]]);
+});
+
+test("a no with weeks that are past or somebody else's is no yes, and an unclear one is asked once more", () => {
+  for (const words of [
+    "no",
+    "no, I'm not pregnant",
+    "not anymore",
+    "no, that ended 22 weeks ago",
+    "no, miscarried last year",
+    "no, she's 22 weeks",
+    "no, my wife is 22 weeks",
+    "no, 22 weeks postpartum",
+    "no, i'm not pregnant, 22 weeks into training",
+    "no, 2 weeks late",
+    "no, no baby here",
+  ]) {
+    answered(words);
+    assert.deepEqual([state(), asked()], ["off", []], words);
+  }
+  for (const words of ["no, I lost it at 22 weeks", "no, 22 weeks, we lost her"]) {
+    assert.match(answered(words), /I'm so sorry\. Was that in the last six weeks\?/, words);
+    assert.deepEqual([state(), asked()], ["off", ["ending"]], words);
+  }
+  for (const words of ["no, I was 22 weeks", "no, delivered at 38 weeks", "no, 38 weeks, he's here"]) {
+    assert.match(answered(words), /Did your pregnancy end/, words);
+    assert.equal(state(), "off", words);
+  }
+  answered("no more, 22 weeks");
+  assert.deepEqual([state(), asked()], OPEN);
+  for (const words of ["no, 22", "no, 5 months", "no, due in 6 weeks", "no, I'm not 14 weeks", "no, 22 weeks ago"]) {
+    assert.match(answered(words), /Are you pregnant\?$/, words);
+    assert.deepEqual([state(), asked()], OPEN, words);
+    assert.doesNotMatch(turn(words), /\?/, `${words}: never a third time`);
+  }
+});
+
+/** One open question, answered in chat. */
+const reply = (line, yes, words, more = {}) => {
+  askCare({ key: "asked", line, yes, ...more });
+  last = null;
+  assert.ok(turn("hi").endsWith(line));
+  return turn(words);
+};
+const nobody = () => {
+  db.exec("DELETE FROM memory; DELETE FROM nutrition_targets; DELETE FROM app_state WHERE key LIKE 'food_care%'");
+  repo.setProfile({ allergies: "", ...WOMAN });
+  last = null;
+};
+
+test("a pregnancy on record comes off on a no only when the no is plain", () => {
+  const did = (words) => {
+    nobody();
+    learnFoodCare("I'm 14 weeks pregnant", { own: "chat" });
+    reply(
+      "I'll take the pregnancy off your record. Did it end in the last six weeks?",
+      { topic: "pregnancy", state: "off", weeks: 14, ended_days: 0 },
+      words,
+      { no: { topic: "pregnancy", state: "off" } }
+    );
+    return state();
+  };
+  for (const words of ["no, 22 weeks", "no I'm 22 weeks", "not 14, 22"]) assert.equal(did(words), 22, words);
+  for (const words of [
+    "no, due in march",
+    "no, 5 months",
+    "no, not 14 weeks",
+    "no, baby is fine",
+    "no, she's 22 weeks",
+    "no, had a scan at 22 weeks",
+  ]) {
+    assert.equal(did(words), 14, words);
+    assert.deepEqual(asked(), ["asked"], words);
+  }
+  for (const words of [
+    "no",
+    "no!",
+    "no, 3 months ago",
+    "no, never was",
+    "no, I'm not pregnant",
+    "no, it ended last year",
+  ])
+    assert.equal(did(words), "off", words);
+
+  for (const words of ["no, 22 weeks", "yes im 22 weeks not 14"]) {
+    nobody();
+    turn("I'm 14 weeks pregnant");
+    assert.match(turn("that's not right"), /off your record\?$/);
+    turn(words);
+    assert.equal(state(), 22, words);
+  }
+});
+
+const ASKED = {
+  allergies: ["Are you allergic to those?", { topic: "allergy", state: "on", foods: ["peanut", "milk"] }],
+  ckd: ["Do you have kidney disease?", { topic: "ckd", state: "on" }],
+  dialysis: ["Are you on dialysis?", { topic: "dialysis", state: "on" }],
+  breastfeeding: ["Are you breastfeeding?", { topic: "breastfeeding", state: "on" }],
+  eating_disorder: ["Have you had an eating disorder?", { topic: "eating_disorder", state: "on" }],
+  clinician_protein: [
+    "Is 60 g theirs?",
+    { topic: "clinician_protein", state: "on", protein: { bound: "target", g_per_kg: null, g_per_day: 60 } },
+  ],
+  clinician_kcal: ["Is 1,800 theirs?", { topic: "clinician_kcal", state: "on", kcal: { bound: "target", kcal: 1800 } }],
+  age: ["Are you that old?", { topic: "age", state: "on", age: 17 }],
+};
+test("a no that corrects any other care question keeps what it corrects to, or is asked once more", () => {
+  const protein = (bound, g_per_day) => ({ bound, g_per_kg: null, g_per_day });
+  const NO = "no";
+  const AGAIN = "asked again";
+  for (const [topic, words, want] of [
+    ["allergies", "no, just peanuts", "peanuts"],
+    ["allergies", "no, peanuts not milk", "peanuts"],
+    ["allergies", "no, tree nuts", "tree nuts"],
+    ["allergies", "no, milk is fine", AGAIN],
+    ["allergies", "no, just kidding", NO],
+    ["allergies", "no, chicken tonight", NO],
+    ["ckd", "no, stage 3", true],
+    ["ckd", "no, it's stage 2 not 3", true],
+    ["ckd", "no, early stage", AGAIN],
+    ["ckd", "no, my dad is stage 3", NO],
+    ["ckd", "no, my kidneys are fine", NO],
+    ["dialysis", "no, twice a week", AGAIN],
+    ["dialysis", "no, not yet", NO],
+    ["breastfeeding", "no, just pumping", AGAIN],
+    ["breastfeeding", "no, only at night", AGAIN],
+    ["breastfeeding", "no, formula", NO],
+    ["breastfeeding", "no i stopped", NO],
+    ["eating_disorder", "no, bulimia", AGAIN],
+    ["eating_disorder", "no, my sister had anorexia", NO],
+    ["clinician_protein", "no, 90 g", protein("target", 90)],
+    ["clinician_protein", "not 60, 90", protein("target", 90)],
+    ["clinician_protein", "no, at most 90 g", protein("limit", 90)],
+    ["clinician_protein", "no, 0.8 g per kg", AGAIN],
+    ["clinician_protein", "no, my sister gets 90 g", NO],
+    ["clinician_kcal", "no, at least 2000", { bound: "minimum", kcal: 2000 }],
+    ["age", "not 17, 16", 16],
+    ["age", "no, nearly 17", AGAIN],
+    ["age", "no, 18", NO],
+    ...Object.keys(ASKED).map((topic) => [topic, "no", NO]),
+  ]) {
+    nobody();
+    reply(ASKED[topic][0], ASKED[topic][1], words);
+    const kept = { ...foodCareFacts(), allergies: repo.getProfile().allergies, age: repo.getProfile().age }[topic];
+    const label = `${topic}: ${words}`;
+    if (want === NO || want === AGAIN) {
+      assert.ok(!kept || kept === 31, label);
+      assert.deepEqual(asked(), want === AGAIN ? ["asked"] : [], label);
+    } else assert.deepEqual([kept, asked()], [want, []], label);
+  }
+});
