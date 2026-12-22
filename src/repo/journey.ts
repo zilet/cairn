@@ -1,4 +1,5 @@
 import { db } from "../db.js";
+import { deficitOff } from "./food-care.js";
 import { computeGoalCheck, currentBodyFatEstimate, effectiveGoalMode, getProfile, leanGainRate, leannessAwareLossRates, projectGoalPace, protectiveBodyFatPct } from "./profile.js";
 import { localDateISO } from "./shared.js";
 import { withSqliteSavepoint } from "./sqlite-savepoint.js";
@@ -135,14 +136,19 @@ export function getJourneyPhase(id: number) {
   return hydratePhase(db.prepare(`SELECT * FROM journey_phases WHERE id = ?`).get(id));
 }
 
+// A cut phase stands aside, its row untouched, while a deficit is off for this person
+// (food-care.ts); it is back when that ends.
+const standsAside = (phase: any): boolean => phase?.kind === "cut" && deficitOff();
+
 export function activeJourneyPhase() {
-  return hydratePhase(
+  const phase = hydratePhase(
     db
       .prepare(
         `SELECT * FROM journey_phases WHERE status = 'active' ORDER BY COALESCE(start_date, created_at) DESC, id DESC LIMIT 1`
       )
       .get()
   );
+  return standsAside(phase) ? null : phase;
 }
 
 export function createJourneyPhase(input: JourneyPhaseInput) {
@@ -532,7 +538,7 @@ export function journeyRead(
     active_phase: activePhase,
     // Profile goal vs the active phase, in words — a disagreement is reported, never
     // settled by overwriting either side.
-    goal_consistency: goalConsistencyRead({ profile: p ?? null, activePhases: listJourneyPhases("active") }),
+    goal_consistency: goalConsistencyRead({ profile: p ?? null, activePhases: (listJourneyPhases("active") as any[]).filter((phase) => !standsAside(phase)) }),
     proposed_phases: listJourneyPhases("proposed"),
     transition_suggestion: journeyTransitionSuggestion(today),
     milestones: journeyMilestones(today),

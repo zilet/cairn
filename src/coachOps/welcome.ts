@@ -15,7 +15,10 @@ import { getPlan } from "../repo/plan.js";
 import { executionProfileForOp, getSettings, interactiveTimeoutForOp, setSettings } from "../repo/settings.js";
 import { localDateISO } from "../repo/shared.js";
 import { liftingOnHold } from "../repo/lifting-words.js";
-import { currentBodyFatEstimate, effectiveGoalMode, getProfile } from "../repo/profile.js";
+import { noFoodNumbers } from "../repo/food-care.js";
+import { learnFoodCare } from "../repo/food-care-learn.js";
+import { foodCareRule, withFoodCare } from "../repo/food-care-voice.js";
+import { computeGoalCheck, currentBodyFatEstimate, effectiveGoalMode, getProfile } from "../repo/profile.js";
 import { measuredLeanEnd, proteinForDay, proteinReferenceWeightLb } from "../repo/protein-reference.js";
 import { automaticLiftingStandsDown, doesNotLift } from "../repo/training-intent.js";
 import { applyDueAnnouncedDecisions } from "../domain/brain/autonomy-service.js";
@@ -500,7 +503,7 @@ export function welcomeWeekPreview(days: any[] | null | undefined): WelcomeWeekD
 export function welcomeReplyFrom(
   parsed: any,
   date = localDateISO(),
-  opts: { noLifting?: boolean; onHold?: boolean; fuel?: StartingFuel; hasWeight?: boolean } = {}
+  opts: { noLifting?: boolean; onHold?: boolean; fuel?: StartingFuel; hasWeight?: boolean; noFoodNumbers?: boolean } = {}
 ): string {
   const raw = typeof parsed?.welcome_reply === "string" ? parsed.welcome_reply : "";
   const text = raw.replace(/\s+/g, " ").replace(/!/g, ".").trim().slice(0, 700);
@@ -514,7 +517,8 @@ export function welcomeReplyFrom(
     : opts.onHold
       ? pickDayVariant(WELCOME_REPLY_ON_HOLD_FALLBACKS, date, "welcome_reply_on_hold")
       : pickDayVariant(noFuel ? WELCOME_REPLY_NO_FUEL_FALLBACKS : WELCOME_REPLY_FALLBACKS, date, "welcome_reply");
-  if (!noFuel) return floor;
+  // Food numbers are left out for good, not until a weight arrives.
+  if (!noFuel || opts.noFoodNumbers) return floor;
   const later = WELCOME_FOOD_LATER[opts.hasWeight ? "has_weight" : "needs_weight"];
   return `${floor} ${pickDayVariant(later, date, "welcome_food_later")}`;
 }
@@ -526,6 +530,7 @@ function replyFacts(raw: string, fuel: StartingFuel) {
     onHold: firstWeekOnHold(raw),
     fuel,
     hasWeight: Number((getProfile() as any)?.weight_lb) > 0,
+    noFoodNumbers: noFoodNumbers(),
   };
 }
 
@@ -587,10 +592,10 @@ function welcomeFuel(parsed: any): {
     const start = fuelStartFrom(parsed);
     if (!start) return { fuel: null, fuel_state: "none" };
     const most = mostStartingProtein();
-    const held = start.protein_g != null && start.protein_g > most;
+    const held = (start.protein_g != null && start.protein_g > most) || foodCareRule(computeGoalCheck()) != null;
     const saved: any = setNutritionTarget({
       target_kcal: start.target_kcal,
-      protein_g: held ? most : start.protein_g,
+      protein_g: start.protein_g == null ? null : Math.min(start.protein_g, most),
       source: "onboard",
       // The model's reason may quote the number that was not kept.
       note: (held ? null : start.why) ?? "A starting point from your first conversation with the coach.",
@@ -709,9 +714,12 @@ export async function welcomeCoach(
     frac: { done: 0, total: 3 },
   } satisfies WelcomePhaseMeta);
 
+  // What they said about pregnancy, their kidneys, an allergy or a protein number holds from the
+  // first reply on (food-care-learn.ts).
+  learnFoodCare(raw);
   let run: Awaited<ReturnType<typeof runChosen>>;
   try {
-    run = await runChosen(agent, buildOnboardPrompt(raw, { welcome: true }), {
+    run = await runChosen(agent, buildOnboardPrompt(raw, { welcome: true, care: foodCareRule(computeGoalCheck()) }), {
       op: "onboard",
       timeoutMs: interactiveTimeoutForOp("onboard"),
       signal: hooks?.signal,
@@ -743,7 +751,7 @@ export async function welcomeCoach(
   // reply is settled (which then says only what is true) and before the slow week.
   const { fuel, fuel_state } = welcomeFuel(parsed);
   // What is on file now, not the extraction: a pause or a wrong "no" never gets here.
-  const reply = welcomeReplyFrom(parsed, today, replyFacts(raw, fuel));
+  const { reply, sent: foodCareSent } = withFoodCare(welcomeReplyFrom(parsed, today, replyFacts(raw, fuel)), raw);
   // The one follow-up, read after the first message landed so nothing it said is asked
   // again. It rides with the reply, so the person can answer while the week composes.
   const followUp = welcomeRunFollowUp(raw, today);
@@ -761,6 +769,7 @@ export async function welcomeCoach(
   // conversation has happened; the week is its follow-on, so a person who leaves to look
   // around while it composes is not greeted by "say hello" again.
   recordWelcomeExchange(raw, reply, chosen);
+  foodCareSent();
 
   // d. the first week
   const weekMeta: WelcomePhaseMeta = { step: "week", frac: { done: 2, total: 3 }, reply, fuel, fuel_state, ...asked };

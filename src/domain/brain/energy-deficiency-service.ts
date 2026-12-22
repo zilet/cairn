@@ -26,6 +26,7 @@
 import { applyProposalWithAutonomy } from "./autonomy-service.js";
 import { hasRecentDecisionVeto, insertBrainExpectation, listBrainDecisions } from "../../repo/brain-decisions.js";
 import { addInsight } from "../../repo/insights.js";
+import { noFoodNumbers } from "../../repo/food-care.js";
 import { getActiveNutritionTarget } from "../../repo/nutrition.js";
 import { createProposal, getProposal } from "../../repo/proposals.js";
 import { db } from "../../db.js";
@@ -241,6 +242,7 @@ function armRecoveryExpectations(read: EnergyDeficiencyRead, today: string): Pro
 }
 
 function protectiveProposal(read: EnergyDeficiencyRead, today: string): any | null {
+  if (noFoodNumbers(today)) return null;
   const target = Number(read.protection.target_kcal);
   const previous = Number(read.protection.from_kcal);
   if (!Number.isFinite(target) || !Number.isFinite(previous) || target <= previous) return null;

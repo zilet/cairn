@@ -498,7 +498,8 @@ export function proteinAnchor(goal?: any): ClientProteinAnchor | null {
   } catch {
     target = null;
   }
-  if (!target || !(target.protein_g > 0)) return null;
+  // A limit is not something to reach, so it anchors nothing.
+  if (!target?.protein_g || target.protein_limit) return null;
   const protein_g = Math.round(target.protein_g);
   return {
     protein_g,

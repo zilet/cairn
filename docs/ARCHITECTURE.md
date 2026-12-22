@@ -7780,6 +7780,38 @@ not evidence the athlete keeps failing the lift.
 
 ---
 
+## What a person's health and words change about food targets (`src/repo/food-care.ts`)
+
+One read, for a date, that every site which sets, clamps, checks or shows a target asks: the protein in
+force with its source, and whether an automatic deficit is off and why. Never write a second rule beside it.
+Someone with nothing on record gets exactly the ordinary numbers (`care` is absent from the goal check).
+
+| Protein, first match wins | What is in force |
+|---|---|
+| A clinician's number, said or in a visit note | that number; a limit is a ceiling under which less is fine |
+| A lower number they stated themselves | that number, on write and on read, never raised |
+| Dialysis; kidney disease under 18 or with no weight on file | no Cairn number: the care team sets it |
+| A kidney disease diagnosis, or eGFR under 60 on readings at least 90 days apart | the usual number held at 1.3 g/kg; never raised, never sent below 0.8 g/kg |
+| Nothing above | the usual formula (`protein-reference.ts`) |
+
+A raised urine albumin (ACR) holds Cairn's own increases until it is repeated; one low eGFR changes nothing.
+Both are mentioned once. **The deficit is off** for pregnancy, breastfeeding, an eating disorder (now or
+before), under 18, and a BMI or goal BMI under 18.5: food rests at maintenance and `effectiveGoalMode`
+reads `maintain`. An eating disorder goes further, `no_numbers`, until they say they are fine with food
+numbers. `FOOD_CARE_EVIDENCE` holds every number with its source; `basis: "caution"` marks Cairn's own choices.
+Surfaces that only choose words ask `deficitOff()`; the training caches carry it through `registerTrainingSignature`.
+
+- **Learning** (`food-care-words.ts` reads, `food-care-learn.ts` files): chat, the welcome, about me, and food,
+  check-in and session notes. The reader acts only on a whole clause it knows, first person and current; every
+  other sentence is nothing (`test/foodCareWordsAdversarial.test.js`). It writes `profile.allergies`,
+  `profile.age`, and one dated live `memory` row per topic (`source: "food_care"`), which consolidation never
+  rewords. The newest statement wins, so a correction in words works; a pregnancy also ends by its dates.
+- **A `nutrition_targets` row with source `user` is no proof they chose its protein.** `statedOwnProtein` is the
+  one check, and takes the origin when one exists.
+- **Telling** (`food-care-voice.ts`): one line, once, appended by the server to the chat or welcome reply; each
+  prompt carries `food_care` only while something holds. Nothing here is logged or in a health export.
+- **Fuel ideas** pass `foodIdeaGuard()` (`food-guard.ts`): the meal plan's allergy and diet guards plus stated dislikes.
+
 ## Food capture (`src/foodCapture.ts`, `src/repo/nutrition.ts`)
 
 ### One contract, three surfaces

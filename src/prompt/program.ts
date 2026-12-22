@@ -42,7 +42,7 @@ const WELCOME_SCHEMA = `{${ONBOARD_FIELDS},
   "fuel_start": { "target_kcal": <int|null>, "protein_g": <int|null>, "why": "<one plain sentence: what this starting point is based on>" }
 }`;
 
-export function buildOnboardPrompt(text: string, opts: { welcome?: boolean; today?: string } = {}): string {
+export function buildOnboardPrompt(text: string, opts: { welcome?: boolean; today?: string; care?: string | null } = {}): string {
   const welcome = opts.welcome === true;
   const today = opts.today ?? localDateISO();
   const welcomeRules = welcome
@@ -95,7 +95,7 @@ null ("I don't lift, teach me" is wanting to start), and a pause ("can't lift th
 stated: a race with a date is mode "race" (resolve the date against today, ${today}, to the next
 such day; a race with no date at all is not a race goal), an ongoing aim with no date ("stay 10k-ready")
 is mode "standing"; a half marathon is 21.1 km, a marathon 42.2 km. Otherwise null.
-${welcomeRules}
+${welcomeRules}${opts.care ? `ON RECORD ABOUT THEIR FOOD (it wins over the rules above): ${opts.care}\n` : ""}
 ${renderJsonContract(welcome ? WELCOME_SCHEMA : ONBOARD_SCHEMA)}
 
 USER'S INTRO:

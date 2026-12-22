@@ -3,6 +3,7 @@ import { db, todayISO } from "../db.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import { emitBrainEvent as queueBrainEvent } from "../brainEvents.js";
 import { emitEnrichTransition } from "../enrichBus.js";
+import { learnFoodCare } from "./food-care-learn.js";
 import { recordDecision } from "./brain-decisions.js";
 import { markerInterventionRecording } from "./marker-response.js";
 import { invalidateDayRead } from "./day-read-cache.js";
@@ -425,14 +426,23 @@ export function setNutritionTarget(
   } catch {
     goal = null;
   }
-  const safeInput = clampNutritionFloors(input, { kcal: "target_kcal", protein: "protein_g" }, goal);
+  // Food numbers themselves may do harm here (food-care.ts): none is saved, whoever asks.
+  if (goal?.no_numbers) return null;
+  const automatic = !["user", "undo"].includes(String(input.source ?? ""));
+  const safeInput = clampNutritionFloors(input, { kcal: "target_kcal", protein: "protein_g" }, goal, { automatic });
+  // A deficit is off and maintenance is not known yet: Cairn has no calorie number to stand on.
+  if (automatic && goal && !goal.ok && goal.care?.deficit.off) safeInput.target_kcal = null;
   // A proposal already crossed the personalized/safety boundary at creation.
   // Re-running volatile expenditure math at apply time would silently change
   // the reviewed action. Preserve that reviewed kcal (absolute floor remains),
   // while the current protein safety floor still applies.
   if (opts.preserveReviewedKcal) {
     const reviewed = Number(input.target_kcal);
-    if (Number.isFinite(reviewed)) safeInput.target_kcal = Math.max(1500, Math.round(reviewed));
+    if (Number.isFinite(reviewed)) {
+      // While a deficit is off, maintenance is part of the boundary, not volatile math.
+      const rest = goal?.care?.deficit.off ? Number(goal.recommended?.target_intake_kcal) || 0 : 0;
+      safeInput.target_kcal = Math.max(1500, rest, Math.round(reviewed));
+    }
   }
   const eff =
     safeInput.effective_date && /^\d{4}-\d{2}-\d{2}$/.test(safeInput.effective_date)
@@ -1000,7 +1010,7 @@ function refreshMealPlanConstraintState(plan: any): any {
 // floor and the plan's own positive protein target remains authoritative.
 // The goal read a weekly plan is judged against: the formula recommendation with
 // an ACCEPTED adaptive target folded over it (accepted kcal wins; protein takes
-// the higher of the two, because a floor never falls). Exported so the verify
+// the higher of the two, because a floor never falls, unless food-care.ts set it). Exported so the verify
 // pre-check and this write gate resolve the same reference — a second derivation
 // here is how a prompt and the server come to disagree about the floor.
 export function mealPlanFloorReference(): { goal: any; floorGoal: any; coordinatedTarget: number } {
@@ -1016,7 +1026,8 @@ export function mealPlanFloorReference(): { goal: any; floorGoal: any; coordinat
   if (effective?.target_kcal != null) {
     recommended.target_intake_kcal = Number(effective.target_kcal) || Number(recommended.target_intake_kcal) || 0;
   }
-  if (effective?.protein_g != null) {
+  // Someone whose protein food-care.ts decides keeps that number; the floor here is `goal.care`.
+  if (effective?.protein_g != null && (goal.care?.protein.source ?? "usual") === "usual") {
     recommended.protein_g = Math.max(Number(recommended.protein_g) || 0, Number(effective.protein_g) || 0);
   }
   return { goal, floorGoal: goal?.ok ? { ...goal, recommended } : goal, coordinatedTarget };
@@ -2208,6 +2219,7 @@ export function addFoodNote(meal: string, raw: string, parsed: any, imagePath?: 
   const fromText = !!(raw && String(raw).trim());
   const status = fromText ? (getSettings().enrich_enabled ? "pending" : "skipped") : null;
   const row = insertFoodNote(meal, raw, parsed, imagePath, status, opts);
+  if (fromText) learnFoodCare(raw, { date: row?.date });
   scheduleFoodNoteEffects(row, status === "pending" ? "food" : null);
   return row;
 }
@@ -2449,7 +2461,10 @@ export function intakeLoggingMode(
 
 export interface DayIntakeTarget {
   kcal: number;
-  protein_g: number;
+  /** Null when only their care team can set it (food-care.ts): no number, never zero. */
+  protein_g: number | null;
+  /** The number is the most to eat, not one to reach. Absent otherwise. */
+  protein_limit?: true;
   mode: string;
   source: string;
   /**
@@ -2490,7 +2505,8 @@ export function dayIntakeTarget(goal: any): DayIntakeTarget | null {
   const fat = accepted ? own(eff?.fat_g) : null;
   return {
     kcal: Math.round(tk),
-    protein_g: Math.round(Number(eff?.protein_g ?? goal.recommended?.protein_g) || 0),
+    protein_g: own(eff?.protein_g ?? goal.recommended?.protein_g),
+    ...(goal.care?.protein.bound === "limit" ? { protein_limit: true as const } : {}),
     mode: String(goal.goal_mode || "maintain"),
     source: String(eff?.source ?? "formula"),
     ...(carbs != null ? { carbs_g: carbs } : {}),
@@ -2607,13 +2623,13 @@ export function getDayIntake(date?: string) {
   // Target framing: a gentle target/remaining ONLY when the profile is complete
   // enough to derive one. Incomplete profile → descriptive-only (target null).
   let target: DayIntakeTarget | null = null;
-  let remaining: { kcal: number; protein_g: number } | null = null;
+  let remaining: { kcal: number; protein_g: number | null } | null = null;
   try {
     target = dayIntakeTarget(computeGoalCheck());
     if (target) {
       remaining = {
         kcal: target.kcal - totals.kcal,
-        protein_g: target.protein_g - totals.protein_g,
+        protein_g: target.protein_g == null ? null : target.protein_g - totals.protein_g,
       };
     }
   } catch {

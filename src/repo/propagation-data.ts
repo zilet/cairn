@@ -1,3 +1,4 @@
+import { profileSex } from "./body-fat-estimate.js";
 import type { BloodPressureRead } from "./blood-pressure-read.js";
 // ============================================================================
 // CONNECTED-BRAIN DATA TABLES — the pure, DB-free evidence tables + matchers.
@@ -737,7 +738,7 @@ export function medsTreatingZone(
 export interface ZoneProfile { sex?: string | null; age?: number | null }
 
 function zoneSex(profile?: ZoneProfile | null): "male" | "female" {
-  return String(profile?.sex || "male").toLowerCase() === "female" ? "female" : "male";
+  return profileSex(profile) ?? "male";
 }
 function zoneAge(profile?: ZoneProfile | null): number | null {
   const n = Number(profile?.age);

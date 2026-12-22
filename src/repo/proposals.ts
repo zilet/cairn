@@ -41,6 +41,7 @@ import {
   PLAN_ITEM_EFFECT_TIER,
   planItemEffectTier,
 } from "../domain/training/plan-item-order.js";
+import { nutritionFloorsFor } from "./nutrition-safety.js";
 import { computeGoalCheck, KCAL_ABSOLUTE_FLOOR, KCAL_PER_LB, recompositionStageAt } from "./profile.js";
 import { volumeRestoreLedger } from "./volume-guard.js";
 import { localDateISO, parseDbTime } from "./shared.js";
@@ -505,7 +506,9 @@ function clampNutritionTarget(
     /* profile incomplete → only the absolute floors apply */
   }
   const recIntake = goal?.ok ? Number(goal.recommended?.target_intake_kcal) : NaN;
-  const recProtein = goal?.ok ? Number(goal.recommended?.protein_g) : NaN;
+  // The same bounds the write itself applies: the recommended floor, or what a clinician's
+  // number, their own lower one or a kidney finding sets (food-care.ts).
+  const { proteinFloor, proteinCeiling } = nutritionFloorsFor(goal);
   // Mode-aware wording: the same floor protects against a crash deficit (lose),
   // an accidental shortfall below maintenance, or eating below the lean-gain anchor.
   const goalMode: string | null = goal?.ok ? goal.goal_mode : null;
@@ -518,7 +521,7 @@ function clampNutritionTarget(
         : "lean-safe floor";
   // kcal floor: the mode's recommended intake, never below the absolute floor.
   const kcalFloor = opts.preserveReviewedKcal
-    ? KCAL_ABSOLUTE_FLOOR
+    ? Math.max(KCAL_ABSOLUTE_FLOOR, goal?.care?.deficit.off && Number.isFinite(recIntake) ? recIntake : 0)
     : Math.max(KCAL_ABSOLUTE_FLOOR, Number.isFinite(recIntake) ? recIntake : 0);
   const reqKcal = Number(out.target_kcal);
   if (Number.isFinite(reqKcal) && reqKcal < kcalFloor) {
@@ -533,15 +536,25 @@ function clampNutritionTarget(
   }
   // protein floor: hold/raise, never below the recommended protein target.
   const reqProtein = Number(out.protein_g);
-  if (Number.isFinite(recProtein) && recProtein > 0 && Number.isFinite(reqProtein) && reqProtein < recProtein) {
+  if (out.protein_g != null && proteinFloor != null && Number.isFinite(reqProtein) && reqProtein < proteinFloor) {
     clamped.push({
       exercise: "nutrition target",
       field: "protein_g",
       requested: Math.round(reqProtein),
-      applied: Math.round(recProtein),
-      reason: `protein held at the recommended floor (≥${Math.round(recProtein)} g) — protein stays protected`,
+      applied: proteinFloor,
+      reason: `protein held at the recommended floor (≥${proteinFloor} g) — protein stays protected`,
     });
-    out.protein_g = Math.round(recProtein);
+    out.protein_g = proteinFloor;
+  }
+  if (out.protein_g != null && proteinCeiling != null && reqProtein > proteinCeiling) {
+    clamped.push({
+      exercise: "nutrition target",
+      field: "protein_g",
+      requested: Math.round(reqProtein),
+      applied: proteinCeiling,
+      reason: `protein kept at the number on file for you (≤${proteinCeiling} g)`,
+    });
+    out.protein_g = proteinCeiling;
   }
   return { nutrition: out, clamped };
 }

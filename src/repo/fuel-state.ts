@@ -62,7 +62,7 @@ export function dayFuelState(date?: string, now: Date = new Date()): FuelState |
     const intake: any = getDayIntake(d);
     const target = intake?.target;
     const targetProtein = Number(target?.protein_g);
-    if (!target || !Number.isFinite(targetProtein) || targetProtein <= 0) return null;
+    if (!target || target.protein_limit || !Number.isFinite(targetProtein) || targetProtein <= 0) return null;
     if (intake?.known?.protein_g !== true || intake?.totals?.protein_g == null) return null;
 
     const target_g = Math.round(targetProtein);
