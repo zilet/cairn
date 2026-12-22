@@ -101,6 +101,8 @@ export type GroundReplyContext = {
   web?: OutsideWorldMode;
   /** The athlete's own races from the turn's DATA (chatTurnOwnRaces); never outside-world items. */
   ownRaces?: readonly OwnRaceRef[];
+  /** The server itself kept something they said this turn (food-care-learn.ts), so "noted" is true. */
+  factKept?: boolean;
   /** Test seam: the day's intake as the server reads it (repo flexedDayIntake). */
   readDay?: (date: string) => any;
   /** Test seam: the dated week (dated-week.ts datedWeek); null = no calendar week. */
@@ -975,6 +977,8 @@ const SUBJECT_TYPES: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
     ["log_mobility_check"],
   ],
   [/\b(?:supplements?|creatine|vitamin|omega|whey)\b/i, ["log_supplement"]],
+  // "I've saved 1,700 as your number": a target, not a log entry.
+  [/\b(?:calories?|kcal|your (?:own )?number|\d,\d{3})\b/i, ["set_nutrition_target"]],
   [/\b(?:labs?|markers?|bloodwork|panel|results)\b/i, ["log_health"]],
   [
     /\b(?:pain|ache|niggle|knee|shoulder|elbow|back|hip|ankle|wrist|symptom)\b/i,
@@ -1945,6 +1949,8 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   };
   const otherClaimGrounded = (c: StateClaim, text: string) =>
     liftingTrue(text) ||
+    (ctx.factKept === true &&
+      (c.classes.includes("memory") || (c.classes.includes("log") && !SUBJECT_TYPES.some(([names]) => names.test(text))))) ||
     c.classes.some((cls) => classGrounded(cls, applied, ctx, text, todayState)) || subjectGrounded(text, applied);
   const corrected = new Set<ClaimClass>();
   let intakeDropped = false;

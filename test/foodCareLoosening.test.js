@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { db, localDaysAgo, repo } from "./_seed.js";
 import { reconcileNutritionTargetReply } from "../dist/chat-reconcile.js";
+import { groundReply } from "../dist/chatGrounding.js";
 import { userSetNutritionTarget } from "../dist/domain/brain/autonomy-service.js";
 import { buildDayReadPrompt } from "../dist/prompt.js";
 import { answerOf, careQuestions, withoutOwnQuestions } from "../dist/repo/food-care-ask.js";
@@ -54,6 +55,30 @@ test("six weeks after a birth or a loss a lower number of their own waits, and t
     assert.match(withFoodCare(said, "set my calories to 1700").reply, new RegExp(`start from ${starts}`));
     assert.match(foodCareRule(repo.computeGoalCheck()), new RegExp(`counts from ${starts}`));
   }
+});
+
+test("a saved number of their own is not called unsaved", () => {
+  const reply = "I've saved 1,700 for you, and it counts from January 29.";
+  const ground = (applied) =>
+    groundReply({ reply, applied, ctx: { message: "Set my calories to 1700", proposedReply: reply } }).reply;
+  assert.equal(ground([{ type: "set_nutrition_target", result: { target_kcal: 2190 } }]), reply);
+  assert.notEqual(ground([]), reply);
+  const noted = "I've saved that to what I remember about you.";
+  const kept = (factKept) =>
+    groundReply({
+      reply: noted,
+      applied: [],
+      ctx: { message: "I gave birth on Tuesday", proposedReply: noted, factKept },
+    }).reply;
+  assert.equal(kept(true), noted, "the server kept the birth itself");
+  assert.notEqual(kept(false), noted);
+  const set = "I've logged your squats at 225.";
+  const other = groundReply({
+    reply: set,
+    applied: [],
+    ctx: { message: "I gave birth on Tuesday", proposedReply: set, factKept: true },
+  });
+  assert.notEqual(other.reply, set, "a set nobody logged is still corrected");
 });
 
 test("from day 42 a gentle cut of their own counts", () => {

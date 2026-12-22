@@ -492,7 +492,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
   // What they just said about pregnancy, their kidneys, an allergy or a protein number holds
   // before anything below reads a target (food-care-learn.ts).
   const said = repo.listChatMessagesBefore(turn.user_message_id ?? Number.MAX_SAFE_INTEGER, 1)[0] as any;
-  learnFoodCare(turn.message, { own: "chat", reply_to: said?.role === "assistant" ? said.content : null });
+  const kept = learnFoodCare(turn.message, { own: "chat", reply_to: said?.role === "assistant" ? said.content : null });
   const bloodDraw = rememberBloodDraw(turn.message);
   // A receipt the lane declines (completeInstantFoodCapture -> null) runs as an ordinary turn.
   if (isInstantFoodCaptureDecision(turn.routing, turn.message) && completeInstantFoodCapture(id, turn.message ?? "")) {
@@ -618,6 +618,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
         ...(turnWeek !== undefined ? { week: turnWeek } : {}),
         web: web?.mode ?? "off",
         ownRaces: chatTurnOwnRaces(),
+        factKept: kept.length > 0,
       },
     });
     if (grounded.notes.length) {
