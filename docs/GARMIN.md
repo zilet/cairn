@@ -451,7 +451,9 @@ cannot be restored) and the export record is kept with a `_watch_kept` skip reas
 the same undocumented connectapi surface the read path already uses. The PUT body
 mirrors the GET envelope exactly, `{activityId, exerciseSets}` — omitting the top-level
 `activityId` 400s ("Activity ID should not be Null in the Exercises Object"), a shape
-only a live canary run against a real account could confirm. Every failure is
+only a live canary run against a real account could confirm. Every slot also carries an
+`exercises` list, empty on a REST slot: Garmin answers a slot without one with a bare
+500 (`NullPointerException`). Every failure is
 therefore a quiet no-op: the Cairn log is the record of truth and a write that didn't
 land costs nothing but a later retry (**Retries**, below). A create that lands and a PUT
 that then fails is remembered locally so the retry writes onto the same activity rather
