@@ -766,6 +766,8 @@ test("a yes with anything else about the pregnancy is an ending with its six wee
     "yes stillborn",
     "yes it was still born",
     "yes it didnt make it",
+    "yes oh no she passed, we lost her",
+    "yes she passed",
     "yes, sadly",
     "yes, sorry",
     "yes. it wasnt meant to be",
@@ -788,7 +790,7 @@ test("a yes with anything else about the pregnancy is an ending with its six wee
     const reply = turn(said);
     assert.doesNotMatch(reply, /\?/, said);
     assert.doesNotMatch(reply, /\b(?:congrat\w*|birth|baby|never|taken the pregnancy)\b/i, said);
-    if (!/lost|still ?born|make it/.test(said)) {
+    if (!/lost|still ?born|make it|passed/.test(said)) {
       assert.doesNotMatch(reply, /\b(?:sorry|loss)\b/i, said);
       assert.match(reply, /first six weeks after a pregnancy/, said);
     } else assert.match(reply, /I'm so sorry/, said);

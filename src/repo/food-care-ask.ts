@@ -335,7 +335,7 @@ export function answerToLoosening(text: string, asked: CareStatement): "yes" | "
 const SPEAKS_OF_AN_END =
   /\b(?:lost (?:it|her|him|them|(?:the|our|my) (?:baby|babies|twins|pregnancy|little one))|miscarr\w*|still ?born|still ?birth|(?:didn't|did not) make it|(?:was|is|were) born|gave birth|(?:had|delivered) (?:it|her|him|them|(?:the|our|my) (?:baby|twins))|(?:baby|babies|twins|she|he) (?:came|arrived|died|passed)|abortion|terminat(?:ed|ion)|ectopic|no heartbeat|(?:not|isn't) any ?more|no longer|stopped|weaned)\b/;
 const SPEAKS_OF_A_LOSS =
-  /\b(?:lost (?:it|her|him|them|(?:the|our|my) (?:baby|babies|twins|pregnancy|little one))|miscarr\w*|still ?born|still ?birth|(?:didn't|did not) make it|died|passed away|ectopic|no heartbeat)\b/;
+  /\b(?:lost (?:it|her|him|them|(?:the|our|my) (?:baby|babies|twins|pregnancy|little one))|miscarr\w*|still ?born|still ?birth|(?:didn't|did not) make it|died|passed away|(?:she|he|baby|babies|twins) passed|ectopic|no heartbeat)\b/;
 const BIRTH_OR_LOSS = new RegExp(
   String.raw`${SPEAKS_OF_A_LOSS.source}|\b(?:gave birth|(?:was|were) born|delivered (?:her|him|them)|baby (?:came|arrived))\b`
 );
