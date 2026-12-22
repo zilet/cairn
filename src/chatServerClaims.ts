@@ -812,7 +812,7 @@ function careClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null 
 const AT_MOST = String.raw`(?:at(?: or (?:under|below))?|under|below|to|within|past|over|above|beyond|than)\s+(?:the\s+|your\s+|that\s+)?(\d{1,3}(?:\.\d+)?)\s*(kgs?|kilos?|lbs?|pounds?)?\b`;
 const LOADS_CAPPED = new RegExp(
   [
-    String.raw`\b(?:i|we)(?:['’]ll|['’]ve|\s+will|\s+have)?\s+(?:now\s+|also\s+|always\s+|just\s+)*(?:cap|capped|keep|kept|hold|held|limit|limited)\b(?!\s+(?:in\s+mind|protein|calories))[^.\d]{0,60}?\b${AT_MOST}`,
+    String.raw`\b(?:i|we)(?:['’]ll|['’]ve|['’]m|\s+will|\s+have|\s+am)?\s+(?:now\s+|also\s+|always\s+|just\s+)*(?:cap|capped|capping|keep|kept|keeping|hold|held|holding|limit|limited|limiting)\b(?!\s+(?:in\s+mind|protein|calories))[^.\d]{0,60}?\b${AT_MOST}`,
     String.raw`\b(?:loads?|weights?|dumbbells?|kettlebells?|barbell|lifts?|everything|plan|sessions?)\b[^.\d]{0,40}\b(?:capped|(?:stays?|kept|held)|(?:won['’]t|will not|will never) (?:go|exceed))\b[^.\d]{0,20}?\b${AT_MOST}`,
     String.raw`\b(?:nothing|no (?:loads?|weights?|lifts?))\b[^.\d]{0,40}\b(?:past|over|above|beyond|heavier than)\s+(\d{1,3}(?:\.\d+)?)\s*(kgs?|kilos?|lbs?|pounds?)?\b`,
   ].join("|"),
@@ -820,7 +820,7 @@ const LOADS_CAPPED = new RegExp(
 );
 /** "I'll work with that as your dumbbell ceiling": the same, with no number. */
 const TAKEN_AS_TOP =
-  /\b(?:i|we)(?:['’]ll|['’]ve|\s+will|\s+have)\s+(?:now\s+|just\s+)*(?:work with|work to|use|used|treat|treated|take|taken|set|keep|kept|hold|save|saved|note|noted)\b[^.\d]{0,40}(?:\d[\d.]*\s*(?:kg|lb)s?\s+)?\bas\s+(?:your|the|a)\s+(?:hard\s+|new\s+)?(?:(?:dumbbells?|kettlebells?|barbell|weights?|loads?)\s+)?(?:ceiling|limit|max(?:imum)?|cap|top|heaviest)\b/i;
+  /\b(?:i|we)(?:['’]ll|['’]ve|['’]m|\s+will|\s+have|\s+am)\s+(?:now\s+|just\s+)*(?:noting|saving|setting|using|treating|taking|keeping|work with|work to|use|used|treat|treated|take|taken|set|keep|kept|hold|save|saved|note|noted)\b[^.\d]{0,40}(?:\d[\d.]*\s*(?:kg|lb)s?\s+)?\bas\s+(?:your|the|a)\s+(?:hard\s+|new\s+)?(?:(?:dumbbells?|kettlebells?|barbell|weights?|loads?)\s+)?(?:ceiling|limit|max(?:imum)?|cap|top|heaviest)\b/i;
 const COND = /\b(?:if|unless|once|when|would|could|might|may|should|can|want|let me|last|yesterday|was|were|today|tonight|this (?:session|week)|for now|kcal|calories|protein|reps?|rir|rpe)\b/i;
 
 /** "I'll cap your loads at 25 lb", said to somebody naming what they have, when no such limit is kept. */

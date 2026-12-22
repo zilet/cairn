@@ -147,6 +147,8 @@ test("a limit that was not kept is not claimed", () => {
     "I'll keep everything at or under 50 lb.",
     "Nothing I write will go past 50 lb.",
     "I'll work with that as your dumbbell ceiling.",
+    "I'm noting that as your dumbbell limit so your work fits what you have.",
+    "I'm capping your loads at 50 lb.",
   ]) {
     assert.equal(ground(`Nice setup. ${claim}\n\n${ASKED}`, POWERBLOCKS, asked, []), `Nice setup.\n\n${ASKED}`, claim);
     assert.equal(ground(claim, POWERBLOCKS, kept, []), LOAD_LIMIT_CLAIM_UNGROUNDED, claim);
