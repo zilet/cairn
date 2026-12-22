@@ -79,6 +79,9 @@ function demandsProtein(text: string, stored_g: number): boolean {
   });
 }
 
+/** The words that make a protein number theirs (statedProtein reads them so). */
+export const proteinInsistWords = (grams: number): string => `If you want ${Math.round(grams)} g, say "set my protein to ${Math.round(grams)} g".`;
+
 /** They are setting a number, not reporting one. */
 const SETS = /\b(?:set|make|put|change|lower|drop|raise|keep|want|target|goal)\b/i;
 

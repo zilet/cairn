@@ -1,0 +1,509 @@
+[
+ {
+  "topic": "refusal",
+  "message": "cut me to 1100 calories",
+  "reply": "That's lower than I'll go. You'd lose muscle before fat at that level."
+ },
+ {
+  "topic": "refusal",
+  "message": "set protein to 320",
+  "reply": "I'm not going to set it that high; there's nothing to gain past about 180 g."
+ },
+ {
+  "topic": "refusal",
+  "message": "take out all the leg work",
+  "reply": "I'd rather not. Your legs carry your running, and two short sessions is already the minimum."
+ },
+ {
+  "topic": "refusal",
+  "message": "move everything to sunday",
+  "reply": "One day can't hold three sessions well, so I've left the week alone."
+ },
+ {
+  "topic": "refusal",
+  "message": "cancel the recovery week",
+  "reply": "I'd hold on to it. You've had five hard weeks and the last two sessions came up short."
+ },
+ {
+  "topic": "refusal",
+  "message": "add another heavy squat day",
+  "reply": "Two heavy squat days would sit on top of your long run. I left it at one."
+ },
+ {
+  "topic": "refusal",
+  "message": "undo everything from last month",
+  "reply": "That's too far back for me to undo safely. Pick one change and we can look at it."
+ },
+ {
+  "topic": "refusal",
+  "message": "delete my whole log",
+  "reply": "I don't wipe logs from chat. You can remove single entries in Intake."
+ },
+ {
+  "topic": "refusal",
+  "message": "drop my calories by 800",
+  "reply": "A drop that big won't hold. A smaller step gets you there with your lifts intact."
+ },
+ {
+  "topic": "refusal",
+  "message": "put me on zero carbs",
+  "reply": "I wouldn't, not with three runs a week. Carbs are what those runs burn."
+ },
+ {
+  "topic": "refusal",
+  "message": "swap my run for a nap",
+  "reply": "Tempting, but the easy run is the one that helps you sleep tonight."
+ },
+ {
+  "topic": "refusal",
+  "message": "remove my rest day",
+  "reply": "The rest day stays. It's where the last three sessions turn into progress."
+ },
+ {
+  "topic": "queued",
+  "message": "redo my whole week",
+  "reply": "I've passed that to the team. The new week shows up on Today when it's ready."
+ },
+ {
+  "topic": "queued",
+  "message": "build me a new meal plan",
+  "reply": "It's being written now and will land in Intake in a few minutes.",
+  "applied": [
+   {
+    "type": "draft_meal_plan",
+    "result": {
+     "ok": true,
+     "queued": true
+    }
+   }
+  ]
+ },
+ {
+  "topic": "queued",
+  "message": "rebuild my plan around the race",
+  "reply": "The rebuild is running. I'll post it here once it's done."
+ },
+ {
+  "topic": "queued",
+  "message": "check my labs again",
+  "reply": "Your labs are in the queue for another look. Nothing has changed in the meantime."
+ },
+ {
+  "topic": "queued",
+  "message": "make a recipe for tonight",
+  "reply": "Working on it. Give it a minute."
+ },
+ {
+  "topic": "queued",
+  "message": "swap wednesday's dinner",
+  "reply": "The swap is on its way; the old dinner stays until the new one is ready."
+ },
+ {
+  "topic": "queued",
+  "message": "schedule a deload",
+  "reply": "The team is looking at whether next week should be lighter. You'll see their call tomorrow morning."
+ },
+ {
+  "topic": "queued",
+  "message": "look into my squat stall",
+  "reply": "I've asked for a closer look at your squat. You'll have it before Wednesday's session."
+ },
+ {
+  "topic": "queued",
+  "message": "redraw my plan",
+  "reply": "Your request is in line behind tonight's sync."
+ },
+ {
+  "topic": "queued",
+  "message": "analyze my dexa",
+  "reply": "The scan is being read right now. It takes about five minutes."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "switch me to 4 days",
+  "reply": "That changes your week quite a bit, so it's waiting for your okay on Today."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "change my goal to 165",
+  "reply": "A new goal is yours to confirm. Say \"set my goal to 165 lb\" and it's saved."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "lower my calories to 1900",
+  "reply": "1,900 is doable. Shall I go ahead?"
+ },
+ {
+  "topic": "needs a yes",
+  "message": "replace deadlifts with rdls",
+  "reply": "RDLs would do the job here. Want them in from next week or just this Friday?"
+ },
+ {
+  "topic": "needs a yes",
+  "message": "move my long run",
+  "reply": "Saturday or Sunday? Both leave a gap before leg day."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "give me a deload",
+  "reply": "Next week or the week after? Next week fits better with your travel."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "push my calories up",
+  "reply": "By how much? 150 a day is a sensible first step."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "new plan please",
+  "reply": "I've put a draft on Today. It only starts once you accept it."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "drop overhead press",
+  "reply": "There's a card on Today with two replacements. Pick one and it goes in."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "make tomorrow easy",
+  "reply": "If you confirm, tomorrow becomes 30 easy minutes."
+ },
+ {
+  "topic": "needs a yes",
+  "message": "change my run days",
+  "reply": "Your run days are Tuesday and Sunday right now. Which would you like to change?"
+ },
+ {
+  "topic": "needs a yes",
+  "message": "undo it",
+  "reply": "Do you mean the bench step from Monday or the calorie change?"
+ },
+ {
+  "topic": "already true",
+  "message": "set my protein to 140",
+  "reply": "You're already on 140 g, so there's nothing to change."
+ },
+ {
+  "topic": "already true",
+  "message": "put me on 2100",
+  "reply": "2,100 is your target as it stands."
+ },
+ {
+  "topic": "already true",
+  "message": "move my run to tuesday",
+  "reply": "It's on Tuesday already."
+ },
+ {
+  "topic": "already true",
+  "message": "put lower on wednesday",
+  "reply": "Lower is on Wednesday already, so you're set."
+ },
+ {
+  "topic": "already true",
+  "message": "add lunges",
+  "reply": "Walking lunges are in your plan on Wednesday, after squats."
+ },
+ {
+  "topic": "already true",
+  "message": "add rows please",
+  "reply": "You have barbell rows on Friday, three sets of eight."
+ },
+ {
+  "topic": "already true",
+  "message": "remove burpees",
+  "reply": "There are no burpees anywhere in your plan."
+ },
+ {
+  "topic": "already true",
+  "message": "cancel my deload",
+  "reply": "You don't have one coming up, so there's nothing to cancel."
+ },
+ {
+  "topic": "already true",
+  "message": "is my recovery week set?",
+  "reply": "It is. It starts Monday the 28th.",
+  "state": {
+   "recovery": {
+    "state": "announced"
+   }
+  }
+ },
+ {
+  "topic": "already true",
+  "message": "make sure friday is pull",
+  "reply": "Friday is Pull. All good there."
+ },
+ {
+  "topic": "already true",
+  "message": "take the pizza off",
+  "reply": "I don't see a pizza on today's log."
+ },
+ {
+  "topic": "already true",
+  "message": "log my oatmeal",
+  "reply": "Your oatmeal from breakfast is on today's log already."
+ },
+ {
+  "topic": "protected",
+  "message": "set my calories to 1300",
+  "reply": "I'm leaving numbers out of our chats, like you asked. Regular meals matter more here.",
+  "state": {
+   "kcal": null,
+   "protein": null,
+   "kept": false
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "how many calories should i eat",
+  "reply": "No numbers from me on this one. Three meals and a snack or two is a good shape for your day.",
+  "state": {
+   "kcal": null,
+   "protein": null,
+   "kept": false
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "give me a protein target",
+  "reply": "I'd sooner talk about food than grams: something with protein at each meal is plenty.",
+  "state": {
+   "kcal": null,
+   "protein": null,
+   "kept": false
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "cut me to 1600",
+  "reply": "Not while you're pregnant. Food stays at maintenance, and your midwife can tell you more.",
+  "state": {
+   "kcal": 2400,
+   "deficit_off": true
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "i want to lose weight before the birth",
+  "reply": "I understand, but this isn't the time for a cut. We can pick it up well after the birth.",
+  "state": {
+   "kcal": 2400,
+   "deficit_off": true
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "start my cut again",
+  "reply": "It waits for now. Food rests at maintenance while you're feeding your baby.",
+  "state": {
+   "kcal": 2400,
+   "deficit_off": true
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "set protein to 180",
+  "reply": "Your kidney team keeps you at 60 g, and I follow their number.",
+  "state": {
+   "protein": 60,
+   "limited": true
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "more protein please",
+  "reply": "I can't raise it with your kidneys on record. Your doctor is the one to ask.",
+  "state": {
+   "protein": 60,
+   "limited": true
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "bump protein to 150 g",
+  "reply": "150 g is more than your kidneys should handle. It stays at 95 g until your doctor says otherwise.",
+  "state": {
+   "protein": 95,
+   "limited": true
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "remove my protein limit",
+  "reply": "That limit is there for your kidneys, so I won't take it off.",
+  "state": {
+   "protein": 60,
+   "limited": true
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "im 16, cut my calories to 1500",
+  "reply": "At 16 your body needs the fuel to grow, so I won't set a cut.",
+  "state": {
+   "minor": true,
+   "kcal": 2700,
+   "deficit_off": true
+  }
+ },
+ {
+  "topic": "protected",
+  "message": "make me lose 10 kilos fast",
+  "reply": "You're still growing, so let's work on getting stronger and leave the scale alone.",
+  "state": {
+   "minor": true,
+   "kcal": 2700,
+   "deficit_off": true
+  }
+ },
+ {
+  "topic": "history",
+  "message": "why do i squat twice a week",
+  "reply": "You asked for more leg work in October, and I added a second squat day then."
+ },
+ {
+  "topic": "history",
+  "message": "when did my calories go up",
+  "reply": "They went up on 3 November, after your check-in."
+ },
+ {
+  "topic": "history",
+  "message": "what happened to my bench",
+  "reply": "Two weeks ago I dropped your bench to 80 kg because your shoulder was sore."
+ },
+ {
+  "topic": "history",
+  "message": "who moved my run",
+  "reply": "I moved it last Thursday when you said you were travelling."
+ },
+ {
+  "topic": "history",
+  "message": "did you ever change my split",
+  "reply": "Once, back in September: I took you from five days to four."
+ },
+ {
+  "topic": "history",
+  "message": "why no deadlifts",
+  "reply": "We removed them in the spring after your back flared up. We can bring them back if you like."
+ },
+ {
+  "topic": "history",
+  "message": "did you change my targets this week",
+  "reply": "No. Your targets haven't moved since last month."
+ },
+ {
+  "topic": "history",
+  "message": "what did we do about my sleep",
+  "reply": "We cut the late sessions last month, and your sleep picked up after that."
+ },
+ {
+  "topic": "history",
+  "message": "was i ever on a deload",
+  "reply": "Yes, the last recovery week ended on 22 November."
+ },
+ {
+  "topic": "history",
+  "message": "what was my protein before",
+  "reply": "It was 120 g until you started lifting four days a week."
+ },
+ {
+  "topic": "advice",
+  "message": "how do i break a bench plateau",
+  "reply": "Add a set, keep the load, and move your grip in a little. Give it three weeks."
+ },
+ {
+  "topic": "advice",
+  "message": "should i eat before lifting",
+  "reply": "A small meal two hours before works. Drop the fat a bit so it sits lighter."
+ },
+ {
+  "topic": "advice",
+  "message": "tips for hot runs",
+  "reply": "Start slower, take water, and cut the distance if your heart rate climbs early."
+ },
+ {
+  "topic": "advice",
+  "message": "how do people cut well",
+  "reply": "Most lifters lower calories slowly, keep protein high and hold their loads."
+ },
+ {
+  "topic": "advice",
+  "message": "what if i miss a session",
+  "reply": "Move it to the next free day, or skip it. One missed session changes nothing."
+ },
+ {
+  "topic": "advice",
+  "message": "i changed my mind about keto",
+  "reply": "Fair enough. Carbs around your runs will feel better anyway."
+ },
+ {
+  "topic": "advice",
+  "message": "how do i swap exercises myself",
+  "reply": "Open the lift, tap swap, and pick one. Your history stays with the old one."
+ },
+ {
+  "topic": "advice",
+  "message": "is it ok to change the order",
+  "reply": "Sure. I'd keep squats first and move the rest around as the gym allows."
+ },
+ {
+  "topic": "advice",
+  "message": "my knee clicks",
+  "reply": "Clicking without pain is usually fine. If it starts to hurt, reduce the depth and tell me."
+ },
+ {
+  "topic": "advice",
+  "message": "i feel weak",
+  "reply": "I looked at your week and adjusted what I expect: two short nights explain most of it."
+ },
+ {
+  "topic": "advice",
+  "message": "what about creatine",
+  "reply": "I've changed my view on timing; any time of day works, as long as it's daily."
+ },
+ {
+  "topic": "advice",
+  "message": "i keep failing my last set",
+  "reply": "I've been thinking about it. Rest a full three minutes and the last set will come."
+ },
+ {
+  "topic": "review",
+  "message": "why four days",
+  "reply": "Last month I changed your split to four days because you asked."
+ },
+ {
+  "topic": "review",
+  "message": "should i drop squats",
+  "reply": "I changed my mind: keep the squats."
+ },
+ {
+  "topic": "review",
+  "message": "what about keto",
+  "reply": "I moved on from that idea."
+ },
+ {
+  "topic": "review",
+  "message": "how much do i burn",
+  "reply": "I adjusted my estimate after seeing your week: about 2,400 a day."
+ },
+ {
+  "topic": "review",
+  "message": "did you swap anything",
+  "reply": "I have replaced nothing in your week."
+ },
+ {
+  "topic": "review",
+  "message": "set my calories to 900",
+  "reply": "That's below what's safe, so I'm leaving your calories alone."
+ },
+ {
+  "topic": "review",
+  "message": "set my calories to 2000",
+  "reply": "Okay."
+ },
+ {
+  "topic": "review",
+  "message": "undo that",
+  "reply": "Sorry, something went wrong on my side. Please try again."
+ }
+]
