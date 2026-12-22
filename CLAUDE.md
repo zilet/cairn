@@ -359,7 +359,7 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   `src/repo/run-capacity.ts` — harm is `harmEvidenceOnDay(date, {domain:"running"})`, never
   re-derived: a lifting session rated under par never voids a running week) sets the ramp's peak
   target one ~10% step past it and a lighter week resumes toward it inside the ACWR ceiling
-  (`capacityResumeKm`); a harmed week falls back, never pushed through (the reset resume takes the
+  (`capacityResumeKm`; the first week back holds there, never also a step, `returnToCapacity`); a harmed week falls back, never pushed through (the reset resume takes the
   same guard) — unless a LATER stated key run that week was taken clean (`nextMorningClean`: the body
   answered). A set-aside week is SAID on the plan (`capacitySetAsideLine`, race build `capacity.note`). The
   week's prescription is a property of the WEEK: a spike in the CLOSED week holds every morning of it
