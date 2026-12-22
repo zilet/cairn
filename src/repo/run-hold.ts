@@ -115,6 +115,7 @@ export function heldRunLevelKm(monday: string): number | null {
  */
 function ordinaryWeeks(weeks: readonly { back: number; km: number }[]): number[] {
   const run = weeks.map((w) => w.km).filter((km) => km > 0);
+  if (!run.length) return [];
   const best = [...run].sort((a, b) => b - a)[Math.min(1, run.length - 1)] ?? 0;
   const out: number[] = [];
   let returning = false;

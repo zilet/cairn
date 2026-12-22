@@ -3222,7 +3222,7 @@ function weeklyRunPlanRead(
   if (maintenanceHold && !taper && !recoveryWeek) {
     const cap = heldLongRunCapKm(weeklyKm, prevLong, week_start);
     // Back from weeks off, the long run steps toward the one it held.
-    if (!longSuppressed && !spiking && !recoveryDown) longKm = Math.max(longKm, Math.min(cap, longRoomKm, longShareCapKm));
+    if (prevLong > 0 && !longSuppressed && !spiking && !recoveryDown) longKm = Math.max(longKm, Math.min(cap, longRoomKm, longShareCapKm));
     heldLongCeilingKm = Math.min(heldLongCeilingKm ?? Number.POSITIVE_INFINITY, cap);
     longKm = round1(Math.min(longKm, heldLongCeilingKm));
   }

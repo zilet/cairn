@@ -250,3 +250,10 @@ test("the ladder walks a hold the way the week does, after time off and after an
     assert.ok(Math.abs(weeks.at(-1).km - weeks[2].km) <= 1, `${name}: ${kms(weeks)}`);
   }
 });
+
+test("no running on record is no level: the week opens at the engine's own start, never at zero", () => {
+  seedPerson({ ...NO_RACE, history: 0 });
+  assert.equal(heldRunLevelKm(shift(MONDAY, -7 * 40)), null);
+  const week = readWeek(MONDAY);
+  assert.ok(week.km >= 13, `${week.km}: ${week.rationale.join(" | ")}`);
+});
