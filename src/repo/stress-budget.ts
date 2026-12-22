@@ -1,4 +1,5 @@
 import { PLAN_ITEM_EFFECT_TIER, planItemEffectTier } from "../domain/training/plan-item-order.js";
+import { ownDosePhrases } from "./recovery-voice.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { runPlacement } from "../domain/training/week-layout.js";
 import { addDaysISO, mondayOf } from "../lib/dates.js";
@@ -602,6 +603,9 @@ export const KEY_RUN_EVE_ITEM_NOTES: readonly [string, ...string[]] = [
   "Stopping a little early on this one, weight unchanged, with the key run in mind.",
   "Shorter today at your usual weight, so the legs keep something for the key run.",
 ];
+
+// "At the same weight" is not true of a load a recovery week eased.
+ownDosePhrases(KEY_RUN_EVE_STANDING_ITEM_NOTES, CROSS_TRAINING_EVE_ITEM_NOTES, KEY_RUN_EVE_ITEM_NOTES);
 
 // The days after the race: the whole card lighter, the athlete still training.
 type RecoveryLine = (race: string, back: string) => string;

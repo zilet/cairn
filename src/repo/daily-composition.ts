@@ -40,6 +40,7 @@ import { standingEveSetCap, standingEveTrimKeys } from "./composition-eve.js";
 import { type SetQualityLifts, setQualityNoteFor } from "./composition-set-quality.js";
 import { isStatedRunDay } from "./profile.js";
 import { adaptBasePlanDayForRecovery } from "./recovery-cycles.js";
+import { ownDosePhrases } from "./recovery-voice.js";
 import { type SaturatedSubstitution, substituteSaturatedPlanItems } from "./saturated-substitution.js";
 import { finite } from "../lib/numbers.js";
 import { daysBetweenISO } from "../lib/dates.js";
@@ -613,6 +614,9 @@ export const REACH_AMRAP_NOTES: readonly [string, ...string[]] = [
   "Finish with as many clean reps as you have — stop with one in reserve",
   "Last set is the reach: clean reps, one left in the tank",
 ];
+
+// True of the dose a recovery week replaces, so a card it eases drops them (recovery-voice.ts).
+ownDosePhrases(EASED_TODAY_NOTES, HOLD_TARGET_NOTES, DAY_BUDGET_TRIM_NOTES, TOP_SET_NOTES, REACH_TOP_SET_NOTES, REACH_AMRAP_NOTES);
 
 // A peak single is a near-maximal effort, and every day-level brake in this file
 // exists because near-maximal is exactly what those days are not for. The
