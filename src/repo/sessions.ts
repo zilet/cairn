@@ -53,6 +53,7 @@ import {
 import { getActiveDailySessionForSession } from "./adaptive-session.js";
 import { getAuthoritativeSessionRow, getOrCreateSessionRow } from "./session-core.js";
 import { copyDeep, memoKey, requestMemo } from "./request-memo.js";
+import { plannedWay } from "./lift-strength.js";
 import { standingSetReactions } from "./set-reaction.js";
 
 // ---------- sessions ----------
@@ -792,8 +793,8 @@ function insertSetByName(
   const weightCheck = sameSignWeightCheck(Number(ex.id), storedWeight, Number(session.id), date);
   const info = db
     .prepare(
-      `INSERT INTO logged_sets (session_id, exercise_id, set_number, weight, reps, rir, note, duration_sec)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO logged_sets (session_id, exercise_id, set_number, weight, reps, rir, note, duration_sec, variant_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       session.id,
@@ -803,7 +804,8 @@ function insertSetByName(
       input.reps ?? null,
       storedRir,
       input.note ?? null,
-      input.duration_sec ?? null
+      input.duration_sec ?? null,
+      plannedWay(Number(ex.id), String(ex.name), session.plan_day_id ?? planDayId)
     );
 
   if (emitEffects) {

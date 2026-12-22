@@ -399,7 +399,8 @@ CREATE TABLE IF NOT EXISTS logged_sets (
   rir REAL,
   note TEXT,
   duration_sec REAL,                     -- seconds, for timed exercises (plank, dead hang)
-  created_at TEXT DEFAULT (datetime('now'))
+  created_at TEXT DEFAULT (datetime('now')),
+  variant_key TEXT                       -- the way the plan asked for it that day ("full-depth+paused"), derived from its note (repo/lift-variant.ts, v140); NULL = the usual way
 );
 CREATE INDEX IF NOT EXISTS idx_sets_session ON logged_sets(session_id);
 CREATE INDEX IF NOT EXISTS idx_sets_exercise ON logged_sets(exercise_id);

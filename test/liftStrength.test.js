@@ -1,0 +1,351 @@
+// The one read of a lift's strength (src/repo/lift-strength.ts): the estimate, what counts,
+// now, direction, and the plain words when it cannot know. Every number here is invented.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { backfillSetVariants } from "../dist/migrations/frozen/v140-set-variants.js";
+import {
+  estimateBand,
+  estimateMax,
+  goalStanding,
+  isNewBest,
+  liftStrength,
+  liftStrengths,
+  provesTarget,
+} from "../dist/repo/lift-strength.js";
+import { strengthWords } from "../dist/repo/lift-strength-words.js";
+import { executionTokens, executionTokensFor, sessionNoteTokens } from "../dist/repo/lift-variant.js";
+import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
+import { db, isoDaysAgo, repo } from "./_seed.js";
+
+const LIFT = "Barbell Bench Press";
+const log = (daysAgo, weight, reps, extra = {}) =>
+  repo.logSetByName({ exercise: LIFT, weight, reps, date: isoDaysAgo(daysAgo), ...extra });
+const weekly = (from, to, set) => {
+  for (let day = from; day >= to; day -= 7) log(day, ...set(day));
+};
+const plan = (items) => repo.replacePlan([{ day_number: 1, name: "Day one", focus: "Day one", items }]);
+const slot = (exercise, note) => ({ exercise, sets: 3, rep_low: 5, rep_high: 8, target_weight: 100, note });
+const goal = (target, exercise = LIFT) =>
+  repo.setStrengthObjective({ exercise, target_kind: "explicit_est_1rm", target_est_1rm: target });
+const words = (read) => strengthWords(read, isoDaysAgo(0));
+
+test("the estimate stops climbing at twelve reps, and trusts at most three reps of reserve", () => {
+  assert.equal(estimateMax(100, 12), 140);
+  assert.equal(estimateMax(100, 25), 140);
+  assert.equal(estimateMax(90, 8, 2), 90 * (1 + 10 / 30));
+  assert.equal(estimateMax(90, 8, 9), estimateMax(90, 8, 3));
+  assert.equal(estimateMax(90, 11, 3), estimateMax(90, 12));
+});
+
+test("the band widens with the reps, and again when the set was never rated", () => {
+  const share = (reps, rir) => Math.round(estimateBand(reps, rir) * 100);
+  assert.deepEqual([share(3, 0), share(5, 0), share(5, 2), share(11, 0)], [2, 4, 7, 10]);
+  assert.equal(share(3), 4);
+});
+
+test("a warm-up never speaks for the day", () => {
+  log(3, 100, 25);
+  log(3, 200, 3);
+  const read = liftStrength(LIFT);
+  assert.equal(read.points.length, 1);
+  assert.equal(read.points[0].weight, 200);
+});
+
+test("now is the median of the last three: one outlier does not own it, and an old peak leaves without a cliff", () => {
+  log(22, 100, 5);
+  log(15, 130, 5);
+  log(8, 102.5, 5);
+  assert.equal(liftStrength(LIFT).now.est, 119.6);
+  log(1, 105, 5);
+  assert.equal(
+    liftStrength(LIFT).now.est,
+    122.5,
+    "the peak is still in the window and moves it a plate, not thirty pounds"
+  );
+  log(0, 105, 5);
+  assert.equal(liftStrength(LIFT).now.est, 122.5, "and leaves it without a drop");
+});
+
+test("a lift that stands still reads as holding, one that climbs as rising, one that sinks as falling", () => {
+  weekly(70, 0, () => [150, 5]);
+  assert.equal(liftStrength(LIFT).direction, "holding");
+  db.exec("DELETE FROM logged_sets");
+  weekly(70, 0, (day) => [150 - day / 2, 5]);
+  const up = liftStrength(LIFT);
+  assert.equal(up.direction, "rising");
+  assert.ok(up.change.pct > 2 && up.change.lb > 0);
+  db.exec("DELETE FROM logged_sets");
+  weekly(70, 0, (day) => [100 + day / 2, 5]);
+  assert.equal(liftStrength(LIFT).direction, "falling");
+});
+
+test("too few sessions say so, and never a direction", () => {
+  for (const day of [12, 8, 5, 1]) log(day, 100 + day * 5, 5);
+  const read = liftStrength(LIFT);
+  assert.deepEqual([read.direction, read.why, read.change], ["unknown", "too_few", null]);
+  assert.match(words(read).direction, /too few sessions|a few more sessions/i);
+  assert.ok(read.now, "where they stand is still said");
+});
+
+test("a beginner six sessions in, three weeks apart, is read against their own start", () => {
+  for (const day of [32, 28, 25, 11, 6, 1]) log(day, day > 20 ? 60 : 70, 8);
+  const read = liftStrength(LIFT);
+  assert.equal(read.direction, "rising");
+  assert.match(words(read).direction, /over (three|four) weeks/, "and the span said is the span read");
+});
+
+test("starting to rate the sets is not getting stronger", () => {
+  weekly(70, 21, () => [150, 5]);
+  weekly(14, 0, () => [150, 5, { rir: 3 }]);
+  assert.equal(liftStrength(LIFT).direction, "holding");
+});
+
+test("more reps at the same load count past the cap; a change of rep range is not a gain or a loss", () => {
+  weekly(70, 21, () => [50, 14]);
+  weekly(14, 0, () => [50, 20]);
+  assert.equal(liftStrength(LIFT).direction, "rising");
+  db.exec("DELETE FROM logged_sets");
+  weekly(70, 21, () => [200, 4]);
+  weekly(14, 0, () => [160, 10]);
+  assert.equal(liftStrength(LIFT).direction, "holding");
+});
+
+test("a recovery week holds the number and says why", () => {
+  weekly(70, 7, () => [150, 5]);
+  const before = liftStrength(LIFT).now.est;
+  db.prepare(
+    `INSERT INTO recovery_cycles (status, effective_on, recheck_on, exit_on, overlay_json) VALUES ('active', ?, ?, ?, '{}')`
+  ).run(isoDaysAgo(3), isoDaysAgo(-3), isoDaysAgo(-4));
+  log(1, 110, 5);
+  const read = liftStrength(LIFT);
+  assert.equal(read.now.est, before);
+  assert.equal(read.why, "recovery_week");
+  assert.equal(read.points.at(-1).excluded, "recovery_week");
+  assert.notEqual(read.direction, "falling");
+});
+
+test("weeks kept far from the limit are deliberately light, not falling", () => {
+  weekly(77, 35, () => [150, 5, { rir: 1 }]);
+  weekly(21, 0, () => [110, 5, { rir: 5 }]);
+  const read = liftStrength(LIFT);
+  assert.deepEqual([read.direction, read.why], ["unknown", "deliberately_light"]);
+  assert.equal(read.points.at(-1).excluded, "eased");
+});
+
+test("someone who only ever trains easy still has a rough number", () => {
+  weekly(35, 0, () => [40, 10, { rir: 5 }]);
+  const read = liftStrength(LIFT);
+  assert.equal(read.now.confidence, "rough");
+  assert.equal(read.direction, "unknown");
+  assert.match(words(read).now, /rough read/);
+});
+
+test("a layoff keeps the number with its date for twelve weeks, then only the best", () => {
+  weekly(80, 45, () => [150, 5]);
+  const read = liftStrength(LIFT);
+  assert.deepEqual([read.now.confidence, read.direction, read.why], ["stale", "unknown", "layoff"]);
+  assert.match(words(read).now, /last trained/);
+  const later = liftStrength(LIFT, isoDaysAgo(-60));
+  assert.equal(later.now, null);
+  assert.equal(later.best.est, 175);
+});
+
+test("a deliberate change of variant is its own story, and the best names the other way", () => {
+  plan([slot(LIFT, null)]);
+  weekly(77, 21, () => [200, 5]);
+  plan([slot(LIFT, "Paused, to full depth.")]);
+  log(9, 160, 5);
+  log(2, 162.5, 5);
+  const read = liftStrength(LIFT);
+  assert.match(read.variant_key, /\|full-depth\+paused$/);
+  assert.deepEqual([read.direction, read.why, read.now.confidence], ["unknown", "variant_changed", "rough"]);
+  assert.equal(read.now.est, 188.1);
+  assert.equal(read.best.est, 233.3);
+  assert.notEqual(read.best.variant_key, read.variant_key);
+  assert.match(words(read).direction, /new way/i);
+  assert.match(words(read).best, /the usual way/);
+  assert.equal(read.points[0].excluded, "other_variant");
+});
+
+test("correcting the session note corrects the read", () => {
+  weekly(28, 0, () => [200, 5]);
+  const last = db.prepare(`SELECT id FROM sessions ORDER BY date DESC LIMIT 1`).get().id;
+  const set = (note) => {
+    db.prepare(`UPDATE sessions SET notes = ? WHERE id = ?`).run(note, last);
+    return liftStrength(LIFT).variant_key;
+  };
+  assert.match(set("Bench paused today, squats felt fine"), /\|paused$/);
+  assert.match(set("Squats paused today, bench felt fine"), /\|$/);
+});
+
+test("the vocabulary is closed: a cue is not a variant", () => {
+  assert.deepEqual(executionTokens("Full depth, 3-second lower"), ["full-depth", "tempo"]);
+  assert.deepEqual(executionTokens("To a low box, beltless, off the pins, from a 2-inch deficit"), [
+    "beltless",
+    "box",
+    "deficit",
+    "pin",
+  ]);
+  for (const cue of [
+    "Rest-pause the last set",
+    "Pause if the shoulder talks",
+    "No pause needed",
+    "Pin at plate 7",
+    "Hold the load, you are in a deficit",
+    "Controlled tempo",
+    "Step onto the box",
+    "Keep your chest up",
+    null,
+  ])
+    assert.deepEqual(executionTokens(cue), [], String(cue));
+  assert.deepEqual(executionTokensFor("Paused Bench Press", "paused"), [], "the name already says it");
+  assert.deepEqual(sessionNoteTokens("Back Squat", "front squat paused, back squat to full depth"), ["full-depth"]);
+});
+
+test("borrowed equipment on a trip may be a best, never where they stand", () => {
+  weekly(56, 14, () => [150, 5]);
+  repo.addContextEvent({
+    kind: "trip",
+    title: "A week away",
+    start_date: isoDaysAgo(6),
+    end_date: isoDaysAgo(0),
+    meta: { location: "Somewhere" },
+  });
+  const before = liftStrength(LIFT).now.est;
+  log(3, 176.4, 5);
+  const read = liftStrength(LIFT);
+  assert.equal(read.points.at(-1).excluded, "away", "80 kg does not exist on their plates");
+  assert.equal(read.now.est, before);
+  assert.deepEqual([read.best_recent.away, read.best_recent.est], [true, 205.8]);
+  assert.match(words(read).best, /away from home/);
+  log(1, 150, 5);
+  assert.equal(liftStrength(LIFT).points.at(-1).excluded, null, "their usual plates on a trip count");
+});
+
+test("assisted, bodyweight and weighted work: less help is progress, and adding weight is no loss", () => {
+  repo.setProfile({ weight_lb: 180 });
+  const pull = (day, weight, reps) => repo.logSetByName({ exercise: "Pull-Up", weight, reps, date: isoDaysAgo(day) });
+  for (let day = 70; day >= 0; day -= 7) pull(day, day > 21 ? -40 : -15, 6);
+  let read = liftStrength("Pull-Up");
+  assert.deepEqual([read.scale, read.direction], ["bodyweight", "rising"]);
+  assert.match(words(read).now, /6 reps with 15 lb of help/);
+  assert.equal(words(read).best, "");
+  db.exec("DELETE FROM logged_sets");
+  for (let day = 70; day >= 14; day -= 7) pull(day, null, 8);
+  for (const day of [7, 0]) pull(day, 25, 5);
+  read = liftStrength("Pull-Up");
+  assert.deepEqual([read.direction, read.why], ["unknown", "variant_changed"]);
+});
+
+test("timed work has no estimated max and says so", () => {
+  repo.logSetByName({ exercise: "Plank", duration_sec: 60, exercise_mode: "timed", date: isoDaysAgo(1) });
+  const read = liftStrength("Plank");
+  assert.deepEqual([read.scale, read.now, read.direction], ["timed", null, "unknown"]);
+  assert.match(words(read).now, /held for time/i);
+});
+
+test("nothing logged, or a lift nobody knows, is a quiet read", () => {
+  const read = liftStrength("Invented Lift");
+  assert.deepEqual([read.now, read.best, read.direction, read.points.length], [null, null, "unknown", 0]);
+  assert.equal(words(read).now, "Nothing logged yet.");
+});
+
+test("the words are in the person's own unit and keep to the reading grammar", () => {
+  weekly(70, 0, (day) => [220.5 - day / 2, 5]);
+  repo.setSettings({ weight_units: "kg" });
+  const read = liftStrength(LIFT);
+  const said = words(read);
+  assert.match(said.now, /^About \d+(\.5)? kg, from three recent sessions\.$/);
+  assert.match(said.best, /kg/);
+  for (const line of Object.values(said)) assert.ok(!violatesReadingGrammar(line), line);
+});
+
+test("a goal: moving, flat after a rebound, back, untrained, set aside, or too early to say", () => {
+  plan([slot(LIFT)]);
+  weekly(98, 0, (day) => [150 - day / 3, 5]);
+  goal(400);
+  let read = liftStrength(LIFT);
+  assert.equal(read.goal.state, "moving");
+  assert.ok(read.goal.pace_lb_wk > 0);
+  assert.equal(read.goal.gap, Math.round((400 - read.now.est) * 10) / 10);
+
+  db.exec("DELETE FROM logged_sets");
+  weekly(119, 0, (day) => (day > 70 ? [150, 5] : day > 35 ? [120, 5] : [150, 5]));
+  read = liftStrength(LIFT);
+  assert.equal(read.direction, "rising", "off the trough it is climbing");
+  assert.deepEqual([read.goal.state, read.goal.pace_lb_wk], ["flat", null], "over twelve weeks it went nowhere");
+
+  db.exec("DELETE FROM logged_sets");
+  weekly(98, 0, (day) => [100 + day / 3, 5]);
+  assert.equal(liftStrength(LIFT).goal.state, "back");
+
+  db.exec("DELETE FROM logged_sets");
+  for (const day of [12, 5]) log(day, 150, 5);
+  assert.equal(liftStrength(LIFT).goal.state, "unknown", "two sessions are no verdict");
+
+  plan([slot("Back Squat")]);
+  db.exec("DELETE FROM logged_sets");
+  weekly(77, 27, () => [150, 5]);
+  read = liftStrength(LIFT);
+  assert.deepEqual([read.in_plan, read.why, read.goal.state], [false, "off_plan", "untrained"]);
+
+  const objective = repo.getActiveStrengthObjectiveForExercise(LIFT);
+  repo.setStrengthObjectiveStatus(objective.id, "archived");
+  assert.equal(liftStrength(LIFT).goal.state, "set_aside");
+  assert.equal(goalStanding({ ...objective, status: "archived" }).pace_lb_wk, null);
+});
+
+test("a goal is proven by the weight itself, or an estimate that clears it with room", () => {
+  assert.equal(provesTarget({ weight: 200, est: 206, band: 8 }, 200), true);
+  assert.equal(provesTarget({ weight: 180, est: 206, band: 8 }, 200), false);
+  assert.equal(provesTarget({ weight: 185, est: 212, band: 8 }, 200), true);
+});
+
+test("a new best clears the old one by more than the guesswork, or is plainly more", () => {
+  const first = log(20, 150, 5);
+  assert.equal(isNewBest(first.id), null, "nothing before it");
+  assert.equal(isNewBest(log(13, 150, 6).id), true, "one more rep at the same weight is one more rep");
+  assert.equal(isNewBest(log(9, 152.5, 5).id), false, "a hair more by formula alone is not");
+  assert.equal(isNewBest(log(6, 165, 6).id), true);
+});
+
+test("the plan's lifts and the goals come once each, and a read cannot be written to", () => {
+  plan([slot(LIFT), slot("Back Squat")]);
+  weekly(21, 0, () => [150, 5]);
+  repo.logSetByName({ exercise: "Deadlift", weight: 200, reps: 5, date: isoDaysAgo(2) });
+  goal(300, "Deadlift");
+  goal(300);
+  const reads = liftStrengths();
+  assert.deepEqual(
+    reads.map((one) => one.exercise),
+    [LIFT, "Back Squat", "Deadlift"]
+  );
+  assert.throws(() => reads[0].points.push({}), TypeError);
+});
+
+test("v140 stamps logged sets from their card and the standing plan note, once, and guesses nothing else", () => {
+  const old = new DatabaseSync(":memory:");
+  old.exec(`
+    CREATE TABLE exercises (id INTEGER PRIMARY KEY, name TEXT);
+    CREATE TABLE sessions (id INTEGER PRIMARY KEY, date TEXT);
+    CREATE TABLE logged_sets (id INTEGER PRIMARY KEY, session_id INTEGER, exercise_id INTEGER, variant_key TEXT);
+    CREATE TABLE plan_items (id INTEGER PRIMARY KEY, exercise_id INTEGER, note TEXT, prescribed_at TEXT);
+    CREATE TABLE daily_session_compositions (id INTEGER PRIMARY KEY, session_id INTEGER, items_json TEXT, status TEXT, version INTEGER);
+    INSERT INTO exercises VALUES (1, 'Back Squat'), (2, 'Bench Press');
+    INSERT INTO sessions VALUES (1, '2030-01-01'), (2, '2030-02-01'), (3, '2030-03-01');
+    INSERT INTO logged_sets (id, session_id, exercise_id) VALUES (1, 1, 1), (2, 2, 1), (3, 3, 1), (4, 1, 2), (5, 3, 2);
+    INSERT INTO plan_items VALUES (1, 1, 'Full depth, paused', '2030-02-15'), (2, 2, 'Paused', '2030-02-15'), (3, 2, NULL, '2030-02-15');
+    INSERT INTO daily_session_compositions VALUES (1, 2, '[{"exercise":"Back Squat","note":"To a box"}]', 'active', 1);
+  `);
+  const stamped = () =>
+    old
+      .prepare(`SELECT variant_key FROM logged_sets ORDER BY id`)
+      .all()
+      .map((row) => row.variant_key);
+  backfillSetVariants(old);
+  assert.deepEqual(stamped(), [null, "box", "full-depth+paused", null, null]);
+  backfillSetVariants(old);
+  assert.deepEqual(stamped(), [null, "box", "full-depth+paused", null, null]);
+  old.close();
+});

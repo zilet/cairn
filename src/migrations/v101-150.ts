@@ -10,6 +10,7 @@
 // live repo module — see the header of `v051-100.ts`.
 
 import { log } from "../log.js";
+import { backfillSetVariants } from "./frozen/v140-set-variants.js";
 import { addColumn, hasTable, type Migration } from "./helpers.js";
 import { repairExerciseIdentity } from "./frozen/v103-exercise-identity-repair.js";
 import { repairStrengthObjectiveIdentity } from "./frozen/v108-strength-objective-identity.js";
@@ -867,6 +868,19 @@ export const MIGRATIONS_101_150: Migration[] = [
     // (repo/equipment.ts). NULL on an existing row. Two-step: also in db.ts's profile block.
     up: (db) => {
       if (hasTable(db, "profile")) addColumn(db, "profile", "equipment_stated_on TEXT");
+    },
+  },
+  {
+    version: 140,
+    name: "logged-set-variant",
+    // The way the plan asked for a lift when a set was logged (repo/lift-variant.ts), so a
+    // deliberate change (full depth, a pause) is not read as a loss of strength. Backfilled
+    // once from the cards and the plan notes in force; NULL = the usual way. Two-step: also
+    // in db.ts's logged_sets block.
+    up: (db) => {
+      if (!hasTable(db, "logged_sets")) return;
+      addColumn(db, "logged_sets", "variant_key TEXT");
+      backfillSetVariants(db);
     },
   },
 ];
