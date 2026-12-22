@@ -956,6 +956,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `add_context_event records a trip, injury/niggle, major life event, or family commitment onto their timeline (You → Life) so the plan adapts around it — ease off an injured area, plan travel-friendly weeks, dial volume back during a stressful stretch, keep family days shorter/more flexible.`,
       `A lasting condition that does NOT hurt (scoliosis, hypermobility, a leg-length difference) is NOT an injury — use set_movement_considerations for it, never add_context_event.`,
       `Use "injury" for any pain/niggle they mention, "trip" for travel, "family_event" for a recurring family/kids commitment (meta {member, recurrence}, e.g. "Tue 17:00 soccer"), "life_event" otherwise.`,
+      `A one-off planned activity on a named date ("On Saturday Jan 16 I'm planning a ski day") is a "life_event" titled with the activity, start_date and end_date both that day (its last day when it runs longer) — never set_endurance_schedule (that is every week), never log_activity.`,
       `Set start/end dates ONLY when the user actually gave them. NEVER guess or approximate a date (don't turn "in November" into a specific day) — leave start_date/end_date null when you don't know. If the exact date matters (e.g. a race they're training for), record the event with null dates and ask them once, in one brief line, for the real date rather than inventing a placeholder.`,
     ],
   },

@@ -2361,7 +2361,8 @@ its stored `baseline_kind` rather than churning every cached read on deploy. A d
 unchanged re-stamps the row inline (same prose, live evidence) instead of writing floor prose and
 arming another agent run; completion / work / load / trained / fuel / prose-contradiction remain
 fact changes. A floor row the live read would say again word for word is never a contradiction, so
-`computed_at` stays when the read was made, not when it was last opened. A stale-marked row takes the same two branches, and a true miss (no row at all)
+`computed_at` stays when the read was made, not when it was last opened; and a sentence replaced for a
+contradiction alone heals through `ensureDayReadRefresh`, inside the failure backoff. A stale-marked row takes the same two branches, and a true miss (no row at all)
 serves the deterministic floor at once and arms the self-heal re-warm — the Brief GET never
 awaits an agent; only `?reset=1` and a steered read still compute inline. The self-heal backs off
 after a failed agent attempt: `computeDayRead` notes a contract rejection, timeout or process
@@ -3347,7 +3348,10 @@ too (`training-drive-read.ts`). A leg day due keeps the old behaviour. Pinned by
 **A run in and a lift still open is one story (2026-10-06).** On a lifting weekday where a run/ride is
 already logged and no set is (`liftDayStillOpen`), `planned_training` leads its caveat run with
 `RUN_IN_LIFT_OPEN_CAVEAT` (`planned_training:run_in`), and an EASY read that still has a plan day due
-appends `LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY` (the run done, the lift left, held light).
+appends `LIFT_OPEN_AFTER_ACTIVITY_EASY_WHY` (the run done, the lift left, held light). When that run
+loaded him (moderate or hard), a quiet read never asks the whole DAY to be light: it keeps the cause and
+speaks of what is left (`src/repo/day-read-after-work.ts`). A new quiet sentence names its cause in
+`AFTER_WORK_CAUSE_OF` (`day-read-prose.ts`); `test/dayReadAfterWork.test.js` fails on one that does not.
 `attachDayReadContext` drops the generic recovery menu (walk/mobility/core) on an easy read whose
 strength line is an open lift with `run_in` — the line itself ("Your run's in. Push is still there if you want it.", "held
 light") is the offer. A rest read keeps its menu.

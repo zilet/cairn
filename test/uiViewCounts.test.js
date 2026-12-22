@@ -60,7 +60,7 @@ function opens() {
 }
 
 test("view keys are the closed route-contract set", () => {
-  for (const key of ["today", "train", "train/intake", "horizon", "ask", "you", "you/stone", "settings/agents"]) {
+  for (const key of ["today", "train", "train/intake", "horizon", "horizon/season", "horizon/behind", "ask", "you", "you/stone", "settings/agents"]) {
     assert.equal(isUiViewKey(key), true, key);
   }
   assert.equal(isUiViewKey("nope"), false);

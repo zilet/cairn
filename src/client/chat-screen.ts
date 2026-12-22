@@ -213,6 +213,9 @@ async function renderChat(options?: MealChatOptions, prefill?: string): Promise<
     }
     autosizeChatInput(input);
     input.focus();
+    // A started sentence ("On … I'm planning a …") opens with its first gap selected.
+    const gap = options?.gap ? input.value.indexOf("…") : -1;
+    if (gap >= 0) input.setSelectionRange(gap, gap + 1);
   }
   // No AI coach connected: the composer gives way to one calm connect card, so a
   // message never ends in a "No agents enabled" error bubble.

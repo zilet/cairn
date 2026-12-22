@@ -162,6 +162,21 @@ test("a pair folds together, once both lifts are done", () => {
   assert.deepEqual(s.folded(), ["Press", "Row"]);
 });
 
+test("a pair whose group name holds a quote folds its caption with it", async () => {
+  const s = session([
+    { name: "Press", sets: two, group: "a&quot;]b" },
+    { name: "Row", sets: two, group: "a&quot;]b" },
+    { name: "Curl", goal: 3 },
+  ]);
+  const cap = s.host.ownerDocument.createElement("div");
+  cap.className = "ex-group-cap";
+  cap.dataset.group = s.get("Press").dataset.group;
+  s.host.querySelector(".plansurface").prepend(cap);
+  s.fold.settle(s.host, { fresh: true });
+  assert.deepEqual(s.folded(), ["Press", "Row"]);
+  assert.ok(cap.classList.contains("is-folded"));
+});
+
 test("a card the athlete opened stays open until a different lift is finished", async () => {
   const s = session([{ name: "Press", sets: two }, { name: "Row" }, { name: "Curl" }]);
   s.fold.settle(s.host, { fresh: true });

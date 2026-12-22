@@ -121,6 +121,8 @@ export interface DayChip {
   } | null;
   /** A cross-training day with no lift or run on it, in the server's one label. */
   cross?: { label: string; short: string };
+  /** A logged non-run activity on a day with no lift and no run ("Skiing"). */
+  activity?: { label: string };
   rest: boolean;
   /** A heavy-leg lift, a quality or a long run. */
   hard: boolean;
@@ -142,7 +144,7 @@ export interface WeekReadOpen {
   words: string;
 }
 
-export type WeekReadMilestoneKind = "long_run" | "peak_week" | "checkpoint" | "race" | "goal" | "checkup";
+export type WeekReadMilestoneKind = "long_run" | "peak_week" | "checkpoint" | "race" | "goal" | "checkup" | "trip";
 
 /** A dated milestone beyond this week (the same row Season shows). */
 export interface WeekReadMilestone {
@@ -454,6 +456,32 @@ export interface WeekReadStandingRow {
   href: string | null;
 }
 
+/** A trip or a dated event lying over a week's days. A label only: nothing here changes the plan. */
+export interface WeekReadSpan {
+  kind: "trip" | "event";
+  label: string;
+  /** Clipped to the week it is served with. */
+  start_date: string;
+  end_date: string;
+  /** Its whole length in words: "Dec 30 – Jan 6, 2027", "Jan 8". */
+  date_words: string;
+  /** It began before this week, or runs on past it. */
+  from_before: boolean;
+  continues: boolean;
+}
+
+/** The week after this one, over the same read Train's "Next week" and the day pages use. */
+export interface WeekReadNextWeek {
+  week_start: string;
+  week_end: string;
+  /** "Dec 28 – Jan 3". */
+  range_words: string;
+  /** Train's own tags for the week ("Taper week", "Recovery week"); null when nothing names it. */
+  stage_words: string | null;
+  days: DayChip[];
+  spans: WeekReadSpan[];
+}
+
 export interface WeekRead {
   /** The day the week is read as of (today for this week, else the week's own Monday or Sunday). */
   as_of: string;
@@ -472,6 +500,12 @@ export interface WeekRead {
   totals: WeekReadTotals;
   /** Mon→Sun on the calendar; template order when no lifting week is known. */
   days: DayChip[];
+  /** What is dated over the week's days, trips first where they start; empty when nothing is. */
+  spans?: WeekReadSpan[];
+  /** Next week, this week's read only; null when no calendar places it or nothing is on it. */
+  next_week?: WeekReadNextWeek | null;
+  /** Trips that have not begun, soonest first; this week's read only. The ones inside the road are also marks on it. */
+  trips?: WeekReadJourneyMark[];
   /** A layout suggestion for the days still ahead, when the week's layout collides. */
   layout_note: string | null;
   still_open: WeekReadOpen[];

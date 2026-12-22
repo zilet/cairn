@@ -200,6 +200,13 @@ function answered(message: unknown, prior: () => unknown, affirmed: boolean, ask
   return strengthGoalPhrase(named?.[1] ?? "");
 }
 
+/** The coach's last message asked whether to drop a lift goal, so a bare "Dropped." is about that. */
+export function askedToDropStrengthGoal(prior: unknown): boolean {
+  const named = DROP_GOAL.exec(question(prior))?.[1];
+  // "Drop two reps for your row goal?" drops no goal.
+  return named != null && !/\b(?:for|towards?|on|in|with)\b/.test(named) && strengthGoalPhrase(named) != null;
+}
+
 /** The drop their message asks for: outright, or as the answer to the coach's own question. */
 export function strengthGoalDropInContext(
   message: unknown,

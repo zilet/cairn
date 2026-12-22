@@ -195,12 +195,12 @@
     "public/js/bundle-12-calendar.js": {
       "lazy": "calendar",
       "measured": {
-        "raw": 20590,
-        "brotli": 5498
+        "raw": 24246,
+        "brotli": 6570
       },
       "budget": {
-        "raw": 23552,
-        "brotli": 8192
+        "raw": 26624,
+        "brotli": 9216
       }
     },
     "public/js/bundle-13-meals.js": {

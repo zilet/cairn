@@ -30,13 +30,6 @@
     waist: "Waist",
     body_fat: "Body fat",
   };
-  /** A "Behind you" item's stone on an older read, by what moved. */
-  const BEHIND_STONE: Readonly<Record<string, string>> = {
-    race: "endurance",
-    race_done: "endurance",
-    weight: "body",
-    strength: "strength",
-  };
 
   function dayNumber(iso: unknown): number {
     const ms = Date.parse(`${String(iso ?? "").slice(0, 10)}T00:00:00Z`);
@@ -81,42 +74,7 @@
     return cardHtml(hueOf(stone), STONE_TITLE[stone.kind] || stone.short, stone.date_words, stone.words, stone.href);
   }
 
-  function rowHtml(hue: string, words: string): string {
-    return `<li class="hjour-b stone-${hue}"><span class="hjour-b-mark" aria-hidden="true"></span><span>${escHtml(words)}</span></li>`;
-  }
-
-  /**
-   * What is behind: the walked stones' sentences, newest first, then what has moved since
-   * the road began as a short summary under them (how long it has been walked, and the
-   * moved lines; a race's own line gives way to its stone). With no stones, the moved lines
-   * are the list, under how long the road has been walked. "" with nothing true to say.
-   */
-  function behindHtml(journey: Journey, stones: Stone[]): string {
-    const raced = stones.some((s) => s.kind === "race_done");
-    const moved = (journey.behind ?? []).filter((b) => b?.words && !(raced && b.key === "race_done"));
-    const span = typeof journey.walked_words === "string" ? journey.walked_words.trim() : "";
-    if (!stones.length && !moved.length && !span) return "";
-    const head = `<span class="lbl hjour-behind-k">Behind you</span>`;
-    const spanHtml = span ? `<p class="hjour-sum-k">${escHtml(span)}</p>` : "";
-    if (!stones.length) {
-      const rows = moved.map((b) => rowHtml(BEHIND_STONE[b.key] || "endurance", b.words)).join("");
-      return `<div class="hjour-behind">${head}${spanHtml}${rows ? `<ul class="hjour-bs">${rows}</ul>` : ""}</div>`;
-    }
-    const rows = [...stones]
-      .reverse()
-      .map((s) => rowHtml(hueOf(s), s.words))
-      .join("");
-    const lines = moved
-      .map((b) => `<li class="hjour-s stone-${BEHIND_STONE[b.key] || "endurance"}">${escHtml(b.words)}</li>`)
-      .join("");
-    const sum =
-      span || lines
-        ? `<div class="hjour-sum">${spanHtml || `<p class="hjour-sum-k">So far</p>`}${lines ? `<ul class="hjour-sum-l">${lines}</ul>` : ""}</div>`
-        : "";
-    return `<div class="hjour-behind">${head}<ul class="hjour-bs">${rows}</ul>${sum}</div>`;
-  }
-
-  const CAIRN_JOURNEY_GROUND = { walkedOf, hueOf, cardHtml, stoneDetailHtml, behindHtml };
+  const CAIRN_JOURNEY_GROUND = { walkedOf, hueOf, cardHtml, stoneDetailHtml };
 
   Object.assign(globalThis, { CairnJourneyGround: CAIRN_JOURNEY_GROUND });
 }

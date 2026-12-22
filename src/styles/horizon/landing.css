@@ -87,6 +87,16 @@ a.goalrow-link:active{transform:var(--press-lg)}
 .goallift-thread .goalrow-mark{top:calc(50% - 3px)}
 .goallift-thread .goalrow-now{top:calc(50% - var(--space-3));width:var(--space-6);height:var(--space-6);margin-left:calc(var(--space-3) * -1)}
 
+/* ---- "The whole picture ›": one closed row; opened, the areas under it ---- */
+.hwk-whole{min-width:0;border-block:1px solid var(--line)}
+.hwk-whole-sum{display:flex;align-items:center;justify-content:space-between;min-height:48px;list-style:none;cursor:pointer;
+  font-size:var(--text-body);font-weight:var(--weight-medium);color:var(--ink)}
+.hwk-whole-sum::-webkit-details-marker{display:none}
+.hwk-whole-sum::after{content:"›";color:var(--muted);font-size:var(--text-lg);line-height:1;transition:transform var(--dur-1) var(--ease)}
+.hwk-whole[open]>.hwk-whole-sum::after{transform:rotate(90deg)}
+.hwk-whole-sum:focus-visible{outline:2px solid var(--dawn);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.hwk-whole-sum::after{transition:none}}
+
 /* ---- the whole picture: a row per area (standing-client.ts); the dot is the goal row's ---- */
 .standing-list{list-style:none;margin:0;padding:0}
 .standing+.standing{border-top:1px solid var(--line)}
