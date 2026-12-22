@@ -841,7 +841,7 @@ const DAYS: Record<string, number> = { d: 1, w: 7, m: 30, y: 365 };
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 /** How many days ago a clause puts something; null when it does not say. */
-function daysAgo(clause: string): number | null {
+export function daysAgo(clause: string): number | null {
   const counted = new RegExp(String.raw`(${NUM}|a few|a couple(?: of)?|a) (day|week|month|year)s? ago`).exec(clause);
   if (counted) {
     const n = /^a few/.test(counted[1]) ? 3 : /^a couple/.test(counted[1]) ? 2 : counted[1] === "a" ? 1 : numberOf(counted[1]);

@@ -32,7 +32,7 @@ const promptFor = (message, extra = {}) =>
 
 // One message that opens each gate, and one that does not (the predicates' own examples).
 const CASES = {
-  flag_food_care: ["so there's a bun in the oven, what's a good dinner?", "swap my squats for lunges"],
+  flag_food_care: ["I found out I'm pregnant with twins, what's a good dinner?", "swap my squats for lunges"],
   set_training_drive: ["Push me harder until the block ends", "Should I push harder?"],
   set_nutrition_target: ["Set my calories to 2,100", "What should my calories be?"],
   set_strength_objective: ["I want to get my Barbell Bench Press back to my personal best.", "What should my bench target be while I get back into lifting?"],

@@ -36,6 +36,7 @@ import {
   type CareStatement,
   type CareTopic,
   careStatements,
+  daysAgo,
   lastCareStatements,
   normalizeCareText,
   proteinAnswered,
@@ -324,6 +325,11 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
     if (yes !== question.yes) answer = "yes";
   }
   if (!answer) return [];
+  // "Yes, last week" gives the day too.
+  if (yes.ended_days === 0 && answer === "yes") {
+    yes = { ...yes, ended_days: daysAgo(said) ?? 0 };
+    if ((yes.ended_days ?? 0) > AFTER_PREGNANCY_DAYS) answer = "no";
+  }
   closeCareQuestions((q) => q.key === question.key, answer === "no", date);
   // Under 18 with no number given counts as 17 until they say.
   const statement = answer === "yes" ? (yes.topic === "age" && !yes.age ? { ...yes, age: 17 } : yes) : question.no;
@@ -636,11 +642,14 @@ const ORDER =
 
 const sentencesIn = (message: string): string[] => message.split(/(?<=[.!?\n;])\s+/).filter((s) => /\p{L}/u.test(s));
 
+/** "I'm pregnant, what's for dinner?" without what it goes on to ask. */
+const toldPart = (sentence: string): string => sentence.replace(/[^,;]*\?\s*$/, "");
+
 /** A sentence that tells something, and not only about somebody else. */
 function tells(sentence: string): boolean {
   if (sentence.trim().split(/\s+/).length < 3 || ORDER.test(sentence)) return false;
-  const said = sentence.replace(/[^,;]*\?\s*$/, "");
-  if (!/\p{L}{2}/u.test(said) || /^\s*(?:is|are|do|does|did|can|could|should|would|will|what|how|why|when|who|which|where)\b/i.test(said)) return false;
+  const said = toldPart(sentence);
+  if (!/\p{L}{2}/u.test(said) || /^\s*(?:am|is|are|do|does|did|can|could|should|would|will|what|how|why|when|who|which|where)\b/i.test(said)) return false;
   return !KIN_ONLY.test(said) || /\b(?:i|i'?m|i'?ve|im|ive|me too|we|we're)\b/i.test(said.replace(new RegExp(KIN_ONLY.source, "gi"), " "));
 }
 
@@ -654,7 +663,7 @@ export const messageCarriesFlag = (flag: CareFlag, message: string, foods: reado
   (flag !== "allergy" || foods.length > 0) &&
   !opposed(flag, message) &&
   sentencesIn(message).some(
-    (s) => NAMED[flag]?.test(s) && tells(s) && (FIRST_PERSON.test(s) || flag === "allergy") && !DOUBTFUL.test(s)
+    (s) => NAMED[flag]?.test(toldPart(s)) && tells(s) && (FIRST_PERSON.test(s) || flag === "allergy") && !DOUBTFUL.test(toldPart(s))
   );
 
 /** Whether it is worth asking them: they told something, and it may be this. */

@@ -335,7 +335,7 @@ test("chat: an unclear flag is asked once, alone, and only a yes acts on it", ()
   assert.equal(chatActionGates({ message: "swap my squats for lunges" }).foodCare, false);
   assert.deepEqual(flagged("pregnant", message), [], "nothing was kept, so nothing is reported as done");
   assert.equal(foodCareFacts().pregnancy, false);
-  const asked = withFoodCare("Salmon and rice. Want me to log it?", message);
+  const asked = withFoodCare("Congratulations! Salmon and rice. Want me to log it?", message);
   assert.equal(asked.reply, "Salmon and rice.\n\nDid I read that right, are you pregnant?");
   asked.sent();
   assert.equal(withFoodCare("Rice it is.", "ok").reply, "Rice it is.", "said once");
@@ -427,8 +427,9 @@ test("an ending keeps its date: old history holds nothing, a near one does, an u
   assert.match(asked.reply, /I'm so sorry\. Was that in the last six weeks\?/);
   assert.deepEqual(reasons(), []);
   asked.sent();
-  say("yes", { reply_to: asked.reply });
+  say("yes, last week", { reply_to: asked.reply });
   assert.deepEqual(reasons(), ["after_pregnancy"]);
+  assert.match(repo.listMemory().find((m) => m.source === "food_care").content, new RegExp(`ended ${localDaysAgo(7)}`));
 });
 
 test("an adult age on file is never lowered without asking", () => {

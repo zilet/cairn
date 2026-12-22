@@ -452,7 +452,11 @@ export function withFoodCare(reply: string, message: string | null | undefined):
     const question = loss ? null : nextQuestion();
     const base = loss ? afterALoss(reply, currentFoodCare()) : withoutCutTalk(withTrueProtein(reply, String(message ?? "")));
     // One question at a time: with another beside it, a plain "yes" would not say which it answers.
-    const alone = question ? keptSentences(base, (sentence) => !/\?["')\]*]*$/.test(sentence.trim())) : base;
+    // And no congratulations on a pregnancy they have not confirmed.
+    const early = question?.key === "pregnancy" ? /\bcongrat\w*|\b(?:lovely|great|wonderful|happy|exciting|amazing) news\b/i : null;
+    const alone = question
+      ? keptSentences(base, (sentence) => !/\?["')\]*]*$/.test(sentence.trim()) && !early?.test(sentence))
+      : base;
     const gently = question?.key === "ending" && question.line.startsWith("Was that") && !/\bsorry\b/i.test(alone);
     const said = [alone, loss ? null : owed?.line, question ? `${gently ? "I'm so sorry. " : ""}${question.line}` : null]
       .filter(Boolean)
