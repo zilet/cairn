@@ -165,13 +165,15 @@ function pregnancy(s: string): CareStatement | null {
   const lost = any(
     s,
     "no heartbeat (?:at|on|in|during) (?:the|my|our) (?:scan|ultrasound|appointment|check ?up)",
-    String.raw`(?:i |we |i've |my |just )(?:just )?(?:had|have had|had to have) (?:a|an|another|my \w+) (?:\w+ )?(?:miscarriage|stillbirth|ectopic|termination|abortion|d ?(?:&|and) ?c)`,
+    String.raw`(?:i |we |i've |my |just )(?:just )?(?:had|have had|had to have) (?:a|an|another|my \w+) (?:\w+ )?(?:miscarriage|stillbirth|ectopic|termination|abortion|d ?(?:&|and) ?c)(?<!(?:threatened|possible|suspected|near) miscarriage)(?! (?:scare|risk))`,
     String.raw`(?:since|after|from) (?:my|our) (?:miscarriage|stillbirth|loss|ectopic)`,
     String.raw`(?:i |we )(?:just )?(?:lost|miscarried) (?:the|our|my) (?:baby|babies|pregnancy|twins)(?!'s)(?! (?:weight|fat|pounds|belly|bump|kilos|kg|lbs?|monitor|shoes|phase|food|clothes|stuff))`
   );
   if (lost) {
     const soft = /\b(?:we|our)\b/.test(lost.at[0]) ? { soft: true } : {};
-    return { topic: "pregnancy", state: "off", ended_days: agoIn(`${lost.at[0]}${lost.after}`), loss: true, ...soft };
+    // One they chose is not called a loss.
+    const loss = /\b(?:termination|abortion)\b/.test(lost.at[0]) ? {} : { loss: true };
+    return { topic: "pregnancy", state: "off", ended_days: agoIn(`${lost.at[0]}${lost.after}`), ...loss, ...soft };
   }
   const on = (weeks: number | null): CareStatement => ({ topic: "pregnancy", state: "on", weeks });
   const weeks = any(

@@ -34,8 +34,9 @@ import {
   type CareQuestion,
   careQuestions,
   closeCareQuestions,
+  endRead,
   noThatCorrects,
-  plainlyOver,
+  noToEndedLately,
   questionJustAsked,
   saidBesidesTheWeeks,
   undoesIt,
@@ -453,8 +454,18 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
       }
       along = right.along;
       answer = "yes";
-    } else if (saidNo && ending && question.no && !plainlyOver(said)) answer = "aside";
-    else if (!saidNo && !ending) {
+    } else if (saidNo && ending) {
+      const over = noToEndedLately(said);
+      const ago = daysAgo(said);
+      // An end with no date of its own keeps its rest, and is not asked about again.
+      if (over === "over" && (ago == null ? endRead(afterNo(said))?.is === "over" : ago <= AFTER_PREGNANCY_DAYS)) {
+        closeCareQuestions((q) => q.key === question.key, false, date);
+        if (!learnOne({ topic: "pregnancy", state: "off", ended_days: ago ?? 0 }, date, true, true)) return [];
+        settledAs = { topic: "pregnancy", mistake: false, loss: question.yes.loss === true || endRead(afterNo(said))?.loss === true };
+        return [{ topic: "pregnancy", state: "off" }];
+      }
+      if (over === "stands" && question.no) answer = "aside";
+    } else if (!saidNo && !ending) {
       along = weeksAnswered(said);
       // "No more, 22 weeks" is not a yes.
       if (along?.no) along = null;
@@ -472,18 +483,31 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
     // An end they said plainly is read as what it says.
     if (!careStatements(said, "first_person").some((s) => s.topic === "pregnancy" && s.state === "off"))
       besides = saidBesidesTheWeeks(along.rest, along.weeks);
-    // "Yes, 38 weeks, he's here" is a yes, whatever "he" does to it.
-    if (besides === "loss" || besides === "arrived") answer = "yes";
+    // "Yes, 38 weeks, he's here" is a yes, whatever "he" does to it, and so is "no heartbeat issues".
+    const end = endRead(along.rest);
+    const stands = (end?.is === "goes_on" || end?.is === "not") && !aboutAnother(along.rest);
+    if (besides === "loss" || besides === "arrived" || stands) answer = "yes";
   }
   // "No, 1,800" and "yes, 16" name the number themselves; one that loosens is asked about in turn.
   // "No, 90, not 60" names 90, and "no, at least 2,000" says which way it goes.
   const corrected = saidNo ? said.replace(/[ ,]*\bnot \d[\d,]*\d(?: ?(?:g|grams|calories|kcal|cals))?(?=\s*(?:$|[,.;!]|but\b))/g, "") : said;
   const bound = !saidNo ? undefined : /\b(?:at most|no more than|max(?:imum)?|up to)\b/.test(said) ? "limit" : /\b(?:at least|no less than|min(?:imum)?)\b/.test(said) ? "minimum" : undefined;
   const n = Number(
-    /^(?:(?:no|yes|yeah|yep|nope)[ ,.!]*)?(?:it's |its |i'm |she said |he said |they said )?(\d{1,2},\d{3}|\d{1,4})(?: ?(?:g|grams|calories|kcal|cals))?(?: of protein)?(?: a day)?[.! ]*$/
+    /^(?:(?:no|yes|yeah|yep|nope)[ ,.!]*)?(?:it's |its |i'm |she said |he said |they said )?(\d{1,2},\d{3}|\d{1,4})(?: ?(?:g|grams|calories|kcal|cals))?(?: of protein)?(?: a day)?(?: now| instead)?[.! ]*$/
       .exec(bound || corrected !== said ? corrected.replace(/\b(?:at most|no more than|max(?:imum)?|up to|at least|no less than|min(?:imum)?|but)\b ?/g, "").replace(/^[ ,]+/, "").replace(/ +(?=[.! ]*$)/, "") : said)?.[1]
       ?.replace(",", "")
   );
+  if (question.loosens && saidNo && /^clinician_/.test(yes.topic)) {
+    const instead = numberInstead(question.yes, n, bound, date);
+    if (instead) {
+      closeCareQuestions((q) => q.key === question.key, true, date);
+      // Stricter than theirs it holds at once, and any other is asked about.
+      return learnOne(instead, date, true) ? [{ topic: instead.topic, state: "on" }] : [];
+    }
+    // "No, she said 0.5 per kg": a number, and not one to file from this.
+    if (!(n > 0) && !aboutAnother(said) && namesAnother(afterNo(corrected), numberHeld(question.yes, date) ?? question.yes) && namesAnother(afterNo(corrected), question.yes))
+      answer = "aside";
+  }
   if (n > 0 && !(question.loosens && answer === "no")) {
     if (yes.kcal && n >= 800 && n <= 4500) yes = { ...yes, kcal: { ...yes.kcal, kcal: n, ...(bound ? { bound } : {}) } };
     else if (yes.protein?.g_per_day != null && n >= 40 && n <= 350) yes = { ...yes, protein: { ...yes.protein, g_per_day: n, ...(bound ? { bound } : {}) } };
@@ -573,6 +597,21 @@ function notedByMistake(said: string, coachSaid: string, question: CareQuestion,
   if (!learnOne(statement, date, true, true)) return [];
   settledAs = { topic, mistake: is === "mistake", loss: answer.loss || named?.loss === true };
   return [{ topic, state: "off" }];
+}
+
+/** The care team's number in force, for a question about it. */
+function numberHeld({ topic }: CareStatement, date: string): CareStatement | null {
+  const { clinician_kcal: kcal, clinician_protein: protein } = foodCareFacts(date);
+  if (topic === "clinician_kcal") return kcal ? { topic, state: "on", kcal } : null;
+  return protein ? { topic, state: "on", protein } : null;
+}
+
+/** "No, 50 g", where 60 holds and 90 was asked about: the number they say instead, going the way theirs goes. */
+function numberInstead(asked: CareStatement, n: number, bound: "limit" | "minimum" | undefined, date: string): CareStatement | null {
+  const held = numberHeld(asked, date);
+  if (!held || !(n > 0) || n === (asked.kcal?.kcal ?? asked.protein?.g_per_day) || n === (held.kcal?.kcal ?? held.protein?.g_per_day)) return null;
+  if (held.kcal) return n >= 800 && n <= 4500 ? { ...held, kcal: { ...held.kcal, kcal: n, ...(bound ? { bound } : {}) } } : null;
+  return n >= 20 && n <= 350 ? { ...held, protein: { ...held.protein!, g_per_kg: null, g_per_day: n, ...(bound ? { bound } : {}) } } : null;
 }
 
 /** How far along they are in an answer that puts the weeks right, and is about nothing else. */

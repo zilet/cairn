@@ -946,6 +946,8 @@ export function daysAgo(clause: string): number | null {
   return WEEKDAYS.some((day) => clause.includes(day)) ? 3 : null;
 }
 
+/** One they chose is not called a loss. */
+const CHOSEN = /\b(?:abortion|terminat\w+|ended (?:the|my) pregnancy)\b/;
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const JUST_NOW =
   /\b(?:just|finally|today|tonight|this (?:morning|week)|(?:is|are|'s) here|here!|arrived|right now|miscarrying|having a miscarriage|no heartbeat|recently|the other day|(?:one|1) day old|newborn)\b/;
@@ -1081,7 +1083,7 @@ const theirsToo = (clause: string): { soft?: boolean } => (/^i(?:'| )/.test(clau
 
 function readOne(clause: string, note: boolean, around: Around): CareStatement | null {
   if (some(LOST, clause) || (LOST_IT.test(clause) && around.pregnancy && !around.others))
-    return { topic: "pregnancy", state: "off", ended_days: daysAgo(clause), loss: true, ...theirsToo(clause) };
+    return { topic: "pregnancy", state: "off", ended_days: daysAgo(clause), ...(CHOSEN.test(clause) ? {} : { loss: true }), ...theirsToo(clause) };
   if (some(BORN, clause) && !(around.others && !/^(?:i|i've|my|our)\b/.test(clause)))
     return { topic: "pregnancy", state: "off", ended_days: daysAgo(clause), ...theirsToo(clause) };
   const after = POSTPARTUM.exec(clause);

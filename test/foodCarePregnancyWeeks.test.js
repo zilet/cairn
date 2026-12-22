@@ -333,3 +333,210 @@ test("a no that corrects any other care question keeps what it corrects to, or i
     } else assert.deepEqual([kept, asked()], [want, []], label);
   }
 });
+
+/** What the reply said, in one word. */
+const tone = (reply) =>
+  /so sorry\. Was that/.test(reply)
+    ? "gentle ask"
+    : /so sorry/.test(reply)
+      ? "loss"
+      : /Did your pregnancy end|Did it end/.test(reply)
+        ? "neutral ask"
+        : /Are you pregnant\?/.test(reply)
+          ? "asked again"
+          : "";
+
+test("a loss feared, or one before this, is never met with a sorry while she is pregnant", () => {
+  for (const [words, weeks, want] of [
+    ["yes 22 weeks, had a miscarriage scare", 22, ""],
+    ["yes 8 weeks, threatened miscarriage, on bed rest", 8, ""],
+    ["yes 30 weeks, rainbow baby after a stillbirth", 30, ""],
+    ["yes 22 weeks, no heartbeat issues, all good", 22, ""],
+    ["yes 20 weeks, lost it when I saw the scan lol", 20, ""],
+    ["yes 20 weeks, after a miscarriage last year", 20, ""],
+    ["yes 22 weeks, haven't lost it", 22, ""],
+    ["yes 22 weeks, thought we lost her but she is fine", 22, ""],
+    ["yes 20 weeks, had the twins scan", 20, ""],
+    ["yes 22 weeks, my third after 2 miscarriages", 22, ""],
+    ["yes 22 weeks, lost the baby weight already", 22, ""],
+    ["yes 22 weeks, there was no heartbeat", 22, "gentle ask"],
+    ["yes 22 weeks, we lost her and i'm not ok", 22, "gentle ask"],
+    ["yes 22 weeks, baby passed all the checks", 22, ""],
+    ["yes 39 weeks, he was born sleeping", 39, "gentle ask"],
+    ["yes 22 weeks, we lost our son", 22, "gentle ask"],
+    ["yes, 22 weeks, we lost her yesterday", 22, "gentle ask"],
+    ["yes 12 weeks, had an abortion", 12, "neutral ask"],
+  ]) {
+    assert.equal(tone(answered(words)), want, words);
+    assert.equal(state(), weeks, words);
+  }
+  for (const [words, want] of [
+    ["no, I had an abortion", "neutral ask"],
+    ["no, I terminated", "neutral ask"],
+    ["no, that was a chemical pregnancy", "gentle ask"],
+    ["no, it wasn't viable", "gentle ask"],
+    ["no, he was born sleeping", "gentle ask"],
+    ["no, miscarriage scare but all good", "asked again"],
+    ["no, 22 weeks, she is doing great", "asked again"],
+    ["no, I'm not sure how far", "asked again"],
+  ]) {
+    assert.equal(tone(answered(words)), want, words);
+    assert.equal(state(), "off", words);
+  }
+});
+
+test("a plain denial is believed in one go", () => {
+  for (const words of [
+    "no",
+    "nah",
+    "nope!",
+    "no I am not",
+    "no i'm not",
+    "I'm not pregnant",
+    "no, not pregnant",
+    "no, never was",
+    "no, I was never pregnant",
+    "no, that's an old record",
+    "no, the test was negative",
+    "no, that was years ago",
+    "no, it's a mistake",
+    "no, wrong person",
+    "no, that's my sister",
+    "no thanks",
+    "no, I miscarried years ago",
+  ]) {
+    assert.equal(tone(answered(words)), "", words);
+    assert.deepEqual([state(), asked()], ["off", []], words);
+  }
+});
+
+test("the six-weeks question takes a pregnancy off only on a clear word that it ended before, or never was", () => {
+  const did = (words, daysAgo = 0) => {
+    nobody();
+    learnFoodCare("I'm 14 weeks pregnant", { own: "chat" });
+    const said = reply(
+      "I'll take the pregnancy off your record. Did it end in the last six weeks?",
+      { topic: "pregnancy", state: "off", weeks: 14, ended_days: 0 },
+      words,
+      { no: { topic: "pregnancy", state: "off" } }
+    );
+    return [state(), tone(said)];
+  };
+  for (const words of [
+    "no it hasn't ended",
+    "no, it's not over",
+    "no, I haven't lost it",
+    "no thanks, keep it",
+    "no, not over, not ended, still pregnant",
+    "no, he's not born yet",
+    "no, I have not delivered",
+    "no, baby's born in april hopefully",
+    "no, I'm not due until may",
+    "no, I had my scan before lunch and all good",
+    "no, I miscarried years ago, this one is fine",
+    "no wait",
+    "no, just a miscarriage scare",
+    "no, five months",
+    "no, my sister lost hers",
+    "no it didn't end",
+    "no, that's wrong",
+    "no, I'm not pregnant with twins, just one",
+    "no, my last one ended last year",
+    "no, that was a mistake, I am still pregnant",
+  ])
+    assert.equal(did(words)[0], 14, words);
+  for (const words of [
+    "no",
+    "no.",
+    "nope",
+    "no thanks",
+    "no, sorry",
+    "no, I'm not pregnant",
+    "no i'm not",
+    "no, never was",
+    "no, I never was pregnant",
+    "no, it was a mistake",
+    "no, wrong person",
+    "no, that's an old record",
+    "no, the test was negative",
+    "no, longer ago",
+    "no, it was before that",
+    "no, more than six weeks ago",
+    "no, 3 months ago",
+    "no, almost a year ago",
+    "no, it ended last year",
+    "no, I miscarried years ago",
+    "no, we lost her two months ago",
+  ])
+    assert.deepEqual(did(words), ["off", ""], words);
+  for (const words of [
+    "no, 22 weeks, we lost her",
+    "no, we lost her",
+    "no, we lost her at 22 weeks",
+    "no, I had a miscarriage",
+    "no, he was born sleeping",
+    "no, I lost it 2 weeks ago",
+  ]) {
+    assert.deepEqual(did(words), ["after", "loss"], words);
+    assert.deepEqual(asked(), [], words);
+  }
+  for (const words of [
+    "no, I had an abortion",
+    "no, I gave birth",
+    "no, 2 weeks ago",
+    "no, last week",
+    "no, not pregnant anymore",
+  ])
+    assert.deepEqual(did(words), ["after", ""], words);
+});
+
+test('a scare told in passing, or as an answer to "should I take it off?", ends nothing', () => {
+  for (const words of [
+    "I had a miscarriage scare",
+    "I had a threatened miscarriage",
+    "no, just a miscarriage scare",
+    "yes, just a miscarriage scare, all good",
+  ]) {
+    nobody();
+    turn("I'm 14 weeks pregnant");
+    if (/^(?:no|yes)/.test(words)) turn("that's not right");
+    assert.doesNotMatch(turn(words), /sorry/, words);
+    assert.equal(state(), 14, words);
+  }
+});
+
+test("another number than the one asked about: a stricter one holds at once, any other is asked once more", () => {
+  const protein = (bound, g) => ({
+    topic: "clinician_protein",
+    state: "on",
+    protein: { bound, g_per_kg: null, g_per_day: g },
+  });
+  const setup = (bound, words, kidneys = true) => {
+    nobody();
+    if (kidneys) learnFoodCare("I have kidney disease.", { own: "chat" });
+    const say = { limit: "at most 60 g", target: "60 g", minimum: "at least 60 g" }[bound];
+    learnFoodCare(`My kidney doctor wants me at ${say} of protein.`, { own: "chat" });
+    assert.deepEqual(foodCareFacts().clinician_protein, protein(bound, 60).protein);
+    const said = reply("Does your care team want 90 g now?", protein(bound, 90), words, { loosens: true });
+    return [foodCareFacts().clinician_protein.g_per_day, said];
+  };
+  for (const bound of ["limit", "target"]) {
+    for (const words of ["no, 50 g", "no, it's 50 now", "not 90, 50"]) {
+      assert.equal(setup(bound, words)[0], 50, `${bound}: ${words}`);
+      assert.deepEqual(asked(), [], `${bound}: ${words}`);
+    }
+    const [held, said] = setup(bound, "no, 70 g");
+    assert.equal(held, 60, bound);
+    assert.match(said, /70 g/, bound);
+    turn("yes");
+    assert.equal(foodCareFacts().clinician_protein.g_per_day, 70, bound);
+    for (const words of ["no", "no, 60 g", "no, still 60", "no, my sister gets 50 g"]) {
+      assert.equal(setup(bound, words)[0], 60, `${bound}: ${words}`);
+      assert.deepEqual(asked(), [], `${bound}: ${words}`);
+    }
+  }
+  assert.equal(setup("minimum", "no, 70 g", false)[0], 70);
+  const [held, said] = setup("minimum", "no, 50 g", false);
+  assert.equal(held, 60);
+  assert.match(said, /50 g/);
+});

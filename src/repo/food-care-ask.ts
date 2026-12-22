@@ -396,7 +396,10 @@ export function answerToNotedByMistake(
     )
     .filter((part) => /[\p{L}\d]/u.test(part));
   // With no yes before it, only a birth or a loss of their own, in a few words, answers the question.
+  const about = endRead(rest);
+  const goesOn = about?.is === "goes_on" && topic === "pregnancy";
   const end =
+    !goesOn &&
     !NOT_LOST.test(said) &&
     (lead
       ? SPEAKS_OF_AN_END.test(said)
@@ -411,6 +414,8 @@ export function answerToNotedByMistake(
   const never = (part: string): boolean =>
     TAKE_IT_OFF.test(part) || NEVER_SO.test(part) || (topic === "pregnancy" && NOT_PREGNANT.test(part));
   if (end) return is("ended");
+  // "A miscarriage scare, all good": nothing ended.
+  if (goesOn) return is(lead ? "aside" : "no");
   if (parts.some((part) => STILL_SO.test(part)) && !/\b(?:not|no longer|never)\b|n't\b/.test(said)) return is("no");
   if (lead && parts.some((part) => NOT_THE_CONDITION.test(part))) return is("no");
   if (!lead) {
@@ -439,17 +444,70 @@ const NOT_YET =
   /\b(?:due|expecting|having|kick\w*|mov(?:es|ing)|grow\w*|any (?:day|time|minute)|on the way|coming|yet|soon|wait\w*|until|till|still(?! ?(?:born|birth))|not|no|never|maybe|might|if|think|guess|wish|kidding|joking|jk)\b|n't\b/;
 const ANOTHERS =
   /\b(?:sister|wife|partner|friend|girlfriend|cousin|daughter|son|colleague|neighbou?r|mom|mum|mother|dad|father|grand\w+|gran|nan|uncle|aunt|brother|husband|dog|cat|doctor|doc|midwife|nurse)(?:'s)?\b/;
-/** A loss feared, or one from before. */
-const NOT_THIS_LOSS =
-  /\b(?:worr\w+|scared|afraid|fear\w*|risk|might|if|avoid|nearly|almost|before|previous\w*|earlier|first|last (?:year|time|pregnancy)|years?|in 20\d\d|no miscarr\w*)\b/;
+/** "We lost our son" is theirs. */
+const LOST_A_CHILD = /\b(lost (?:our|my)) (?:son|daughter)\b/g;
+export const aboutAnother = (said: string): boolean => ANOTHERS.test(said.replace(LOST_A_CHILD, "$1 baby"));
 
 /**
- * What a yes with the weeks in it says besides: a loss, a baby that is here, or one that may be
- * ("38 weeks, healthy boy"). Any of them is asked about; the pregnancy stands until they answer.
+ * How a sentence speaks of a pregnancy that is over: the one place that tells one that ended from
+ * one that did not, may not, or ended before this. "over" counts only where a part of it says that
+ * and nothing else ("we lost her at 22 weeks"): with a word in it that is not known the end is
+ * "unclear", since "no heartbeat issues" and "a miscarriage scare" hold the same words.
  */
-export function saidBesidesTheWeeks(rest: string, weeks: number): "loss" | "arrived" | "baby" | null {
-  if (ANOTHERS.test(rest)) return null;
-  if (SPEAKS_OF_A_LOSS.test(rest)) return NOT_LOST.test(rest) || NOT_THIS_LOSS.test(rest) ? null : "loss";
+export interface EndRead {
+  is: "over" | "unclear" | "earlier" | "another" | "not" | "goes_on";
+  loss: boolean;
+}
+const LOST =
+  /\b(?:lost (?:it|her|him|them|(?:the|our|my) (?:baby|babies|twins|pregnancy|little one|boy|girl)(?! (?:weight|bump|belly)))|miscarr\w+|still ?born|still ?birth|born (?:sleeping|asleep|still)|(?:didn't|did not) make it|(?:she|he|baby|babies|twins|they) (?:died|passed)(?: away)?|no heart ?beat|ectopic(?: pregnancy)?|chemical pregnancy|blighted ovum|(?:wasn't|isn't|not) viable)\b/;
+const OVER_NOW =
+  /\b(?:(?:not|no longer) pregnant any ?more|no longer pregnant|ended|over(?! \d)|terminat\w+|abortion|gave birth|delivered|born|arrived|(?:he|she|they|baby|twins|boy|girl)(?:'s| is|'re| are| has| have)? (?:(?:now|just|finally|already|both|all) )*(?:here|came)|(?:finally|now) here|had (?:it|him|her|them|(?:the|our|my) (?:baby|twins))|i was \d{1,2} ?(?:weeks?|w)|stopped at \d{1,2} ?(?:weeks?|w))\b/;
+/** What may stand beside it and leave it as plain as it was. */
+const BESIDE_IT = words(`
+  i i've we we've he she it it's they that that's this he's she's was were is are am have has had been a an the our my
+  and so then but just sadly unfortunately sorry yes baby babies twins little one boy girl healthy pregnancy pregnant at in
+  on about around almost of by week weeks day days month months year years ago yesterday today tonight last this night
+  morning early late already now finally monday tuesday wednesday thursday friday saturday sunday away both here him her
+  them emergency section there i'm scan appointment ultrasound checkup two three four five six seven eight nine ten few couple`);
+const ENDED_BEFORE = /\b(?:last year|years?|in (?:19|20)\d\d)\b/;
+/** Another pregnancy than the one on record. */
+const ANOTHER_ONE =
+  /\b(?:after|before(?= (?:this|that|her|him)\b|$)|previous\w*|earlier (?:one|pregnancy|loss)|first|another|once|last (?:time|pregnancy|one)|two|three|several)\b(?! (?:days?|weeks?|months?|years?)\b)/;
+const NEGATED = /\b(?:not|no|never|neither|nor|without)\b|n't\b/;
+/** It goes on, or was only feared, wherever in the sentence that is said. */
+const GOES_ON =
+  /\b(?:scares?|scared|threatened|worr\w+|afraid|fear\w*|risks?|might|may be|if|avoid\w*|nearly|hopefully|hoping|all (?:good|fine|well|okay|ok|clear)|(?:is|are|was|were|'s|'re|doing|looks?|looking|feel\w*|and|but|growing) (?:(?:all|now|doing|so|very|really) )*(?:good|great|fine|well|ok|okay|healthy|perfect|strong|amazing)|still (?:pregnant|expecting|am|here|going|on|moving|kicking|there)|kick\w*|growing|due|keep(?: it)?|(?:this|current) (?:one|pregnancy)|rainbow|bed ?rest|issues?|problems?|yet|any day|on the way|coming soon|passed (?:the|all|his|her|my)|lol|haha)\b/;
+
+export function endRead(text: string): EndRead | null {
+  const parts = text
+    .replace(LOST_A_CHILD, "$1 baby")
+    .split(/[.,;:!?\n]+|\s[-\u2013\u2014]\s|\b(?:but|although|and)\b/)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  let read: EndRead | null = null;
+  for (const part of parts) {
+    const loss = LOST.test(part);
+    const said = (loss ? LOST : OVER_NOW).exec(part)?.[0];
+    if (!said) continue;
+    const beside = part.replace(said, " ");
+    const plain = beside.split(/\s+/).every((word) => !word || BESIDE_IT.has(word) || A_NUMBER.test(word));
+    const is = GOES_ON.test(text) ? "goes_on" : NEGATED.test(beside) ? "not" : ANOTHER_ONE.test(beside.trim()) ? "another" : ENDED_BEFORE.test(beside) ? "earlier" : plain ? "over" : "unclear";
+    // What it says did not happen, or goes on, outweighs the rest, and a loss outweighs a birth.
+    if (is === "goes_on" || is === "not") return { is, loss };
+    if (!read || (loss && !read.loss) || (loss === read.loss && is === "over")) read = { is, loss };
+  }
+  return read;
+}
+
+/**
+ * What a yes with the weeks in it says besides: a loss (or what may be one), a baby that is here or
+ * a pregnancy that ended, or a baby that may be here ("38 weeks, healthy boy"). Any of them is asked about; the pregnancy stands until they answer.
+ */
+export function saidBesidesTheWeeks(rest: string, weeks: number): "loss" | "unclear" | "arrived" | "baby" | null {
+  if (aboutAnother(rest)) return null;
+  const end = endRead(rest);
+  if (end?.loss) return end.is === "over" ? "loss" : end.is === "unclear" ? "unclear" : null;
+  if (end?.is === "over" && /\b(?:ended|over|terminat\w+|abortion|gave birth|born|delivered)\b/.test(rest)) return "arrived";
   // Before this a boy is most likely news from a scan.
   if (weeks < BORN_FROM_WEEK || NOT_YET.test(rest)) return null;
   return ARRIVED.test(rest) ? "arrived" : BABY.test(rest) ? "baby" : null;
@@ -475,7 +533,6 @@ const PUTS_RIGHT: Partial<Record<CareStatement["topic"], RegExp>> = {
     /\b(?:anorexi\w*|bulimi\w*|bing\w*|purg\w*|arfid|orthorexi\w*|disordered|recover\w*|(?:years?|long time) ago|as a (?:teen\w*|kid))\b/,
 };
 const A_STAGE = /^(?:(?:it's|i'm|i have|only|just|at|now|ckd|kidney disease|at) )*stage (?:[1-5][ab]?|one|two|three|four|five)(?: (?:now|ckd|kidney disease))*\W*$/;
-const PREGNANCY_OVER = /\b(?:ended|terminated|i was \d{1,2} ?w\w*|stopped at \d{1,2} ?w\w*)\b/;
 
 /**
  * What a "no" to a question about something that protects them says besides: "yes" (the thing holds,
@@ -485,14 +542,14 @@ const PREGNANCY_OVER = /\b(?:ended|terminated|i was \d{1,2} ?w\w*|stopped at \d{
 export function noThatCorrects(said: string, topic: CareStatement["topic"]): "yes" | "aside" | "ended" | "loss" | "no" {
   // "It's stage 2, not 3."
   const rest = afterNo(said).replace(/[ ,]*\bnot \d(?=\W*$)/, "");
-  if (!rest || ANOTHERS.test(rest) || /\b(?:no longer|not any ?more|no (?:baby|pregnan\w+|birth|loss))\b/.test(said)) return "no";
+  if (!rest || aboutAnother(rest) || /\b(?:no longer|not any ?more|no (?:baby|pregnan\w+|birth|loss))\b/.test(said)) return "no";
   if (topic === "pregnancy") {
-    const over = SPEAKS_OF_A_LOSS.test(rest)
-      ? "loss"
-      : PREGNANCY_OVER.test(rest) || (/\b(?:born|gave birth|had|delivered|came|arrived|abortion|terminat\w+)\b/.test(rest) && SPEAKS_OF_AN_END.test(rest)) || (ARRIVED.test(rest) && !NOT_YET.test(rest))
-        ? "ended"
-        : null;
-    if (over) return NOT_LOST.test(rest) || NOT_THIS_LOSS.test(rest) ? "no" : over;
+    if (NOT_PREGNANT_AT_ALL.test(rest)) return "no";
+    const end = endRead(rest);
+    if (end) return end.is === "earlier" || end.is === "another" ? "no" : end.is === "not" || end.is === "goes_on" ? "aside" : end.loss && end.is === "over" ? "loss" : "ended";
+    // "No, 22 weeks, she is doing great", "no, I'm not sure how far".
+    if (/^(?:it's |i'm |about )*\d{1,2} ?(?:weeks?|w)\b/.test(rest) && GOES_ON.test(rest)) return "aside";
+    if (/\b(?:not sure|don't know|no idea|unsure) (?:exactly )?(?:how (?:far|many)|when|what week|of the (?:weeks|date))/.test(said)) return "aside";
     // "I'm not 14 weeks" says the number is wrong, "I'm not pregnant" says it all.
     if (/\bnot (?:\w+ )?\d/.test(said) && !/\bpregnant\b/.test(rest)) return "aside";
     if (/\b(?:period|late|post ?-?partum|pp)\b/.test(rest)) return "no";
@@ -501,16 +558,41 @@ export function noThatCorrects(said: string, topic: CareStatement["topic"]): "ye
   if (topic === "ckd" && A_STAGE.test(rest)) return "yes";
   return PUTS_RIGHT[topic]?.test(rest) ? "aside" : "no";
 }
+const NOT_PREGNANT_AT_ALL = /\b(?:not|never|wasn't|isn't) (?:(?:actually|even|currently|been|was) )?(?:pregnant|expecting)\b(?! with\b)/;
+/** "That's wrong" may be about taking it off. */
+const WRONG = /\b(?:wrong(?! person)|not (?:true|right|correct))\b/;
+const BARE_NO = /^\W*(?:(?:oh|um|uh|well|sorry|no|nope|nah|thanks|thank you)\b\W*)+$/;
+const LONGER_AGO = one(
+  String.raw`(?:(?:it|that)(?:'s| was| has| is)? |it's been |been |more like |about |over |almost |nearly |at least |(?:way |much |a lot )?more than )*(?:(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple(?: of)?|several|many) (?:days?|weeks?|months?|years?)(?: ago| now| back)?|(?:way |much |a lot |a while )?(?:longer|earlier|before|long)(?: (?:ago|than that|that|then))?|(?:ages|a while|a long time)(?: ago)?|last (?:week|month|year|spring|summer|fall|autumn|winter))`
+);
+const NEVER_IT_WAS = one(
+  "(?:i'm|i am) not",
+  "i never was",
+  String.raw`(?:(?:that|it)(?:'s| was| is) )?(?:an? |the )?(?:very )?(?:old|wrong|outdated) (?:record|note|entry|file|one)`,
+  "(?:the |my )?test (?:was|came back|is) negative"
+);
+
 /**
- * A "no" to "I'll take the pregnancy off your record. Did it end in the last six weeks?" takes it off,
- * so it has to be a bare one, or one that says it ended before or never was.
+ * What a "no" to "I'll take the pregnancy off your record. Did it end in the last six weeks?" says:
+ * bare, "longer ago" and "I never was" take it off, an end with no date or a near one is an ending
+ * ("over", with its rest), and with anything else the pregnancy stands.
  */
-export const plainlyOver = (said: string): boolean =>
-  !/\p{L}|\d/u.test(afterNo(said)) ||
-  /\b(?:ago|ended|over|never|not (?:\w+ )?pregnant|i'm not(?! \d)|(?:no longer|not any ?more)|lost|miscarr\w*|terminated|abortion|mistake\w*|wrong person|earlier|before|longer|more than|last (?:year|month|summer|winter|spring|fall|autumn)|(?:it|that) was|i was \d|had (?:it|him|her|them|the|my)|born|gave birth|delivered|thanks?|thank you)\b|\bwasn't\b/.test(said);
+export function noToEndedLately(said: string): "off" | "over" | "stands" {
+  if (BARE_NO.test(said)) return "off";
+  const rest = said.replace(/^\W*(?:(?:oh|um|uh|well|sorry|no|nope|nah)\b[ ,.!-]*)+/, "");
+  const end = endRead(rest);
+  if (GOES_ON.test(rest) || aboutAnother(rest) || (end && end.is !== "over" && end.is !== "earlier")) return "stands";
+  if (end) return end.is === "earlier" ? "off" : "over";
+  const parts = rest
+    .split(/[.,;:!?\n]+|\s[-\u2013\u2014]\s|\b(?:and|but)\b/)
+    .map((part) => part.replace(/[^\p{L}\p{N}' -]+/gu, " ").trim())
+    .filter(Boolean);
+  // "5 months" may be how far along they are.
+  if (parts.some((part) => LONGER_AGO.test(part) && !/^(?:about |over )*(?!last )\S+ (?:weeks?|months?)(?: now)?$/.test(part))) return "over";
+  return parts.some((part) => (NEVER_SO.test(part) && !WRONG.test(part)) || NEVER_IT_WAS.test(part)) || NOT_PREGNANT_AT_ALL.test(rest) ? "off" : "stands";
+}
 /** Whether a yes with the weeks in it goes on to take it back, or to speak of somebody else. */
-export const undoesIt = (rest: string): boolean => YES_BUT.test(rest) || ANOTHERS.test(rest);
-export const aboutAnother = (said: string): boolean => ANOTHERS.test(said);
+export const undoesIt = (rest: string): boolean => YES_BUT.test(rest) || aboutAnother(rest);
 
 /** An offer a "yes" would take up, wherever in the reply it stands. */
 const OFFERS =
