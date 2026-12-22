@@ -19,6 +19,7 @@ import {
   discardDayRead,
   forwardLook,
   getCachedDayRead,
+  keepDayPick,
   replaceStaleDayReadOverride,
   saveDayRead,
   type DayRead,
@@ -495,6 +496,7 @@ export async function readToday(options: ReadTodayOptions = {}): Promise<DayRead
             agent_status: agentStatusFor(restamped),
           });
         }
+        if (!cached.override) keepDayPick(readDate, live);
         if (recordOutcome) recordDayReadSuggestion(readDate, cached, null);
         return attachDayReadContext(readDate, { ...cached, cached: true, agent_status: agentStatusFor(cached) });
       }

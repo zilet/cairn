@@ -9,6 +9,7 @@ import { recordedClientTimeZone } from "./repo/client-tz.js";
 import { latestSleep } from "./repo/coach.js";
 import { dayRead } from "./repo/day-read.js";
 import { getCachedDayRead, saveDayRead } from "./repo/day-read-cache.js";
+import { dayPickEvidence } from "./repo/day-pick.js";
 import { dayReadProseIdentity } from "./repo/day-read-prose.js";
 import { SENSOR_MAX_AGE_DAYS } from "./repo/sensor-freshness.js";
 import { interactiveTimeoutForOp } from "./repo/settings.js";
@@ -952,8 +953,10 @@ export async function computeDayRead(
 ): Promise<any> {
   const { date, override, agent, priority, signal } = opts;
   const steered = !!override?.trim();
-  const baseline = dayRead(date);
   const resolvedDate = date || localToday();
+  // Read before the agent runs: a workout that lands meanwhile unseats this read's pick.
+  const pickEvidence = dayPickEvidence(resolvedDate);
+  const baseline = dayRead(date);
   const identity = dayReadProseIdentity(resolvedDate, baseline);
   let out: any;
   // The pin, above the agent call: a same-identity recompute re-stamps the wording
@@ -962,7 +965,7 @@ export async function computeDayRead(
   const pinned = override?.trim() ? null : pinnedDayReadProse(resolvedDate, baseline, identity, cached);
   // The clamps still run over the pinned row (they are identity-preserving by
   // construction, and a safety floor must never be skipped because the wording is old).
-  if (pinned) return finishDayRead(pinned, baseline, { override, date: resolvedDate, identity });
+  if (pinned) return finishDayRead(pinned, baseline, { override, date: resolvedDate, identity, pickEvidence });
   try {
     // Thread the SAME baseline the clamps, the persisted `signals` and the
     // `input_fingerprint` below are taken from, so the agent is never shown one
@@ -1079,13 +1082,13 @@ export async function computeDayRead(
       agent_issue: agentIssueFor(e),
     };
   }
-  return finishDayRead(out, baseline, { override, date: resolvedDate, identity });
+  return finishDayRead(out, baseline, { override, date: resolvedDate, identity, pickEvidence });
 }
 
 // The shared tail of every computeDayRead branch — the agentic one, the deterministic
 // fallbacks, and the pinned-prose short-circuit: server-policy clamps, the athlete's
 // steer, the prose identity this wording answers, then the canonical persist.
-function finishDayRead(read: any, baseline: any, opts: { override?: string; date: string; identity: string }): any {
+function finishDayRead(read: any, baseline: any, opts: { override?: string; date: string; identity: string; pickEvidence?: string }): any {
   const { override, date: resolvedDate, identity } = opts;
   let out = enforceNamedBrakeForCaution(read, baseline, !!override?.trim(), resolvedDate);
   out = enforceDayReadSafetyPosture(out, baseline, !!override?.trim(), resolvedDate);
@@ -1102,7 +1105,7 @@ function finishDayRead(read: any, baseline: any, opts: { override?: string; date
   // each of them returns a fresh object spread from the baseline, which would drop it.
   out.prose_identity = identity;
   try {
-    saveDayRead(resolvedDate, out);
+    saveDayRead(resolvedDate, out, { pickEvidence: opts.pickEvidence });
   } catch (err) { log.warn("[brief] could not cache the day read", { error: err }); }
   return out;
 }

@@ -542,7 +542,27 @@ test("legs only just over their bar keep the scheduled lower day; only a deep do
 
   resetTables("activities");
   repo.addActivity({ type: "run", duration_min: 100, distance_km: 16, date: "2026-04-21", text: "Long run" });
+  // The only untrained upper day is Thursday's: handing it to today would put Lower A on
+  // Thursday, against Friday's Lower B. No swap may leave two leg days running, so the
+  // mapped day stands and its legs are eased where it is.
+  const doubled = repo.selectAdaptivePlanDay("2026-04-22");
+  assert.equal(doubled.day_number, 3, "a swap that would double the leg days is no swap");
+  assert.equal(doubled.selection.adapted, false);
+});
+
+test("a deep leg dose walks forward to the next upper day when the week stays sound", () => {
+  repo.replacePlan([
+    ...PPL.slice(0, 3),
+    strengthDay(4, "Upper", "Overhead Press"),
+    strengthDay(5, "Lower B", "Romanian Deadlift"),
+  ]);
+  // Lower B sits on Saturday, so Lower A traded onto Thursday has a day either side.
+  repo.setProfile({ strength_schedule: { days: [1, 2, 3, 4, 6].map((dow) => ({ dow })) } });
+  repo.logSetByName({ date: "2026-04-20", exercise: "Barbell Bench Press", weight: 135, reps: 8 });
+  repo.logSetByName({ date: "2026-04-21", exercise: "Pendlay Row", weight: 135, reps: 8 });
+  repo.addActivity({ type: "run", duration_min: 100, distance_km: 16, date: "2026-04-21", text: "Long run" });
   const deep = repo.selectAdaptivePlanDay("2026-04-22");
+  assert.equal(deep.selection.rotation.day_number, 3);
   assert.equal(deep.day_number, 4, "a deep leg dose walks forward to the untrained Upper day");
   assert.equal(deep.selection.adapted, true);
 });

@@ -108,7 +108,9 @@ test("canonical Today plan day reuses the persisted Brief selection and rejects 
   assert.equal(afterDelete?.source, "adaptive");
 });
 
-test("a STALE cached-day-read row never pins the old plan day; the live selector re-picks", () => {
+// The stale ROW is nobody's current read; the day it was given is held on its evidence
+// instead (day-pick.ts, test/dayPickHeld.test.js), so the pick is labelled "adaptive".
+test("a STALE cached-day-read row is not the current Brief's selection", () => {
   seedAdaptiveSplit();
   const brief = repo.dayRead(REF, { has_data: false, recovery: {} });
   repo.saveDayRead(REF, {
