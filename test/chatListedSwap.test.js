@@ -10,6 +10,10 @@ import { withKeepQuestion } from "../dist/chat-reconcile.js";
 import { expirePlanAdaptations, revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { activePlanAdaptations } from "../dist/repo/plan-adaptations.js";
 
+import { landedPlanReceipt, plainPlanReason } from "../dist/chat-plan-receipt.js";
+import { lastLiftList, liftAtPlace } from "../dist/chat-listed-swap.js";
+import { editsListedLift, listedPlaceOnly } from "../dist/chat-intent.js";
+
 const saysKept = (reply, what = "Upright Row in for Lateral Raise") => CHANGE_KEPT_VARIANTS.some((line) => reply.includes(line(what)));
 const TOMORROW = localDaysAgo(-1);
 const PLAIN_LIST = "1. Overhead Press 3x10\n2. Lateral Raise 3x12\n3. Triceps Pushdown 3x12";
@@ -165,7 +169,7 @@ test("a different plan change beside the yes is not made, and is said", async ()
   const reply = await swapThen("yes", `===CAIRN_REPLY===\nDone.\n===CAIRN_ACTIONS===\n${JSON.stringify({ actions: [other] })}`);
   assert.ok(lifts().includes("Upright Row"));
   assert.equal(repo.getPlanDay(1).items.find((item) => item.exercise === "Overhead Press").sets, 3);
-  assert.match(reply, /not saved/, reply);
+  assert.match(reply, /didn't go in\. Your yes kept today's change\. Say the other one again/, reply);
 });
 
 test("once kept, the ledger and its receipt stop saying the change ends", async () => {
@@ -575,4 +579,96 @@ test("a true sentence about a lift stands beside a refused change to it", () => 
     const { reply } = groundReply({ reply: claim, applied: [refused], ctx: { proposedReply: claim, message: "x" } });
     assert.ok(!reply.includes(claim), reply);
   }
+});
+
+// ── four swaps in a row: every one is theirs ────────────────────────────────────────
+const CURL = ["Hammer Curl", "Dead Bug"];
+const CABLE = ["Barbell Bent-Over Row", "Seated Cable Row"];
+const ENGINEER = /verified|plan day|prescribed|bounds|target.weight|null|proposal/i;
+const landedOf = () => repo.listChatMessages(20).at(-1).meta.applied.find((entry) => entry.type === "plan_update").result;
+function seedFive() {
+  seedPull();
+  repo.savePlanDay(1, "Pull", "pull", [...repo.getPlanDay(1).items.map(({ exercise, sets, rep_low, rep_high, target_weight }) => ({ exercise, sets, rep_low, rep_high, target_weight })), { exercise: "Hammer Curl", sets: 3, rep_low: 12, rep_high: 12, target_weight: 25 }]);
+  repo.addChatMessage("assistant", PULL.replace("- **Face Pull:** 15 light reps", "- **Face Pull:** 15 light reps\n- **Hammer Curl:** 2 × 12 at 20-25 lb (you did 27 last time)"), "stub", { applied: [] });
+}
+
+test("follow-up swaps are the person's own, whichever message held the list", async () => {
+  seedFive();
+  for (const [said, reply, pair, extra] of [
+    ["Swap the third one for something else.", "For today, I'd swap the Lat Pulldown for a **Straight-Arm Pulldown**, 2 × 12 at about 40 lb.\n\n- Keep a soft bend in your elbows\n- Stop with 3 reps left", PULLDOWN, { target_weight: 40 }],
+    ["Swap the first one for dumbbells.", "For today, I'd swap the Assisted Pull-Up for a **Single-Arm DB Row**, 2 × 10 per side at about 40 lb.", ROW, { rep_low: 10, rep_high: 10, target_weight: 40 }],
+    ["And the last one, my elbow doesn't like it.", "For today, I'd swap the Hammer Curl for a **Dead Bug**, 2 × 8 per side.", CURL, { rep_low: 8, rep_high: 8 }],
+    ["Swap the second one too.", "For today, I'd swap the Barbell Bent-Over Row for a **Seated Cable Row**, 2 × 12.", CABLE, {}],
+    ["Swap the third one again.", "For today, a **Lat Prayer** in place of the Straight-Arm Pulldown.", ["Straight-Arm Pulldown", "Lat Prayer"], {}],
+  ]) {
+    const out = await turn(said, reply, dated(...pair, extra));
+    assert.equal(landedOf().explicit_user_request, true, said);
+    assert.ok(lifts().includes(pair[1]), said);
+    assert.ok(endsOnQuestion(out), `${said}: ${out}`);
+    assert.doesNotMatch(out, ENGINEER, out);
+    if (extra.target_weight) assert.match(out, /I left the weight open until you've done it once\./, out);
+    else assert.doesNotMatch(out, /left the weight/, out);
+  }
+});
+
+test("a place with no verb is a swap only right after one, and only for that lift", async () => {
+  for (const [first, said, pair] of [
+    [false, "And the last one, my elbow doesn't like it.", CURL],
+    [true, "And the last one, my elbow doesn't like it.", CABLE],
+    [true, "And the last one, that's fine.", CURL],
+  ]) {
+    seedFive();
+    if (first) await turn("Swap the third one for something else.", PULLDOWN_SAID, dated(...PULLDOWN));
+    await turn(said, "Noted.", dated(...pair));
+    assert.equal(landedOf().explicit_user_request, false, said);
+    reset();
+    db.exec("DELETE FROM brain_decisions;");
+  }
+});
+
+test("a place points into the last list of lifts, as it stands after the swaps", () => {
+  const day = { text: "Today:\n- **Bench Press:** 3 × 8\n- **Row:** 3 × 8\n- **Curl:** 2 × 12", swaps: [] };
+  const swapped = { text: "Dips are in, 2 × 10.\nWant me to ease the row to 2 × 8 too?", swaps: [{ from: "Bench Press", to: "Dips" }] };
+  const list = lastLiftList([day, swapped]);
+  assert.deepEqual(list.lifts, ["Dips", "Row", "Curl"]);
+  assert.deepEqual(["first", "last", "3rd", "#2", "ninth"].map((place) => liftAtPlace(list.lifts, place)), ["Dips", "Curl", "Curl", "Row", null]);
+  assert.equal(lastLiftList([day, { text: "Breakfast ideas:\n1. Oats\n2. Eggs on toast", swaps: [] }]), null, "a later list of something else is the one they mean");
+  for (const said of ["Swap the second one too.", "swap the second one, it hurts", "drop the last one as well"]) assert.ok(editsListedLift(said, () => day.text), said);
+  for (const said of ["swap the second one, maybe", "swap the second one?  should I?", "the second one is great"]) assert.ok(!editsListedLift(said, () => day.text), said);
+  const why = "You ran 8k this morning, so I'd go light.\n\nI'd do 2 sets of each instead of 3:\n\n- **Lat Pulldown:** 12 reps at 100 lb, neutral grip (you did 120 last time)\n- **Curl:** 12 reps at 22 lb, down from 27";
+  assert.ok(editsListedLift("Swap the second one too.", () => why), "why a dose is what it is does not make the session done");
+  assert.ok(editsListedLift("Swap the second one too.", () => why.replace("I'd do 2 sets of each instead of 3:\n\n", "")));
+  assert.deepEqual(lastLiftList([{ text: why, swaps: [] }]).lifts, ["Lat Pulldown", "Curl"], "a sentence with a dose in it is not a place");
+  for (const done of ["Here's what you did today:\n- Bench 3 × 8\n- Row 3 × 8", "- Bench: you hit 3 × 8\n- Row: you hit 3 × 8", "Today:\n- Bench 3 × 8\n- Row 3 × 8\nNice work."]) assert.ok(!editsListedLift("Swap the second one too.", () => done), done);
+  assert.equal(listedPlaceOnly("And the last one, my elbow doesn't like it.", () => day.text), "last");
+  for (const said of ["And the last one, is it hard?", "the last one, keep it", "the last one was tough"]) assert.equal(listedPlaceOnly(said, () => day.text), null, said);
+});
+
+// ── what a person reads under a change that landed ──────────────────────────────────
+test("a number that landed differently is one plain sentence, and only when it was said", () => {
+  const result = (extra, clamp) => ({ applied: [{ exercise: "Seated Cable Row", from: "Barbell Row", action: "swapped", day: 1, until: TODAY, ...extra }], clamped: clamp ? [{ exercise: "Seated Cable Row", ...clamp }] : [] });
+  const heavy = { field: "target_weight", requested: 90, applied: 104 };
+  const open = { field: "target_weight", requested: 40, applied: null };
+  const says = (reply, clamp, asked = true, message = "swap it") => landedPlanReceipt([result({}, clamp)], reply, message, asked);
+  assert.equal(says("Seated Cable Row, 2 × 12 at about 90 lb.", heavy), "The weight is set to 104 lb, not 90.");
+  assert.equal(says("Seated Cable Row, 2 × 12 at about 90 lb.", heavy, false), "The weight is set to 104 lb, not 90.", "said for a change of the coach's too");
+  assert.equal(says("- Seated Cable Row: 2 × 12, about 90 lb\n- Curl: 2 × 12, about 25 lb", heavy), "The weight on the Seated Cable Row is set to 104 lb, not 90.");
+  assert.equal(says("Seated Cable Row at 104 lb.", heavy), "");
+  assert.equal(says("Seated Cable Row is in.", heavy), "", "no number was said");
+  assert.equal(says("Seated Cable Row at about 40 lb.", open), "I left the weight open until you've done it once.");
+  assert.equal(says("Seated Cable Row. I'd leave the weight open; start around 40 lb.", open), "");
+  assert.equal(says("Seated Cable Row for two sets.", { field: "sets", requested: 2, applied: 3 }), "It's 3 sets, not 2.");
+  assert.equal(says("Seated Cable Row is in.\nEase the bench to 120 lb.", heavy), "", "that number is another lift's");
+  assert.equal(says("Done.", null), "Seated Cable Row is in for Barbell Row for today.");
+  assert.equal(says("Done.", null, false), "");
+  repo.setSettings({ weight_units: "kg" });
+  assert.equal(says("Seated Cable Row at 41 kg.", heavy), "The weight is set to 47 kg, not 41.");
+  repo.setSettings({ weight_units: "lb" });
+});
+
+test("a refusal gives a person's reason, never the server's", () => {
+  assert.equal(plainPlanReason({ skipped: [{ error: '"Lat Pulldown" is not on day 3 to swap out' }] }), "Lat Pulldown isn't in that session.");
+  assert.equal(plainPlanReason({ error: "Saturday has already passed." }), "Saturday has already passed.");
+  for (const error of ["rep_low cannot exceed rep_high for \"Row\"", "replacePlan needs a non-empty days array", "the stored plan did not verify", "SQLITE_BUSY: database is locked", "No changes were saved because the resulting plan failed its structural quality check."])
+    assert.doesNotMatch(plainPlanReason({ error }), /_|stored|verif|array|SQLITE|structural|plan day/, error);
 });

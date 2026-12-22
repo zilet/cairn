@@ -301,7 +301,7 @@ test("replace drops one and sets the other", () => {
   assert.equal(repo.getActiveStrengthObjective().exercise, SQUAT);
   assert.match(reply, /I've dropped the row goal and set squat to 300 lb\./);
   assert.match(reply, /Dropped your Barbell Row goal/);
-  assert.match(reply, /Back Squat to 300 lb/);
+  assert.match(reply, /Back Squat to an estimated max of 300 lb/);
 });
 
 test("a new target on the same lift is a change, never dropped with the old one", () => {

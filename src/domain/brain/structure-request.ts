@@ -14,6 +14,7 @@
 // through the ONE policy, and when a decision exists for the built change the flag is
 // superseded by it, so the athlete sees exactly one thing: the change itself, landing
 // or waiting, never a second "request" row beside it.
+import { dateWords } from "../../repo/display-words.js";
 import { automaticLiftingStandsDown } from "../../repo/training-intent.js";
 import { createAgentJob, getAgentJob } from "../../repo/chat.js";
 import { getBrainDecision, listBrainDecisions, patchBrainDecision, recordDecision } from "../../repo/brain-decisions.js";
@@ -120,7 +121,7 @@ export function athleteRestructureLandingDate(today = localDateISO()): string {
 export function describeLandingDay(date: string, today = localDateISO()): string {
   if (date === today) return "today";
   if (date === addDaysISO(today, 1)) return "tomorrow";
-  return `on ${date}`;
+  return `on ${dateWords(date, today)}`;
 }
 
 // The TASK the evolution prompt is pointed at. The prompt already carries the run plan,

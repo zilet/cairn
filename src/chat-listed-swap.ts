@@ -36,24 +36,77 @@ const DOSE_LINE_RE = /\b\d{1,2}\s*(?:[x×*]\s*\d{1,3}|sets?\b)|\b\d{1,3}\s+(?:[a
 const TODAY_RE = /\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b/i;
 const OTHER_DAY_RE = /\b(?:tomorrow|yesterday|next\s+\w+|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i;
 
+/** The lift a list line prescribes: what stands before its dose. */
+const liftOnLine = (line: string): string =>
+  line
+    .replace(/^[\s*_\-•]*(?:\d{1,2}[.)]\s*)?/, "")
+    .replace(/[*_]/g, "")
+    .split(/\s*(?:[:,(–—]|\b\d)/)[0]
+    .trim();
+
+const LIST_MARK_RE = /^\s*(?:[-*•]\s|\d{1,2}[.)]\s)/;
+/** The list's entries, not a sentence with a dose in it: the marked ones, else a name and then its dose. */
+function listEntries(lines: readonly string[]): string[] {
+  const doses = lines.filter((line) => DOSE_LINE_RE.test(line));
+  const marked = doses.filter((line) => LIST_MARK_RE.test(line));
+  return marked.length >= 2 ? marked : doses.filter((line) => /^[\s*_]*(?:[A-Za-z][\w'-]*[\s:*_]+){1,5}\d/.test(line));
+}
+
+export interface CoachMessage {
+  text: string;
+  /** The swaps that landed with this message, in order. */
+  swaps: ReadonlyArray<{ from: string; to: string }>;
+}
+
+export interface CoachList {
+  text: string;
+  /** Its lifts in order, with the swaps made since already in their places. */
+  lifts: string[];
+}
+
+/**
+ * The list a place points to: the last one of lifts in this stretch of talk (`talk`, oldest
+ * first). A later list of something else is the one they mean, so it ends the search.
+ */
+export function lastLiftList(talk: readonly CoachMessage[]): CoachList | null {
+  for (let at = talk.length - 1; at >= 0; at--) {
+    const lines = talk[at].text.split(/\r?\n/);
+    const entries = listEntries(lines);
+    if (entries.length < 2) {
+      // Bullets under a swap are cues for the lift, not a list to count in.
+      if (!talk[at].swaps.length && lines.filter((line) => LIST_MARK_RE.test(line)).length >= 2) return null;
+      continue;
+    }
+    const lifts = entries.map(liftOnLine);
+    for (const { from, to } of talk.slice(at).flatMap((said) => said.swaps)) {
+      if (lifts.some(sameLiftAsAny([to]))) continue;
+      const place = lifts.findIndex(sameLiftAsAny([from]));
+      if (place >= 0) lifts[place] = to;
+    }
+    return { text: talk[at].text, lifts };
+  }
+  return null;
+}
+
+const PLACES = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+/** The lift at "last", "third", "3rd", "#3" or "number 3". */
+export function liftAtPlace(lifts: readonly string[], place: string): string | null {
+  const word = PLACES.indexOf(place);
+  return (place === "last" ? lifts.at(-1) : lifts[word >= 0 ? word : Number(/\d+/.exec(place)?.[0] ?? 0) - 1]) ?? null;
+}
+
 /**
  * Is the coach's list today's? The words that head it decide. When they name no day, it is
- * today's only if most of what it lists is what today holds.
+ * today's only if most of what it lists is what today holds. `lifts` is the list as it stands now.
  */
-export function listsTodaysLifts(list: string, todaysLifts: () => readonly string[]): boolean {
+export function listsTodaysLifts(list: string, todaysLifts: () => readonly string[], lifts?: readonly string[]): boolean {
   const lines = String(list ?? "").split(/\r?\n/);
   const first = lines.findIndex((line) => DOSE_LINE_RE.test(line));
   if (first < 0) return false;
   const heading = lines.slice(0, first + 1).join(" ");
   if (OTHER_DAY_RE.test(heading)) return false;
   if (TODAY_RE.test(heading)) return true;
-  const listed = lines.filter((line) => DOSE_LINE_RE.test(line)).map((line) =>
-    line
-      .replace(/^[\s*_\-•]*(?:\d{1,2}[.)]\s*)?/, "")
-      .replace(/[*_]/g, "")
-      .split(/\s*(?:[:,(–—]|\b\d)/)[0]
-      .trim()
-  );
+  const listed = lifts ?? lines.filter((line) => DOSE_LINE_RE.test(line)).map(liftOnLine);
   const todays = sameLiftAsAny(todaysLifts());
   return listed.filter(todays).length * 2 > listed.length;
 }

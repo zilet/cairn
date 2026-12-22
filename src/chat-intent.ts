@@ -767,18 +767,47 @@ export function hasExplicitPlanEditIntentInContext(
   return priorAssistantDrafted || readsAsSessionProposal(priorAssistantMessage);
 }
 
-// "Swap the third one", "drop #5", straight after the coach laid the lifts out: an instruction
-// in full, whose object is a place in that list. Only their edit verb and a position count, only
-// over a list of doses not yet done, so a list of meals or a finished session is never edited.
-const LISTED_LIFT_RE =
-  /^(?:(?:ok(?:ay)?|yes|please|and|actually|hey|then|just)[\s,]+)*(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:let'?s\s+)?(?:swap|replace|change|switch|drop|remove|delete|skip|lose|take\s+out)\s+(?:out\s+)?(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|\d{1,2}(?:st|nd|rd|th)|(?:number\s+|#\s?)\d{1,2})(?:\s+(?:one|lift|exercise|movement))?(?:\s+(?:out|for|with|please|today|tonight|to)\b.*)?[\s.!?]*$/i;
+// "Swap the third one", "drop #5", after the coach laid the lifts out: an instruction in full,
+// whose object is a place in that list. Only their edit verb and a position count, only over a
+// list of doses not yet done, so a list of meals or a finished session is never edited.
+const LIST_PLACE = String.raw`(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|\d{1,2}(?:st|nd|rd|th)|(?:number\s+|#\s?)\d{1,2})`;
+const LIST_LEAD = String.raw`^(?:(?:ok(?:ay)?|yes|please|and|also|now|actually|hey|then|just|oh)[\s,]+)*`;
+const LIST_THING = String.raw`(?:\s+(?:one|lift|exercise|movement))?(?:\s+(?:too|as\s+well|also|again))?`;
+// What they add after a pause is a reason, unless it takes the ask back or only wonders.
+const LIST_REASON = String.raw`(?:\s*[,;:.–—-]\s*(?!.*\b(?:maybe|might|not\s+sure|should|keep|leave|stays?|fine|good|great|okay|love|like\s+it\s+as)\b)[^?]*)?`;
+const LISTED_LIFT_RE = new RegExp(
+  String.raw`${LIST_LEAD}(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:let'?s\s+)?(?:swap|replace|change|switch|drop|remove|delete|skip|lose|take\s+out)\s+(?:out\s+)?(?:the\s+)?(${LIST_PLACE})${LIST_THING}(?:(?:\s+(?:out|for|with|please|today|tonight|to)\b.*)?[\s.!?]*|${LIST_REASON})$`,
+  "i"
+);
+const LISTED_PLACE_ONLY_RE = new RegExp(String.raw`${LIST_LEAD}(?:the\s+)?(${LIST_PLACE})${LIST_THING}${LIST_REASON}[\s.!]*$`, "i");
 const LISTED_DOSE_RE = /\b\d{1,2}\s*(?:[x×*]\s*\d{1,3}|sets?\b)|\b\d{1,3}\s+(?:[a-z]+\s+)?reps?\b/i;
 
-export function editsListedLift(message: string | null | undefined, priorCoachMessage: () => string | null | undefined): boolean {
-  if (!LISTED_LIFT_RE.test(normalizePlanIntentText(message))) return false;
-  const prior = String(priorCoachMessage() ?? "");
-  if (COMPLETED_SESSION_READBACK_RE.test(prior)) return false;
-  return prior.split(/\r?\n/).filter((line) => LISTED_DOSE_RE.test(line)).length >= SESSION_PRESCRIPTION_MIN_LINES;
+export function editsListedLift(message: string | null | undefined, coachList: () => string | null | undefined): boolean {
+  return LISTED_LIFT_RE.test(normalizePlanIntentText(message)) && listsLiftsToDo(coachList());
+}
+
+/** "And the last one, my elbow doesn't like it": a place with no verb. Null when it is not one. */
+export function listedPlaceOnly(message: string | null | undefined, coachList: () => string | null | undefined): string | null {
+  const place = LISTED_PLACE_ONLY_RE.exec(normalizePlanIntentText(message))?.[1]?.toLowerCase() ?? null;
+  return place && listsLiftsToDo(coachList()) ? place : null;
+}
+
+// What they did another day, or a run, is why a dose is what it is ("12 reps, you did 120 last time").
+const EARLIER_DAY_RE =
+  /\b(?:last\s+(?:time|week|month|session|night|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|yesterday|(?:on|since)\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:days?|weeks?)\s+ago|you\s+ran)\b/i;
+const SESSION_DONE_RE = /\bnice\s+work\b|\bthat'?s\s+(?:logged|in\s+the\s+books)\b/i;
+
+/**
+ * Doses still to do, not a report of a session done. What leads up to the list, its own
+ * lines and a sign-off can say it is done; an earlier day or this morning's run does not.
+ */
+function listsLiftsToDo(list: string | null | undefined): boolean {
+  const lines = String(list ?? "").split(/\r?\n/).filter((line) => line.trim());
+  const doses = lines.filter((line) => LISTED_DOSE_RE.test(line));
+  if (doses.length < SESSION_PRESCRIPTION_MIN_LINES) return false;
+  const head = lines.slice(0, lines.indexOf(doses[0]));
+  const says = [...head, ...doses].flatMap((line) => line.split(/[();]|,\s|[.!?]\s/)).filter((part) => !EARLIER_DAY_RE.test(part));
+  return !SESSION_DONE_RE.test(lines.join("\n")) && !says.some((part) => COMPLETED_SESSION_READBACK_RE.test(normalizePlanIntentText(part)));
 }
 
 // Today's session in the athlete's own words: the `startSession` gate (open what Today

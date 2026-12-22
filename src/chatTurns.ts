@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { keptSetsAhead, noteAskedDose, type PlanAdaptationRow, planAdaptationRowsByIds, planChangeIsOver, swapsInForce } from "./repo/plan-adaptations.js";
-import { asksForSwap, doseBesideKeep, doseSaid, endsOnKeepQuestion, keepAnswer, keepNamedSwap, listsTodaysLifts, saysOneDay } from "./chat-listed-swap.js";
+import { type CoachList, type CoachMessage, asksForSwap, doseBesideKeep, doseSaid, endsOnKeepQuestion, keepAnswer, keepNamedSwap, lastLiftList, liftAtPlace, listsTodaysLifts, saysOneDay } from "./chat-listed-swap.js";
 import { reconcileStrengthGoalChangeReply, strengthGoalChange } from "./chatStrengthGoal.js";
 import {
   strengthGoalDropInContext,
@@ -176,6 +176,7 @@ import {
   hasExplicitGoalIntentInContext,
   hasExplicitPlanEditIntent,
   editsListedLift,
+  listedPlaceOnly,
   hasExplicitPlanEditIntentInContext,
   readsAsSessionProposal,
   hasExplicitRunEditIntent,
@@ -1121,6 +1122,36 @@ function priorAssistantContext(excludeMessageId?: number | null): PriorCoachMess
     /* an unreadable history is simply no context, never an authorization */
   }
   return { message: "", drafted: false };
+}
+
+/** The coach's messages of this stretch of talk, oldest first, each with the swaps it landed. */
+function coachTalkBefore(excludeMessageId?: number | null): CoachMessage[] {
+  try {
+    const before = excludeMessageId == null ? Number.MAX_SAFE_INTEGER : Number(excludeMessageId);
+    const rows = repo.listChatMessagesBefore(before, CHAT_HISTORY_SCAN_ROWS) as any[];
+    return chatBurstBefore(rows, chatMessageStamp(excludeMessageId))
+      .filter((row) => row?.role === "assistant")
+      .map((row) => ({
+        text: String(row.content ?? ""),
+        swaps: (Array.isArray(row.meta?.applied) ? row.meta.applied : [])
+          .filter((entry: any) => entry?.type === "plan_update" && entry.result?.persisted === true)
+          .flatMap((entry: any) => (Array.isArray(entry.result.applied) ? entry.result.applied : []))
+          .filter((row: any) => row?.action === "swapped" && row.from && row.exercise)
+          .map((row: any) => ({ from: String(row.from), to: String(row.exercise) })),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/** Is every plan change the model answered with a swap of this one lift? */
+function onlySwaps(parsed: unknown, lift: string): boolean {
+  const actions = Array.isArray(parsed) ? parsed : (parsed as { actions?: unknown } | null)?.actions;
+  const changes = (Array.isArray(actions) ? actions : [])
+    .filter((action: any) => action?.type === "plan_update")
+    .flatMap((action: any) => (Array.isArray(action.changes) ? action.changes : []));
+  const isLift = sameLiftAsAny([lift]);
+  return changes.length > 0 && changes.every((change: any) => !!change?.swap?.to && isLift(String(change.swap.from ?? "")));
 }
 
 // A training-STRUCTURE request is the athlete asking for a different shape of
@@ -4070,9 +4101,20 @@ export function applyChatActions(
   // instruction ("apply it to my program for today") never touches the chat log; a bare
   // go-ahead ("apply it", "go ahead") reads the coach's previous message to find out what
   // it is agreeing to, and grants nothing unless that message PROPOSED a session.
-  // "Swap the third one" after the coach listed the lifts: the list is what it points at.
-  const listed = () => (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).message;
-  const listedLiftEdit = editsListedLift(message, listed);
+  // "Swap the third one" points at the last list of lifts in this stretch of talk, as it stands
+  // after the swaps made since. "And the last one, ..." has no verb: right after a swap it is one
+  // when that is how the model read it, for that very lift.
+  let list: CoachList | null | undefined;
+  const liftList = () => (list === undefined ? (list = lastLiftList(ctx.priorAssistant ? [{ text: String(ctx.priorAssistant.message ?? ""), swaps: [] }] : coachTalkBefore(ctx.userMessageId))) : list);
+  const listed = () => liftList()?.text ?? "";
+  const listedLiftEdit =
+    editsListedLift(message, listed) ||
+    ((): boolean => {
+      const place = listedPlaceOnly(message, listed);
+      if (!place || !(ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).madeSwap) return false;
+      const lift = liftAtPlace(liftList()?.lifts ?? [], place);
+      return lift != null && onlySwaps(parsed, lift);
+    })();
   const explicitPlanEdit = ((): boolean => {
     if (hasSelfContainedPlanEditIntent(message) || listedLiftEdit) return true;
     const plainYes = !carriesPlanApplyAffirmation(message);
@@ -4094,7 +4136,7 @@ export function applyChatActions(
     (listedLiftEdit || (asksForSwap(message) && swappedForOneDay((result ?? {}) as Record<string, unknown>)));
   const planUpdateTodayScoped =
     planUpdateTargetsToday(message, explicitPlanEdit) ||
-    (listedLiftEdit && !PLAN_NAMED_OTHER_DAY_RE.test(String(message ?? "")) && listsTodaysLifts(String(listed() ?? ""), todaysLiftNames));
+    (listedLiftEdit && !PLAN_NAMED_OTHER_DAY_RE.test(String(message ?? "")) && listsTodaysLifts(listed(), todaysLiftNames, liftList()?.lifts));
   // Keeping a change made for today is acted on here, whatever the model made of it. A yes
   // answers the server's question; "make it permanent" needs none, right after the swap, and
   // "keep that swap" names it from any distance: either way it is the swap made last.

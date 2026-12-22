@@ -5,6 +5,7 @@
 // false claim. The refusal VARIANT sets they rotate through live here too.
 //
 // chatTurns.ts re-exports every public name below, so existing importers are unchanged.
+import { landedChangeLines, landedPlanReceipt, plainPlanReason } from "./chat-plan-receipt.js";
 import type { KeptSets } from "./repo/plan-adaptations.js";
 import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, KEPT_SETS_VARIANTS, PERMANENT_QUESTION_VARIANTS, WHICH_SWAP_VARIANTS, withoutKeepClaims, withoutKeepQuestions } from "./chat-listed-swap.js";
 import * as repo from "./repo.js";
@@ -23,7 +24,7 @@ import { withoutOwnQuestions } from "./repo/food-care-ask.js";
 import type { StoredRun } from "./repo/run-edit.js";
 import { proteinInsistWords } from "./repo/protein-origin.js";
 import { flexedDayIntake } from "./repo/day-intake.js";
-import { distanceUnitSaid, distanceWords } from "./repo/display-words.js";
+import { distanceUnitSaid, distanceWords, loadWords } from "./repo/display-words.js";
 import { weeklyRunPlan } from "./repo/run-progression.js";
 import { athleteUnits } from "./repo/settings.js";
 import { localDateISO } from "./repo/shared.js";
@@ -113,36 +114,32 @@ export function withoutPlanSuccessClaims(reply: string, nonPlanWriteLanded = fal
 // literal at the call site.
 //
 // Every set carries a stable invariant phrase — "your current plan is unchanged",
-// "held for review", "this week's runs are unchanged", "your existing objective is
+// "waiting for your OK", "this week's runs are unchanged", "your existing objective is
 // unchanged" — because the thing that must survive rotation is the FACT, not the
 // wording. Index 0 is the canonical phrasing. Keys are per-site so two sets never
 // rotate in lockstep.
 export const RESTRUCTURE_HELD_FOR_REVIEW_VARIANTS = [
-  "That structural plan change is held for review under the current policy; it is not live yet.",
-  "That reshape is held for review, so your week is still exactly as it was.",
-  "That structural plan change sits held for review for now; nothing about your week has moved.",
-  "A change to the shape of your week is held for review under your current setting, so it isn't live.",
+  "That new week is waiting for your OK, so nothing has moved yet.",
+  "The reshaped week is waiting for your OK. Until then your week is as it was.",
+  "Your week hasn't changed: the new one is waiting for your OK.",
 ] as const;
 
 export const RESTRUCTURE_NOT_SCHEDULED_VARIANTS: ReadonlyArray<(reason: string) => string> = [
-  (reason) => `That structural plan change was not scheduled, so your current plan is unchanged: ${reason}`,
-  (reason) => `Nothing went on the calendar from that reshape — your current plan is unchanged: ${reason}`,
-  (reason) => `The structural change never got a date, so your current plan is unchanged: ${reason}`,
-  (reason) => `That reshape didn't take, and your current plan is unchanged: ${reason}`,
+  (reason) => `The new week didn't go in, so your current plan is unchanged. ${reason}`,
+  (reason) => `That reshape didn't take, and your current plan is unchanged. ${reason}`,
+  (reason) => `Your current plan is unchanged; the new week isn't in. ${reason}`,
 ] as const;
 
 export const RESTRUCTURE_DRAFT_VARIANTS = [
-  "That structural plan change is a draft for review; it is not live yet.",
-  "What came back is a draft for review rather than a live change — your week is untouched.",
-  "That reshape landed as a draft for review, so nothing has moved on your plan.",
-  "It's a draft for review at this point; the structural change isn't live.",
+  "The new week is only a draft so far. Have a look and say yes if you want it.",
+  "That's a draft of the new week; nothing has moved until you say yes.",
+  "The new week is a draft for now. Your plan stays as it is until you say yes.",
 ] as const;
 
 export const PLAN_NOT_SAVED_VARIANTS = [
-  "I didn't save a plan change from that response, so your current plan is unchanged.",
-  "Nothing from that response reached the plan — your current plan is unchanged.",
-  "No plan write came out of that, so your current plan is unchanged.",
-  "I stopped short of writing anything there; your current plan is unchanged.",
+  "I didn't change anything there, so your current plan is unchanged.",
+  "Nothing went in from that; your current plan is unchanged.",
+  "That didn't change anything: your current plan is unchanged.",
 ] as const;
 
 export const PLAN_NO_CHANGE_APPENDED_VARIANTS = [
@@ -169,10 +166,9 @@ export const PLAN_UNTOUCHED_BY_QUESTION_VARIANTS = [
 ] as const;
 
 export const PLAN_WRITE_UNVERIFIED_VARIANTS = [
-  "The plan write completed, but I couldn't verify the full stored prescription. Reopen Today before training; I won't claim the displayed plan is confirmed.",
-  "The write went through, but I couldn't read the whole stored prescription back. Reopen Today before training rather than taking my word for it.",
-  "That change was written, though the full stored prescription didn't confirm. Reopen Today before training — I'd rather you see the real thing.",
-  "The plan write landed but didn't fully confirm on readback. Reopen Today before training; I won't call the displayed plan confirmed.",
+  "That change went in, but I couldn't check every number. Reopen Today before training and tell me if something looks off.",
+  "The change is in, though I couldn't confirm all of it. Reopen Today before training to see what it shows.",
+  "That's in, but I couldn't see every part of it land. Reopen Today before training and check it reads right.",
 ] as const;
 
 // A change that is real but NOT YET LIVE. The athlete asked, the server agreed, and it
@@ -180,7 +176,7 @@ export const PLAN_WRITE_UNVERIFIED_VARIANTS = [
 // Nothing did: the bubble kept the model's "here's what's queued for today's slot" and
 // the chip read a plain "✓ plan_update". The invariant across the rotation is the two
 // facts that were missing: WHEN it lands, and that today is unchanged until then.
-// `when` comes from describeLandingDay, so it reads "today" / "tomorrow" / "on 2026-09-18".
+// `when` comes from describeLandingDay, so it reads "today" / "tomorrow" / "on Sep 18".
 // NEVER for `when === "today"` — that reading day is PLAN_SCHEDULED_LANDS_TODAY_VARIANTS
 // below, because "unchanged until then" is a lie when "then" already happened.
 export const PLAN_SCHEDULED_NOT_LIVE_VARIANTS: ReadonlyArray<(when: string) => string> = [
@@ -188,7 +184,7 @@ export const PLAN_SCHEDULED_NOT_LIVE_VARIANTS: ReadonlyArray<(when: string) => s
   (when) => `Nothing has moved yet: the change takes effect ${when}, and your plan stays as it is until then.`,
   (when) =>
     `Your plan is unchanged for now — that change is queued to land ${when}, and an Undo before then cancels it.`,
-  (when) => `Not live yet: it takes effect ${when}. Today's plan is unchanged, and you can Undo before it lands.`,
+  (when) => `Not yet: it takes effect ${when}. Today's plan is unchanged, and you can Undo before it lands.`,
 ] as const;
 
 // The athlete-requested restructure whose own landing day IS today. By the time this
@@ -215,30 +211,28 @@ export const PLAN_TODAY_SCOPED_NOT_APPLIED_VARIANTS = [
 ] as const;
 
 export const PLAN_NOT_LIVE_VARIANTS: ReadonlyArray<(reason: string) => string> = [
-  (reason) => `That plan change is not live. Your current plan is unchanged: ${reason}`,
-  (reason) => `That one didn't land — it is not live, and your current plan is unchanged: ${reason}`,
-  (reason) => `That change is not live, so your current plan is unchanged: ${reason}`,
-  (reason) => `Your current plan is unchanged, because that change is not live: ${reason}`,
+  (reason) => `That change isn't in, so your current plan is unchanged. ${reason}`,
+  (reason) => `Your current plan is unchanged. That change isn't in. ${reason}`,
+  (reason) => `That one isn't in yet; your current plan is unchanged. ${reason}`,
 ] as const;
 
 export const RUN_NOT_SAVED_VARIANTS = [
-  "I didn't save a run change from that response, so this week's runs are unchanged.",
-  "Nothing from that response reached your running — this week's runs are unchanged.",
-  "No run write came out of that, so this week's runs are unchanged.",
-  "I stopped short of writing a run there; this week's runs are unchanged.",
+  "I didn't save a run change there, so this week's runs are unchanged.",
+  "Nothing there changed your running; this week's runs are unchanged.",
+  "No run change went in from that, so this week's runs are unchanged.",
+  "I didn't change a run there; this week's runs are unchanged.",
 ] as const;
 
 export const RUN_HELD_FOR_REVIEW_VARIANTS = [
-  "That run change is held for review under the current policy; it is not live yet.",
-  "That run change is held for review, so it isn't live yet.",
-  "Your review setting keeps that run change held for review rather than live.",
-  "The run edit is held for review for now; nothing has moved on the week.",
+  "That run change is waiting for your OK, so this week's runs are as they were.",
+  "The run change is waiting for your OK; nothing has moved yet.",
+  "Your runs haven't moved: that change is waiting for your OK.",
 ] as const;
 
 export const RUN_NOT_LIVE_VARIANTS: ReadonlyArray<(reason: string) => string> = [
-  (reason) => `That run change is not live, so this week's runs are unchanged: ${reason}.`,
+  (reason) => `That run change isn't in, so this week's runs are unchanged: ${reason}.`,
   (reason) => `That run change didn't land, so this week's runs are unchanged: ${reason}.`,
-  (reason) => `This week's runs are unchanged — the run change is not live: ${reason}.`,
+  (reason) => `This week's runs are unchanged; the run change isn't in: ${reason}.`,
   (reason) => `Nothing moved on the running side; this week's runs are unchanged: ${reason}.`,
 ] as const;
 
@@ -349,11 +343,11 @@ export const STRUCTURE_HANDOFF_FLAGGED_VARIANTS = [
 ] as const;
 
 export const STRENGTH_OBJECTIVE_UNVERIFIED_VARIANTS: ReadonlyArray<(reason: string) => string> = [
-  (reason) => `I couldn't verify that strength objective, so I won't claim it was saved: ${reason}.`,
-  (reason) => `That strength objective didn't read back cleanly, so I won't claim it was saved: ${reason}.`,
+  (reason) => `I couldn't confirm that strength goal, so I won't claim it was saved: ${reason}.`,
+  (reason) => `That strength goal didn't save cleanly, so I won't claim it was saved: ${reason}.`,
   (reason) =>
-    `I couldn't match that strength objective against what's stored, so I won't claim it was saved: ${reason}.`,
-  (reason) => `That objective isn't confirmed on my side, so I won't claim it was saved: ${reason}.`,
+    `I couldn't see that strength goal saved, so I won't claim it was saved: ${reason}.`,
+  (reason) => `That goal isn't confirmed on my side, so I won't claim it was saved: ${reason}.`,
 ] as const;
 
 // ── the appended-receipt shape ───────────────────────────────────────────────
@@ -705,7 +699,7 @@ export function withKeepQuestion(reply: string, applied: Array<{ type: string; r
 }
 
 // ── today's session (today_session / start_session) ──────────────────────────
-// Its own sentence, never "Saved and verified plan day N": the session is TODAY's, and
+// Its own sentence, never a plan-change receipt: the session is TODAY's, and
 // the weekly plan did not move. A refusal says so in the athlete's words.
 export const SESSION_ACTION_TYPES: ReadonlySet<ChatActionType> = new Set<ChatActionType>([
   "today_session",
@@ -807,8 +801,9 @@ function reconcilePlanReplyCore(
     const decision = recordOrNull(result.decision);
     const status = String(decision?.status ?? "");
     if (result.scheduled === true || status === "announced" || status === "pending") {
-      const boundary = String(result.effective_date ?? decision?.effective_date ?? "the next training boundary");
-      const receipt = `Scheduled for ${boundary}; Cairn will adapt the structural plan automatically. Use Discuss with coach on Today to work through it, or say Undo before it lands.`;
+      const landing = String(result.effective_date ?? decision?.effective_date ?? "");
+      const when = landing ? describeLandingDay(landing, today) : "with your next training day";
+      const receipt = `The new week starts ${when}. Use Discuss with coach on Today to talk it through, or say "undo" if you'd rather keep the one you have.`;
       return replyClaimsPlanSuccess(reply) ? receipt : appendReceipt(reply, receipt);
     }
     if (result.review_required === true || status === "review") {
@@ -816,9 +811,9 @@ function reconcilePlanReplyCore(
       return replyClaimsPlanSuccess(reply) ? receipt : appendReceipt(reply, receipt);
     }
     if (result.persisted === true || status === "applied") {
-      return "The structural plan change is live and recorded with its Undo history.";
+      return "Your new week is in. Undo brings the old one back.";
     }
-    const reason = String(result.error ?? restructureEntries[0].error ?? "the server could not own the change");
+    const reason = plainPlanReason(result, restructureEntries[0].error);
     return pickDayVariant(RESTRUCTURE_NOT_SCHEDULED_VARIANTS, today, "chat-restructure-not-scheduled")(reason);
   }
 
@@ -922,28 +917,8 @@ function reconcilePlanReplyCore(
     }
   }
   if (verified) {
-    if (!explicit && !replyClaimsPlanSuccess(reply)) return reply;
-    const days = [
-      ...new Set(
-        results.flatMap((result: any) =>
-          Array.isArray(result.verification?.days)
-            ? result.verification.days.map((day: any) => Number(day?.day_number)).filter(Number.isFinite)
-            : []
-        )
-      ),
-    ];
-    const receipt = `Saved and verified${days.length ? ` plan day${days.length > 1 ? "s" : ""} ${days.join(", ")}` : " the plan change"}.`;
-    const adjustments = results.flatMap((result: any) => (Array.isArray(result.clamped) ? result.clamped : []));
-    const clampReceipt = adjustments.length
-      ? ` Adjusted ${adjustments
-          .slice(0, 3)
-          .map(
-            (entry: any) =>
-              `${String(entry.field).replaceAll("_", " ")} from ${entry.requested} to ${entry.applied == null ? "no prescribed load" : entry.applied}`
-          )
-          .join("; ")} to supported safe bounds.`
-      : "";
-    return appendReceipt(reply, `${receipt}${clampReceipt}`);
+    const receipt = landedPlanReceipt(results, reply, String(message ?? ""), explicit || replyClaimsPlanSuccess(reply));
+    return receipt ? appendReceipt(reply, receipt) : reply;
   }
 
   // Although the chat contract asks the model for one atomic plan_update, remain
@@ -953,30 +928,13 @@ function reconcilePlanReplyCore(
   // live Today screen and coach prose disagree).
   if (verifiedResults.length) {
     repo.invalidateDayRead();
-    const days = [
-      ...new Set(
-        verifiedResults.flatMap((result: any) =>
-          Array.isArray(result.verification?.days)
-            ? result.verification.days.map((day: any) => Number(day?.day_number)).filter(Number.isFinite)
-            : []
-        )
-      ),
-    ];
-    const failed = results.filter((result) => !(result.ok === true && result.verified === true));
-    const firstFailed = failed[0] as any;
-    const failedEntry = planEntries[results.indexOf(firstFailed)];
-    const reason =
-      Array.isArray(firstFailed?.reasons) && firstFailed.reasons.length
-        ? String(firstFailed.reasons[0])
-        : String(firstFailed?.error ?? failedEntry?.error ?? "that part did not verify against the stored plan");
-    return `Part of that request is live: saved and verified${days.length ? ` plan day${days.length > 1 ? "s" : ""} ${days.join(", ")}` : " the successful plan change"}. Another requested plan change was not saved: ${reason} The stored plan reflects only the verified change${verifiedResults.length > 1 ? "s" : ""}.`;
+    const failed = results.find((result) => !(result.ok === true && result.verified === true));
+    const reason = plainPlanReason(failed, failed ? planEntries[results.indexOf(failed)]?.error : undefined);
+    return `Part of that is in. ${landedChangeLines(verifiedResults).map((line) => `${line} `).join("")}The rest didn't go in. ${reason}`;
   }
 
   const first = results[0] as any;
-  const reason =
-    Array.isArray(first?.reasons) && first.reasons.length
-      ? String(first.reasons[0])
-      : String(first?.error ?? planEntries[0]?.error ?? "the stored plan did not verify the requested final state");
+  const reason = plainPlanReason(first, planEntries[0]?.error);
   // Do not retain model prose that claimed a write succeeded. The server receipt is
   // authoritative and is what gets persisted/displayed after the streamed draft.
   if (first?.ok === true && (Array.isArray(first?.applied) || first?.restructured === true)) {
@@ -1090,17 +1048,17 @@ export function reconcileChatRunReply(
   if (verified.length) {
     const receipts = verified.map((result: any) => {
       const check = recordOrNull(result.verification) as any;
-      return `day ${check?.day_number}: ${describeRun(check?.run)}`;
+      return describeRun(check?.run);
     });
     lines.push(
-      `Saved and verified — ${receipts.join("; ")}. Your lifting on ${verified.length > 1 ? "those days" : "that day"} is untouched.`
+      `${verified.length > 1 ? "Your runs are" : "Your run is"} set: ${receipts.join("; ")}. Your lifting stays as it was.`
     );
   }
   for (const result of scheduled) {
     const decision = recordOrNull((result as any).decision);
-    const boundary = String((result as any).effective_date ?? decision?.effective_date ?? "the next training boundary");
+    const landing = String((result as any).effective_date ?? decision?.effective_date ?? "");
     lines.push(
-      `That run change is scheduled for ${boundary}; say Undo before it lands if you'd rather keep this week as it is.`
+      `That run change starts ${landing ? describeLandingDay(landing, today) : "with your next run"}; say "undo" before it lands if you'd rather keep this week as it is.`
     );
   }
   if (held.length) {
@@ -1112,9 +1070,9 @@ export function reconcileChatRunReply(
     const reason = String(
       (result as any).error ??
         (mismatches.length && !mismatches.includes("not_applied")
-          ? `the stored run doesn't match what you asked for (${mismatches.join(", ")})`
-          : "the run write did not land")
-    );
+          ? "I couldn't confirm it went in the way you asked"
+          : "it didn't go in")
+    ).replace(/\.$/, "");
     lines.push(pickDayVariant(RUN_NOT_LIVE_VARIANTS, today, "chat-run-not-live")(reason));
   }
   const receipt = lines.join(" ");
@@ -1271,7 +1229,7 @@ export function reconcileStrengthObjectiveReply(
   const results = entries.map((entry) => recordOrNull(entry.result) ?? {});
   const verified = results.length > 0 && results.every((result) => result.ok === true && result.verified === true);
   if (!verified) {
-    const reason = String(entries.find((entry) => entry.error)?.error ?? "the stored objective did not verify");
+    const reason = String(entries.find((entry) => entry.error)?.error ?? "it didn't save the way you said it").replace(/\.$/, "");
     return pickDayVariant(STRENGTH_OBJECTIVE_UNVERIFIED_VARIANTS, today, "chat-objective-unverified")(reason);
   }
   const objective = results.at(-1)?.objective as any;
@@ -1282,10 +1240,10 @@ export function reconcileStrengthObjectiveReply(
   const repsSets = Number(objective?.target_sets);
   const receipt =
     objective?.target_kind === "bodyweight_reps" && repsTarget > 0
-      ? `Strength objective saved and verified: ${exercise}, ${repsSets > 1 ? `${repsSets} × ${repsTarget}` : `${repsTarget} reps`} at bodyweight.`
+      ? `Your strength goal is saved: ${exercise}, ${repsSets > 1 ? `${repsSets} × ${repsTarget}` : `${repsTarget} reps`} at bodyweight.`
       : Number.isFinite(target) && target > 0
-        ? `Strength objective saved and verified: ${exercise} to ${target} lb estimated 1RM.`
-        : `Strength objective saved and verified: ${exercise}.`;
+        ? `Your strength goal is saved: ${exercise} to an estimated max of ${loadWords(target, athleteUnits().weight)}.`
+        : `Your strength goal is saved: ${exercise}.`;
   return appendReceipt(reply, receipt);
 }
 

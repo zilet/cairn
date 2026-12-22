@@ -749,12 +749,8 @@ test("an explicit same-day chat edit bypasses the surprise budget, applies the w
   );
 
   const reply = reconcileChatPlanReply("I've now updated the live Push plan.", message, out.applied, out.drafts);
-  assert.match(reply, /saved and verified plan day 2/i);
-  assert.match(
-    reply,
-    /target weight from 105 to no prescribed load/i,
-    "chat tells the athlete the stored safe adjustment"
-  );
+  assert.match(reply, /Barbell Bench Press is in for today: 2 sets of 8–10\./, reply);
+  assert.doesNotMatch(reply, /verified|plan day|prescribed|bounds|target.weight/i);
 });
 
 test("an explicit today edit binds a one-day model action to Today's canonical plan day", () => {
@@ -913,9 +909,7 @@ test("multiple off-contract plan actions report partial success when a later act
   assert.equal(repo.getPlanDay(1).items[0].sets, 2, "the later verified action is live");
   assert.equal(repo.getCachedDayRead(localDateISO()), null, "a committed partial result invalidates Today");
   const reply = reconcileChatPlanReply("I've updated everything.", message, out.applied, out.drafts);
-  assert.match(reply, /part of that request is live/i);
-  assert.match(reply, /saved and verified/i);
-  assert.match(reply, /was not saved/i);
+  assert.match(reply, /^Part of that is in\. Barbell Bench Press is now 2 sets of 8–10 at 105 lb for today\. The rest didn't go in\. Incline Bench Press isn't in that session\.$/);
   assert.doesNotMatch(reply, /current plan is unchanged/i);
 });
 
@@ -954,8 +948,7 @@ test("out-of-range chat volume is bounded, verified, and reported as saved rathe
   assert.equal(repo.getPlanDay(1).items[0].sets, 20);
   assert.ok(result.clamped.some((entry) => entry.field === "sets" && entry.requested === 999 && entry.applied === 20));
   const reply = reconcileChatPlanReply("I've updated today's plan.", message, out.applied, out.drafts);
-  assert.match(reply, /saved and verified/i);
-  assert.match(reply, /sets from 999 to 20/i);
+  assert.match(reply, /It's 20 sets, not 999\./, reply);
   assert.doesNotMatch(reply, /unchanged/i);
 });
 
@@ -1036,7 +1029,7 @@ test("an alias-backed swap verifies the canonical stored exercise and invalidate
   assert.equal(result.verified, true, "the receipt's canonical identity, not the raw alias, is read back");
   assert.equal(repo.getPlanDay(1).items[0].exercise, "Barbell Bench Press");
   assert.ok(currentTrainingDataVersion() > before, "the successful alias swap invalidates training caches");
-  assert.match(reconcileChatPlanReply("I'll make that swap.", message, out.applied, out.drafts), /saved and verified/i);
+  assert.match(reconcileChatPlanReply("I'll make that swap.", message, out.applied, out.drafts), /Barbell Bench Press is in for Incline DB Press for today\./);
 });
 
 test("post-action reconciliation removes a false success claim when autonomy keeps the edit for review", () => {
@@ -1065,7 +1058,7 @@ test("post-action reconciliation removes a false success claim when autonomy kee
     out.drafts
   );
   assert.doesNotMatch(reply, /I’ve now pushed/i);
-  assert.match(reply, /not live/i);
+  assert.match(reply, /isn't in.*waiting for your OK/i);
   assert.match(reply, /unchanged/i);
   assert.equal(repo.getPlanDay(1).items[0].sets, 3);
 });
@@ -1120,7 +1113,7 @@ test("an explicit chat restructure is announced for its natural boundary with Di
   );
   assert.equal(card.action.label, "Discuss with coach");
   const reply = reconcileChatPlanReply("I will reshape that split.", message, out.applied, out.drafts);
-  assert.match(reply, /scheduled for/i);
+  assert.match(reply, /new week starts/i);
   assert.match(reply, /Discuss with coach/i);
   assert.match(reply, /Undo/i);
   assert.doesNotMatch(reply, /draft for review/i);
@@ -1216,7 +1209,7 @@ test("review-everything still holds a current chat restructure as an explicit re
   assert.equal(repo.getProposal(result.proposal_id).status, "draft");
   assert.ok([...repo.todayAgenda().primary, ...repo.todayAgenda().more].some((item) => item.id === "draft-proposals"));
   const reply = reconcileChatPlanReply("I changed it.", message, out.applied, out.drafts);
-  assert.match(reply, /held for review/i);
+  assert.match(reply, /waiting for your OK/i);
   assert.doesNotMatch(reply, /is scheduled|scheduled for|draft for review/i);
 });
 
@@ -1642,16 +1635,16 @@ test("a verified plan receipt survives the correction that removes the false Und
   const proposedReply = "I've updated your plan, and I've put that back.";
   const { planReply, reply } = reconcileChatReplyChain(proposedReply, message, out);
   // The precondition: the plan reconciler APPENDED, so the claim is still standing.
-  assert.match(planReply, /Saved and verified/i);
+  assert.match(planReply, /Barbell Bench Press is now 2 sets/i);
   assert.match(planReply, /put that back/i);
 
-  assert.match(reply, /Saved and verified/i, "the receipt for a change that really landed is kept");
+  assert.match(reply, /Barbell Bench Press is now 2 sets/i, "the receipt for a change that really landed is kept");
   assert.match(reply, /nothing was reverted/i);
   assert.match(reply, new RegExp(`undo decision ${announced.id}`, "i"));
   assert.doesNotMatch(reply, /I've put that back/i, "and only the false sentence is dropped");
   assert.doesNotMatch(reply, /I've updated your plan/i);
   assert.ok(
-    reply.search(/nothing was reverted/i) < reply.search(/Saved and verified/i),
+    reply.search(/nothing was reverted/i) < reply.search(/is now 2 sets/i),
     "the correction takes the top; the receipts keep their place below it"
   );
 });
@@ -1695,9 +1688,9 @@ test("a failed revert keeps the verified plan receipt it was riding with", () =>
 
   const proposedReply = "I've put that back for you.";
   const { planReply, reply } = reconcileChatReplyChain(proposedReply, message, out);
-  assert.match(planReply, /Saved and verified/i);
+  assert.match(planReply, /Barbell Bench Press is now 2 sets/i);
 
-  assert.match(reply, /Saved and verified/i, "the plan receipt survives the failed-revert correction too");
+  assert.match(reply, /Barbell Bench Press is now 2 sets/i, "the plan receipt survives the failed-revert correction too");
   assert.match(reply, /nothing was reverted/i);
   assert.doesNotMatch(reply, /put that back/i);
   assert.doesNotMatch(reply, /undo decision/i, "a decision the server won't roll back gets no fake command");
@@ -2233,7 +2226,7 @@ const REFUSAL_VARIANT_SITES = [
     name: "RESTRUCTURE_HELD_FOR_REVIEW",
     set: RESTRUCTURE_HELD_FOR_REVIEW_VARIANTS,
     key: "chat-restructure-held",
-    invariant: /held for review/i,
+    invariant: /waiting for your OK/i,
     forbid: /is scheduled|scheduled for|draft for review/i,
   },
   {
@@ -2246,7 +2239,7 @@ const REFUSAL_VARIANT_SITES = [
     name: "RESTRUCTURE_DRAFT",
     set: RESTRUCTURE_DRAFT_VARIANTS,
     key: "chat-restructure-draft",
-    invariant: /draft for review/i,
+    invariant: /draft/i,
   },
   {
     name: "PLAN_NOT_SAVED",
@@ -2276,7 +2269,7 @@ const REFUSAL_VARIANT_SITES = [
     name: "PLAN_NOT_LIVE",
     set: PLAN_NOT_LIVE_VARIANTS,
     key: "chat-plan-not-live",
-    invariant: [/is not live/i, /your current plan is unchanged/i],
+    invariant: [/isn't in/i, /your current plan is unchanged/i],
   },
   {
     name: "RUN_NOT_SAVED",
@@ -2288,7 +2281,7 @@ const REFUSAL_VARIANT_SITES = [
     name: "RUN_HELD_FOR_REVIEW",
     set: RUN_HELD_FOR_REVIEW_VARIANTS,
     key: "chat-run-held",
-    invariant: /held for review/i,
+    invariant: /waiting for your OK/i,
   },
   {
     name: "RUN_NOT_LIVE",

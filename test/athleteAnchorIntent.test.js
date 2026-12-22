@@ -563,7 +563,7 @@ test("the reply may only claim the hand-off when a decision actually landed", ()
     },
   ]);
   assert.ok(
-    STRUCTURE_HANDOFF_LANDS_VARIANTS.some((v) => built.endsWith(v(" on 2031-01-06", true))),
+    STRUCTURE_HANDOFF_LANDS_VARIANTS.some((v) => built.endsWith(v(" on Jan 6, 2031", true))),
     `the receipt must be one of the already-built lands variants, got: ${built}`
   );
   for (const variant of STRUCTURE_HANDOFF_LANDS_VARIANTS) {

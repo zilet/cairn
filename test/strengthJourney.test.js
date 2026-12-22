@@ -478,7 +478,7 @@ test("chat writes the objective only from explicit goal intent and verifies serv
     "readback verifies the exact row whether creation leaves it active or already completed"
   );
   const reply = reconcileStrengthObjectiveReply("Got it — we'll build back deliberately.", explicit, applied.applied);
-  assert.match(reply, /saved and verified: Barbell Bench Press to 228\.2 lb estimated 1RM/i);
+  assert.match(reply, /goal is saved: Barbell Bench Press to an estimated max of 228\.2 lb/i);
 });
 
 test("natural lift-goal commands are explicit and false success prose is removed when no write persisted", () => {

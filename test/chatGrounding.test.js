@@ -225,7 +225,7 @@ for (const reply of NOT_CLAIMS) {
 // ── coexistence with the reconcilers that already spoke ──────────────────────
 test("server receipts are never judged — only the model's own sentences are", () => {
   const proposed = "Here's the read for today.";
-  const reply = `${proposed}\n\nSaved and verified plan day 2.`;
+  const reply = `${proposed}\n\nBench Press is in for Dips.`;
   const out = ground(reply, [], { proposedReply: proposed });
   assert.equal(out.reply, reply);
 });

@@ -4477,8 +4477,13 @@ A light day's dose is not kept with the lift: the row waits as `keeping`, and th
 the set count of the lift it replaced (`settleKeptDoses`), unless the person named the sets. A load or rep target
 eased below the lift's own log loses its stamp then, so the ordinary progression sets the next one. Today's card
 does not move, the reply says the coming sets, and the same decision and its Undo snapshot follow the plan.
-Known limit: "swap the first one" when the coach's previous message held no list is still logged as a background
-change. It lands and is asked about, but the rule for the same lift with another implement does not reach it.
+A place points at the last list of lifts in the same stretch of talk (`lastLiftList`), read as it stands after the
+swaps made since; a later list of something else ends the search. "And the last one, my elbow doesn't like it"
+has no verb: right after a swap it is the person's own swap when the model answered with one for that very lift,
+and nothing else. Known limit: a place counted from a list older than this stretch of talk stays a background change.
+What a person reads under a change that landed is `src/chat-plan-receipt.ts`: nothing when the reply said it, one
+plain sentence when a stored number is not the one that was said, and what changed when the reply never named it.
+A refusal goes through `plainPlanReason`; no field name, plan-day number or server wording reaches the reply.
 A sentence that says a NAMED lift was changed is held to that lift (`liftsByOutcome`, `src/chatGrounding.ts`):
 refused, it goes, whatever else landed; in for the day only, it cannot say "your regular".
 "Only for today" over a plan change that stays (no row has `until`, or it is queued for a later day) is
