@@ -514,7 +514,7 @@ test("every new athlete-facing phrasing holds the reading grammar", () => {
     [100, 120],
     [0, 45],
   ]) {
-    for (const say of [...TIMELINE_FIT_VARIANTS, ...TIMELINE_CLOSE_VARIANTS]) rendered.push(say(supported, wanted));
+    for (const say of [...TIMELINE_FIT_VARIANTS, ...TIMELINE_CLOSE_VARIANTS]) rendered.push(say(`${supported} km`, `${wanted} km`));
   }
   for (const line of [...rendered, ...RACE_VS_SUPPORTING_VARIANTS]) {
     assert.equal(violatesReadingGrammar(line), null, `"${line}"`);
@@ -522,15 +522,15 @@ test("every new athlete-facing phrasing holds the reading grammar", () => {
   for (const set of [TIMELINE_FIT_VARIANTS, TIMELINE_CLOSE_VARIANTS, RACE_VS_SUPPORTING_VARIANTS]) {
     assert.ok(set.length >= 3, "a variant SET, never one literal printed for weeks");
   }
-  const oneRender = TIMELINE_FIT_VARIANTS.map((say) => say(24, 42));
+  const oneRender = TIMELINE_FIT_VARIANTS.map((say) => say("24 km", "42 km"));
   assert.equal(new Set(oneRender).size, oneRender.length, "no duplicate phrasings");
   assert.equal(new Set(RACE_VS_SUPPORTING_VARIANTS).size, RACE_VS_SUPPORTING_VARIANTS.length);
 });
 
 test("no phrasing anywhere in the new vocabulary reads as a demand or a shortfall", () => {
   const all = [
-    ...TIMELINE_FIT_VARIANTS.map((say) => say(24, 42)),
-    ...TIMELINE_CLOSE_VARIANTS.map((say) => say(38, 42)),
+    ...TIMELINE_FIT_VARIANTS.map((say) => say("24 km", "42 km")),
+    ...TIMELINE_CLOSE_VARIANTS.map((say) => say("38 km", "42 km")),
     ...RACE_VS_SUPPORTING_VARIANTS,
   ];
   for (const line of all) {

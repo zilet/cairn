@@ -813,28 +813,30 @@ const NO_RUN_PLAN = (week_start: string): WeeklyRunPlan => ({
 // A variant SET rather than one literal, and rendered from the live numbers: a
 // stable situation fires this same branch every week, and one sentence printed
 // verbatim for a month reads as a broken app rather than a coach.
-export const TIMELINE_FIT_VARIANTS: ReadonlyArray<(supported: number, wanted: number) => string> = [
+//
+// Both figures are weekly distances in the athlete's own units ("28 km", "17 mi").
+export const TIMELINE_FIT_VARIANTS: ReadonlyArray<(supported: string, wanted: string) => string> = [
   (supported, wanted) =>
-    `Where this is heading: about ${supported} km a week by race day, where that finish time usually leans on something nearer ${wanted}. Nothing to fix — you can run the day off this build, or give the time more room. Your call.`,
+    `Where this is heading: about ${supported} a week by race day, where that finish time usually leans on weeks nearer ${wanted}. Nothing to fix — you can run the day off this build, or give the time more room. Your call.`,
   (supported, wanted) =>
-    `Running the way you're running now, race day arrives on roughly ${supported} km a week; a time like that usually sits closer to ${wanted}. Both are good options — take the day as it comes, or move the target.`,
+    `Running the way you're running now, race day arrives on roughly ${supported} a week; a time like that usually sits on weeks closer to ${wanted}. Both are good options — take the day as it comes, or move the target.`,
   (supported, wanted) =>
-    `This trajectory supports something near ${supported} km a week come race day, and that time tends to want around ${wanted}. Worth knowing rather than chasing — keep going as you are, or pick a softer number to aim at.`,
+    `This trajectory supports something near ${supported} a week come race day, and that time tends to want weeks around ${wanted}. Worth knowing rather than chasing — keep going as you are, or pick a softer number to aim at.`,
   (supported, wanted) =>
-    `By race day this build lands near ${supported} km a week, against the ${wanted} or so that time usually asks for. Two honest paths: run the race off what you've built, or reset the goal to match it.`,
+    `By race day this build lands near ${supported} a week, against the ${wanted} a week or so that time usually asks for. Two honest paths: run the race off what you've built, or reset the goal to match it.`,
 ];
 
 // The same read when the gap is small enough that it may simply close. Lighter
 // still: there is nothing to decide yet, and saying so is the whole point.
-export const TIMELINE_CLOSE_VARIANTS: ReadonlyArray<(supported: number, wanted: number) => string> = [
+export const TIMELINE_CLOSE_VARIANTS: ReadonlyArray<(supported: string, wanted: string) => string> = [
   (supported, wanted) =>
-    `This is tracking close to what that time usually leans on — about ${supported} km a week by race day against roughly ${wanted}. Close enough that the next few weeks will tell you more than any decision today would.`,
+    `This is tracking close to what that time usually leans on — about ${supported} a week by race day against weeks of roughly ${wanted}. Close enough that the next few weeks will tell you more than any decision today would.`,
   (supported, wanted) =>
-    `You're near the mileage that time tends to want: this build heads toward about ${supported} km a week, and the target sits near ${wanted}. Small enough gap to leave open.`,
+    `You're near the mileage that time tends to want: this build heads toward about ${supported} a week, and the target sits on weeks near ${wanted}. Small enough gap to leave open.`,
   (supported, wanted) =>
-    `Race day is shaping up around ${supported} km a week, a touch under the ${wanted} that time usually asks. Worth knowing; nothing to change today.`,
+    `Race day is shaping up around ${supported} a week, a touch under the ${wanted} a week that time usually asks. Worth knowing; nothing to change today.`,
   (supported, wanted) =>
-    `Not far off — this trajectory lands near ${supported} km a week where that time usually wants about ${wanted}. Let the coming weeks answer it.`,
+    `Not far off — this trajectory lands near ${supported} a week where that time usually wants about ${wanted} a week. Let the coming weeks answer it.`,
 ];
 
 // The RATE story, which the two sets above cannot tell.
@@ -899,7 +901,7 @@ export const RACE_VS_SUPPORTING_VARIANTS = [
 // printed for a month reads as a broken app rather than a coach.
 export const LEG_LOAD_LONG_DEFER_VARIANTS: ReadonlyArray<(what: string) => string> = [
   (what) =>
-    `Holding the long run at the distance it's already at — ${what} are still carrying your recent lifting, and the extra kilometres land better once that's cleared.`,
+    `Holding the long run at the distance it's already at — ${what} are still carrying your recent lifting, and the extra distance lands better once that's cleared.`,
   (what) =>
     `${cap1(what)} haven't let go of the lifting yet, so the long run keeps its current distance this week rather than stepping up.`,
   (what) =>
@@ -949,10 +951,10 @@ export const RUN_RACE_RUNG_VARIANTS: readonly [string, ...string[]] = [
   "Building toward the race: a smaller step than usual, because the weeks left need no more than that.",
   "Building toward the race at the pace the calendar allows, so the biggest week lands before the taper and not sooner.",
 ];
-export const RUN_RACE_HOLD_VARIANTS: readonly ((km: number) => string)[] = [
-  (km) => `Building toward the race from here means holding near ${km} km: you already run what this build asks for.`,
-  (km) => `Building toward the race needs no more volume than you have, so the week stays near ${km} km.`,
-  (km) => `Building toward the race on the running you already do: about ${km} km, held rather than raised.`,
+export const RUN_RACE_HOLD_VARIANTS: readonly ((week: string) => string)[] = [
+  (week) => `Building toward the race from here means holding near ${week}: you already run what this build asks for.`,
+  (week) => `Building toward the race needs no more volume than you have, so the week stays near ${week}.`,
+  (week) => `Building toward the race on the running you already do: about ${week}, held rather than raised.`,
 ];
 
 // Easy runs sized from the athlete's usual run.
@@ -986,21 +988,21 @@ const EASY_RUN_REENTRY_SHARE = 0.7;
 const ORDINARY_BUILD_LINE = "Building conservatively — about a 10% step on last week.";
 
 // Running held between builds (run-hold.ts): what the week is for, and what opens the next build.
-const RUN_HOLD_VARIANTS: readonly ((km: number, lifting: boolean) => string)[] = [
-  (km, lifting) =>
-    `Holding about ${km} km a week${lifting ? " while the lifting leads" : ""}: enough to keep the running you have.`,
-  (km, lifting) =>
-    `About ${km} km this week, with nothing added${lifting ? ", so the lifting can lead" : ""}; that keeps the running you have.`,
-  (km, lifting) =>
-    `The running stays near ${km} km a week${lifting ? " while the lifting leads" : ""}, with no climb and nothing to make up.`,
+const RUN_HOLD_VARIANTS: readonly ((week: string, lifting: boolean) => string)[] = [
+  (week, lifting) =>
+    `Holding about ${week} a week${lifting ? " while the lifting leads" : ""}: enough to keep the running you have.`,
+  (week, lifting) =>
+    `About ${week} this week, with nothing added${lifting ? ", so the lifting can lead" : ""}; that keeps the running you have.`,
+  (week, lifting) =>
+    `The running stays near ${week} a week${lifting ? " while the lifting leads" : ""}, with no climb and nothing to make up.`,
 ];
-const RUN_HOLD_AFTER_RACE_VARIANTS: readonly ((km: number, race: string) => string)[] = [
-  (km, race) => `After ${race}, the week settles near ${km} km: enough to keep most of what that build gave you.`,
-  (km, race) => `${race} is done, so the running comes down to about ${km} km a week and stays there for now.`,
+const RUN_HOLD_AFTER_RACE_VARIANTS: readonly ((week: string, race: string) => string)[] = [
+  (week, race) => `After ${race}, the week settles near ${week}: enough to keep most of what that build gave you.`,
+  (week, race) => `${race} is done, so the running comes down to about ${week} a week and stays there for now.`,
 ];
-const RUN_HOLD_BEFORE_BUILD_VARIANTS: readonly ((km: number, race: string, day: string) => string)[] = [
-  (km, race, day) => `The build for ${race} opens the week of ${day}. Until then about ${km} km a week keeps the base.`,
-  (km, race, day) => `About ${km} km a week holds the base until the build for ${race} opens, the week of ${day}.`,
+const RUN_HOLD_BEFORE_BUILD_VARIANTS: readonly ((week: string, race: string, day: string) => string)[] = [
+  (week, race, day) => `The build for ${race} opens the week of ${day}. Until then about ${week} a week keeps the base.`,
+  (week, race, day) => `About ${week} a week holds the base until the build for ${race} opens, the week of ${day}.`,
 ];
 const RUN_HOLD_EARLY_OPENING_LINE = "It opens sooner than usual, so the climb from here has room.";
 
@@ -1077,17 +1079,17 @@ export const POST_RACE_RESTART_VARIANTS: ReadonlyArray<(race: string) => string>
   (race) =>
     `After ${race}, the week picks up from the running you'd already built — the race itself doesn't set the volume.`,
   (race) =>
-    `${race} is done; this week restarts from your recent training weeks rather than the race's kilometres, held there for now.`,
+    `${race} is done; this week restarts from your recent training weeks rather than the race's distance, held there for now.`,
   (race) =>
     `Back from ${race}: the volume restarts where your training had it, a steady week before the build moves again.`,
 ];
-export const RUN_CAPACITY_RESUME_VARIANTS: ReadonlyArray<(km: number) => string> = [
-  (km) =>
-    `Picking the build up from the ~${km} km week you've already run well — a lighter week since doesn't take that ground away.`,
-  (km) =>
-    `You've already carried ~${km} km in a week without it costing you, so the build resumes from there rather than climbing back from the lighter week.`,
-  (km) =>
-    `The lighter week was a pause, not lost ground: the build steps back toward the ~${km} km you've already run well.`,
+export const RUN_CAPACITY_RESUME_VARIANTS: ReadonlyArray<(week: string) => string> = [
+  (week) =>
+    `Picking the build up from the ~${week} week you've already run well — a lighter week since doesn't take that ground away.`,
+  (week) =>
+    `You've already carried ~${week} in a week without it costing you, so the build resumes from there rather than climbing back from the lighter week.`,
+  (week) =>
+    `The lighter week was a pause, not lost ground: the build steps back toward the ~${week} you've already run well.`,
 ];
 
 // Reflecting the athlete's OWN stated run days back at them — never "anchored"/
@@ -1332,7 +1334,7 @@ export const STATED_QUALITY_UNFIT_VARIANTS: Record<
   ],
   room: [
     (session) =>
-      `This week's kilometres can't hold your ${session} session even at its smallest, so the quality day runs the week's own session.`,
+      `This week's distance can't hold your ${session} session even at its smallest, so the quality day runs the week's own session.`,
     (session) => `There isn't room in this week for your ${session} session yet — the week's own quality day stands.`,
   ],
 };
@@ -1422,7 +1424,7 @@ export const STATED_QUALITY_HELD_VARIANTS: Record<
     (session, stated, held) =>
       `Your ${session} ${stated} is the target; this week holds ${held} of it so the session fits inside the week's volume.`,
     (session, stated, held) =>
-      `The week's kilometres can't carry the full ${stated} of ${session} yet — ${held} this week, building toward it.`,
+      `The week's distance can't carry the full ${stated} of ${session} yet — ${held} this week, building toward it.`,
   ],
 };
 
@@ -1985,6 +1987,9 @@ function weeklyRunPlanRead(
   const ord = block?.week_index ?? weekOrdinal(week_start);
 
   const rationale: string[] = [];
+  // The engine sizes in km; every distance a sentence says is in the athlete's own units.
+  const units = athleteUnits().distance;
+  const weekWords = (km: number) => distanceWords(km, units, { whole: true });
 
   // Connected brain: an active endurance-limiting health directive (e.g. an anemia /
   // low-iron pattern → "hold endurance volume until iron/hemoglobin recover") shapes the
@@ -2231,7 +2236,7 @@ function weeklyRunPlanRead(
     anchorKm = goal?.weekly_km && goal.weekly_km > 0 ? Math.min(goal.weekly_km, 20) : 15;
     // Back from an empty week, held running never starts past the level it held.
     if (maintenanceHold) anchorKm = Math.min(anchorKm, heldRunLevelKm(week_start) ?? anchorKm);
-    rationale.push(`No mileage logged yet — starting conservatively around ${Math.round(anchorKm)} km.`);
+    rationale.push(`No mileage logged yet — starting conservatively around ${weekWords(anchorKm)}.`);
   }
   // A scheduled reset is recovery, not lost ground. When the closed week was the race
   // ramp's own reset week and it was genuinely run as a lighter week, the build picks
@@ -2497,7 +2502,7 @@ function weeklyRunPlanRead(
       const resetLine = rationale.indexOf(RESET_RESUME_LINE);
       if (resetLine >= 0) rationale.splice(resetLine, 1);
       rationale.push(
-        pickDayVariant(RUN_CAPACITY_RESUME_VARIANTS, week_start, "run-capacity-resume")(Math.round(shownCapacity.floor_km))
+        pickDayVariant(RUN_CAPACITY_RESUME_VARIANTS, week_start, "run-capacity-resume")(weekWords(shownCapacity.floor_km))
       );
     }
   }
@@ -2505,7 +2510,7 @@ function weeklyRunPlanRead(
   // why, and the week the build climbs from instead (run-capacity.ts). Not in the taper,
   // where the build no longer climbs from anything.
   if (ramp && !ramp.taper_week && !maintenanceHold && shownCapacity?.set_aside.length) {
-    const setAside = capacitySetAsideLine(shownCapacity, week_start);
+    const setAside = capacitySetAsideLine(shownCapacity, week_start, units);
     if (setAside) rationale.push(setAside);
   }
   // A reset week roughly every 4th. With a dated race the ramp owns the cadence — it
@@ -2762,7 +2767,7 @@ function weeklyRunPlanRead(
       if (ordinary >= 0 && rung < anchorKm * 1.08) {
         rationale[ordinary] =
           rung <= anchorKm * 1.01
-            ? pickDayVariant(RUN_RACE_HOLD_VARIANTS, week_start, "run-race-hold")(Math.round(rung))
+            ? pickDayVariant(RUN_RACE_HOLD_VARIANTS, week_start, "run-race-hold")(weekWords(rung))
             : pickDayVariant(RUN_RACE_RUNG_VARIANTS, week_start, "run-race-rung");
       }
     }
@@ -2777,8 +2782,8 @@ function weeklyRunPlanRead(
       if (raceStepLine && rationale.includes(raceStepLine)) rationale.splice(rationale.indexOf(raceStepLine), 1);
       rationale.push(
         leverPeakCapKm === round1(buildLevers?.sizing?.weekly_cap_km ?? 0)
-          ? `Holding the week near ${Math.round(leverPeakCapKm)} km — the room you said your week has for running.`
-          : `Holding the week near ${Math.round(leverPeakCapKm)} km — the biggest week your last race build showed suits you.`
+          ? `Holding the week near ${weekWords(leverPeakCapKm)} — the room you said your week has for running.`
+          : `Holding the week near ${weekWords(leverPeakCapKm)} — the biggest week your last race build showed suits you.`
       );
     }
   }
@@ -3184,7 +3189,7 @@ function weeklyRunPlanRead(
   longKm = round1(Math.min(longKm, longShareCapKm));
   if (!noLongScheduled && holdsDemonstratedLong && longKm >= prevLong - 0.05) {
     rationale.push(
-      `The long run holds at the ${round1(prevLong)} km you've already run well — the reset comes out of the easy days, not the capacity you've shown.`
+      `The long run holds at the ${distanceWords(prevLong, units)} you've already run well — the reset comes out of the easy days, not the capacity you've shown.`
     );
   }
   longKm = Math.max(longKm, round1(weeklyKm * 0.25));
@@ -3697,32 +3702,32 @@ function weeklyRunPlanRead(
         : ", all easy aerobic";
   // The held week, said with the size it came to, first: it is what the week is.
   if (holdSays) {
-    const km = Math.round(prescribedKm || weeklyKm);
+    const week = weekWords(prescribedKm || weeklyKm);
     const opening = goal?.is_race && raceStillAhead && buildLevers ? buildOpening(goal, buildLevers) : null;
     const raceName = (event: unknown, fallback: string) => String(event ?? "").trim().slice(0, 60) || fallback;
     if (postRaceResume && lastRace)
       rationale.unshift(
-        pickDayVariant(RUN_HOLD_AFTER_RACE_VARIANTS, week_start, "run-hold-after")(km, raceName(lastRace.event, "the race"))
+        pickDayVariant(RUN_HOLD_AFTER_RACE_VARIANTS, week_start, "run-hold-after")(week, raceName(lastRace.event, "the race"))
       );
     else if (opening && goal) {
       if (opening.weeks_early) rationale.unshift(RUN_HOLD_EARLY_OPENING_LINE);
       rationale.unshift(
         pickDayVariant(RUN_HOLD_BEFORE_BUILD_VARIANTS, week_start, "run-hold-before")(
-          km,
+          week,
           raceName(goal.event, "your race"),
           openingDateWords(opening.opens_on)
         )
       );
     } else
       rationale.unshift(
-        pickDayVariant(RUN_HOLD_VARIANTS, week_start, "run-hold")(km, isStrengthLedIntent(trainingIntent))
+        pickDayVariant(RUN_HOLD_VARIANTS, week_start, "run-hold")(week, isStrengthLedIntent(trainingIntent))
       );
   }
   const weekWhy = (units: "km" | "mi") => {
     const total = prescribedKm || weeklyKm;
     return `${distanceWords(total, units, { approx: true, whole: true })} this week (${phaseWord}): ${mix_summary}${qualityTail}${holdClause}.`;
   };
-  const why = weekWhy(athleteUnits().distance);
+  const why = weekWhy(units);
 
   // The fit, said plainly and only when it has something to say. A trajectory that
   // reaches what the distance leans on needs no sentence at all; one that does not
@@ -3811,7 +3816,10 @@ function weeklyRunPlanRead(
   if (ramp && feasibilityFit && reachablePeakKm != null && feasibilityFit !== "fits" && !ramp.taper_week) {
     const variants = feasibilityFit === "stretch" ? TIMELINE_CLOSE_VARIANTS : TIMELINE_FIT_VARIANTS;
     const say = pickDayVariant(variants, d, "run-ramp-timeline");
-    rationale.push(say(Math.round(reachablePeakKm), Math.round(ramp.ideal_peak_km)));
+    // Two figures that round to the same whole number are said to a decimal.
+    const near = weekWords(reachablePeakKm) === weekWords(ramp.ideal_peak_km);
+    const said = (km: number) => (near ? distanceWords(km, units) : weekWords(km));
+    rationale.push(say(said(reachablePeakKm), said(ramp.ideal_peak_km)));
     // …and the RATE, when the rate is what the calendar broke rather than the
     // volume. Silent inside the margin, where the required step is the sustainable
     // one and the sentence above has already covered it.
@@ -4384,7 +4392,7 @@ export function runVarietyRead(date?: string): RunVarietyRead | null {
     const spread = Math.sqrt(distances.reduce((a, b) => a + (b - mean) ** 2, 0) / distances.length);
     if (mean > 0 && spread / mean < 0.15) {
       return withIntensity({
-        note: `Almost every run is the same ~${round1(mean)} km — your training is one distance on repeat. Mixing in a genuinely long run and a shorter, faster session would round it out.`,
+        note: `Almost every run is the same ${distanceWords(mean, athleteUnits().distance, { approx: true })} — your training is one distance on repeat. Mixing in a genuinely long run and a shorter, faster session would round it out.`,
         suggestions: [
           "A longer easy run (build aerobic durability)",
           "A short quality session (tempo or intervals)",

@@ -55,7 +55,7 @@ test("someone already past the peak target holds where they are, and is told so"
     for (const rung of build) assert.ok(rung.km >= usual - 1, `${name} ${rung.week_start} ${rung.km}`);
     // Said on the first ordinary week (a build may open on a lighter one).
     const first = weeks[weeks[0].ladder.findIndex((r) => r.kind === "build")];
-    const held = RUN_RACE_HOLD_VARIANTS.map((say) => say(Math.round(first.km)));
+    const held = RUN_RACE_HOLD_VARIANTS.map((say) => say(`${Math.round(first.km)} km`));
     assert.ok(first.rationale.some((line) => held.includes(line)), first.rationale.join(" | "));
   }
 });
@@ -81,6 +81,6 @@ test("the new-high step is taken once, off what stood when the build opened", ()
 });
 
 test("the new sentences hold the reading grammar", () => {
-  for (const line of [...RUN_RACE_RUNG_VARIANTS, ...RUN_RACE_HOLD_VARIANTS.map((say) => say(42))])
+  for (const line of [...RUN_RACE_RUNG_VARIANTS, ...RUN_RACE_HOLD_VARIANTS.map((say) => say("42 km"))])
     assert.equal(!!violatesReadingGrammar(line), false, line);
 });
