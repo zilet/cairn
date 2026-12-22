@@ -3,6 +3,33 @@
 All notable changes to Cairn are documented here. The project follows [Semantic
 Versioning](https://semver.org/) for tagged releases.
 
+## [2.9.0] — 2026-12-22
+
+Your big lifts in large numbers, a coach that keeps its word, and safer rules for eating less and for coming back to running.
+
+### Added
+
+- **Big lifts on Train.** Under today's workout, your main lifts show their estimated max in large numbers, with one line on where each is heading and the goal if you set one. Bodyweight lifts show reps. A lift done a new way (paused, slower, another grip) starts its own number instead of looking like a loss.
+- **"Swap the third one", for today.** A swap you ask for in chat lasts the day, and the coach asks once whether to make it permanent. Say "make it permanent", alone or beside another request, and it stays, with your plan's usual sets.
+- **A lift moved to other equipment keeps its own history.** Swap a cable raise for a dumbbell one and each keeps its own numbers.
+
+### Changed
+
+- **Coach suggestions stay fresh.** A suggestion is judged by the facts it rests on, not by everything that changed since. Fewer good ones are lost, overlapping ones become one question, and one that no longer fits ends with a reason.
+- **One long chat costs less.** The coach gets a sized slice of the conversation and looks up the rest when it needs it, and what rarely changes is reused between messages where your AI provider supports it. One thread can stay open for good.
+- **Next week has one answer.** The run list, the build and Horizon show the same figures, assuming you finish the runs still due this week.
+
+### Fixed
+
+- **Eating less has limits.** A lower calorie target suggested by the coach never goes under your safe floor, drops at most 250 kcal, and waits two weeks between steps. It does not land while there are signs you are eating too little, even if you say yes, and the coach says why. A number you set yourself is left alone.
+- **No jump after easy weeks.** The first full week back returns to a level you have already run well and holds there; it no longer adds a new longest run on top.
+- **Easy weeks are called easy.** A build week without a harder run no longer says "race-pace work".
+- **The coach does not claim what did not happen.** A sentence saying a lift was changed is checked against what was really saved.
+- **Kilograms on the charts.** The strength and bodyweight charts show kg down the side when you use kg.
+- **Background coaching off means off.** With it off, the monthly team review waits and starting the server asks no AI for the day's read.
+
+This update adds two database steps. The second re-reads strength goals whose numbers Cairn worked out itself; goals you typed are not touched. General guidance, never medical advice.
+
 ## [2.8.1] — 2026-12-22
 
 ### Fixed
