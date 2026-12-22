@@ -1017,7 +1017,7 @@ declare global {
     empty(image: string, message: string): string;
     art(kind: string, label: string): string;
     busy(btn: Element | null | undefined, text: string, options?: { ghost?: boolean }): () => void;
-    toast(message: string): void;
+    toast(message: string, options?: { action?: string; onAction?: () => void }): void;
     invalidate(keyOrPrefix: string): void;
     runCountUps(root: ParentNode): void;
     renderSelf(): unknown;
@@ -4715,6 +4715,16 @@ declare global {
       programAdjustmentsHtml(rows: unknown): string;
     };
 
+    /** "Drop this goal" on the open strength-goal card, with its Undo. */
+    CairnStrengthGoalDrop: {
+      buttonHtml(id: unknown): string;
+      wire(
+        slot: Element,
+        deps: Pick<ClientProgressProgramControllerDeps, "api" | "toast" | "invalidate">,
+        reload: () => Promise<void>
+      ): void;
+    };
+
     CairnProgressTestWeek: {
       loadTestWeek(): Promise<void>;
       testWeekBannerHtml(testWeek: unknown): string;
@@ -6330,6 +6340,7 @@ declare global {
   declare const CairnProgressPerformance: Window["CairnProgressPerformance"];
   declare const CairnProgressFocus: Window["CairnProgressFocus"];
   declare const CairnProgressProgramAdjustments: Window["CairnProgressProgramAdjustments"];
+  declare const CairnStrengthGoalDrop: Window["CairnStrengthGoalDrop"];
   declare const CairnProgressTestWeek: Window["CairnProgressTestWeek"];
   declare const CairnProgressProgramSummary: Window["CairnProgressProgramSummary"];
   declare const CairnProgressProgramBlock: Window["CairnProgressProgramBlock"];

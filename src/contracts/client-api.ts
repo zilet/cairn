@@ -1705,6 +1705,13 @@ export interface ClientGarminSyncResult extends ClientOkResponse {
   error?: string;
 }
 
+/** POST /api/garmin/export-backfill, as "Send again" reads it: how many sessions it queued. */
+export interface ClientGarminExportBackfillResponse {
+  ok: boolean;
+  skipped?: string;
+  enqueued?: number;
+}
+
 /**
  * POST /api/garmin/sync: the background sync it queued, or the one already running
  * (`joined`). The sync's own outcome is the job's `result` once it is `done`. The
@@ -2914,6 +2921,14 @@ export interface ClientStrengthJourneysResponse {
 export interface ClientStrengthJourneySetResponse {
   objective: ClientStrengthObjective;
   journey: ClientStrengthJourney;
+}
+
+/** POST /strength-objectives/drop and /restore; null when there is no such goal. */
+export interface ClientStrengthObjectiveChange {
+  changed: boolean;
+  objective: ClientStrengthObjective;
+  /** A restore only: the goal set on this lift since, which stays. */
+  held_by?: ClientStrengthObjective;
 }
 
 export type ClientPerformanceSex = "male" | "female";
@@ -4726,11 +4741,14 @@ export interface ClientApiResponses {
   // still answers with the primary anchor plus the no-anchor suggestion.
   "/api/strength-journeys": ClientStrengthJourneysResponse;
   "/api/strength-journey/suggestion/dismiss": { dismissed_at: string };
+  "/api/strength-objectives/drop": ClientStrengthObjectiveChange | null;
+  "/api/strength-objectives/restore": ClientStrengthObjectiveChange | null;
   "/api/activities": ClientActivity[];
   "/api/agent/run": ClientProposalResult | ClientAgentJobEnvelope;
   "/api/garmin/daily": ClientGarminDailyMetric[];
   "/api/garmin/unreconciled": ClientGarminActivity[];
   "/api/garmin/reconcile": ClientGarminReconcileResponse;
+  "/api/garmin/export-backfill": ClientGarminExportBackfillResponse;
   "/api/garmin/sync": ClientGarminSyncResponse;
   "/api/recent-training": ClientRecentTrainingFeedRow[];
   "/api/stats": ClientWeeklyStats;

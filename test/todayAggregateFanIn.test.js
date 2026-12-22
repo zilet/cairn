@@ -51,6 +51,20 @@ test("the Today aggregate carries a last set for every plan-day exercise, equal 
   assert.equal(aggregate.last_sets["Barbell Row"], null);
 });
 
+test("a last set is from before the day on screen, never one of its own", () => {
+  seedLiftDay();
+  const date = isoDaysAgo(0);
+  repo.logSetByName({ date, day_number: 1, exercise: "Back Squat", weight: 225, reps: 5, rir: 2 });
+  repo.logSetByName({ date, day_number: 1, exercise: "Barbell Row", weight: 135, reps: 8, rir: 2 });
+
+  const { last_sets } = todayAggregate(date);
+
+  assert.equal(last_sets["Back Squat"].weight, 215);
+  assert.equal(last_sets["Back Squat"].date, isoDaysAgo(7));
+  assert.equal(last_sets["Barbell Row"], null, "with none before today there is nothing to print");
+  assert.equal(repo.getLastSet("Back Squat").weight, 225, "the plain read still answers the latest set");
+});
+
 test("the aggregate's progression and strength journey mirror their own routes", () => {
   seedLiftDay();
   const date = isoDaysAgo(0);

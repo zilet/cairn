@@ -475,3 +475,27 @@ test("a watch day never previews a calorie write", async () => {
   assert.ok(row.estimated_kcal > 0);
   assert.equal(row.calorie_write_kcal, null);
 });
+
+test("sending again revives a session the retries had given up on", async () => {
+  const calls = install();
+  const sessionId = seedFinishedSession("2026-04-01", 2);
+  await drainQueue();
+  repo.logSetByName({ exercise: "Back Squat", weight: 225, reps: 3, date: "2026-04-01" });
+  const target = repo.getSessionGarminExport(sessionId).activity_id;
+  for (let i = 0; i < 5; i++) {
+    repo.advanceSessionGarminExportRetry(sessionId, {
+      type: "failed", target, fingerprint: "x", step: "put_sets", error_class: "garmin_error",
+    });
+  }
+  assert.ok(repo.getSessionGarminExportRetry(sessionId).gave_up_at);
+  assert.equal(repo.sessionsOwedToGarmin("2020-01-01").includes(sessionId), false);
+  const puts = calls.put.length;
+
+  await garminExportBackfill({ since: "2026-04-01", until: "2026-04-01" });
+  assert.ok(repo.getSessionGarminExportRetry(sessionId).gave_up_at, "a preview changes nothing");
+  await garminExportBackfill({ since: "2026-04-01", until: "2026-04-01", apply: true });
+  await drainQueue();
+
+  assert.equal(calls.put.length, puts + 1);
+  assert.equal(repo.getSessionGarminExportRetry(sessionId), null);
+});

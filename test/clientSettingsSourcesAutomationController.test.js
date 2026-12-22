@@ -42,6 +42,7 @@ class FakeElement {
       "garminSyncBtn",
       "garminStatus",
       "garminExportStrength",
+      "garminExportResend",
       "appleHealthCard",
       "ahConnect",
       "ahRefresh",
@@ -228,6 +229,36 @@ test("settings sources controller owns Garmin and Apple Health wiring", async ()
   assert.equal(rootEl.querySelector("#garminSyncBtn").textContent, "Sync now");
   assert.equal(rootEl.querySelector("#garminStatus").innerHTML, "status:ok: done:false");
   assert.deepEqual(harness.toasts, ["Garmin synced · 2 activities"]);
+});
+
+test("a session Garmin never took can be sent again from Settings", async () => {
+  const controller = loadSettingsSourcesAutomationController();
+  const rootEl = new FakeRoot("root");
+  const posted = [];
+  const harness = baseDeps(rootEl, { garmin_username: "", garmin_export_strength: true }, {
+    settings: { garmin_last_export_status: "stopped: 2026-06-28" },
+  });
+  const api = harness.deps.api;
+  harness.deps.api = async (path, opts) => {
+    if (path !== "/garmin/export-backfill") return api(path, opts);
+    posted.push(JSON.parse(opts.body));
+    return { ok: true, enqueued: posted.length > 1 ? 1 : 0 };
+  };
+  await controller.renderSources(harness.deps);
+  assert.match(rootEl.innerHTML, /didn't reach Garmin after several tries\. Your Cairn log has all of it\./);
+
+  const link = rootEl.querySelector("#garminExportResend");
+  link.dataset.date = "2026-06-28";
+  await link.click();
+  assert.equal(link.disabled, false, "nothing was queued, so it can be tried again");
+  await link.click();
+  assert.deepEqual(posted, Array(2).fill({ since: "2026-06-28", until: "2026-06-28", apply: true }));
+  assert.equal(link.disabled, true);
+  assert.equal(harness.toasts.at(-1), "On its way to Garmin");
+
+  harness.deps.settings = {};
+  await controller.renderSources(harness.deps);
+  assert.equal(rootEl.querySelector("#garminExportResend"), null);
 });
 
 test("Apple Health connect polls boundedly and restores retry controls after timeout", async () => {

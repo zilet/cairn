@@ -36,6 +36,8 @@ const CASES = {
   set_training_drive: ["Push me harder until the block ends", "Should I push harder?"],
   set_nutrition_target: ["Set my calories to 2,100", "What should my calories be?"],
   set_strength_objective: ["I want to get my Barbell Bench Press back to my personal best.", "What should my bench target be while I get back into lifting?"],
+  drop_strength_objective: ["Drop my row goal.", "Is my row goal silly?"],
+  restore_strength_objective: ["Bring my row goal back.", "Get my row goal back on track."],
   report_training_symptom: ["Could you log my left knee pain?", "My left knee hurts during squats."],
   resolve_training_symptom: ["Close the knee note, it's fine now.", "Is my knee note resolved?"],
   flag_training_structure: ["Track all six of my anchor lifts in parallel.", "Should I train all six lifts?"],
@@ -101,6 +103,8 @@ const SAMPLE = {
   set_training_drive: { type: "set_training_drive", drive: "push", scope: "block" },
   set_nutrition_target: { type: "set_nutrition_target", target_kcal: 2100 },
   set_strength_objective: { type: "set_strength_objective", exercise: "Barbell Bench Press", target_kind: "return_to_personal_best" },
+  drop_strength_objective: { type: "drop_strength_objective", exercise: "Barbell Row" },
+  restore_strength_objective: { type: "restore_strength_objective", exercise: "Barbell Row" },
   report_training_symptom: { type: "report_training_symptom", area_text: "left knee" },
   resolve_training_symptom: { type: "resolve_training_symptom", area_text: "left knee" },
   flag_training_structure: { type: "flag_training_structure", request: "Track all six lifts", summary: "Six anchors" },
@@ -277,4 +281,6 @@ test("each NOT ON OFFER line's suggested wording is one the server's gate actual
     chatActionGates({ message: said("set_strength_objective"), priorAssistant: { message: "" } }).strengthObjective,
     true
   );
+  assert.ok(chatActionGates({ message: said("drop_strength_objective"), priorAssistant: { message: "" } }).strengthGoalDrop);
+  assert.ok(chatActionGates({ message: said("restore_strength_objective"), priorAssistant: { message: "" } }).strengthGoalRestore);
 });

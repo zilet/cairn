@@ -15,7 +15,11 @@ import {
 import { cairnShellsOn, neutralizeCairnShellEnergy } from "./repo/garmin-shell-energy.js";
 import { extractFitFromZip, parseFitActivity } from "./garminFit.js";
 import { GarminPersonalApiClient } from "./garminPersonalApi.js";
-import { sessionsEligibleForGarminExport } from "./repo/garmin-strength-export.js";
+import {
+  sessionsEligibleForGarminExport,
+  sessionsOwedToGarmin,
+  settleUnconfirmedGarminCreates,
+} from "./repo/garmin-strength-export.js";
 import { deriveHrModel } from "./repo/hr-model.js";
 import { deriveWearableDirectives } from "./repo/propagation.js";
 import { getGarminCredentials, getGarminPersonalApiKey, getSettings, setGarminSyncStatus } from "./repo/settings.js";
@@ -626,6 +630,11 @@ export async function rawGet(client: any, url: string, options: RawGetOptions = 
     log.warn(`[garmin] GET ${full} failed: ${e?.message ?? e}`);
     return null;
   }
+}
+
+/** A GET that throws, for a caller that must tell "not there" from "could not ask". */
+export async function rawGetStrict(client: any, url: string): Promise<any> {
+  return client.get(absoluteGarminUrl(client, url));
 }
 
 // Write-side twins of rawGet. Same URL discipline (the package's client reaches
@@ -2139,6 +2148,7 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     stopIfAbandoned(signal);
     upsertGarminSource({ label: source.label, mode: sourceMode, auth_status: "connected" });
     const since = isoDaysAgo(days);
+    const listedAt = new Date().toISOString();
     let rows: any;
     try {
       rows = personal
@@ -2176,8 +2186,10 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
         log.debug("[garmin] personal heart-rate zones unavailable", { error: err });
       }
     }
+    let oldestListed = "9999";
     for (const row of rows || []) {
       const input = garminActivityInput(row);
+      if (input.date && input.date < oldestListed) oldestListed = input.date;
       if (input.date && input.date < since) continue;
       const strength = isStrengthGarminType(sourceType(row));
       // A FINISHED activity (dated before yesterday) already stored WITH a field never
@@ -2255,12 +2267,20 @@ async function syncGarminPass(window: GarminSyncWindow, signal?: AbortSignal): P
     }
     // Everything the pass deferred, once per touched date.
     flushGarminSyncDeferral(defer);
+    // Every activity on these days is stored by now, so a create whose answer was lost is
+    // either linked or was never made. A full page may stop short of the window: then only
+    // the days after its oldest activity were read whole.
+    const fullPage = (rows || []).length >= limit;
+    settleUnconfirmedGarminCreates((date) => date >= since && (!fullPage || date > oldestListed), listedAt);
     // Finished Cairn sessions whose work Garmin may not have yet. Cap the lookback
     // at 7 days so enabling the (default-on) toggle does not silently backfill a
     // month of history into the athlete's Garmin calendar. finishSession still
     // exports the session just finished, regardless of age.
     const exportSince = isoDaysAgo(Math.min(7, days));
-    const exportIds = getSettings().garmin_export_strength ? sessionsEligibleForGarminExport(exportSince) : [];
+    // Beyond it go only the sessions a write already failed for.
+    const exportIds = getSettings().garmin_export_strength
+      ? [...new Set([...sessionsEligibleForGarminExport(exportSince), ...sessionsOwedToGarmin(isoDaysAgo(30))])]
+      : [];
     // A strength activity is re-offered to the narrative only while its narrative is
     // still owed or its row actually moved in this pass. Every pass sees the whole
     // 30-day window again, and each re-offer used to be an agent run that rewrote the

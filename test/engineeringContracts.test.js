@@ -495,7 +495,10 @@ test("MCP modular tool sources are discovered without duplicate names", () => {
   // Results arrival & DEXA comparison: +2 (link_health_document_note, get_dexa_compare)
   // in src/surfaces/mcp/health-records.ts — mirrors of POST /api/health-docs/:id/link-note
   // and GET /api/health-docs/dexa-compare.
-  assert.equal(tools.length, 316,"tool count changes only for reviewed MCP additions");
+  // A lift goal dropped and brought back: +2 (drop_strength_objective,
+  // restore_strength_objective) in src/surfaces/mcp/training-log.ts — the mirrors of
+  // POST /api/strength-objectives/drop and /restore.
+  assert.equal(tools.length, 318,"tool count changes only for reviewed MCP additions");
   assert.equal(new Set(tools).size, tools.length, "MCP tool names must be unique across modules");
   assert.doesNotMatch(mcp, /server\.tool\(/, "src/mcp.ts should stay a registry, not a tool-definition file");
   assert.doesNotMatch(mcp, /server\.tool\("get_chat_history"/);

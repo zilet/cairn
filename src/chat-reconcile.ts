@@ -14,6 +14,7 @@ import {
   messageAsksForAnswer,
 } from "./chat-intent.js";
 import { hasFoodEvidence } from "./chatRouting.js";
+import { withoutStrengthGoalClaim } from "./chatStrengthGoal.js";
 import { foodNumbersGuardedNow, withoutOwnBusiness } from "./chatServerClaims.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
 import { withoutOwnQuestions } from "./repo/food-care-ask.js";
@@ -50,7 +51,7 @@ export function describeRun(run: StoredRun | null | undefined): string {
 
 function replyClaimsPlanSuccess(reply: string): boolean {
   // "I've changed my view", "I added a day back in October": no claim about the plan now.
-  return String(reply ?? "").split(CLAIM_SENTENCE_BREAK).some((sentence) => claimsPlanSuccess(withoutOwnBusiness(sentence)));
+  return String(reply ?? "").split(CLAIM_SENTENCE_BREAK).some((sentence) => claimsPlanSuccess(withoutStrengthGoalClaim(withoutOwnBusiness(sentence))));
 }
 
 function claimsPlanSuccess(reply: string): boolean {

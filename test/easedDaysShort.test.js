@@ -241,6 +241,26 @@ test("a lift back at its best is not told to back off while its card keeps the l
   assert.ok(!getProgramState(localDateISO()).adaptations_due.some((line) => /^Back off/.test(String(line))));
 });
 
+test("back at its best with one set short holds the weight instead of backing off", () => {
+  setUp();
+  for (const [ago, reps] of [
+    [20, 7],
+    [14, 6],
+    [8, 5],
+  ])
+    log(ago, three(100, reps));
+  log(2, [
+    [100, 9],
+    [100, 9],
+  ]);
+  const lift = getProgramState(localDateISO()).lifts.find((l) => l.exercise === LIFT);
+  assert.equal(lift.back_at_best, true);
+  assert.equal(lift.suggested_action, "hold");
+  const rx = next();
+  assert.equal(rx.action, "hold", rx.why);
+  assert.equal(rx.suggested.weight, FULL, rx.why);
+});
+
 // Every eased day there is, then a full one done in full: never less than the full load.
 for (const kind of ["asked", "read"])
   for (const share of [60, 70, 80, 90, 95, 100])

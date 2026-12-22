@@ -323,7 +323,7 @@
       }
     };
     sessionRoot.addEventListener("focusin", remember);
-    sessionRoot.addEventListener("pointerdown", remember);
+    sessionRoot.addEventListener("click", remember); // a tap; a finger that only scrolls past is no bookmark
     if (fresh && !hadSurface && hasLoggedSets) {
       try {
         const saved = storage?.getItem(key);

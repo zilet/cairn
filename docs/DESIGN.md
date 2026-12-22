@@ -636,6 +636,12 @@ solid ink `.finish-btn`. The log row asks only for what the movement takes (`ite
 RIR (or time); **mobility** reps or time, never an RIR. A bodyweight or mobility row keeps its load
 box hidden behind a dashed `.ex-addload` pill ("+ Add load"); a planned or prefilled load, an assist
 included, shows it. A one-sided drill reads "/ side" on its dose and its last-time line.
+A finished lift folds to one line (`.ex-folded` + the `button.ex-fold` row: tick, name, its sets in
+words); a skipped one closes the list the same way with its Undo. The fold is a view, owned by
+`today-session-fold-client.ts`: the card and its log row stay in the DOM. Everything finished folds on
+opening; live, a lift folds when a set lands on another one, and only when the page can be held still
+under the finger. The first set in (`.sess-begun`) hides the primer, the day chips and the header's
+prose, and an open goes to the lift in progress once.
 Tab bar `.tabbar` / `.tab` / `.tab.active`: surface blur bar, muted icons, ink label + dawn icon when active, with a
 small dot indicator; desktop ≥960px → left sidebar with the brand block leading. Five buttons, one
 per HOME, in this order: Today (calendar-check), Train (trend line), Horizon (a half-sun rising over

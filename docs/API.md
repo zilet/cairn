@@ -12,7 +12,7 @@ The OAuth 2.1 doors an AI app signs in through for `/mcp` (`/.well-known/oauth-*
 [OPERATIONS.md](OPERATIONS.md) "Connect an AI app (MCP)".
 See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 
-**432 routes** across 140 groups.
+**434 routes** across 140 groups.
 
 ## `/activities`
 
@@ -905,6 +905,8 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and [SANDBOX.md](SANDBOX.md).
 |---|---|---|
 | GET | `/api/strength-objectives` | The raw objective rows (active + history). Read-only. |
 | POST | `/api/strength-objectives` | Create one anchor objective. Mirrors PUT /strength-journey exactly — the plural path is what an athlete (or the coach agent) calls once per lift to hold several anchors in parallel; each call supersedes only the prior objective ON THAT LIFT. |
+| POST | `/api/strength-objectives/drop` | Drop a lift goal by lift name or row id, and bring it back as it was. Both answer { changed, objective }: idempotent (`changed: false` when it already stood that way), null when there is no such goal, 400 when the name fits two. |
+| POST | `/api/strength-objectives/restore` |  |
 
 ## `/suggestions`
 
