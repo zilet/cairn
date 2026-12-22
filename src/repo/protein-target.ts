@@ -18,7 +18,7 @@ import { type BodyFatAnchor, bodyFatEstimate } from "./body-fat-estimate.js";
 import { cutDeficitFor } from "./cut-deficit.js";
 import { deficitCare, type FoodCare, type FoodCareFacts, resolveFoodCare } from "./food-care.js";
 import { activeMedications } from "./health.js";
-import { currentMarkerDataVersion } from "./marker-cache.js";
+import { type KeptRead, keptRead, nothingWritten } from "./kept-read.js";
 import { takesGlp1 } from "./propagation-data.js";
 import type { GoalMode } from "./profile.js";
 import {
@@ -106,15 +106,12 @@ function newestTargets(date: string): TargetRow[] {
     .all(date) as any[];
 }
 
-let glp1Cache: { key: string; takes: boolean } | null = null;
+let glp1Kept: KeptRead<boolean> | null = null;
 /** A GLP-1 medicine on the active list in their records. Documents rarely change, so it is kept. */
 function onGlp1(): boolean {
   try {
-    const { n } = db.prepare(`SELECT COUNT(*) AS n FROM health_documents`).get() as any;
-    if (!n) return false;
-    const key = `${n}|${currentMarkerDataVersion()}`;
-    if (glp1Cache?.key !== key) glp1Cache = { key, takes: takesGlp1(activeMedications()) };
-    return glp1Cache.takes;
+    glp1Kept = keptRead(glp1Kept, "", nothingWritten, () => takesGlp1(activeMedications()));
+    return glp1Kept.value;
   } catch {
     return false;
   }

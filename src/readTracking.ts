@@ -16,6 +16,8 @@
 //   • state kept in memory that a read consults (the training-data counters behind the
 //     process-wide caches) is a pseudo-table: read and written by name like the rest;
 //   • a value read "as of today" remembers that it looked at the calendar;
+//   • a stamp nobody's answer is made of (STAMP_COLUMNS) is its own entry, apart from the rest
+//     of its table: only a statement that names that column reads it;
 //   • a statement that failed leaves its reader's answer good for the request only;
 //   • with no authorizer (Node before 24.10) nothing is tracked, and every caller falls
 //     back to "any write at all invalidates".
@@ -210,11 +212,22 @@ const SCHEMA_ACTIONS = new Set<number>([
   constants.SQLITE_ATTACH, constants.SQLITE_DETACH,
 ]);
 
-function authorize(action: number, table: string | null): number {
+// Columns the app stamps while SHOWING a row: when the coach last saw a memory moves on every
+// open, and says nothing new to a read of what the memory says. SQLite names the column in
+// both directions, so a read of the stamp still depends on it (and on the table, for rows
+// that come and go), and an update of anything else in the row still writes the table.
+const STAMP_COLUMNS: ReadonlySet<string> = new Set(["memory.last_referenced_at"]);
+
+function authorize(action: number, table: string | null, column: string | null): number {
   const statement = compiling;
   if (!statement) return constants.SQLITE_OK;
+  const stamp = STAMP_COLUMNS.has(`${table}.${column}`) ? `${table}.${column}` : null;
   if (action === constants.SQLITE_READ) {
     if (table) setBit(statement.reads, bitFor(table));
+    if (stamp) setBit(statement.reads, bitFor(stamp));
+  } else if (action === constants.SQLITE_UPDATE && stamp) {
+    statement.mutates = true;
+    setBit(statement.writes, bitFor(stamp));
   } else if (
     action === constants.SQLITE_INSERT || action === constants.SQLITE_UPDATE || action === constants.SQLITE_DELETE
   ) {

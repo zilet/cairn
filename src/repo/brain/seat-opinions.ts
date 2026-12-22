@@ -10,6 +10,7 @@ import {
 } from "../../brain/specialist-contract.js";
 import { localDayOfStamp } from "../shared.js";
 import { getBrainDecision } from "../brain-decisions.js";
+import { copyDeep, requestMemo } from "../request-memo.js";
 
 export type SeatOpinion = SpecialistOpinion & {
   /** The local day this opinion was formed (a carried-forward one keeps its own). */
@@ -32,6 +33,10 @@ const LOOKBACK_CONFERENCES = 12;
 
 /** The newest conference on record and each seat's newest opinion, whichever one it came from. */
 export function seatOpinions(): { last: LastConference | null; opinions: SeatOpinion[] } {
+  return requestMemo("seat_opinions", seatOpinionsRead, copyDeep);
+}
+
+function seatOpinionsRead(): { last: LastConference | null; opinions: SeatOpinion[] } {
   const rows = db
     .prepare(
       `SELECT id FROM brain_decisions
