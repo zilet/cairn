@@ -1293,8 +1293,7 @@ const compilerOptions = {
   moduleDetection: ts.ModuleDetectionKind.Legacy,
   // Comments are ~29% of the shipped bundle bytes and buy the browser nothing: the
   // source of truth is src/client/**.ts, which keeps every one of them. Each bundle
-  // still carries the generated header and the `// ==== file ====` separators, which
-  // this script writes AFTER transpiling, so provenance in the served file survives.
+  // still carries the generated header, which this script writes AFTER transpiling.
   removeComments: true,
   target: ts.ScriptTarget.ES2022,
 };
@@ -1360,10 +1359,9 @@ export function stripIndentation(source, fileName = "bundle.js") {
 // just wrote, so this must run AFTER the per-file emit.
 export function buildBundles() {
   for (const bundle of BUNDLES) {
-    const chunks = bundle.inputs.map((input) => {
-      const body = stripIndentation(readFileSync(path.join(root, input), "utf8"), input).trimEnd();
-      return `// ==== ${input} ====\n${body}`;
-    });
+    // No per-module separator: a hundred file names cost every first open ~700 compressed
+    // bytes in the Today bundle alone, and the order is the manifest's.
+    const chunks = bundle.inputs.map((input) => stripIndentation(readFileSync(path.join(root, input), "utf8"), input).trimEnd());
     const content = `${bundleHeader(bundle.label)}\n${chunks.join("\n;\n")}\n`;
     const outputPath = path.join(root, bundle.output);
     mkdirSync(path.dirname(outputPath), { recursive: true });
