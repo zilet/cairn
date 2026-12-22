@@ -283,7 +283,7 @@ function classifyEvent(ev: any): ActiveContextItem | null {
     if (told) decays_on = addDaysISO(told, DECAY_TRANSIENT_INFLAMMATION_DAYS);
   }
   // The training side: a stated end wins; a filed injury eases for its whole window; anything
-  // else left open for DECAY_ILLNESS_DAYS.
+  // else left open eases on its start day plus the next DECAY_ILLNESS_DAYS.
   let load_until = reduce_load ? decays_on : null;
   if (reduce_load && !end && !isInjuryKind) {
     const from = start ?? (illness ? stampLocalDay(ev?.created_at) || null : null);
@@ -415,7 +415,7 @@ function illnessWindows(): { ev: any; item: ActiveContextItem }[] {
 
 function illnessOn(date: string, last: (item: ActiveContextItem) => string | null): boolean {
   return illnessWindows().some(({ ev, item }) => {
-    if (ev.resolved_at && String(ev.resolved_at).slice(0, 10) <= date) return false;
+    if (ev.resolved_at && stampLocalDay(ev.resolved_at) <= date) return false;
     const until = last(item);
     return withinWindow(ev, item, date) && (!until || until >= date);
   });
@@ -423,8 +423,8 @@ function illnessOn(date: string, last: (item: ActiveContextItem) => string | nul
 
 /**
  * Was an illness easing load on `date`, today or any past day? The Brief's one end: a stated
- * end, else DECAY_ILLNESS_DAYS from its start, and a close ends it from its day on while the
- * days before stay ill. It holds the server's own added work and floors a run; a read that
+ * end, else the start day plus the next DECAY_ILLNESS_DAYS (over the day after that), and a
+ * close ends it from its day on while the days before stay ill. It holds the server's own added work and floors a run; a read that
  * fails THROWS, so a caller deciding whether to add work fails closed.
  */
 export const illnessActiveOn = (date: string): boolean => illnessOn(date, (item) => item.load_until);

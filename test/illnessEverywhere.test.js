@@ -11,6 +11,7 @@ import { dayPlanningSignalState } from "../dist/repo/day-read.js";
 import { demonstratedRunCapacity } from "../dist/repo/run-capacity.js";
 import { runDayIntensity, runHardFloors } from "../dist/repo/run-day-intensity.js";
 import { addDaysISO } from "../dist/repo/shared.js";
+import { runWithTimeZone } from "../dist/tz.js";
 
 const DATE = "2031-10-01";
 const SUNDAY = "2031-09-28";
@@ -219,4 +220,17 @@ test("a stated end or a close always wins, either side of the window", () => {
   repo.resolveContextEvent(id, addDaysISO(START, 5));
   assert.deepEqual(says(addDaysISO(START, 4)), ALL(true));
   assert.deepEqual(says(addDaysISO(START, 5)), ALL(false), "closed is closed");
+});
+
+test("a close stored as a UTC stamp ends the illness on the athlete's own day", () => {
+  const { id } = add("Flu", { start_date: "2031-09-22" });
+  // 21:00 on the 24th in New York is already the 25th in UTC.
+  db.prepare(`UPDATE context_events SET resolved_at = '2031-09-25 01:00:00' WHERE id = ?`).run(id);
+  const ill = (zone) =>
+    ["2031-09-23", "2031-09-24", "2031-09-25"].map((d) => runWithTimeZone(zone, () => illnessActiveOn(d)));
+  assert.deepEqual(ill("America/New_York"), [true, false, false]);
+  assert.deepEqual(ill("UTC"), [true, true, false]);
+  // A bare date is the day itself, in any zone.
+  db.prepare(`UPDATE context_events SET resolved_at = '2031-09-24' WHERE id = ?`).run(id);
+  for (const zone of ["America/New_York", "UTC"]) assert.deepEqual(ill(zone), [true, false, false], zone);
 });
