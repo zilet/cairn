@@ -576,3 +576,73 @@ test("on dialysis a protein number stands only as the care team's", () => {
   turn("yes they did");
   assert.deepEqual([target().protein_g, held()], [90, 90]);
 });
+
+test('"that\'s not right" never takes a protection away by itself: it is asked, and only a yes removes it', () => {
+  const noted = {
+    ckd: ["I have CKD stage 3", "wait no i still have it", () => foodCareFacts().ckd],
+    dialysis: ["I'm on dialysis", "no wait", () => foodCareFacts().dialysis],
+    disorder: ["I had anorexia in college", "no wait", () => foodCareFacts().eating_disorder],
+    allergy: ["I'm allergic to peanuts", "put it back", () => allergies() === "peanuts"],
+  };
+  const gone = {
+    ckd: "I don't have kidney disease anymore",
+    dialysis: "I'm off dialysis now",
+    disorder: "I don't have an eating disorder",
+    allergy: "I'm not allergic to peanuts anymore",
+  };
+  for (const [name, [words, back, holds]] of Object.entries(noted))
+    for (const restored of [false, true]) {
+      const start = () => {
+        fresh(MAN);
+        turn(words);
+        if (!restored) return;
+        turn(gone[name]);
+        turn("yes");
+        assert.equal(holds(), false, name);
+        turn(back);
+        assert.equal(holds(), true, `${name}: ${back}`);
+      };
+      const label = `${name}${restored ? ", put back" : ", just noted"}`;
+      start();
+      assert.match(turn("that's not right"), /should I take .*\?$/, label);
+      assert.equal(holds(), true, label);
+      turn("no");
+      assert.equal(holds(), true, `${label}: no`);
+      assert.deepEqual(careQuestions(), [], `${label}: a no settles it`);
+      start();
+      turn("that's not right");
+      assert.doesNotMatch(turn("yes"), /\?$/, `${label}: asked once`);
+      assert.equal(holds(), false, `${label}: yes`);
+    }
+});
+
+test("a mistake that protects nobody still goes at once, and a no-longer said plainly is asked as before", () => {
+  fresh();
+  turn("I'm breastfeeding");
+  turn("that's not right");
+  assert.equal(foodCareFacts().breastfeeding, false);
+  fresh(MAN);
+  turn("I have CKD stage 3");
+  assert.match(turn("I don't have kidney disease"), /should I take kidney disease off your record\?$/);
+  turn("yes");
+  assert.equal(foodCareFacts().ckd, false);
+});
+
+test("what they name goes back a message or more after it was taken off, without a question", () => {
+  for (const [name, words] of [
+    ["allergy", "put peanuts back"],
+    ["allergy", "put peanuts back on my allergies"],
+    ["ckd", "put kidney disease back on my record"],
+  ]) {
+    loosen(name, "yes");
+    turn("how was my sleep");
+    assert.match(turn(words), /back on your|kidneys/, words);
+    assert.equal(PROTECTED[name][3](), true, words);
+  }
+  for (const other of ["put shrimp back", "put peanuts back in my lunch", "put the weights back"]) {
+    loosen("allergy", "yes");
+    turn("how was my sleep");
+    turn(other);
+    assert.equal(allergies(), "", other);
+  }
+});

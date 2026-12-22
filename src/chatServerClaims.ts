@@ -815,18 +815,23 @@ const LOADS_CAPPED = new RegExp(
     String.raw`\b(?:i|we)(?:['’]ll|['’]ve|['’]m|\s+will|\s+have|\s+am)?\s+(?:now\s+|also\s+|always\s+|just\s+)*(?:cap|capped|capping|keep|kept|keeping|hold|held|holding|limit|limited|limiting)\b(?!\s+(?:in\s+mind|protein|calories))[^.\d]{0,60}?\b${AT_MOST}`,
     String.raw`\b(?:loads?|weights?|dumbbells?|kettlebells?|barbell|lifts?|everything|plan|sessions?)\b[^.\d]{0,40}\b(?:capped|(?:stays?|kept|held)|(?:won['’]t|will not|will never) (?:go|exceed))\b[^.\d]{0,20}?\b${AT_MOST}`,
     String.raw`\b(?:nothing|no (?:loads?|weights?|lifts?))\b[^.\d]{0,40}\b(?:past|over|above|beyond|heavier than)\s+(\d{1,3}(?:\.\d+)?)\s*(kgs?|kilos?|lbs?|pounds?)?\b`,
+    // "Everything now tops out at 25 lb". "Your dumbbells top out at 25 lb" only says what they said.
+    String.raw`\b(?:everything|(?:your|all)\s+(?:loads?|lifts?|plan|sessions?))\s+(?:now\s+)?(?:tops?|max(?:es)?)\s+out\s+${AT_MOST}`,
   ].join("|"),
   "i"
 );
 /** "I'll work with that as your dumbbell ceiling": the same, with no number. */
 const TAKEN_AS_TOP =
   /\b(?:i|we)(?:['’]ll|['’]ve|['’]m|\s+will|\s+have|\s+am)\s+(?:now\s+|just\s+)*(?:noting|saving|setting|using|treating|taking|keeping|work with|work to|use|used|treat|treated|take|taken|set|keep|kept|hold|save|saved|note|noted)\b[^.\d]{0,40}(?:\d[\d.]*\s*(?:kg|lb)s?\s+)?\bas\s+(?:your|the|a)\s+(?:hard\s+|new\s+)?(?:(?:dumbbells?|kettlebells?|barbell|weights?|loads?)\s+)?(?:ceiling|limit|max(?:imum)?|cap|top|heaviest)\b/i;
+/** "I'll keep loads under that": the number is the one just said. */
+const UNDER_THAT =
+  /\b(?:i|we)(?:['’]ll|['’]ve|['’]m|\s+will|\s+have|\s+am)\s+(?:now\s+|also\s+|just\s+)*(?:cap|capped|capping|keep|kept|keeping|hold|held|holding|limit|limited|limiting)\s+(?:all\s+)?(?:your\s+|the\s+)?(?:dumbbell\s+|kettlebell\s+|barbell\s+)?(?:loads?|weights?|lifts?|work|everything)\s+(?:at(?:\s+or\s+(?:under|below))?|under|below|within|to)\s+that\b/i;
 const COND = /\b(?:if|unless|once|when|would|could|might|may|should|can|want|let me|last|yesterday|was|were|today|tonight|this (?:session|week)|for now|kcal|calories|protein|reps?|rir|rpe)\b/i;
 
 /** "I'll cap your loads at 25 lb", said to somebody naming what they have, when no such limit is kept. */
 function loadLimitClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | null {
   const m = LOADS_CAPPED.exec(clause.body);
-  const top = !m && TAKEN_AS_TOP.test(clause.body);
+  const top = !m && (TAKEN_AS_TOP.test(clause.body) || UNDER_THAT.test(clause.body));
   if ((!m && !top) || COND.test(clause.body) || COND.test(clause.before)) return null;
   const message = String(ctx.message ?? "");
   const unit = safe(() => athleteUnits().weight, "lb" as const);
@@ -836,7 +841,7 @@ function loadLimitClaim(clause: Clause, ctx: ServerClaimContext): ServerClaim | 
   const limits = ctx.state()?.load_limits;
   if (!limits) return null;
   if (!m) return { kind: "load_limit", text: clause.text, so: limits.length > 0 };
-  const at = [1, 3, 5].find((i) => m[i]);
+  const at = [1, 3, 5, 7].find((i) => m[i]);
   if (!at) return null;
   const said = Number(m[at]) * ((m[at + 1]?.toLowerCase().startsWith("k") ?? unit === "kg") ? LB_PER_KG : 1);
   return { kind: "load_limit", text: clause.text, so: limits.some((max) => max <= said + 1) };

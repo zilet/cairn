@@ -35,6 +35,7 @@ import {
   stateEquipment,
   withinLimit,
 } from "../../repo/equipment.js";
+import { type HowLong, howLongSaid } from "../../repo/for-how-long.js";
 import { loadLimitFor } from "../../repo/load-ceiling.js";
 import { type LimitedImplement, weightWorthAsking } from "../../repo/load-limit-words.js";
 import { addContextEvent, deleteContextEvent, getContextEvent, updateContextEvent } from "../../repo/health.js";
@@ -47,6 +48,7 @@ import {
   askAboutEquipment,
   askHowHeavy,
   closeEquipmentQuestion,
+  type EquipmentQuestion,
   equipmentAnswer,
   equipmentQuestionIn,
 } from "./equipment-question.js";
@@ -425,6 +427,8 @@ function keepStatement(input: Statement): StatedEquipmentResult {
   let words = ownEquipmentWords(input.equipment, all);
   const confirmed = !words && all.length <= 120 && !all.includes("?") && GO_AHEAD.test(all) && !NOT_THAT.test(all);
   if (confirmed) words = ownEquipmentWords(input.equipment, input.earlier?.());
+  const howLong = confirmed && words ? howLongSaid(all, today) : null;
+  if (words && howLong) return yesForAWhile({ words }, howLong, today);
   const message = input.quoted_only && words ? sentenceOf(words, all) : all;
   if (!words)
     return {
@@ -497,6 +501,44 @@ function keepStatement(input: Statement): StatedEquipmentResult {
   };
 }
 
+/** A yes that holds for a while: dated, never the standing equipment, and asked about when its end was not said. */
+function yesForAWhile(
+  asked: Pick<EquipmentQuestion, "words" | "weight">,
+  { phrase, until, one_day }: Pick<HowLong, "phrase" | "until" | "one_day">,
+  today: string
+): StatedEquipmentResult {
+  if (one_day) {
+    closeEquipmentQuestion(today);
+    return { ok: false, error: ONE_DAY };
+  }
+  const raise = (question: Pick<EquipmentQuestion, "setup" | "line" | "until" | "until_when" | "weight">) => {
+    askAboutEquipment({ words: asked.words, message: phrase, asked: today, ...question });
+    return { ok: false as const, error: `Until you tell me, your training stays as it is. ${question.line}` };
+  };
+  if (!until)
+    return raise({
+      setup: `until when: ${asked.words}`,
+      line: "Until which day is that so?",
+      until_when: true,
+      weight: asked.weight,
+    });
+  let words = asked.words;
+  if (asked.weight) {
+    // Only how heavy one thing goes was asked: the rest of what they have stays.
+    const own = getEquipmentProfile().equipment;
+    const joined = joinedStatement(own, words);
+    const capability = standingCapability(parseEquipmentCapability(joined, athleteUnits().weight));
+    if (!own && (loggedPast(capability, today, [])?.missing || plannedPast(capability))) {
+      const setup = setupWords(capability);
+      const line = `Is this all you have to train with until ${dayWords(until)}: ${setup}?`;
+      return raise({ setup: `${setup} until ${until}`, line, until });
+    }
+    if (own && parseEquipmentCapability(own).statement !== "partial") words = joined;
+  }
+  closeEquipmentQuestion(today);
+  return forAWhile(words, phrase, { until }, today);
+}
+
 /**
  * What they answered to the question the coach's last message ended on: a yes is recorded as their
  * statement, a no keeps everything and is remembered. Null: no question, or no answer to it.
@@ -507,14 +549,26 @@ export function answerEquipmentQuestion(
   today: string = localDateISO()
 ): { answer: "yes" | "no"; result: StatedEquipmentResult | null } | null {
   const asked = equipmentQuestionIn(coachSaid, today);
-  const answer = asked ? equipmentAnswer(message) : null;
-  if (!asked || !answer) return null;
+  if (!asked) return null;
+  const lasting = FROM_NOW_ON.test(message);
+  let howLong = lasting ? null : howLongSaid(message, today);
+  if (asked.until_when && !lasting) {
+    // "Friday", "two weeks": the bare answer to "until which day?".
+    howLong ??=
+      [`until ${message}`, `for ${message}`].map((said) => howLongSaid(said, today)).find((said) => said?.until) ??
+      null;
+    if (howLong) return { answer: "yes", result: yesForAWhile(asked, howLong, today) };
+  }
+  const answer = asked.until_when && lasting ? "yes" : equipmentAnswer(howLong ? howLong.rest : message);
+  if (!answer || (asked.until_when && answer === "yes" && !lasting)) return null;
   if (answer === "no") {
     closeEquipmentQuestion(today, true);
     // "No, my dumbbells go up to 60 lb" is a statement of its own.
     if (asked.weight && parseEquipmentCapability(message, athleteUnits().weight).limits) return null;
     return { answer, result: null };
   }
+  howLong ??= asked.until && !lasting ? { phrase: "", rest: "", until: asked.until, one_day: false } : null;
+  if (howLong) return { answer, result: yesForAWhile(asked, howLong, today) };
   const sure = asked.weight ? "weight" : true;
   return { answer, result: recordStatedEquipment({ equipment: asked.words, message: asked.words, today, sure }) };
 }
