@@ -131,7 +131,7 @@ test("progress trend helper escapes API text and draws the peak chart", async ()
     { date: "2026-06-01", v: 200, off: "" },
     { date: "2026-06-15", v: 215.5, off: "" },
   ]));
-  assert.equal(JSON.stringify(chartCall?.[3]), JSON.stringify({ peak: true }));
+  assert.equal(JSON.stringify(chartCall?.[3]), JSON.stringify({ peak: true, per: 1 }));
 });
 
 test("the hero is the server's read in its words, and a day left out is marked with why", async () => {
