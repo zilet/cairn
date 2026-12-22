@@ -154,6 +154,20 @@ export function readsAreCurrent(reads: ReadRecord): boolean {
   return true;
 }
 
+/**
+ * True when nothing here can say whether the value is still current, and nothing says it is
+ * not: it was read without tracking, or from something unwatched while every table it did
+ * record stands unwritten. Only then has a cheaper signature anything to add.
+ */
+export function readsAreUnknown(reads: ReadRecord): boolean {
+  if (!tracking) return true;
+  if (unplacedWrite > reads.since || !(reads.tables[WORDS - 1] >>> 31)) return false;
+  for (const [, bit] of tableBits) {
+    if (bit !== EVERYTHING_BIT && lastWrite[bit] > reads.since && reads.tables[bit >>> 5] & (1 << (bit & 31))) return false;
+  }
+  return true;
+}
+
 /** A read of process state that is not in the database, by name (see the header). */
 export function noteMemoryRead(name: string): void {
   if (frame) setBit(frame.tables, bitFor(name));

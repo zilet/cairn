@@ -18,6 +18,7 @@ import { type Equipment, parseEquipment } from "./exercise-variations.js";
 import { getProfile } from "./profile.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { localDateISO } from "./shared.js";
+import { bumpTrainingDataVersion } from "./training-cache.js";
 import { tripWindowEnd } from "./underfueling.js";
 
 /** How far back a logged implement counts as one they have, and on how many days it has to show up. */
@@ -138,6 +139,7 @@ export function setEquipmentProfile(equipment: string | null): { equipment: stri
   const existing = db.prepare(`SELECT id FROM profile WHERE id = 1`).get();
   if (existing) db.prepare(`UPDATE profile SET equipment = ? WHERE id = 1`).run(val);
   else db.prepare(`INSERT INTO profile (id, equipment) VALUES (1, ?)`).run(val);
+  bumpTrainingDataVersion(); // what can be loaded shapes program state and today's card
   return { equipment: val, parsed: parseEquipment(val) };
 }
 

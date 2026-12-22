@@ -54,16 +54,17 @@ export async function serve(t) {
   return { get: (path) => ask("GET", path), send: ask, stats };
 }
 
-const readsOf = (date) => [
+export const readsOf = (date) => [
   `/today?date=${date}&surface=today`,
   `/today-read?date=${date}`,
   `/training-agenda?date=${date}`,
   `/week-training-load?date=${date}`,
 ];
 
-const answers = async (app, date) => {
+/** The bodies `paths` answer with now, each computed rather than taken from the response memo. */
+export const answers = async (app, date, paths = readsOf(date)) => {
   const out = {};
-  for (const path of readsOf(date)) {
+  for (const path of paths) {
     resetResponseMemo(); // the response memo would answer before the reads under test
     // (A CLI's version arrives from a probe that finishes when it finishes.)
     out[path] = (await app.get(path)).replace(/"version":(null|"[^"]*")/g, '"version":null');

@@ -138,10 +138,8 @@ const todayRailDeps = () => todayDeps().rail();
 
 // ---- warm instant-paint for the Today plan surface (mirrors Stand/Train) ------
 // Several round trips stand behind the plan surface, so a bare entry showed nothing
-// useful (or the previous tab) for that long. The exact HTML last written for a date
-// is repainted before any fetch; the normal fetch-then-write below always follows and
-// settles on the true content. today-instant-paint-client.ts owns what survives a
-// closed app and what a save lays on top.
+// useful for that long. The HTML last written for a date is repainted before any fetch and
+// the fetch-then-write below settles it (today-instant-paint-client.ts owns the rules).
 const TODAY_PLAN_SNAP_KEY = "cairn.today.plan.v2";
 const todaySlotHold = (): TodaySlotHoldApi | undefined =>
   (globalThis as unknown as { CairnTodaySlotHold?: TodaySlotHoldApi }).CairnTodaySlotHold;
@@ -166,6 +164,9 @@ function wireExerciseDecisionUndo(root: Element, repaint: () => Promise<unknown>
 }
 
 async function renderToday(opts: any = {}) {
+  return paintTodayScreen(opts).finally(() => CairnTodayInstantPaint.drop(todayView)); // no held Start is left waiting
+}
+async function paintTodayScreen(opts: any = {}) {
   // Today only ever renders today (v2 wave 7): a logDate left on another day by Session/Fuel is re-measured.
   // Only on the Today tab: an async repaint (a cardio sync finishing) that lands here
   // while Fuel/Session holds a past date must not move that tab's date under it.
@@ -194,7 +195,7 @@ async function renderToday(opts: any = {}) {
     if (typeof skeleton === "function") todayView.innerHTML = skeleton();
   }
   if (!opts?.soft && !showingFreshToday && todayState.tab === "today") {
-    const snap = todayLoadSurfaceSnapshot(enteredDate) ?? CairnTodayInstantPaint.loadFrame(enteredDate);
+    const snap = CairnTodayInstantPaint.loadFrame(enteredDate, todayLoadSurfaceSnapshot(enteredDate));
     if (snap) {
       todayView.innerHTML = snap;
       paintedSnapshot = true;
@@ -630,7 +631,7 @@ async function renderToday(opts: any = {}) {
   CairnTodaySessionSetActions.restoreExDrafts(todayView, todayDrafts);
 
   todayDataLoader.scheduleSoftRepaint(todayData, todayDeps().dataRefresh());
-  CairnTodayInstantPaint.settle(todayView);
+  CairnTodayInstantPaint.settle(todayView, todayState, { reads: todayData.revalidations, read: todayState._briefInflight?.promise });
 
   // ---- PHASE 2: hydrate the conductor thread + agenda rail as they resolve ----
   // Everything above painted without waiting on these two network reads. Fold them in

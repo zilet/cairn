@@ -64,6 +64,7 @@ type WriteInvalidationApi = {
     try {
       localStorage.removeItem(BRIEF_LS_KEY);
     } catch {}
+    root.swrInvalidate?.("today:frame"); // the instant paint of the same read
   });
   // The plan Today holds in memory: an empty list is "reload it", the same reset a
   // chat plan_update has always made.
