@@ -1389,6 +1389,8 @@ declare global {
   ): string;
   declare function fmtSpeedKmh(kmh: unknown): string;
   declare function prDistLabel(km: unknown): string;
+  declare function fmtPaceUnit(minPerKm: unknown, units?: unknown): string;
+  declare function fmtSpeedUnit(kmh: unknown, units?: unknown): string;
   declare function joinList(items: string[]): string;
   declare function authToken(): string;
   declare function withToken(url: string): string;
@@ -1644,6 +1646,10 @@ declare global {
     frameHtml(held: boolean): string;
     slotsHtml(): string;
     marksHtml(ahead: import("./client-api.js").ClientPlanLookAhead | null, label: string, kind?: string): string;
+    runHtml(run: import("./day-detail.js").DayDetail["run"] | null, fallback: string, titled?: boolean): string;
+    movesHtml(rows: string[], lifts: string): string;
+    doneHtml(words: string): string;
+    nextWeekHtml(ahead: import("./client-api.js").ClientPlanLookAhead | null): string;
   };
   // Every api() failure: `kind` says whether Cairn answered (http, invalid_json)
   // or could not be reached (network, timeout). See api-cache.ts.
@@ -2470,9 +2476,21 @@ declare global {
   declare const CairnYouFollowup: {
     mount(
       root: HTMLElement,
-      deps: { openRow(viewName: string, section: string): void; openRecords(docId: number | null): void }
+      deps: {
+        openRow(viewName: string, section: string): void;
+        openRecords(docId: number | null): void;
+        placeRow?(row: HTMLElement): void;
+      }
     ): void;
   };
+  declare function oldResultRowHtml(row: {
+    id: number;
+    label: string;
+    date?: string | null;
+    previousDate?: string | null;
+    review?: boolean;
+  }): string;
+  declare function isOldResult(day: string | null | undefined): boolean;
   declare function healthArrivalHtml(
     r: import("./health-records.js").ClientHealthResultArrival,
     today: boolean,

@@ -3915,3 +3915,19 @@ test("the calendar-dose vocabulary is registered and holds the reading grammar",
   }
   for (const lead of DAY_READ_LEAD_VARIANTS["stated_lift_dosed:lead"]) holdsTheConstitution(lead, "stated_lift_dosed");
 });
+
+// A plan day's purpose is a sentence of its own ("Incline press leads."): joining it to
+// "is on today" printed "Incline press leads is on today."
+test("a focus that is already a sentence is printed as its own sentence", () => {
+  for (const focus of ["Incline press leads.", "Incline press leads", "Rows lead, curls follow", "Keep it light."]) {
+    for (let day = 1; day <= 14; day++) {
+      const date = `2026-12-${String(day).padStart(2, "0")}`;
+      for (const signals of [{}, { push_bias: true }, { training_drive_push: true }]) {
+        const headline = dayReadHeadline({ kind: "train", focus, signals }, date);
+        const own = `${focus.replace(/\.$/, "")}. `;
+        assert.ok(headline.startsWith(own), `${headline} opens with the focus as its own sentence`);
+        assert.equal(violatesReadingGrammar(headline), null, headline);
+      }
+    }
+  }
+});

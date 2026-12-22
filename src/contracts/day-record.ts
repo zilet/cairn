@@ -109,6 +109,8 @@ export interface DayRecord {
   run: DayRecordPlannedRun | null;
   /** Neither a lift nor a run is planned. */
   rest: boolean;
+  /** The dated trip this day (today or ahead) falls in, by title; absent otherwise. */
+  away?: string;
   /** Life-context events active that day, by title (a trip, an illness logged as context). */
   caveats: string[];
 

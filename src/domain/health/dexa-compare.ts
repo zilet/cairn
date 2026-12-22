@@ -14,7 +14,7 @@ import { getProfile } from "../../repo/profile.js";
 import { DEXA_MARKER_RES } from "../../repo/dexa-canon.js";
 import { LB_PER_KG, dateWords, lbFromKg, type WeightUnit } from "../../repo/display-words.js";
 import { athleteUnits } from "../../repo/settings.js";
-import { localDateISO, stampLocalDay } from "../../repo/shared.js";
+import { localDateISO, stampLocalDay, localDayOfStamp } from "../../repo/shared.js";
 
 interface RawMarker {
   name: string;
@@ -369,7 +369,9 @@ function loadDexaScans(requestedId: number | null): DexaScanRow[] {
 }
 
 function toScanSummary(scan: DexaScanRow): ClientDexaScanSummary {
-  return { id: scan.id, date: scan.date, label: scan.label };
+  const read = db.prepare("SELECT processed_at FROM health_document_arrivals WHERE document_id = ?").get(scan.id) as any;
+  const processedOn = read?.processed_at ? localDayOfStamp(read.processed_at) : null;
+  return { id: scan.id, date: scan.date, label: scan.label, ...(processedOn ? { processedOn } : {}) };
 }
 
 function buildDeltaNote(d: ClientDexaMetricDelta): string {

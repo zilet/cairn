@@ -11,15 +11,21 @@
   async function mountDexaFollowup(
     host: HTMLElement,
     resultSlot: HTMLElement | null,
-    arrivalDone: Promise<void>,
+    arrivalDone: Promise<number | null>,
     deps: FollowupDeps
   ): Promise<void> {
     if (typeof api !== "function" || typeof dexaCompareHtml !== "function") return;
     try {
-      const [dexa] = await Promise.all([api("/health-docs/dexa-compare") as Promise<DexaCompare | null>, arrivalDone]);
+      const [dexa, shownId] = await Promise.all([api("/health-docs/dexa-compare") as Promise<DexaCompare | null>, arrivalDone]);
       if (!host.isConnected || !dexa?.available || !dexa.previous || !dexa.latest) return;
-      if (resultSlot?.querySelector(`[aria-labelledby="healthResultTitle-${dexa.latest.id}"]`)) {
+      // The result above already is this scan (whole, or folded to its row).
+      if (shownId === dexa.latest.id) {
         host.replaceChildren();
+        return;
+      }
+      if (isOldResult(dexa.latest.processedOn || dexa.latest.date)) {
+        host.innerHTML = oldResultRowHtml({ id: dexa.latest.id, label: "DEXA", date: dexa.latest.date, previousDate: dexa.previous.date });
+        foldRow(host, deps);
         return;
       }
       host.innerHTML = `<article class="health-arrival you-dexa-card">
@@ -39,6 +45,23 @@
     } catch {
       /* optional follow-up card */
     }
+  }
+
+  /** A folded result's row moves to the top of Your data and opens its record. */
+  function foldRow(host: HTMLElement, deps: FollowupDeps): void {
+    const row = host.querySelector<HTMLButtonElement>(".you-old-result");
+    if (!row) return;
+    row.onclick = () => deps.openRecords(Number(row.dataset.resultRecord));
+    deps.placeRow?.(row);
+  }
+
+  /** The latest result; its document id when one is shown, however it is drawn. */
+  async function mountLatest(host: HTMLElement, deps: FollowupDeps): Promise<number | null> {
+    await mountHealthArrival(host, false);
+    const shown = host.querySelector<HTMLElement>(".you-old-result, [aria-labelledby^='healthResultTitle-']");
+    const id = Number(shown?.dataset.resultRecord || shown?.getAttribute("aria-labelledby")?.replace("healthResultTitle-", ""));
+    foldRow(host, deps);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
   }
 
   async function mountDirectiveFollowup(host: HTMLElement, deps: FollowupDeps): Promise<void> {
@@ -78,7 +101,7 @@
   function mount(root: HTMLElement, deps: FollowupDeps): void {
     if (!root.isConnected) return;
     const resultSlot = root.querySelector<HTMLElement>("#youResultSlot");
-    const arrivalDone = resultSlot ? mountHealthArrival(resultSlot, false) : Promise.resolve();
+    const arrivalDone = resultSlot ? mountLatest(resultSlot, deps) : Promise.resolve(null);
     const dexaSlot = root.querySelector<HTMLElement>("#youDexaSlot");
     if (dexaSlot) void mountDexaFollowup(dexaSlot, resultSlot, arrivalDone, deps);
     const directiveSlot = root.querySelector<HTMLElement>("#youDirectiveSlot");

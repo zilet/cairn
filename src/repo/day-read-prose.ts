@@ -1483,6 +1483,26 @@ export function focusHeadlinePhrase(focus: string): string {
   return phrase ? phrase.charAt(0).toUpperCase() + phrase.slice(1) : "";
 }
 
+// A focus that is already a sentence ("Incline press leads.", "Rows lead, curls follow")
+// cannot be joined to "is on today": it ends in its own full stop or carries its own
+// verb. It is printed as its own sentence and the day is said after it.
+const SENTENCE_FOCUS = /[.!?]\s*$|\b(?:leads?|follows?|is|are)\b/i;
+const TRAIN_SENTENCE_HEADLINE: ReadonlyArray<(focus: string) => string> = [
+  (focus) => `${focus}. Good to train.`,
+  (focus) => `${focus}. Good day to train.`,
+  (focus) => `${focus}. Today's a training day.`,
+];
+const TRAIN_PUSH_SENTENCE_HEADLINE: ReadonlyArray<(focus: string) => string> = [
+  (focus) => `${focus}. Go after it.`,
+  (focus) => `${focus}. A good day to push.`,
+  (focus) => `${focus}. Reach a little today.`,
+];
+const TRAIN_DRIVE_SENTENCE_HEADLINE: ReadonlyArray<(focus: string) => string> = [
+  (focus) => `${focus}. That's what's due today.`,
+  (focus) => `${focus}. Keep it targeted.`,
+  (focus) => `${focus}. Nothing on top today.`,
+];
+
 // The BACKED train day's headline sets — its own rather than a fifth `kind` entry in
 // DAY_READ_HEADLINE_VARIANTS above, because the read's kind really is `train` (the
 // safety ladder in enforceDayReadSafetyPosture ranks rest < easy < train and knows
@@ -1530,6 +1550,7 @@ export function dayReadHeadline(
 ): string {
   const kind = String(read?.kind ?? "");
   const focus = typeof read?.focus === "string" ? focusHeadlinePhrase(read.focus) : "";
+  const sentence = typeof read?.focus === "string" && SENTENCE_FOCUS.test(read.focus);
   const push = kind === "train" && !!read?.signals?.push_bias;
   // The drive read is checked FIRST because the two flags can co-occur (a backed day
   // is one of the two ways the drive gate can be satisfied), and when they do, the
@@ -1537,10 +1558,10 @@ export function dayReadHeadline(
   const drive = kind === "train" && !!read?.signals?.training_drive_push;
   if (kind === "train" && focus) {
     return drive
-      ? pickDayVariant(TRAIN_DRIVE_FOCUS_HEADLINE, date, "headline:train_focus_drive")(focus)
+      ? pickDayVariant(sentence ? TRAIN_DRIVE_SENTENCE_HEADLINE : TRAIN_DRIVE_FOCUS_HEADLINE, date, "headline:train_focus_drive")(focus)
       : push
-        ? pickDayVariant(TRAIN_PUSH_FOCUS_HEADLINE, date, "headline:train_focus_push")(focus)
-        : pickDayVariant(TRAIN_FOCUS_HEADLINE, date, "headline:train_focus")(focus);
+        ? pickDayVariant(sentence ? TRAIN_PUSH_SENTENCE_HEADLINE : TRAIN_PUSH_FOCUS_HEADLINE, date, "headline:train_focus_push")(focus)
+        : pickDayVariant(sentence ? TRAIN_SENTENCE_HEADLINE : TRAIN_FOCUS_HEADLINE, date, "headline:train_focus")(focus);
   }
   if (kind === "easy" && read?.signals?.starting_out === true)
     return pickDayVariant(STARTING_OUT_HEADLINE, date, "headline:starting_out");
@@ -1568,6 +1589,11 @@ const CHOSEN_SESSION_HEADLINE: ReadonlyArray<(title: string) => string> = [
   (title) => `${title} is on today.`,
   (title) => `${title} is your session today.`,
 ];
+const CHOSEN_SENTENCE_HEADLINE: ReadonlyArray<(title: string) => string> = [
+  (title) => `${title}. That's today's session.`,
+  (title) => `${title}. Your session today.`,
+  (title) => `${title}. Today's session.`,
+];
 const CHOSEN_OPEN_SESSION_HEADLINE: readonly string[] = [
   "Your session today.",
   "Today's session is yours to shape.",
@@ -1580,11 +1606,13 @@ export function chosenSessionHeadline(title: string, date: string): string {
   const phrase = focusHeadlinePhrase(String(title ?? ""));
   if (!phrase || OPEN_SESSION_PLACEHOLDER.test(phrase))
     return pickDayVariant(CHOSEN_OPEN_SESSION_HEADLINE, date, "headline:chosen_open_session");
-  return pickDayVariant(CHOSEN_SESSION_HEADLINE, date, "headline:chosen_session")(phrase);
+  const set = SENTENCE_FOCUS.test(String(title ?? "")) ? CHOSEN_SENTENCE_HEADLINE : CHOSEN_SESSION_HEADLINE;
+  return pickDayVariant(set, date, "headline:chosen_session")(phrase);
 }
 // Registered for the shape and constitution guards, rendered with a sample title.
 export const DAY_READ_CHOSEN_SESSION_HEADLINE_VARIANTS: readonly string[] = [
   ...CHOSEN_SESSION_HEADLINE.map((render) => render("Upper Body & Core")),
+  ...CHOSEN_SENTENCE_HEADLINE.map((render) => render("Incline press leads")),
   ...CHOSEN_OPEN_SESSION_HEADLINE,
 ];
 
@@ -1600,23 +1628,26 @@ export const DAY_READ_HEADLINE_CONCEPT: Readonly<Record<string, RegExp>> = {
 
 // The focus form, rendered with a sample focus — registered so the shape and
 // constitution guards cover it alongside the fixed sets.
-export const DAY_READ_FOCUS_HEADLINE_VARIANTS: readonly string[] = TRAIN_FOCUS_HEADLINE.map((render) =>
-  render("Lower body")
-);
+export const DAY_READ_FOCUS_HEADLINE_VARIANTS: readonly string[] = [
+  ...TRAIN_FOCUS_HEADLINE.map((render) => render("Lower body")),
+  ...TRAIN_SENTENCE_HEADLINE.map((render) => render("Lower body leads")),
+];
 
 // The backed train day's two headline forms, registered on the same terms: a phrasing
 // the athlete can read has to be enumerable and held to the constitution, whichever
 // branch of dayReadHeadline reaches it.
 export const DAY_READ_PUSH_HEADLINE_VARIANTS: readonly string[] = TRAIN_PUSH_HEADLINE;
-export const DAY_READ_PUSH_FOCUS_HEADLINE_VARIANTS: readonly string[] = TRAIN_PUSH_FOCUS_HEADLINE.map((render) =>
-  render("Lower body")
-);
+export const DAY_READ_PUSH_FOCUS_HEADLINE_VARIANTS: readonly string[] = [
+  ...TRAIN_PUSH_FOCUS_HEADLINE.map((render) => render("Lower body")),
+  ...TRAIN_PUSH_SENTENCE_HEADLINE.map((render) => render("Lower body leads")),
+];
 
 // The drive read's two headline forms, registered for the same guards.
 export const DAY_READ_DRIVE_HEADLINE_VARIANTS: readonly string[] = TRAIN_DRIVE_HEADLINE;
-export const DAY_READ_DRIVE_FOCUS_HEADLINE_VARIANTS: readonly string[] = TRAIN_DRIVE_FOCUS_HEADLINE.map((render) =>
-  render("Lower body")
-);
+export const DAY_READ_DRIVE_FOCUS_HEADLINE_VARIANTS: readonly string[] = [
+  ...TRAIN_DRIVE_FOCUS_HEADLINE.map((render) => render("Lower body")),
+  ...TRAIN_DRIVE_SENTENCE_HEADLINE.map((render) => render("Lower body leads")),
+];
 
 // `applyContinuityVoice` asks for the ordinal of TODAY (`quiet_streak + 1`), and
 // `dayReadContinuity` walks `recentDayReads(date, 7)` — so the streak reaches 7 and
