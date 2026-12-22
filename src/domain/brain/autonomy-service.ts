@@ -73,7 +73,8 @@ import { getPlan, replacePlan, restoreEmptyPlan } from "../../repo/plan.js";
 import { stampsByPlanKey } from "../../repo/prescription-authorship.js";
 import { movementKey, normalizeExerciseName, normalizedExerciseKey } from "../../repo/exercise-canon.js";
 import { cancelRecoveryCycle, getRecoveryCycle } from "../../repo/recovery-cycles.js";
-import { statedOwnProtein } from "../../repo/food-care.js";
+import { ownCutStarts, statedOwnProtein } from "../../repo/food-care.js";
+import { cutHold } from "../../repo/food-care-ask.js";
 import { goalChosen, recordOwnProtein } from "../../repo/food-care-learn.js";
 import { computeGoalCheck, getProfile, setProfile } from "../../repo/profile.js";
 import { applyProposal, createProposal, getProposal, isProposalRefusal, listProposals, listReviewHeldProposals, proposalStatus, ProposalRefusedError, setProposalStatus, type NormalizedProposalApplyPayload, type OrphanSiblingCleanup } from "../../repo/proposals.js";
@@ -3818,7 +3819,7 @@ export function userSetNutritionTarget(
     protein_stated?: boolean;
   },
   asOf: string = localDateISO()
-): ReturnType<typeof setNutritionTarget> {
+): UserTargetSaved | null {
   const optional = (value: unknown): number | null => {
     if (value == null || value === "") return null;
     const n = Number(value);
@@ -3832,7 +3833,7 @@ export function userSetNutritionTarget(
   const given = optional(input.protein_g);
   const own = statedOwnProtein({ protein_g: given, stated: input.protein_stated === true, in_force_g: inForce });
   if (own != null) recordOwnProtein({ bound: "target", g_per_day: own, g_per_kg: null }, asOf);
-  return setNutritionTarget({
+  const saved = setNutritionTarget({
     target_kcal: Math.round(Number(input.target_kcal)),
     // A number nobody stated is Cairn's, and only a check-in moves that one.
     protein_g: own ?? (given == null ? null : (inForce ?? given)),
@@ -3843,7 +3844,36 @@ export function userSetNutritionTarget(
     // effective_date omitted on purpose: setNutritionTarget defaults it to the athlete's
     // local today, which is the only day a hand-set target belongs on.
   });
+  if (!saved) return null;
+  // What was asked for and what holds, side by side, so no surface has to guess (or claims the first).
+  const now: any = computeGoalCheck();
+  const kcalNow = Number(now?.effective_target?.target_kcal) || saved.target_kcal;
+  const proteinNow = now?.effective_target?.protein_g ?? saved.protein_g;
+  const asked = Math.round(Number(input.target_kcal));
+  return {
+    ...saved,
+    requested_kcal: asked,
+    in_force_kcal: kcalNow,
+    ...(given != null && given > 0 ? { requested_protein_g: Math.round(given) } : {}),
+    in_force_protein_g: proteinNow,
+    ...(given != null && given > 0 && proteinNow != null && Math.round(given) !== Math.round(proteinNow) ? { protein_held: true } : {}),
+    ...(kcalNow != null && kcalNow > asked && cutHold() ? { held_for_question: true } : {}),
+    ...(kcalNow != null && kcalNow > asked && now?.care?.deficit.off ? { held_at_maintenance: true, own_cut_starts: ownCutStarts(now, asOf) } : {}),
+  };
 }
+
+export type UserTargetSaved = NonNullable<ReturnType<typeof setNutritionTarget>> & {
+  requested_kcal: number;
+  in_force_kcal: number | null;
+  requested_protein_g?: number;
+  in_force_protein_g: number | null;
+  /** The protein asked for is not the one in force. */
+  protein_held?: boolean;
+  held_for_question?: boolean;
+  held_at_maintenance?: boolean;
+  /** The first day a gentle cut of their own counts; null when none is in sight. */
+  own_cut_starts?: string | null;
+};
 
 // Which of the two floors regeneration must never cross, read off a decision that is
 // already in the queue (the apply-time path knows them from its own inputs). A clinical

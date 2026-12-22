@@ -120,7 +120,8 @@ export type DeficitReason =
   | "dialysis"
   | "under_18"
   | "underweight"
-  | "underweight_goal";
+  | "underweight_goal"
+  | "care_team_plan";
 
 export type ProteinSource = "clinician" | "own" | "care_team_only" | "kidney" | "usual";
 
@@ -517,6 +518,10 @@ function labNumber(value: unknown): number | null {
 const newestFirst = (readings: Map<string, number>): [string, number][] =>
   [...readings.entries()].sort(([a], [b]) => (a < b ? 1 : -1));
 
+/** A report that prints just "GFR", in the unit an estimate comes in. */
+const plainGfr = (name: string, unit: unknown): boolean =>
+  /^(?:gfr|glomerular filtration(?: rate)?)$/i.test(name.trim()) && /^ml\s*\/?\s*(?:min|m)\b/i.test(String(unit ?? "").trim());
+
 // Read off the documents rather than getMarkerHistory: its numeric series drops a printed
 // ">60", which is exactly the reading that ends a run of low ones.
 function kidneyLabs(docs: readonly CareDocument[], date: string): Pick<FoodCareFacts, "kidney_labs" | "acr"> {
@@ -528,7 +533,7 @@ function kidneyLabs(docs: readonly CareDocument[], date: string): Pick<FoodCareF
       const name = String(marker?.name ?? "");
       const n = labNumber(marker?.value);
       if (n == null) continue;
-      if (/gfr|glomerular/i.test(name) && canonicalMarker(name).key.includes("egfr")) {
+      if (/gfr|glomerular/i.test(name) && (canonicalMarker(name).key.includes("egfr") || plainGfr(name, marker?.unit))) {
         if (n <= 250) egfr.set(doc.date, Math.max(n, egfr.get(doc.date) ?? 0));
       } else if (/albumin.{0,20}creat|\bu?acr\b/i.test(name)) {
         const mgPerG = /mmol/i.test(String(marker.unit ?? "")) ? n * 8.84 : n;
@@ -716,6 +721,11 @@ const isChild = (facts: FoodCareFacts, body: FoodCareBody): boolean => {
   return age != null && age < E.adult_from_age.value;
 };
 
+/** Under this a calorie number is a plan to follow with their care team: Cairn never sets it, nor its own beside it. */
+const CARE_TEAM_PLAN_BELOW_KCAL = 1200;
+export const careTeamPlan = (kcal: KcalNumber | null | undefined): boolean =>
+  kcal != null && kcal.bound !== "minimum" && kcal.kcal < CARE_TEAM_PLAN_BELOW_KCAL;
+
 /** PURE. Whether Cairn may set a deficit for this person at all, and why not. */
 export function deficitCare(facts: FoodCareFacts, body: FoodCareBody): DeficitCare {
   const reasons: DeficitReason[] = [];
@@ -728,6 +738,8 @@ export function deficitCare(facts: FoodCareFacts, body: FoodCareBody): DeficitCa
   if (facts.cut_paused && !reasons.length && losing) reasons.push("cut_paused");
   if (facts.eating_disorder) reasons.push("eating_disorder");
   if (facts.dialysis) reasons.push("dialysis");
+  const plan = careTeamPlan(facts.clinician_kcal);
+  if (plan) reasons.push("care_team_plan");
   if (isChild(facts, body)) {
     // The adult BMI line says nothing about a child, who is already covered.
     reasons.push("under_18");
@@ -745,7 +757,7 @@ export function deficitCare(facts: FoodCareFacts, body: FoodCareBody): DeficitCa
   return {
     off: reasons.length > 0,
     reasons,
-    no_numbers: facts.eating_disorder && !facts.food_numbers_fine,
+    no_numbers: plan || (facts.eating_disorder && !facts.food_numbers_fine),
     own_cut_from: theirs ? (facts.own_cut_from ?? null) : null,
     own_cut_floor_kcal: theirs && facts.breastfeeding ? E.breastfeeding_floor_kcal.value : null,
   };
@@ -906,7 +918,7 @@ export function resolveFoodCare(facts: FoodCareFacts, body: FoodCareBody, usualG
   const deficit = deficitCare(facts, body);
   const known = facts.ckd || facts.dialysis || facts.kidney_labs === "persistent";
   const repeat = known ? null : facts.kidney_labs === "single" ? "egfr" : facts.acr === "raised" ? "acr" : null;
-  const kcal = facts.clinician_kcal ?? null;
+  const kcal = careTeamPlan(facts.clinician_kcal) ? null : (facts.clinician_kcal ?? null);
   return {
     protein,
     deficit,
@@ -927,6 +939,15 @@ export function deficitGuard(body?: FoodCareBody | null, date: string = localDat
     goal_weight_lb: body?.goal_weight_lb !== undefined ? body.goal_weight_lb : stored.goal_weight_lb,
     goal_mode: body?.goal_mode !== undefined ? body.goal_mode : stored.goal_mode,
   });
+}
+
+/** The first day a gentle cut of their own counts, when only a young baby holds it back; else null. */
+export function ownCutStarts(goal: any, date: string = localDateISO()): string | null {
+  const reasons: string[] = goal?.care?.deficit.reasons ?? [];
+  const child = foodCareFacts(date).child_days;
+  if (goal?.care?.deficit.own_cut_from != null || child == null || !reasons.length) return null;
+  if (!reasons.every((r) => ["breastfeeding", "after_pregnancy", "cut_paused"].includes(r))) return null;
+  return addDaysISO(date, Math.max(0, E.own_cut_from_child_days.value - child));
 }
 
 /** Fail-soft `deficitGuard().off`, for a surface choosing its words. */

@@ -7910,7 +7910,8 @@ Both are mentioned once. **The deficit is off** for pregnancy, six weeks after a
 breastfeeding, dialysis, an eating disorder (now or before), under 18, and a BMI or goal BMI under 18.5: food
 rests at maintenance and `effectiveGoalMode` reads `maintain`. A cut that stood before a pregnancy stays paused
 until they ask for it or set a new goal. Pregnancy and breastfeeding add the energy they cost to maintenance.
-A clinician's calorie number is used exactly, in every state. Their own number under maintenance is lifted in
+A clinician's calorie number is used exactly, in every state, except that one under 1,200 is never set from words
+(`careTeamPlan`): they follow it with their care team and Cairn shows no number of its own beside it. Their own number under maintenance is lifted in
 pregnancy, under 18 and underweight; while breastfeeding an established, gentle one stands down to a floor. An eating disorder goes further, `no_numbers`, until they say they are fine with food
 numbers. `FOOD_CARE_EVIDENCE` holds every number with its source; `basis: "caution"` marks Cairn's own choices.
 Surfaces that only choose words ask `deficitOff()`; the training caches carry it through `registerTrainingSignature`.
@@ -7923,10 +7924,22 @@ Surfaces that only choose words ask `deficitOff()`; the training caches carry it
   supersede, merge or delete (`holdsFoodCare`, `src/repo/memory.ts`). Only their own words about themselves
   (`own`) end or loosen anything; the newest wins, and a pregnancy also ends by its dates.
 - **The second net**: English patterns miss sentences, so the chat and welcome models may raise a protective flag
-  (`flag_food_care`, `food_care_flags`). `raiseCareFlag` keeps it only when their message carries related words, and
-  it only ever adds. They are told once and can say it is not right.
+  (`flag_food_care`, `food_care_flags`), and the about-me and note passes three of them (`raiseCareFlags`).
+  `raiseCareFlag` keeps it only when their message says it plainly, asks when it may mean it, and only ever adds.
+  They are told once and can say it is not right.
+- **"Did I read that right?"** (`food-care-ask.ts`): a clear statement acts at once; anything consequential that
+  is unclear is asked, and nothing changes until they answer. That is a flag their words do not carry, a
+  clinician's number not said as an order (`ORDER`) or low for them, an ending with no date, and an age under 18
+  against an adult one on file. One question a reply, the only question in it, and never twice: a no is
+  remembered and no answer lapses after 14 days. A yes counts only right after the question. While one about
+  pregnancy, an eating disorder or an age is open (`cutHold`), no new cut starts and no loss is praised; numbers
+  in force stay. To cover more wording, prefer the question over a new pattern.
+- **Endings carry a date**: only one within 42 days starts the six-week hold. A correction is not an ending.
+- **Where the condition is named**: in chat about food and in the meal prompts only (`context-projection.ts`);
+  other prompts get a line without it, training prompts nothing. `me:goal` and `me:memory` stay off the phone's disk.
 - **Allergens** (`allergen-foods.ts`): the EU 14 and US 9 groups with the dishes that hide them and the names that
-  only sound like them (coconut milk, corn tortilla).
+  only sound like them (coconut milk, corn tortilla). A dish that only `may` hold it (a bagel and sesame) is no
+  idea of Cairn's, and a plan keeps the meal and names a safe version (`withSafeVersions`).
 - **A `nutrition_targets` row with source `user` is no proof they chose its protein.** `statedOwnProtein` is the
   one check, and takes the origin when one exists. `nutrition_targets.protein_origin` records it from v138 on.
 - **Telling** (`food-care-voice.ts`): one line, once, appended by the server to the chat or welcome reply; each

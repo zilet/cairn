@@ -107,9 +107,10 @@ import {
 import { recordBloodPressureReading } from "./domain/health/blood-pressure.js";
 import { settleNewHealthRecords } from "./domain/health/record-dedupe.js";
 import { pickDayVariant } from "./repo/brain/day-read-rules.js";
-import { deficitOff, noFoodNumbers } from "./repo/food-care.js";
+import { deficitGuard, noFoodNumbers } from "./repo/food-care.js";
 import { allergiesWith, learnFoodCare, mayCarryCareFlag, raiseCareFlag } from "./repo/food-care-learn.js";
 import { withFoodCare } from "./repo/food-care-voice.js";
+import { statedProtein } from "./repo/food-care-words.js";
 import { applyProposalWithAutonomy, revertDecision, userSetNutritionTarget } from "./domain/brain/autonomy-service.js";
 import { clinicalPlanProvenance, type ClinicalPlanProvenance } from "./domain/brain/clinical-provenance.js";
 // The re-ask lookup that used to live here moved beside the hand-off it guards, in
@@ -4003,7 +4004,9 @@ export function applyChatActions(
           // so those ride only when stated.
           const previous = repo.getActiveNutritionTarget();
           if (noFoodNumbers()) {
-            applied.push({ type: a.type, error: `I'm leaving food numbers out for now; say "I'm fine with food numbers" if you want them` });
+            applied.push({ type: a.type, error: deficitGuard().reasons.includes("care_team_plan")
+                ? "your care team's calorie plan comes first, so I'm not setting a number beside it"
+                : `I'm leaving food numbers out for now; say "I'm fine with food numbers" if you want them` });
             break;
           }
           const saved = userSetNutritionTarget({
@@ -4014,11 +4017,13 @@ export function applyChatActions(
             note: `Set in chat: "${message.trim().slice(0, 200)}"`,
             // The model may carry the protein along: it is theirs only when they said it.
             protein_stated:
-              a.protein_g != null && /\bprotein\b/i.test(message) && new RegExp(`(?<!\\d)${a.protein_g}(?!\\d)`).test(message),
+              a.protein_g != null &&
+              ((/\bprotein\b/i.test(message) && new RegExp(`(?<!\\d)${a.protein_g}(?!\\d)`).test(message)) ||
+                statedProtein(message, (ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).message) === Math.round(Number(a.protein_g))),
           });
           applied.push(
             saved
-              ? { type: a.type, result: { ...saved, requested_kcal: a.target_kcal, previous_kcal: previous?.target_kcal ?? null, ...(deficitOff() && Number(saved.target_kcal) > a.target_kcal ? { held_at_maintenance: true } : {}) } }
+              ? { type: a.type, result: { ...saved, previous_kcal: previous?.target_kcal ?? null } }
               : { type: a.type, error: "the target could not be saved" }
           );
           break;
@@ -4365,9 +4370,10 @@ export function applyChatActions(
           });
           break;
         case "flag_food_care": {
-          // Refused quietly when their message does not carry it: nothing was promised.
+          // Refused quietly when their message does not carry it: nothing was promised. When it is
+          // asked instead, nothing was kept yet either.
           const raised = raiseCareFlag(a, message);
-          if (raised.ok) applied.push({ type: a.type, result: { ok: true, flag: a.flag, added: raised.added } });
+          if (raised.ok && !raised.asked) applied.push({ type: a.type, result: { ok: true, flag: a.flag, added: raised.added } });
           break;
         }
         case "flag_training_structure": {

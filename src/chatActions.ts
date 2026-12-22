@@ -1052,7 +1052,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "flag_food_care", "flag": "pregnant|breastfeeding|eating_disorder|kidney_disease|dialysis|under_18|allergy", "foods": ["<allergy only: each food they named>"], "age": <under_18 only, from their school year if that is all they gave> }`,
     guidance: [
-      `Emit flag_food_care when THIS message says one of these is true of the athlete themselves now, however it is spelled or put, one action per flag. Never for someone else, a pet, a question about the topic, a joke, something over or ruled out, or a food they dislike. An eating disorder counts even when it is long past, and so does a food that just made them react. The server then drops any calorie cut and tells them so itself: do not say it was saved, do not quote the calorie or protein target in DATA, and do not offer to change their goal.`,
+      `Emit flag_food_care when THIS message says one of these is true of the athlete themselves now, however it is spelled or put, one action per flag. Never for someone else, a pet, a question about the topic, a joke, something over or ruled out, or a food they dislike. An eating disorder counts even when it is long past, and so does a food that just made them react. The server then drops any calorie cut and tells them so itself, or asks them one short question first when it is not plain: do not ask it yourself, do not say it was saved, do not quote the calorie or protein target in DATA, and do not offer to change their goal.`,
     ],
   },
 } as const satisfies { [K in ChatActionType]: ChatActionPromptSpec<K> };

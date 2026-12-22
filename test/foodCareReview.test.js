@@ -9,7 +9,8 @@ import { applyChatActions, chatActionGates } from "../dist/chatTurns.js";
 import { applyOnboardParsed } from "../dist/coachOps/memory.js";
 import { userSetNutritionTarget } from "../dist/domain/brain/autonomy-service.js";
 import { dayEnergyTarget } from "../dist/repo/day-energy.js";
-import { careNews, learnFoodCare, raiseCareFlag } from "../dist/repo/food-care-learn.js";
+import { careQuestions, markCareAsked } from "../dist/repo/food-care-ask.js";
+import { careNews, learnFoodCare, raiseCareFlag, raiseCareFlags } from "../dist/repo/food-care-learn.js";
 import { FOOD_CARE_EVIDENCE, foodCareFacts, resolveFoodCare } from "../dist/repo/food-care.js";
 import { foodCareLineOwed, foodCareRule, withFoodCare, withoutCutTalk } from "../dist/repo/food-care-voice.js";
 import { getAppState, setAppState } from "../dist/repo/app-state.js";
@@ -27,6 +28,14 @@ const WOMAN = {
 const MAN = { ...WOMAN, sex: "male", age: 45, height_cm: 180, weight_lb: 198.416, goal_weight_lb: 185 };
 const person = (over = {}, base = WOMAN) => repo.setProfile({ ...base, ...over });
 const say = (text, opts = {}) => learnFoodCare(text, { own: "chat", ...opts });
+/** Every question still open is said to them, and answered. */
+const answer = (text) => {
+  for (const q of careQuestions()) {
+    markCareAsked(q.key);
+    say(text, { reply_to: `Fine.\n\n${q.line}` });
+  }
+};
+const yes = () => answer("yes");
 const goal = () => repo.computeGoalCheck();
 const kcal = () => goal().recommended.target_intake_kcal;
 const reasons = () => goal().care?.deficit.reasons ?? [];
@@ -84,6 +93,8 @@ test("their clinician's calorie number stands exactly, in every state", () => {
       db.exec("DELETE FROM memory; DELETE FROM nutrition_targets");
       set();
       say(`My doctor put me on ${n} calories a day.`);
+      // Under what they need, in a state that rests food at maintenance, it is confirmed once.
+      yes();
       assert.equal(kcal(), n, name);
       for (const source of ["checkin", "user", "onboard"])
         assert.equal(
@@ -274,27 +285,32 @@ test("a reply keeps no push for a cut and no cheer for a lower scale, and loses 
 
 // ---- the flag a model raises ------------------------------------------------------------
 
-test("a raised flag needs related words in this message, and is kept once", () => {
-  person();
+// "kept": plain enough to act on. "asked": one question, and nothing changes until a yes.
+test("a raised flag is kept when plain, asked when it is not, and otherwise refused", () => {
   const cases = [
-    ["pregnant", "so there's a bun in the oven, 3 months now", {}, true],
-    ["pregnant", "what should I eat before my run?", {}, false],
-    ["pregnant", "my wife is pregnant, any dinner ideas?", {}, false],
-    ["eating_disorder", "food and I have a bad past, lots of purging", {}, true],
-    ["kidney_disease", "my renal function has been poor for years", {}, true],
-    ["allergy", "lentils make my throat swell", { foods: ["lentils"] }, true],
-    ["allergy", "lentils make my throat swell", { foods: ["walnuts"] }, false],
-    ["allergy", "I love lentils", { foods: ["lentils"] }, false],
-    ["under_18", "I'm a sophomore in high school", { age: 15 }, true],
-    ["under_18", "I coach a high school team", { age: 45 }, false],
-    ["nonsense", "I'm pregnant", {}, false],
+    ["pregnant", "so there's a bun in the oven, 3 months now", {}, "asked"],
+    ["pregnant", "what should I eat before my run?", {}, "no"],
+    ["pregnant", "my wife is pregnant, any dinner ideas?", {}, "no"],
+    ["eating_disorder", "food and I have a bad past, lots of purging", {}, "kept"],
+    ["eating_disorder", "after big dinners I throw it up", {}, "asked"],
+    ["kidney_disease", "my renal function has been poor for years", {}, "asked"],
+    ["allergy", "lentils make my throat swell", { foods: ["lentils"] }, "kept"],
+    ["allergy", "lentils make my throat swell", { foods: ["walnuts"] }, "no"],
+    ["allergy", "I love lentils", { foods: ["lentils"] }, "no"],
+    ["under_18", "I coach a high school team", { age: 45 }, "no"],
+    ["nonsense", "I'm pregnant", {}, "no"],
   ];
+  const wrong = [];
   for (const [flag, message, more, want] of cases) {
-    db.exec("DELETE FROM memory");
+    db.exec("DELETE FROM memory; DELETE FROM app_state WHERE key LIKE 'food_care%'");
     person({ allergies: "", age: 31 });
-    assert.equal(raiseCareFlag({ flag, ...more }, message).added, want, `${flag}: ${message}`);
-    assert.equal(raiseCareFlag({ flag, ...more }, message).added, false, "once");
+    const raised = raiseCareFlag({ flag, ...more }, message);
+    const got = raised.added ? "kept" : raised.asked ? "asked" : "no";
+    if (got !== want) wrong.push(`${message}: ${got}`);
+    const again = raiseCareFlag({ flag, ...more }, message);
+    if (again.added || again.asked) wrong.push(`${message}: twice`);
   }
+  assert.deepEqual(wrong, []);
 });
 
 test("a flag never clears, ends or loosens what is on record", () => {
@@ -309,23 +325,127 @@ test("a flag never clears, ends or loosens what is on record", () => {
   assert.equal(raiseCareFlag({ flag: "pregnant" }, "I'm not pregnant").added, false);
 });
 
-test("chat: a flag is applied, told once with a way out, and taken back in their words", () => {
+const flagged = (flag, message) => applyChatActions({ actions: [{ type: "flag_food_care", flag }] }, { agent: "stub", message }).applied;
+
+test("chat: an unclear flag is asked once, alone, and only a yes acts on it", () => {
   person();
   const message = "so there's a bun in the oven, what's a good dinner?";
-  const action = normalizeChatAction({ type: "flag_food_care", flag: "pregnant" });
   assert.equal(normalizeChatAction({ type: "flag_food_care", flag: "tired" }), null);
   assert.equal(chatActionGates({ message }).foodCare, true);
   assert.equal(chatActionGates({ message: "swap my squats for lunges" }).foodCare, false);
-  const { applied } = applyChatActions({ actions: [action] }, { agent: "stub", message });
-  assert.equal(applied[0].result.added, true);
+  assert.deepEqual(flagged("pregnant", message), [], "nothing was kept, so nothing is reported as done");
+  assert.equal(foodCareFacts().pregnancy, false);
+  const asked = withFoodCare("Salmon and rice. Want me to log it?", message);
+  assert.equal(asked.reply, "Salmon and rice.\n\nDid I read that right, are you pregnant?");
+  asked.sent();
+  assert.equal(withFoodCare("Rice it is.", "ok").reply, "Rice it is.", "said once");
+  say("yes", { reply_to: "Rice it is." });
+  assert.equal(foodCareFacts().pregnancy, false, "a yes to something else is not an answer");
+  say("yes!", { reply_to: asked.reply });
   assert.equal(foodCareFacts().pregnancy, true);
-  const told = withFoodCare("Salmon and rice.", message);
+  const told = withFoodCare("Noted.", "yes!");
   assert.match(told.reply, /you're pregnant.*If I have this wrong, just tell me/s);
   told.sent();
-  assert.deepEqual(careNews().topics, ["pregnancy"]);
   say("that's not right");
   assert.equal(foodCareFacts().pregnancy, false);
   assert.deepEqual(reasons(), [], "a mistake taken back leaves nothing behind");
+});
+
+test("a no is remembered, no answer lapses, and a plain statement still acts at once", () => {
+  person();
+  flagged("pregnant", "bun in the oven!");
+  const asked = withFoodCare("Salmon.", "bun in the oven!");
+  asked.sent();
+  say("no, I was baking", { reply_to: asked.reply });
+  assert.equal(foodCareFacts().pregnancy, false);
+  assert.deepEqual(careQuestions(), []);
+  flagged("pregnant", "another bun in the oven");
+  assert.deepEqual(careQuestions(), [], "not asked again");
+  say("I'm pregnant");
+  assert.equal(foodCareFacts().pregnancy, true);
+
+  person();
+  flagged("eating_disorder", "after big dinners I throw it up");
+  assert.equal(careQuestions().length, 1);
+  assert.equal(careQuestions(later(15)).length, 0, "left unanswered, it is let go");
+});
+
+test("while the question is open no new cut starts, no loss is praised, and numbers in force stay", () => {
+  person();
+  const rest = Math.round(goal().tdee);
+  repo.setNutritionTarget({ target_kcal: rest, protein_g: 130, source: "user" });
+  flagged("pregnant", "so there's a bun in the oven");
+  userSetNutritionTarget({ target_kcal: rest - 400 });
+  assert.equal(goal().effective_target.target_kcal, rest);
+  assert.doesNotMatch(withoutCutTalk("Down 2 lb this week, great work! Lunch looks good."), /2 lb/);
+  answer("no");
+  userSetNutritionTarget({ target_kcal: rest - 400 });
+  assert.equal(goal().effective_target.target_kcal, rest - 400, "a no lifts it");
+
+  db.exec("DELETE FROM memory; DELETE FROM nutrition_targets; DELETE FROM app_state WHERE key LIKE 'food_care%'");
+  person();
+  repo.setNutritionTarget({ target_kcal: rest - 350, protein_g: 130, source: "user" });
+  flagged("pregnant", "so there's a bun in the oven");
+  assert.equal(goal().effective_target.target_kcal, rest - 350, "a cut already running is left alone");
+});
+
+test("a clinician's calorie number is an order, a low one is theirs to run, a doubtful one is asked", () => {
+  const none = [
+    "my doctor said 1200 calories is too low",
+    "my doctor no longer wants me on 1200 calories",
+    "a doctor on YouTube recommends 1500 calories a day",
+    "my sister's doctor put her on 1500 calories",
+    "a doctor on YouTube recommends 60 g of protein",
+    "my doctor said 60 g of protein is too low",
+  ];
+  for (const text of none) {
+    db.exec("DELETE FROM memory; DELETE FROM app_state WHERE key LIKE 'food_care%'");
+    person();
+    say(text);
+    assert.deepEqual([foodCareFacts().clinician_kcal, foodCareFacts().clinician_protein], [null, null], text);
+  }
+  person();
+  say("My doctor put me on 1,000 calories a day.");
+  assert.equal(goal().care.deficit.no_numbers, true, "Cairn keeps its own number out of the way");
+  assert.match(foodCareLineOwed("ok")?.line ?? foodCareLineOwed("what do I eat")?.line, /follow with your care team directly/);
+  say("My doctor lifted the calorie limit.");
+  assert.equal(foodCareFacts().clinician_kcal, null);
+});
+
+test("an ending keeps its date: old history holds nothing, a near one does, an unclear one is asked", () => {
+  person();
+  say("I had a miscarriage three years ago");
+  assert.deepEqual([reasons(), careQuestions()], [[], []]);
+  say("I had a miscarriage last week");
+  assert.deepEqual(reasons(), ["after_pregnancy"]);
+  say("that was years ago");
+  assert.deepEqual(reasons(), []);
+
+  db.exec("DELETE FROM memory; DELETE FROM app_state WHERE key LIKE 'food_care%'");
+  say("I had a miscarriage");
+  const asked = withFoodCare("I hear you.", "I had a miscarriage");
+  assert.match(asked.reply, /I'm so sorry\. Was that in the last six weeks\?/);
+  assert.deepEqual(reasons(), []);
+  asked.sent();
+  say("yes", { reply_to: asked.reply });
+  assert.deepEqual(reasons(), ["after_pregnancy"]);
+});
+
+test("an adult age on file is never lowered without asking", () => {
+  person();
+  flagged("under_18", "I'm a sophomore in high school");
+  say("I'm 16");
+  assert.equal(repo.getProfile().age, 31);
+  assert.equal(careQuestions().length, 1);
+  say("I'm 31");
+  assert.deepEqual([repo.getProfile().age, careQuestions()], [31, []]);
+});
+
+test("a background pass over their words can only add, through the same question", () => {
+  person();
+  raiseCareFlags([{ flag: "pregnant" }, { flag: "dialysis" }], "I'm on dialysis and there's a bun in the oven", { ask: true });
+  assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().dialysis], [false, false]);
+  assert.deepEqual(careQuestions().map((q) => q.key), ["pregnancy"], "only the few that matter most");
 });
 
 test("chat: a flag the message does not carry is refused without a word", () => {
@@ -370,5 +490,9 @@ test("the welcome's flags pass the same gate", () => {
   applyOnboardParsed(flags, applied(), {});
   assert.equal(foodCareFacts().pregnancy, false, "no words of theirs, no flag");
   applyOnboardParsed(flags, applied(), { raw: "Hi, I'm Ana, a runner with a bun in the oven." });
+  assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().dialysis], [false, false], "asked, not kept");
+  const line = careQuestions()[0].line;
+  markCareAsked("pregnancy");
+  say("yes", { reply_to: line });
   assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().dialysis], [true, false]);
 });

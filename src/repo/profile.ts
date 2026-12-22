@@ -26,6 +26,7 @@ import {
   heldProtein,
   resolveFoodCare,
 } from "./food-care.js";
+import { cutHold } from "./food-care-ask.js";
 import { mergeTrainingIntent } from "./training-intent.js";
 import { proteinHeadingLine, proteinToday } from "./protein-target.js";
 import { normalizeLocationText } from "./location-context.js";
@@ -1803,7 +1804,9 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   if (early.deficit.no_numbers) {
     return {
       ok: false,
-      message: "Cairn isn't setting food numbers. Meals can be logged in words, with nothing to hit.",
+      message: early.deficit.reasons.includes("care_team_plan")
+        ? "Follow your care team's calorie plan. Cairn isn't setting a number beside it."
+        : "Cairn isn't setting food numbers. Meals can be logged in words, with nothing to hit.",
       no_numbers: true,
       care: careOf(early),
     };
@@ -1894,6 +1897,8 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     body_fat: bodyFat,
     measured: expenditure?.fusion?.outcome_weight ?? 0,
   });
+  // While a question about them is open nothing goes under the calories already in force.
+  const asking = guarded ? null : cutHold();
   // What rests at maintenance rests at what pregnancy or breastfeeding needs too.
   const needs = tdee + care.extra_kcal;
   const rest = Math.max(KCAL_ABSOLUTE_FLOOR, Math.round(needs));
@@ -1980,6 +1985,22 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     }
   }
 
+  // No new cut before they have answered: the pace waits, the number in force stays.
+  const holdKcal = asking && !care.kcal ? Math.min(rest, Math.max(KCAL_ABSOLUTE_FLOOR, asking.kcal ?? rest)) : 0;
+  if (recommended.target_intake_kcal < holdKcal) {
+    const under = Math.max(0, Math.round(needs - holdKcal));
+    const rate = +((under * 7) / KCAL_PER_LB).toFixed(2);
+    recommended = {
+      ...recommended,
+      target_intake_kcal: holdKcal,
+      daily_deficit_kcal: under,
+      weekly_rate_lb: rate,
+      weeks_to_goal: rate > 0 && lbsToLose > 0 ? Math.ceil(lbsToLose / rate) : 0,
+    };
+    requested = null;
+    message = `Food stays at ~${holdKcal} kcal${proteinWords(" with ")} for now.`;
+  }
+
   // Their clinician's calorie number stands exactly, under the usual floor too.
   if (care.kcal) {
     const held = heldKcal(care.kcal, recommended.target_intake_kcal);
@@ -2017,7 +2038,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   } catch {
     accepted = null;
   }
-  const restKcal = guarded ? rest : KCAL_ABSOLUTE_FLOOR;
+  const restKcal = guarded ? rest : Math.max(KCAL_ABSOLUTE_FLOOR, holdKcal);
   // A gentle cut of their own, saved since: held to a floor, not lifted to maintenance.
   const ownFloor =
     care.deficit.own_cut_from != null

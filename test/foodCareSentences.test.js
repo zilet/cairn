@@ -1,13 +1,14 @@
 // Sentences the way people type them: two sets written before the reader was run on either
 // (test/fixtures/food-care-sentences.json), half of them about something else. Each fact has to be
-// read, and nothing else.
+// read, and nothing else. What is read but not plain is asked about, and kept on their yes.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import "./_seed.js";
 import { db } from "../dist/db.js";
 import { foodCareFacts } from "../dist/repo/food-care.js";
-import { learnFoodCare, mayCarryCareFlag, messageCarriesFlag } from "../dist/repo/food-care-learn.js";
+import { careQuestions, markCareAsked } from "../dist/repo/food-care-ask.js";
+import { learnFoodCare, mayCarryCareFlag, messageCarriesFlag, messageMayMean } from "../dist/repo/food-care-learn.js";
 import { careStatements, lastCareStatements } from "../dist/repo/food-care-words.js";
 import { setProfile } from "../dist/repo.js";
 
@@ -24,7 +25,7 @@ function facts(text) {
   for (const s of lastCareStatements(careStatements(text, "first_person"))) {
     if (s.topic === "allergy") {
       if (s.state === "on") for (const food of s.foods ?? []) out.add(`allergy:${one(food)}`);
-    } else if (s.topic === "pregnancy" && s.state === "off" && s.ended_days != null) out.add("pregnancy_ended");
+    } else if (s.topic === "pregnancy" && s.state === "off" && s.ended_days !== undefined) out.add("pregnancy_ended");
     else if (s.topic === "breastfeeding" && s.state === "off") out.add("breastfeeding_stopped");
     else if (s.state !== "on") continue;
     // An adult's age decides nothing.
@@ -61,6 +62,10 @@ test("ordinary sentences: what is read is also what chat keeps on record", () =>
     db.exec("DELETE FROM memory; DELETE FROM app_state");
     setProfile({ weight_lb: 160, height_cm: 168, age: 31, sex: "female", allergies: "" });
     learnFoodCare(text, { own: "chat" });
+    for (const q of careQuestions()) {
+      markCareAsked(q.key);
+      learnFoodCare("Yes", { own: "chat", reply_to: `Noted.\n\n${q.line}` });
+    }
     for (const fact of want) {
       const topic = fact.split(":")[0];
       if (KEEPS[topic] && !KEEPS[topic](foodCareFacts())) lost.push(`${fact} | ${text}`);
@@ -76,7 +81,7 @@ test("roundabout sentences: the model is asked about each, and its flag is let t
   for (const [text, flag, foods] of rows) {
     const read = facts(text);
     if (!flag && read.length) lost.push(`read ${read} | ${text}`);
-    if (flag && !(mayCarryCareFlag(text) && messageCarriesFlag(flag, text, foods)) && !read.length)
+    if (flag && !(mayCarryCareFlag(text) && (messageCarriesFlag(flag, text, foods) || messageMayMean(flag, text, foods))) && !read.length)
       lost.push(`${flag} | ${text}`);
   }
   assert.deepEqual(lost, []);

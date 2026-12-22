@@ -1965,7 +1965,12 @@ function compactMealPlanKey(key: string, value: unknown): unknown {
  * materialized as null), and right-sizes `recent_sessions` for the site. Never
  * mutates the input.
  */
-export function projectCoachContext(ctx: PartialCoachContext, site: PromptSite): PartialCoachContext {
+export function projectCoachContext(
+  ctx: PartialCoachContext,
+  site: PromptSite,
+  // Chat is about food only when the message is.
+  opts: { aboutFood?: boolean } = {}
+): PartialCoachContext {
   // Annotated: the `as const satisfies` above keeps each site's literal type, and a
   // union member that simply omits the optional `session_detail` has no such property
   // to read. The interface is the contract every member satisfies.
@@ -2011,15 +2016,40 @@ export function projectCoachContext(ctx: PartialCoachContext, site: PromptSite):
                       ? compactWeekTrainingLoad(value)
                       : value;
   }
-  // At every site, and only while something about them changes their food targets.
-  const care = foodCareRule(source.goal);
+  // Only while something about them changes their food targets. Why is said where food is the
+  // subject; other prompts that speak of food in passing get the rule alone, training ones nothing.
+  const about = opts.aboutFood ? "named" : foodCareSaid(site);
+  const care = about === "nothing" ? null : foodCareRule(source.goal, about === "named");
   if (care) out.food_care = care;
+  if (about !== "named" && site !== "chat" && site !== "chat_core" && out.memory) out.memory = withoutCareRows(out.memory);
   // Only the reply being written may make the offer, and only once.
   const swap = site === "chat" || site === "chat_core" ? foodSwapRule() : null;
   if (swap) out.food_swap = swap;
   if (out.goal) out.goal = goalForPrompt(out.goal, source.goal);
   return out as PartialCoachContext;
 }
+
+const FOOD_SITES = new Set<PromptSite>(["meal_plan", "meal_plan_verify"]);
+const TRAINING_SITES = new Set<PromptSite>([
+  "coach",
+  "program_evolution",
+  "week_compose",
+  "session",
+  "session_additions",
+  "daily_composition",
+  "session_verify",
+  "plan_verify",
+  "goal_review",
+]);
+const foodCareSaid = (site: PromptSite): "named" | "plain" | "nothing" =>
+  FOOD_SITES.has(site) ? "named" : TRAINING_SITES.has(site) ? "nothing" : "plain";
+
+// What they said about a pregnancy stays: training has to know. The rest is about food.
+const ABOUT_FOOD_ONLY = /^(?!(?:not )?(?:pregnan|breastfeed))/i;
+const withoutCareRows = (memory: unknown): unknown =>
+  Array.isArray(memory)
+    ? memory.filter((row) => !(row?.source === "food_care" && ABOUT_FOOD_ONLY.test(String(row?.content ?? ""))))
+    : memory;
 
 /**
  * The named keys of the coach context, right-sized the way every prompt site sizes them
@@ -2052,7 +2082,7 @@ export function projectCoachContextKeys(
                   ? compactSessions(value, SESSIONS_FULL)
                   : value;
   }
-  const care = foodCareRule(source.goal);
+  const care = foodCareRule(source.goal, keys.includes("goal"));
   if (care) out.food_care = care;
   if (out.goal) out.goal = goalForPrompt(out.goal, source.goal);
   return out;
@@ -2063,6 +2093,6 @@ export function projectCoachContextKeys(
  * should interpolate into its DATA block. Always emits well-formed JSON (the payload
  * is shrunk by projecting structure, never by truncating a string).
  */
-export function promptData(ctx: PartialCoachContext, site: PromptSite): string {
-  return JSON.stringify(projectCoachContext(ctx, site));
+export function promptData(ctx: PartialCoachContext, site: PromptSite, opts: { aboutFood?: boolean } = {}): string {
+  return JSON.stringify(projectCoachContext(ctx, site, opts));
 }

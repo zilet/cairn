@@ -18,7 +18,7 @@ import {
 import { planWeeklyRead, storeWeeklyRead, weeklyReadGuardTexts } from "../repo/weekly-read-repeat.js";
 import type { WeeklyReadPlan } from "../repo/weekly-read-repeat.js";
 import { FOOD_CARE_SOURCE } from "../repo/food-care.js";
-import { learnFoodCare, raiseCareFlag } from "../repo/food-care-learn.js";
+import { learnFoodCare, raiseCareFlag, raiseCareFlags } from "../repo/food-care-learn.js";
 import { foodCareRule } from "../repo/food-care-voice.js";
 import { addMemory, listMemory, supersedeMemory, updateMemory } from "../repo/memory.js";
 import {
@@ -1006,6 +1006,8 @@ export async function growAboutMe(agent: string | undefined) {
   const { agent: chosen, result, tried } = run;
   const p: any = result.parsed;
   const text = p && typeof p === "object" ? String(p.about_me ?? "").trim() : "";
+  // An agent may have written part of that text, so nothing here is kept without asking them.
+  raiseCareFlags(p?.food_care_flags, String((getProfile() || {}).about_me ?? ""), { ask: true });
   if (!p || typeof p !== "object" || p.changed === false || !text) {
     return { ok: true as const, changed: false, agent: chosen, tried };
   }

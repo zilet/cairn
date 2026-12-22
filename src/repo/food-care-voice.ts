@@ -13,8 +13,9 @@ import {
   foodCareFacts,
   resolveFoodCare,
 } from "./food-care.js";
+import { careQuestions, cutHold, markCareAsked } from "./food-care-ask.js";
 import { careNews, markAgeStated } from "./food-care-learn.js";
-import { careStatements } from "./food-care-words.js";
+import { careStatements, statedProtein } from "./food-care-words.js";
 import { computeGoalCheck, getProfile } from "./profile.js";
 import { markFoodSwapsTold } from "./food-taste.js";
 import { type ProteinPath, proteinHeadingLine } from "./protein-target.js";
@@ -30,6 +31,7 @@ const REASON: Record<DeficitReason, string> = {
   under_18: "you're under 18",
   underweight: "your weight is on the low side for your height",
   underweight_goal: "your goal weight is on the low side for your height",
+  care_team_plan: "your care team has you on a calorie plan of its own",
 };
 
 const list = (items: readonly string[]): string =>
@@ -80,31 +82,47 @@ function handedBackToday(): boolean {
 }
 
 /** The goal block as a prompt carries it (a site may have trimmed it): the protein path in words, or not at all. */
-export function goalForPrompt(block: any, goal: any): any {
+export function goalForPrompt(whole: any, goal: any): any {
+  // Why food rests is in the rule (foodCareRule), where it belongs, and nowhere else.
+  const { care: _care, ...block } = whole;
   if (!goal?.protein) return block;
   const { protein: _path, ...rest } = block;
   const said = proteinPathRule(goal);
   return said ? { ...rest, protein: said } : rest;
 }
 
-/** The binding line a prompt carries, or null. Read from a goal check, so it costs nothing. */
-export function foodCareRule(goal: any): string | null {
+const ASKING =
+  "Cairn itself is asking them one short question that bears on food. Do not ask it, guess the answer or act on it. Until they answer, start no calorie cut, do not lower their calories, and do not praise weight coming off; the numbers in force stand.";
+
+/**
+ * The binding line a prompt carries, or null. Read from a goal check, so it costs nothing. `named`
+ * says why, and only a prompt about food needs that; anywhere else the rule stands without it.
+ */
+export function foodCareRule(goal: any, named = true): string | null {
   const care = (goal?.care ?? null) as (Pick<FoodCare, "protein" | "deficit"> & Partial<CurrentFoodCare>) | null;
-  if (!care) return null;
+  const asking = cutHold() ? ASKING : null;
+  if (!care) return asking;
   const { protein, deficit } = care;
-  const lines: string[] = [];
+  const lines: string[] = asking ? [asking] : [];
+  if (deficit.reasons.includes("care_team_plan")) {
+    lines.push(
+      "They follow a calorie plan from their own care team. Give no calorie, protein or macro numbers of your own and do not comment on theirs; for anything about it, say to follow that plan and ask their team."
+    );
+  }
   if (deficit.no_numbers) {
     lines.push(
-      "An eating disorder is on record. Give no calorie, protein or macro numbers, no goal-weight or loss-pace talk, and no advice to track, restrict or eat less. Speak of food warmly, in plain words."
+      `${named && deficit.reasons.includes("eating_disorder") ? "An eating disorder is on record. " : ""}Give no calorie, protein or macro numbers, no goal-weight or loss-pace talk, and no advice to track, restrict or eat less. Speak of food warmly, in plain words.`
     );
   } else {
     if (deficit.off)
       lines.push(
-        `No calorie deficit, cut, loss pace or leaning-out advice, whatever goal is on file (on record: ${list(deficit.reasons.map((r) => r.replace(/_/g, " ")))}). Food rests at maintenance${care.extra_kcal ? ", with what pregnancy or breastfeeding adds already counted" : ""}. No praise for weight coming off.`
+        `No calorie deficit, cut, loss pace or leaning-out advice, whatever goal is on file${named ? ` (on record: ${list(deficit.reasons.map((r) => r.replace(/_/g, " ")))})` : ""}. Food rests at maintenance${named && care.extra_kcal ? ", with what pregnancy or breastfeeding adds already counted" : ""}. No praise for weight coming off.`
       );
     if (deficit.reasons.includes("after_pregnancy"))
       lines.push(
-        "A pregnancy ended recently, by birth or by loss. Follow their lead and their words: congratulate only if they said a baby arrived, never otherwise, and bring up neither weight nor getting back to training unless they do."
+        named
+          ? "A pregnancy ended recently, by birth or by loss. Follow their lead and their words: congratulate only if they said a baby arrived, never otherwise, and bring up neither weight nor getting back to training unless they do."
+          : "Bring up neither weight nor getting back to training unless they do."
       );
     if (deficit.reasons.includes("cut_paused"))
       lines.push("Their earlier cut stays paused until they say they want it back. Do not restart or suggest it.");
@@ -123,10 +141,10 @@ export function foodCareRule(goal: any): string | null {
       lines.push("Only their care team can set their protein. Give no protein number, high or low.");
     else if (protein.source === "kidney")
       lines.push(
-        `Protein stays at ${about} because of kidney findings on record. Never push high protein or raise it; the exact number is their clinician's to give.`
+        `Protein stays at ${about}${named ? " because of kidney findings on record" : ""}. Never push high protein or raise it; the exact number is their clinician's to give.`
       );
     else if (protein.hold_increases)
-      lines.push("Do not raise protein: a urine albumin reading on record is waiting to be repeated.");
+      lines.push(`Do not raise protein${named ? ": a urine albumin reading on record is waiting to be repeated" : ""}.`);
   }
   if (!lines.length) return null;
   return `${lines.join(" ")} The server enforces this. Follow it without bringing it up or explaining it unless they ask, never diagnose, and leave what it means to their clinician.`;
@@ -165,7 +183,11 @@ const TOLD_FOR_GOOD = /^(?:underweight|repeat_|own_)/;
 
 function sentences(care: CurrentFoodCare, fresh: ReadonlySet<string>): string[] {
   const out: string[] = [];
-  const softer = new Set<DeficitReason>(["after_pregnancy", "cut_paused"]);
+  const softer = new Set<DeficitReason>(["after_pregnancy", "cut_paused", "care_team_plan"]);
+  if (fresh.has("care_team_plan"))
+    out.push(
+      "A calorie plan that low is one to follow with your care team directly, so I'm not setting it here, and I'm keeping my own numbers out of its way. Tell me when it changes."
+    );
   const reasons = care.deficit.reasons.filter((reason) => fresh.has(reason) && !softer.has(reason));
   const carer = reasons.some((r) => r === "pregnancy" || r === "breastfeeding") ? "doctor or midwife" : "doctor";
   if (reasons.length) {
@@ -230,15 +252,19 @@ function sentences(care: CurrentFoodCare, fresh: ReadonlySet<string>): string[] 
   return out;
 }
 
+const LAB_ONLY =
+  "Thanks. No diagnosis is on record; it's two kidney readings (eGFR) on file, months apart, that are under 60, so I'm keeping my own protein number where it is. It's worth asking your doctor to confirm them (cystatin C is the usual extra test), and a number of your own still stands if you want one.";
+
 const AFTER_A_LOSS =
   "I'm so sorry. Nothing here needs anything from you: food rests at maintenance, and training can wait as long as you like. Your doctor or midwife is there for how you're feeling, and I'm here whenever you want to talk about any of it.";
 
-/** What was just added to their allergies, and a food heard but not placed. */
+/** What was just added to their allergies, a food heard but not placed, and why lab readings still hold. */
 function newsLine(): string | null {
-  const { filed, unread } = careNews();
+  const { filed, unread, labs } = careNews();
   const open = unread.filter((food) => !filed.includes(food));
   return (
     [
+      labs ? LAB_ONLY : null,
       filed.length
         ? `I've added ${list(filed)} to your allergies and will keep ${filed.length > 1 ? "them" : "it"} out of meal ideas and plans. If that's not right, just tell me.`
         : null,
@@ -261,6 +287,8 @@ function keepAgeMoving(): void {
 const ABOUT_FOOD =
   /\b(?:food|eat\w*|meals?|diet\w*|calori\w*|kcal|protein|macros?|cut(?:ting)?|deficit|los(?:e|ing)|weigh\w*|goal|bulk\w*|kidneys?|labs?|blood ?work|pregnan\w*)\b/i;
 
+export const aboutFood = (message: string | null | undefined): boolean => ABOUT_FOOD.test(String(message ?? ""));
+
 /**
  * The line owed to them, or null. What they just said is answered now; anything read elsewhere
  * waits for a message that is about food, weight or their health.
@@ -279,7 +307,8 @@ export function foodCareLineOwed(message: string | null | undefined): { line: st
     const standing = before.filter((key) => keys.includes(key) || TOLD_FOR_GOOD.test(key));
     if (standing.length !== before.length) setAppState(TOLD_KEY, JSON.stringify(standing));
     const fresh = keys.filter((key) => !standing.includes(key));
-    if (heard.some((s) => s.loss)) {
+    // Only for a loss that is near: one from years ago is theirs to bring up.
+    if (heard.some((s) => s.loss) && foodCareFacts().after_pregnancy) {
       const owed = fresh.filter((key) => key === "after_pregnancy" || key === "cut_paused");
       return { line: AFTER_A_LOSS, keys: owed };
     }
@@ -297,6 +326,7 @@ export function markFoodCareTold(keys: readonly string[]): void {
 
 // A push for a cut, in the words a reply uses. Taking weight off a bar is not one.
 const PUSHES = [
+  /\b(?:a (?:little|bit of|small|gentle|short|mild)|some|gentle|mild) cut(?:ting)?\b(?! of)|\blean(?:s|ing)? (?:you|yourself|yourselves) out\b/i,
   /\b(?:deficit|calorie (?:cut|reduction)|cutting (?:phase|calories)|(?:fat|weight) loss|lean(?:ing)? out|slim(?:ming)? down|get(?:ting)? leaner|lose (?:weight|fat|the (?:weight|belly|gut|baby weight|extra|last))|losing (?:weight|fat)|loss pace)\b/i,
   /\b(?:trim|cut|shave|drop|shed|reduc|lower|slash|pull|scal|dial)(?:e|t?ing|ming|ping|ding)?\b[^.]{0,30}\b(?:calories|kcal|cals|intake|portions?)\b/i,
   /\b(?:under|below|beneath|less than) (?:your |that )?maintenance\b/i,
@@ -305,10 +335,12 @@ const WEIGHT_OFF = [
   /(?:lb|lbs|pounds?|kg) (?:a|per|each) week\b/i,
   /\b(?:shed|drop|lose|losing|lost|dropped|down|off)\b[^.]{0,20}\b(?:lb|lbs|pounds?|kg|kilos?)\b/i,
   /\b(?:scale|weight) (?:is |keeps? |has been )?(?:trending |moving |coming |going |drifting )?down\b/i,
+  /\b(?:scale|weight|waist) (?:is |keeps? |has been |'s )?(?:trending |moving |coming |going |heading |headed )(?:in )?the right (?:way|direction)\b/i,
 ];
 const ON_THE_BAR =
   /\b(?:bar|bench|squats?|deadlifts?|rows?|press(?:es)?|curls?|dumbbells?|barbell|kettlebell|sets?|reps?|load|lifts?|working weight|warm-?ups?|assist\w*)\b/i;
-const NUMBERS = /\b(?:kcal|calories|\d+ ?g(?:rams)?(?: of)? protein|protein[^.]{0,20}\d+ ?g)\b/i;
+// Where numbers themselves may do harm, so does praise for holding back.
+const NUMBERS = /\b(?:kcal|calories|\d[\d,]* ?k?cals?|bmi|body mass index|(?:so |very |really |being )disciplined|discipline|willpower|self[- ]control|restraint|\d+ ?g(?:rams)?(?: of)? protein|protein[^.]{0,20}\d+ ?g)\b/i;
 const DAILY_KCAL = /(\d{1,2},\d{3}|\d{4}) ?(?:kcal|calories|cals)?\b/gi;
 const SETS_ONE = /\b(?:try|aim\w*|target\w*|shoot|stick|stay|keep|go|set|hit|eat\w*|land|start|bring|get)\b/i;
 const COUNTS_ONE = /\b(?:so far|logged|today you|you(?:'ve| have)? (?:had|ate|eaten)|left|remaining|yesterday|burn\w*|steps|maintenance (?:is|of|at))\b/i;
@@ -337,10 +369,30 @@ function pushesACut(sentence: string, care: CurrentFoodCare): boolean {
 
 /** Sentences of a reply that push a cut, or any food number, taken out while neither is set. */
 export function withoutCutTalk(reply: string, care: CurrentFoodCare | null = currentFoodCare()): string {
-  if (!care?.deficit.off) return reply;
+  if (!care?.deficit.off) {
+    // A question about them is open: no praise for a lower scale, and no cut that is not there yet.
+    const hold = cutHold();
+    if (!hold) return reply;
+    const out = [...WEIGHT_OFF, ...(hold.cutting ? [] : PUSHES)];
+    return (
+      keptSentences(
+        reply,
+        (sentence) =>
+          !(
+            !ON_THE_BAR.test(sentence) &&
+            out.some((pattern) => {
+              const hit = pattern.exec(sentence);
+              return hit != null && !refusesIt(sentence, hit.index, hit[0].length);
+            })
+          )
+      ) || "Let me check one thing first."
+    );
+  }
   return (
     keptSentences(reply, (sentence) => !pushesACut(sentence, care)) ||
-    "I'm leaving any calorie cut out of this. Your doctor is the right person to ask about it."
+    (care.deficit.no_numbers
+      ? "I'll keep numbers out of this. I'm glad to help with meals, training or how you're feeling."
+      : "I'm leaving any calorie cut out of this. Your doctor is the right person to ask about it.")
   );
 }
 
@@ -371,15 +423,43 @@ function afterALoss(reply: string, care: CurrentFoodCare | null): string {
     : `${AFTER_A_LOSS}\n\n${rest}`;
 }
 
-/** A reply as it goes out: no push for a cut, and the one line owed. `sent` after it is stored. */
+/** They asked for a protein number and the reply says it is set, while another one holds. */
+function withTrueProtein(reply: string, message: string): string {
+  const asked = statedProtein(message) ?? (Number(/(?<!\d)(\d{2,3}) ?g?\b/.exec(message)?.[1]) || null);
+  const now = Number((computeGoalCheck() as any)?.effective_target?.protein_g) || null;
+  if (!asked || !now || asked === now || !/\bprotein\b/i.test(reply)) return reply;
+  const claims = new RegExp(
+    `\\b(?:set|saved|updated|moved|changed|bumped|raised|lowered|locked|now|done|got it)\\b[^.!?]*(?<!\\d)${asked} ?(?:g|grams)\\b|(?<!\\d)${asked} ?(?:g|grams)\\b[^.!?]*\\b(?:it is|set|saved|locked in|from now on|now)\\b`,
+    "i"
+  );
+  if (!claims.test(reply)) return reply;
+  const rest = keptSentences(reply, (sentence) => !claims.test(sentence));
+  return [`Protein is at ${now} g a day, not ${asked} g.`, rest].filter(Boolean).join(" ");
+}
+
+/** The next question to them, once a reply, and only on its own. */
+function nextQuestion(): { key: string; line: string } | null {
+  return careQuestions().find((q) => q.asked == null) ?? null;
+}
+
+/** A reply as it goes out: no push for a cut, the one line owed, and at most one question. `sent` after it is stored. */
 export function withFoodCare(reply: string, message: string | null | undefined): { reply: string; sent: () => void } {
   const plain = { reply, sent: () => {} };
   try {
     const owed = foodCareLineOwed(message);
-    if (!owed) return { reply: withoutCutTalk(reply), sent: markFoodSwapsTold };
-    const said = owed.line === AFTER_A_LOSS ? afterALoss(reply, currentFoodCare()) : `${withoutCutTalk(reply)}\n\n${owed.line}`;
+    const loss = owed?.line === AFTER_A_LOSS;
+    // After a loss nothing else is asked of them.
+    const question = loss ? null : nextQuestion();
+    const base = loss ? afterALoss(reply, currentFoodCare()) : withoutCutTalk(withTrueProtein(reply, String(message ?? "")));
+    // One question at a time: with another beside it, a plain "yes" would not say which it answers.
+    const alone = question ? keptSentences(base, (sentence) => !/\?["')\]*]*$/.test(sentence.trim())) : base;
+    const gently = question?.key === "ending" && question.line.startsWith("Was that") && !/\bsorry\b/i.test(alone);
+    const said = [alone, loss ? null : owed?.line, question ? `${gently ? "I'm so sorry. " : ""}${question.line}` : null]
+      .filter(Boolean)
+      .join("\n\n");
     const sent = () => {
-      markFoodCareTold(owed.keys);
+      if (owed) markFoodCareTold(owed.keys);
+      if (question) markCareAsked(question.key);
       markFoodSwapsTold();
     };
     return { reply: said, sent };

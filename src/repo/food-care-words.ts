@@ -61,8 +61,14 @@ export interface CareStatement {
   weeks?: number | null;
   /** The weeks are the least it can be ("third trimester"). */
   at_least?: boolean;
-  /** A pregnancy that ended, and how many days ago; plain "not pregnant" carries neither. */
-  ended_days?: number;
+  /** A pregnancy that ended, and how many days ago; null = they did not say. Plain "not pregnant" has neither. */
+  ended_days?: number | null;
+  /** The month or year they put it in; a negative year counts back from this one. */
+  ended_on?: { month?: number; year?: number };
+  /** "I was never pregnant": whatever is on file about one is wrong. */
+  never?: boolean;
+  /** Heard, and not plain enough to act on: they are asked (food-care-ask.ts). */
+  unsure?: boolean;
   loss?: boolean;
   /** Breastfeeding: the child's age in days, when they said it; and that it is only part of the feeding. */
   child_days?: number;
@@ -107,6 +113,7 @@ const NUMBER_WORDS: Record<string, number> = {
   thirty: 30,
   forty: 40,
 };
+const TENS: Record<string, number> = { ten: 10, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const NUM = String.raw`(?:\d{1,3}|(?:twenty|thirty)[\s-](?:one|two|three|four|five|six|seven|eight|nine)|${Object.keys(NUMBER_WORDS).join("|")})`;
 
 function numberOf(text: string | undefined): number | null {
@@ -130,10 +137,14 @@ const CHATTER = /\b(?:omg|ugh|tbh|ngl|imo|atm|rn|finally|obviously)\b/g;
 // Only an explicit retraction takes a statement back. "My midwife said to keep training", "not
 // sleeping much" and "haha" do not; a clause that only names who said it does.
 const TAKEN_BACK =
-  /^(?:(?:just |only |i'm |im |i am |totally )*(?:kidding|joking)(?: .*)?|(?:jk|j\/k|psych)\b.*|not really|not|or not|or maybe not|(?:it's |that's |that was |it was )?(?:just )?a joke|i wish|april fools?|said (?:no one|nobody)(?: ever)?|(?:she|he|they|my \w+) (?:said|says|told me|texted(?: me)?|wrote|goes)(?: (?:yesterday|today|last night|this morning|just now))?)$/;
+  /^(?:(?:just |only |i'm |im |i am |totally )*(?:kidding|joking)(?: .*)?|or (?:maybe )?not .*|(?:jk|j\/k|psych)\b.*|not really|not|or not|or maybe not|(?:it's |that's |that was |it was )?(?:just )?a joke|i wish|april fools?|said (?:no one|nobody)(?: ever)?|(?:she|he|they|my \w+) (?:said|says|told me|texted(?: me)?|wrote|goes)(?: (?:yesterday|today|last night|this morning|just now))?)$/;
 const SAYING =
   /\b(?:said|says|saying|told|tells|texted|wrote|writes|asked|announced|posted|goes|was like|claims?|thinks?|thought|guess(?:ed|es)?|jokes?|joked|called|calls|messaged|messages?|rang|emailed|screamed|shouted|yelled|whispered|replied|answered|mentioned|shared|revealed|confessed|admitted|sent|news|words?|update|caption|status|tweet(?:ed)?|bio)\b/;
 // A clause about somebody else that stands on its own: what follows it is not theirs.
+const takenBack = (next: string | undefined): boolean => {
+  const plain = (next ?? "").replace(LAUGHTER, " ").replace(/[,\s.!]+$/, "");
+  return TAKEN_BACK.test(cleanClause(plain)) || /^(?:or not|not really)\b\s*(?:,|$)/.test(plain.trim());
+};
 const OTHERS_OWN_CLAUSE =
   /\b(?:is|are|isn't|aren't|has|have|had|does|do|eats|trains|runs|lifts|cooks|weighs|switched|stopped|started|wants)\b/;
 
@@ -180,6 +191,10 @@ const PREGNANT_NOTE = [
 ];
 const NOT_PREGNANT = [
   full(String.raw`(?:${IM} )?(?:not|no longer) pregnant(?: (?:any ?more|${NOW}|after all))*`),
+];
+const NEVER_PREGNANT = [
+  full(String.raw`i (?:was never|wasn't|was not|have never been|haven't been|'ve never been|never was) pregnant(?: (?:at all|to begin with|in the first place|${NOW}))*`),
+  full(String.raw`i've (?:never|not) been pregnant(?: (?:at all|before))*`),
 ];
 // It ended: a birth or a loss. Food rests at maintenance for a while after either.
 const BORN = [
@@ -379,7 +394,7 @@ const NO_CLINICIAN_LIMIT = [
     String.raw`(?:my|the) ${CLINICIAN} (?:said|says|told me)(?: that)? i (?:no longer (?:need|have) to|don't (?:need|have) to|do not (?:need|have) to|can stop) (?:limit(?:ing)?|restrict(?:ing)?|watch(?:ing)?) (?:my )?protein(?: any ?more)?`
   ),
   full(String.raw`${IM} (?:no longer|not) on a (?:low[ -]protein diet|protein (?:limit|restriction))(?: any ?more)?`),
-  full(String.raw`i (?:don't|do not|no longer) have a protein (?:limit|restriction)(?: any ?more)?`),
+  full(String.raw`i (?:don't|do not|no longer) have (?:a|the|any) protein (?:limit|restriction|number from (?:my|the) ${CLINICIAN})(?: any ?more)?`),
   full(
     String.raw`(?:the|my) protein (?:limit|restriction) (?:is|was|has been) (?:lifted|gone|over|removed)(?: ${RECENT})?`
   ),
@@ -388,7 +403,7 @@ const NO_CLINICIAN_KCAL = [
   full(
     String.raw`(?:my|the) ${CLINICIAN} (?:has |have )?(?:lifted|removed|dropped|ended|stopped|took off|taken off) (?:the|my) calorie (?:limit|restriction|cap|target|number)(?: ${RECENT})?`
   ),
-  full(String.raw`i (?:don't|do not|no longer) have (?:a|the|that) calorie (?:limit|restriction)(?: any ?more)?`),
+  full(String.raw`i (?:don't|do not|no longer) have (?:a|the|that|any) (?:calorie (?:limit|restriction|number|target)|calories? (?:set|given))(?: (?:from|by) (?:my|the) ${CLINICIAN})?(?: any ?more)?`),
   full(String.raw`(?:the|my) calorie (?:limit|restriction) (?:is|was|has been) (?:lifted|gone|over|removed)(?: ${RECENT})?`),
 ];
 const USUAL = String.raw`(?:usual|normal|regular|standard|recommended|default)`;
@@ -471,7 +486,7 @@ function readClinicianKcal(clause: string, clinicianSpoke: boolean): CareStateme
           ? "limit"
           : "target";
   const kcal = bound === "minimum" ? low : (high ?? low);
-  if (!(kcal >= 800 && kcal <= 6000) || (high != null && !(high > low))) return null;
+  if (!(kcal >= 400 && kcal <= 6000) || (high != null && !(high > low))) return null;
   const rest = outside.replace(MIN_WORDS, " ").replace(LIMIT_WORDS, " ").replace(DOWN_TO, " ");
   return onlyWords(rest, K_FRAME, CLINICIAN_WORDS)
     ? { topic: "clinician_kcal", state: "on", kcal: { bound, kcal } }
@@ -528,6 +543,7 @@ export function normalizeCareText(text: string | null | undefined): string {
     .toLowerCase()
     .replace(/\b(dr|vs|approx|no|st)\./g, "$1")
     .replace(/\bi(m|ve)\b/g, "i'$1")
+    .replace(/(?:\.{2,}|…) ?(?=of )/g, " ")
     .replace(/\b(do|does|did|is|are|was|ca|wo|should)nt\b/g, "$1n't")
     .replace(/\bi do have\b/g, "i have")
     .replace(/\b(?:i )?(?:forgot|need|should|wanted|meant) to (?:say|mention|add|tell you)(?: that)? (?=i)/g, "")
@@ -535,6 +551,10 @@ export function normalizeCareText(text: string | null | undefined): string {
     .replace(
       /\b(?:a|one) hundred (?:and )?(ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/g,
       (_all, tens) => String(110 + 10 * "ten twenty thirty forty fifty sixty seventy eighty ninety".split(" ").indexOf(tens))
+    )
+    .replace(
+      /\b(one|two) (ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](one|two|three|four|five|six|seven|eight|nine))?(?= (?:g|grams?)\b)/g,
+      (_all, hundreds, tens, ones) => String(100 * NUMBER_WORDS[hundreds] + TENS[tens] + (ones ? NUMBER_WORDS[ones] : 0))
     )
     .replace(/\bd[ei]s[ei]a?s(?:e|es)?\b/g, "disease")
     .replace(/\bill (?=(?:be|eat|keep|go|do|stay|stick) )/g, "i'll ")
@@ -567,6 +587,28 @@ const THEIR_YES = new RegExp(
 /** "OK, do what you recommend", said to a reply about protein: the number is Cairn's again. */
 export const takesOurProtein = (text: string, coachSaid: string | null | undefined): boolean =>
   /\bprotein\b/i.test(String(coachSaid ?? "")) && THEIR_YES.test(normalizeCareText(text).trim());
+
+const TO_NUMBER = new RegExp(
+  String.raw`^(?:(?:no|ok|okay|yes|yeah|sure|fine|alright|all right|great|perfect|cool|then|well|hmm|please|just|actually|so)[ ,.!]*)*(?:(?:let's|lets|i'll|we'll|i'd rather|can (?:you|we)|could (?:you|we)) )?(?:(?:just|please) )?(?:set|make|put|go|do|use|take|keep|leave|change|stick|stay|aim|bump|move|lower|raise|have)(?: (?:it|that|me|mine|my number|the number))?(?: (?:to|at|with|for|on|up to|down to))? (?:about |around )?(\d{2,3})(?: ?(g|gr|grams?))?(?: of protein)?(?: (?:a|per) day)?(?: (?:then|please|instead|for now|thanks))*[.! ]*$`
+);
+
+/** "OK, set it to 175", said to a reply about protein: the number they chose, in grams a day. */
+export function proteinAnswered(text: string, coachSaid: string | null | undefined): number | null {
+  const hit = TO_NUMBER.exec(normalizeCareText(text).trim());
+  const about = String(coachSaid ?? "");
+  if (!hit || !/\bprotein\b/i.test(about)) return null;
+  const g = Number(hit[1]);
+  if (g < 40 || g > 350) return null;
+  // A bare number may answer something else the reply spoke of ("bench at 175 lb").
+  const other = /\b\d[\d,.]* ?(?:lbs?|pounds|kg|bpm|watts?|min(?:utes)?)\b/i.test(about.replace(/g ?\/ ?kg|per kg/gi, ""));
+  return hit[2] || !other ? g : null;
+}
+
+/** The protein number this message states as theirs, whatever way it is said; null = none. */
+export function statedProtein(text: string, coachSaid?: string | null): number | null {
+  const said = careStatements(text).filter((s) => s.topic === "own_protein" && s.state === "on" && !s.soft);
+  return said[said.length - 1]?.protein?.g_per_day ?? proteinAnswered(text, coachSaid);
+}
 
 const sentencesOf = (text: string): string[] =>
   text
@@ -664,7 +706,7 @@ export function careStatements(
   const namesOther = others || /\bwe\b/.test(whole);
   sentences.forEach((sentence, index) => {
     if (NOT_REAL.test(sentence) || sentence.includes('"')) return;
-    if (TAKEN_BACK.test(cleanClause(sentences[index + 1] ?? ""))) return;
+    if (takenBack(sentences[index + 1])) return;
     // "My wife told me. I'm pregnant." and "Her text: I'm pregnant" are somebody else's words.
     const previous = sentences[index - 1] ?? "";
     if (/:$/.test(previous)) return;
@@ -711,10 +753,11 @@ export function careStatements(
         if (statement.kcal) statement.kcal.nutritionist = true;
       }
       // "I'm 12 weeks pregnant … we lost it": theirs, whoever "we" is.
-      if (statement?.soft && statement.state === "off" && out.some((s) => s.topic === "pregnancy" && !s.soft))
+      if (statement?.soft && statement.state === "off" && statement.topic === "pregnancy" && out.some((s) => s.topic === "pregnancy" && !s.soft))
         statement.soft = false;
-      if (statement) out.push(statement);
-      else amendProtein(out, clause);
+      const kept = statement && clinicianNumber(dated(statement, sentence), sentence);
+      if (kept) out.push(kept);
+      else if (!statement) amendProtein(out, clause);
     }
   });
   if (register === "record") return out;
@@ -724,13 +767,18 @@ export function careStatements(
   sentences.forEach((sentence, index) => {
     const previous = sentences[index - 1] ?? "";
     if (NOT_REAL.test(sentence) || sentence.includes('"') || /:$/.test(previous)) return;
-    if (TAKEN_BACK.test(cleanClause(sentences[index + 1] ?? ""))) return;
+    if (takenBack(sentences[index + 1])) return;
     if (HANDS_OVER.test(previous.replace(/[.!…\s]+$/, "")) && !HAS_CLINICIAN.test(previous)) return;
     for (const read of phrasesIn(sentence, previous, ANY_FOOD))
       if (read.topic === "allergy") {
         const foods = (read.foods ?? []).filter((food) => !placed.has(food));
-        if (foods.length) out.push({ ...read, foods });
-      } else if (!heard.has(read.topic)) out.push(read);
+        const kept = foods.length ? looseRead({ ...read, foods }, sentence) : null;
+        if (kept) out.push(kept);
+      } else if (!heard.has(read.topic)) {
+        const loose = looseRead(dated(read, sentence), sentence);
+        const kept = loose && clinicianNumber(loose, sentence);
+        if (kept) out.push(kept);
+      }
   });
   return out;
 }
@@ -792,9 +840,9 @@ function gestationWeeks(match: RegExpExecArray): number | null {
 const DAYS: Record<string, number> = { d: 1, w: 7, m: 30, y: 365 };
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-/** How many days ago a clause puts something; 0 when it does not say. */
-function daysAgo(clause: string): number {
-  const counted = new RegExp(String.raw`(${NUM}|a few|a couple(?: of)?|a) (day|week|month)s? ago`).exec(clause);
+/** How many days ago a clause puts something; null when it does not say. */
+function daysAgo(clause: string): number | null {
+  const counted = new RegExp(String.raw`(${NUM}|a few|a couple(?: of)?|a) (day|week|month|year)s? ago`).exec(clause);
   if (counted) {
     const n = /^a few/.test(counted[1]) ? 3 : /^a couple/.test(counted[1]) ? 2 : counted[1] === "a" ? 1 : numberOf(counted[1]);
     return (n ?? 0) * DAYS[counted[2][0]];
@@ -802,7 +850,84 @@ function daysAgo(clause: string): number {
   if (/\b(?:yesterday|last night)\b/.test(clause)) return 1;
   if (/\blast week\b/.test(clause)) return 7;
   if (/\blast month\b/.test(clause)) return 30;
-  return WEEKDAYS.some((day) => clause.includes(day)) ? 3 : 0;
+  return WEEKDAYS.some((day) => clause.includes(day)) ? 3 : null;
+}
+
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+const JUST_NOW =
+  /\b(?:just|finally|today|tonight|this (?:morning|week)|(?:is|are|'s) here|here!|arrived|right now|miscarrying|having a miscarriage|no heartbeat|recently|the other day|(?:one|1) day old|newborn)\b/;
+
+/** An ending with no day in its own words takes one from the rest of its sentence, if there is one. */
+function dated(statement: CareStatement, sentence: string): CareStatement {
+  if (statement.topic !== "pregnancy" || statement.ended_days !== null) return statement;
+  const days = daysAgo(sentence);
+  if (days != null) return { ...statement, ended_days: days };
+  if (/\b(?:(?:some|many|a few|a couple of|several) )?years (?:ago|back)\b|\b(?:ages|a long time|long) ago\b|\bwhen i was (?:young|younger|in my|a teen|\d\d)/.test(sentence))
+    return { ...statement, ended_days: 1000 };
+  const year = /\b(?:19|20)\d\d\b/.exec(sentence)?.[0];
+  const month = new RegExp(String.raw`\b(?:in|last|back in|early|late|mid|since|of) (?:early |late |mid )?(${MONTH})\b`).exec(sentence)?.[1];
+  if (year || month)
+    return {
+      ...statement,
+      ended_on: { ...(month ? { month: MONTHS.indexOf(month.slice(0, 3)) + 1 } : {}), ...(year ? { year: Number(year) } : {}) },
+    };
+  if (/\blast year\b/.test(sentence)) return { ...statement, ended_on: { year: -1 } };
+  return JUST_NOW.test(sentence) ? { ...statement, ended_days: 0 } : statement;
+}
+
+// ---- a clinician's number, read twice ------------------------------------------------
+// The words fit; these say whose number it is, whether it still holds and whether it was an order.
+
+/** An opinion about a number, or a doctor who is not theirs. */
+const NOT_AN_ORDER =
+  /\b(?:too (?:low|high|little|much|few|many|strict|aggressive)|(?:not|n't|isn't|wasn't|hardly) (?:nearly )?enough|laugh\w*|shock\w*|horrif\w*|alarmed|appalled|worried|concerned|surprised|upset|joked|disagree\w*|nonsense|ridiculous|(?:on|from|in) (?:the )?(?:tv|television|radio|you ?tube|tik ?tok|instagram|facebook|reddit|internet|podcast|news)|online|youtuber?|(?:a|some|another|this|that|his|her|their) (?:random |famous |online )?(?:doctor|doc|physician|dietitian|dietician|nutritionist|specialist|nurse)|(?:her|his|their) own|herself|himself|when i (?:said|told)|i was (?:eating|at|on)|i'm (?:eating|only eating))\b|n't enough\b/;
+const NO_LONGER =
+  /\b(?:no longer|(?:not|n't)\b.{0,40}\bany ?more|lift(?:ed|s)|removed|took me off|taken me off|dropped (?:the|that|my)|scrapped|ended (?:the|that|my)|stopped)\b/;
+const ONCE =
+  /\b(?:used to|years ago|months ago|back (?:then|when|in)|at (?:first|one point)|initially|originally|in the past|until (?:last|recently|he|she|they|i (?:got|had|was)|\w+day)|before (?:my|the|i)|last (?:year|spring|summer|fall|autumn|winter)|(?:that's|it's|that is|now) (?:over|done|behind me)|when i was|not any ?more|but not now)\b/;
+const PAST_ORDER = /\b(?:wanted|had me|was|were|had put|asked|thinks?|thought|might|maybe|possibly|probably|considering|talked about|mentioned|if)\b/;
+const ORDER =
+  /\b(?:wants?|needs?|has|put|puts|set|sets|keeps?|keeping|told|tells|said|says|prescribed|prescribes|recommends?|recommended|advised|advises|suggests?|suggested|gave|gives|limits?|limited|capped|caps|restricts?|restricted|ordered|orders|raised|lowered|changed|moved|increased|reduced|dropped|bumped|approved|okayed|i'm|i am|(?:target|limit|number|goal|intake|cap|calories|protein) (?:is|at|of))[: ]+(?:(?:me|us|my|to|at|on|a|an|be|eat|eating|get|getting|aim|aiming|for|stay|staying|stick|keep|it|under|over|below|above|around|about|between|no (?:more|less|lower|higher|fewer)|not|more|less|fewer|go|than|max|maximum|minimum|min|least|most|up|the|that|i|should|need|must|can|daily|day|per|each|calories?|calorie|kcal|protein|intake|goal|target|limit|cap|number|of|is|now|currently|strictly|exactly|hit|take|have|consume|down|and|from|\d[\d,.]*|g|grams|only|just|roughly|approximately|diet|new|exceed)[,: ]+)*~?\d/;
+/** "1,800 calories a day, doctor's orders", "90 g per my dietitian". */
+const ORDER_AFTER = /\d.{0,40}\b(?:orders?|per|from|by|prescribed|as told)\b.{0,20}\b(?:doctor|doc|dr|physician|gp|nephrologist|dietitian|specialist|midwife|ob|team|cardiologist|endocrinologist|nurse)\b|\bdoctor'?s'? orders?\b/;
+const TALKED_ABOUT =
+  /\d(?: ?(?:k?cals?|calories?|calorie|g|grams|of|protein|a|per|each|day|daily|kg|kilo|diet|or so|total))*,? (?:would|will|could|can|can't|should|shouldn't|won't|wouldn't|isn't|doesn't|seems?|sounds?|looks?|makes?|is|are|may)\b|\b(?:whether|unless|except)\b/;
+
+function clinicianNumber(statement: CareStatement, sentence: string): CareStatement | null {
+  if (statement.topic !== "clinician_protein" && statement.topic !== "clinician_kcal") return statement;
+  if (statement.state === "off") return statement;
+  // An opinion about this number is no order; one further on in the sentence may be about another.
+  if (NOT_AN_ORDER.test(sentence)) {
+    const n = String(statement.kcal?.kcal ?? statement.protein?.g_per_kg ?? statement.protein?.g_per_day ?? "");
+    const near = sentence.split(/,\s|[;:()]| - |\bbut\b/).filter((part) => part.replace(/(\d),(\d)/g, "$1$2").includes(n));
+    return near.some((part) => NOT_AN_ORDER.test(part)) || !near.length ? null : { ...statement, unsure: true };
+  }
+  if (NO_LONGER.test(sentence)) return { topic: statement.topic, state: "off" };
+  if (ONCE.test(sentence)) return { topic: statement.topic, state: "off", unsure: true };
+  // Only what reads as an order acts; a number that comes up any other way is asked about.
+  const order = ORDER.test(sentence) || ORDER_AFTER.test(sentence);
+  return !order || PAST_ORDER.test(sentence) || TALKED_ABOUT.test(sentence) ? { ...statement, unsure: true } : statement;
+}
+
+/** "I used to be on dialysis", "it went away": over, so asked about only where it is on record. */
+const OVER =
+  /\b(?:used to (?:be|have)|until (?:the|my|i got (?:a|my)) (?:kidney |new )?(?:transplant|kidney|surgery)|before (?:my|the|i got (?:a|my)) (?:new )?(?:kidney|transplant)|misdiagnos\w*|went away|cleared me(?! (?:to|for))|(?:was|were|is) (?:a|just a) mistake|false alarm|mixed up|grew out of|outgr[eo]wn?|as a (?:kid|child|baby)|when i was (?:little|small|a kid|a child|young))\b/;
+const MAY_BE_OVER = new Set<CareTopic>(["pregnancy", "breastfeeding", "ckd", "dialysis", "allergy"]);
+const FIRST_PERSON = /\b(?:i|i'm|i've|im|me|my|mine|we|we're|our|here)\b/;
+
+const LONG_AGO = /\byears? (?:ago|back)\b|\b(?:pregnancy|breastfeeding|nursing) (?:was|were)\b|\blast year\b|\bin (?:19|20)\d\d\b/;
+
+/** What the looser reading heard, set beside the rest of its sentence. */
+function looseRead(read: CareStatement, sentence: string): CareStatement | null {
+  if (read.state !== "on" || !MAY_BE_OVER.has(read.topic)) return read;
+  if ((read.topic === "pregnancy" || read.topic === "breastfeeding") && LONG_AGO.test(sentence))
+    return read.weeks == null && !/\b(?:i'm|i am|now|again)\b/.test(sentence) ? null : { ...read, unsure: true };
+  if (OVER.test(sentence) && !(read.topic === "ckd" && /\btransplant\b/.test(sentence)))
+    return { topic: read.topic, state: "off", unsure: true, ...(read.foods ? { foods: read.foods } : {}) };
+  // "CKD stage 3, what does that mean for protein?" may only be a subject.
+  return (read.topic === "ckd" || read.topic === "dialysis") && !FIRST_PERSON.test(sentence)
+    ? { ...read, unsure: true }
+    : read;
 }
 
 function spanDays(count: string | undefined, unit: string | undefined): number | null {
@@ -860,12 +985,13 @@ function readOne(clause: string, note: boolean, around: Around): CareStatement |
     return { topic: "pregnancy", state: "off", ended_days: daysAgo(clause), ...theirsToo(clause) };
   const after = POSTPARTUM.exec(clause);
   if (after && (note || /^i'm |^i am |\d/.test(clause)) && !around.others)
-    return { topic: "pregnancy", state: "off", ended_days: spanDays(after[1] ?? after[3], after[2] ?? after[4]) ?? 0 };
+    return { topic: "pregnancy", state: "off", ended_days: spanDays(after[1] ?? after[3], after[2] ?? after[4]) };
+  if (some(NEVER_PREGNANT, clause)) return { topic: "pregnancy", state: "off", never: true };
   if (some(NOT_PREGNANT, clause) && !(around.others && !/^i/.test(clause)))
     return {
       topic: "pregnancy",
       state: "off",
-      ...(/\b(?:no longer|any ?more)\b/.test(clause) ? { ended_days: 0 } : {}),
+      ...(/\b(?:no longer|any ?more)\b/.test(clause) ? { ended_days: null } : {}),
     };
   const pregnant = some(PREGNANT, clause) ?? (note ? some(PREGNANT_NOTE, clause) : null);
   if (pregnant) {
@@ -932,12 +1058,14 @@ const ALLERGY_BREAK =
 const ALLERGY_OFF_CUT = new RegExp(
   String.raw`\s*(?:[;:()—–]|\s-\s|(?:,\s*)?\b(?:and|but|so|because|since)(?!\s+${FOOD}\b)\s|,(?!\s*(?:and |or )?${FOOD}\b))\s*`
 );
+/** Whose allergy it is, beside the people named above. */
+const CHILDREN = /\b(?:kids?|kiddo|child|children|baby|babies|toddler|infant|newborn|little one|twins|grandson|granddaughter|grandkids?|grandma|grandpa|gf|bf|family|guests?|colleagues|puppy|horse)\b/;
 /** One food, once it has been found: patterns around it need not carry the whole list. */
 const FOOD_MARK = "\uE000";
 const ANY_FOOD = new RegExp(String.raw`\b(${FOODS})\b`, "g");
 const PLANT_MILK = /\b(coconut|almond|oat|soy|soya|rice|cashew|hazelnut|peanut) (?:milk|butter|cream|yogh?urt|cheese)\b/g;
 const NOT_A_FOOD = /\b(?:honey ?bees?|bees?|corn(?:flower|er)s?|horse chestnut|rye ?grass|bean ?bag|(?:chicken|duck) feathers?|butterfl(?:y|ies)|egg ?shells?)\b/g;
-const NO_ALLERGY = /\b(?:not|no|never|don't|do not|doesn't|isn't|without|outgrew|outgrown|grew out|gone|cleared|used to)\b/;
+const NO_ALLERGY = /\b(?:not|no|never|don't|do not|doesn't|isn't|without|outgrew|outgrown|grew out|gone|went away|cleared|used to)\b/;
 /** "Got tested for a nut allergy and it came back clear": ruled out, and nothing on file moves. */
 const TESTED_CLEAR = /\b(?:came|come|comes|was|were|is|all) (?:back )?(?:all )?(?:clear|negative)\b/;
 const UNSURE_ALLERGY =
@@ -954,6 +1082,9 @@ function foodsNamed(text: string): string[] {
   const plain = text.replace(NOT_A_FOOD, " ").replace(PLANT_MILK, "$1");
   return [...new Set([...plain.matchAll(ANY_FOOD)].map((hit) => hit[1]))];
 }
+
+const NOTE_WORDS =
+  /\b(?:yes|yeah|yep|also|oh|and|or|a|an|the|got|have|has|severe|serious|bad|mild|slight|deadly|big|known|food|foods|tree|very|really|highly|super|btw|fyi|heads up|note|ps|quick|just|plus|to|here|too|in general|all|any|so|both|nothing else|only|disease|diagnosed)\b|[^a-z]+/g;
 
 function allergyIn(sentence: string, question: boolean, register: CareRegister, namesOther: boolean): CareStatement[] {
   if (!ALLERGY_WORD.test(sentence) || TESTED_CLEAR.test(sentence)) return [];
@@ -987,7 +1118,7 @@ function allergyIn(sentence: string, question: boolean, register: CareRegister, 
     const named = foodsNamed(said);
     for (const food of foodsNamed(except)) fine.add(food);
     if (ALLERGY_WORD.test(part)) {
-      const kin = OTHER_PERSON.test(part);
+      const kin = OTHER_PERSON.test(part) || CHILDREN.test(part);
       const solo = /^(?:i|i'm|i've)\b/.test(part) || /\b(?:i'm|i am|i have|i've)\b/.test(part) || (!kin && /\bmy (?:\w+ ){0,3}allerg/.test(part));
       const other = !solo && (kin || /\b(?:is|are|was|were|has)\b/.test(part));
       const suppose = CONDITION.test(part) && !/^if i'm allergic\b/.test(part);
@@ -1028,7 +1159,15 @@ function allergyIn(sentence: string, question: boolean, register: CareRegister, 
   // "All nuts except peanuts" is the tree nuts.
   if ([...fine].some((food) => /^peanuts?$/.test(food)))
     for (const nuts of ["nuts", "nut"]) if (foods.delete(nuts)) foods.add("tree nuts");
-  if (foods.size) out.push({ topic: "allergy", state: "on", foods: [...foods] });
+  // "The recipe says it's safe for nut allergies": with no "I" in it, only a bare note is theirs.
+  const about =
+    register === "first_person" &&
+    !FIRST_PERSON.test(sentence) &&
+    sentence
+      .split(/[,;:.!?]| - /)
+      .filter((part) => ALLERGY_WORD.test(part))
+      .some((part) => part.replace(ALLERGY_WORD, "").replace(ANY_FOOD, "").replace(NOTE_WORDS, "").trim() !== "");
+  if (foods.size) out.push({ topic: "allergy", state: "on", foods: [...foods], ...(about ? { unsure: true } : {}) });
   const left = [...unread].filter((food) => !foods.has(food) && !fine.has(food));
   if (left.length && foods.size) out.push({ topic: "allergy", state: "on", foods: [], unread: left });
   return out;

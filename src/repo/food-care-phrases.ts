@@ -106,16 +106,17 @@ const daysOf = (n: string | undefined, unit: string | undefined): number | null 
   return many != null && unit ? many * UNIT[unit[0]] : null;
 };
 
-function agoIn(text: string): number {
+/** Null when they did not say. */
+function agoIn(text: string): number | null {
   const said =
-    /\b(\d{1,3}|an?|two|three|four|five|six|seven|eight|nine|ten) ?(day|week|wk|month|mo)s? (?:ago|old|postpartum|post partum|pp|out|post)\b/.exec(
+    /\b(\d{1,3}|an?|two|three|four|five|six|seven|eight|nine|ten) ?(day|week|wk|month|mo|year)s? (?:ago|old|postpartum|post partum|pp|out|post)\b/.exec(
       text
     );
-  if (said) return daysOf(said[1], said[2]) ?? 0;
+  if (said) return daysOf(said[1], said[2]);
   if (/\b(?:yesterday|last night)\b/.test(text)) return 1;
   if (/\blast week\b/.test(text)) return 7;
   if (/\blast month\b/.test(text)) return 30;
-  return /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/.test(text) ? 3 : 0;
+  return /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/.test(text) ? 3 : null;
 }
 
 // ---- one topic at a time ---------------------------------------------------------------
@@ -142,7 +143,7 @@ function pregnancy(s: string): CareStatement | null {
     "no heartbeat (?:at|on|in|during) (?:the|my|our) (?:scan|ultrasound|appointment|check ?up)",
     String.raw`(?:i |we |i've |my |just )(?:just )?(?:had|have had|had to have) (?:a|an|another|my \w+) (?:\w+ )?(?:miscarriage|stillbirth|ectopic|termination|abortion|d ?(?:&|and) ?c)`,
     String.raw`(?:since|after|from) (?:my|our) (?:miscarriage|stillbirth|loss|ectopic)`,
-    String.raw`(?:i |we )(?:just )?(?:lost|miscarried) (?:the|our|my) (?:baby|babies|pregnancy|twins)`
+    String.raw`(?:i |we )(?:just )?(?:lost|miscarried) (?:the|our|my) (?:baby|babies|pregnancy|twins)(?!'s)(?! (?:weight|fat|pounds|belly|bump|kilos|kg|lbs?|monitor|shoes|phase|food|clothes|stuff))`
   );
   if (lost) {
     const soft = /\b(?:we|our)\b/.test(lost.at[0]) ? { soft: true } : {};
@@ -176,7 +177,7 @@ function pregnancy(s: string): CareStatement | null {
       s,
       String.raw`(?:i'm|i am|being|found out i'm) (?:\w+ ){0,2}(?:pregnant|preggo|preggers)(?! (?:with (?:ideas|possib\w+)|looking|pause))`,
       String.raw`(?:i'm|i am) having (?:twins|triplets|a baby|a boy|a girl|another baby|my (?:first|second|third|fourth))`,
-      String.raw`(?:i'm|i am) (?:carrying|growing) (?:twins|triplets|a (?:baby|human|tiny human))`,
+      String.raw`(?:i'm|i am) (?:carrying|growing) (?:twins|triplets|a (?:baby|human|tiny human))(?! of\b)`,
       String.raw`(?:my|this) pregnancy(?! (?:test|scare|ended|with))`,
       String.raw`my (?:baby )?bump`,
       String.raw`month (?:\d|${NUM}) of (?:my )?pregnancy`,
@@ -200,7 +201,7 @@ function pregnancy(s: string): CareStatement | null {
       String.raw`(?:we're|we are|i'm|i am) expecting(?: (?:our|my|a (?:baby|boy|girl|little|second|third)|another (?:baby|one)|in|twins|again|number|baby)\b.*)?(?! \w)`,
       String.raw`(?:^|and |so )were expecting (?:our|my|a|another|twins|number|baby)\b.*`,
       String.raw`(?:my |the |our |^)?baby(?:'s| is) due`,
-      String.raw`(?:my )?due date is`,
+      String.raw`my due date is|^(?:the |and |so |ok )*due date is`,
       String.raw`(?:i'm|i am) due (?:in|on|at the end of|next|early|mid|late|around) (?:${MONTH}|month|the|a)`,
       String.raw`(?:my |this |the |with )?morning sickness`
     )
@@ -420,7 +421,7 @@ function fromClinician(sentence: string, previous: string): CareStatement[] {
     const n = (text: string): number =>
       /k$/.test(text) ? Math.round(Number(text.slice(0, -1)) * 1000) : Number(text.replace(",", ""));
     const value = n(kcal[2] || kcal[1]);
-    if (near && value >= 800 && value <= 6000 && !/\bdeficit\b/.test(near)) {
+    if (near && value >= 400 && value <= 6000 && !/\bdeficit\b/.test(near)) {
       const number: KcalNumber = { bound: kcal[2] ? "limit" : boundOf(near), kcal: value, ...weak };
       out.push({ topic: "clinician_kcal", state: "on", kcal: number });
     }

@@ -15,7 +15,13 @@ import { captureMemories } from "../repo/meal-context.js";
 import { getPlan } from "../repo/plan.js";
 import { computeGoalCheck, getProfile } from "../repo/profile.js";
 import { getSessionByDate } from "../repo/sessions.js";
+import { FOOD_CARE_FLAGS_FIELD } from "../agent-contracts.js";
 import { renderJsonContract } from "./shared.js";
+
+const withoutCare = (goal: any): any => {
+  const { care: _care, ...rest } = goal ?? {};
+  return rest;
+};
 
 const ENRICH_ACTIVITY_SCHEMA = `{
   "structured": {
@@ -28,7 +34,8 @@ const ENRICH_ACTIVITY_SCHEMA = `{
   },
   "memory": [
     { "content": "<short durable fact>", "kind": "observation|preference|injury|milestone" }
-  ]
+  ],
+  ${FOOD_CARE_FLAGS_FIELD}
 }`;
 
 const ENRICH_FOOD_SCHEMA = `{
@@ -49,7 +56,8 @@ const ENRICH_FOOD_SCHEMA = `{
   },
   "memory": [
     { "content": "<short durable fact>", "kind": "observation|preference|injury|milestone" }
-  ]
+  ],
+  ${FOOD_CARE_FLAGS_FIELD}
 }`;
 
 const FOOD_PREPARATION_METHODS = [
@@ -129,7 +137,7 @@ ${renderJsonContract(ENRICH_ACTIVITY_SCHEMA)}
 
 CONTEXT:
 profile: ${JSON.stringify(profile)}
-goal: ${JSON.stringify(goal)}
+goal: ${JSON.stringify(withoutCare(goal))}
 recent_activities: ${JSON.stringify(recentActivities)}
 EXISTING MEMORY (do not repeat): ${JSON.stringify(recentMemory)}
 
