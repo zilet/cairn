@@ -8,7 +8,7 @@ import {
   applyProposalWithAutonomy,
 } from "../dist/domain/brain/autonomy-service.js";
 import { brainChangesRead } from "../dist/domain/brain/changes-feed.js";
-import { PREMISE_SET_ASIDE } from "../dist/domain/brain/premise-words.js";
+import { PREMISE_SET_ASIDE } from "../dist/repo/premise-words.js";
 import {
   deletePlanDayByPerson,
   replacePlanByPerson,

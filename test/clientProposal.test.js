@@ -46,6 +46,10 @@ test("proposal helper maps apply results honestly", () => {
   assert.equal(proposal.applyResultMessage({ ok: true, added: [{}, {}] }).message, "Added 2 movements to your plan");
   assert.equal(proposal.applyResultMessage({ ok: true, restructured: true }).message, "Plan restructured");
   assert.equal(proposal.applyResultMessage({ ok: true }).message, "Applied");
+  assert.equal(
+    proposal.applyResultMessage({ ok: true, message: "Your target is 2075 kcal now." }).message,
+    "Your target is 2075 kcal now."
+  );
 });
 
 test("proposal helper renders clamp and verified transparency", () => {

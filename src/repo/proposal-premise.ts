@@ -73,7 +73,24 @@ export interface ProposalPremise {
   rebased?: boolean;
 }
 
-export type PremiseChange = "pain" | "illness" | "person_edit" | "item" | "fulfilled" | "missed" | "set_bound" | "fact";
+export type PremiseChange =
+  | "pain"
+  | "illness"
+  | "person_edit"
+  | "item"
+  | "fulfilled"
+  | "missed"
+  | "set_bound"
+  | "fact"
+  // A calorie step's own endings (nutrition-premise.ts).
+  | "food_care"
+  | "care_number"
+  | "own_target"
+  | "goal"
+  | "target_moved"
+  | "settled"
+  | "trend"
+  | "at_maintenance";
 
 export interface PremiseRead {
   status: "current" | "rebase" | "changed" | "unverified";
@@ -276,7 +293,7 @@ function injuryArea(meta: unknown): string {
   }
 }
 
-function illnessKeys(since: string, date: string): string[] {
+export function illnessKeys(since: string, date: string): string[] {
   // An illness is stored as an ordinary life event in the person's words, so it is read by
   // the shared words probe (context-effect.ts). A relative's is not theirs.
   const events = db

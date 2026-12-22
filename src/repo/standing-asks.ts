@@ -4,6 +4,7 @@
 // the one change a newer review disagrees with, and keep its place. What they said no to is
 // not asked again for three weeks, and an ask they leave alone goes quiet instead of nagging.
 import { db } from "../db.js";
+import { calorieWay, type NutritionPremise, nutritionPremise } from "./nutrition-premise.js";
 import { type AskedChange, askedChanges, askWords, bundleWords, sameAsk } from "./proposal-overlap.js";
 import {
   premiseMateriallyChanged,
@@ -117,6 +118,13 @@ const json = (text: unknown): any => {
   }
 };
 
+const ENDED_SQL = `(
+              d.status = 'reverted'
+           OR (d.status = 'canceled' AND json_extract(d.context_json, '$.held_by_user') = 1)
+           OR (d.status = 'rejected' AND json_extract(d.action_json, '$.proposal_status') = 'discarded')
+           OR (d.status = 'superseded' AND json_extract(d.context_json, '$.thaw_receipt') = 1
+               AND json_extract(d.action_json, '$.outcome') IN ('superseded_stale_proposal', 'superseded_week_passed')))`;
+
 /**
  * Single changes that ended in the last three weeks without a yes: set aside, held before they
  * landed, or undone by the person ("declined"), or aged out with no answer. Newest first.
@@ -127,12 +135,7 @@ export function endedAsks(today = localDateISO()): EndedAsk[] {
       `SELECT p.id, p.parsed_json, p.created_at AS drafted_at, d.status, d.created_at, d.reverted_at, d.context_json
          FROM brain_decisions d
          JOIN plan_proposals p ON d.source_ref_type = 'plan_proposal' AND d.source_ref_key = CAST(p.id AS TEXT)
-        WHERE d.domain = 'training' AND (
-              d.status = 'reverted'
-           OR (d.status = 'canceled' AND json_extract(d.context_json, '$.held_by_user') = 1)
-           OR (d.status = 'rejected' AND json_extract(d.action_json, '$.proposal_status') = 'discarded')
-           OR (d.status = 'superseded' AND json_extract(d.context_json, '$.thaw_receipt') = 1
-               AND json_extract(d.action_json, '$.outcome') IN ('superseded_stale_proposal', 'superseded_week_passed')))
+        WHERE d.domain = 'training' AND ${ENDED_SQL}
         ORDER BY d.id DESC LIMIT 60`
     )
     .all() as any[];
@@ -165,6 +168,43 @@ export function endedAsks(today = localDateISO()): EndedAsk[] {
 export function endedAskLike(ask: AskedChange, ended: readonly EndedAsk[], today = localDateISO()): EndedAsk | null {
   const last = ended.find((entry) => sameAsk(entry.ask, ask));
   return last && !premiseMateriallyChanged(last.premise, last.ask.index, today) ? last : null;
+}
+
+/**
+ * The newest ended calorie ask that went this way from this number, for the same goal: a no holds
+ * for as long as a lift's does. Applying one points its decision at the target it wrote, so the
+ * draft is found through the action.
+ */
+export function endedCalorieAsk(
+  mine: NutritionPremise,
+  today = localDateISO()
+): { proposal_id: number; ended: "declined" | "unanswered"; age: AskAge } | null {
+  const rows = db
+    .prepare(
+      `SELECT p.id, p.parsed_json, p.created_at AS drafted_at, d.status, d.created_at, d.reverted_at, d.context_json
+         FROM brain_decisions d
+         JOIN plan_proposals p ON CAST(p.id AS TEXT) = COALESCE(
+              CAST(json_extract(d.action_json, '$.plan_proposal_id') AS TEXT),
+              CASE WHEN d.source_ref_type = 'plan_proposal' THEN d.source_ref_key END)
+        WHERE d.kind = 'nutrition_target' AND ${ENDED_SQL}
+        ORDER BY d.id DESC LIMIT 20`
+    )
+    .all() as any[];
+  for (const row of rows) {
+    const on = json(row.context_json)?.held_by_user_on ?? stampLocalDay(row.reverted_at ?? row.created_at);
+    const ago = on ? daysBetweenISO(today, String(on)) : null;
+    if (ago == null || ago >= DECLINE_HOLDS_DAYS) continue;
+    const parsed = json(row.parsed_json);
+    const premise = nutritionPremise(parsed);
+    if (!premise || premise.why === "protect" || calorieWay(premise) !== calorieWay(mine)) continue;
+    if (premise.from.kcal !== mine.from.kcal || premise.goal !== mine.goal || premise.cut !== mine.cut) continue;
+    return {
+      proposal_id: Number(row.id),
+      ended: row.status === "superseded" ? "unanswered" : "declined",
+      age: askAge({ parsed, created_at: row.drafted_at }),
+    };
+  }
+  return null;
 }
 
 // ---------- what the team is shown ----------

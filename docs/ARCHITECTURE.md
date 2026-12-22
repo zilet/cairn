@@ -3602,8 +3602,9 @@ finding a cluster and the ordinary cut derivation resumes, because two ways to s
 they come to disagree. `src/repo/energy-deficiency-snapshot.ts` memoizes the read (it is the module's
 one expensive evaluation) so the scheduler pass and the coach prompt can never describe the same day
 differently, and projects the small `CoachEnergyDeficiency` a person's coach is allowed to see. The
-watch's own 14-day settling cooldown is deliberately cross-lane: it holds off on ANY applied/declined
-`nutrition_target` ledger row within the window, not just its own, because a calorie-target move landed
+watch's own 14-day settling cooldown is deliberately cross-lane: it holds off on ANY applied
+`nutrition_target` ledger row within the window, or a declined protective raise (a no to another calorie
+idea is not a no to more fuel), not just its own, because a calorie-target move landed
 by a different lane (the ordinary cut machinery, adherence) settles the same number this watch would
 otherwise ask to move again.
 
@@ -5990,7 +5991,7 @@ read later holds the draft, never "unchanged". `readProposalPremise()` answers a
 In a bundle, `item`, `fulfilled` and `missed` take only their own change with them (`readDraftOnPremise`
 → `rewriteBundle`, `src/repo/standing-asks.ts`): the rest stands with a sentence built from its numbers
 (`bundleWords`), and predictions about a dropped lift are canceled. Otherwise the draft retires with a
-receipt and one line in the changes feed (`PREMISE_SET_ASIDE`, `src/domain/brain/premise-words.ts`), in
+receipt and one line in the changes feed (`PREMISE_SET_ASIDE`, `src/repo/premise-words.ts`), in
 every lead mode. A person's own edit stops an unattended landing but leaves an ask waiting on them where
 it is. A clinical, locked or floored ask, and an athlete's own request, are never retired this way.
 
@@ -6002,8 +6003,39 @@ asked for nothing else ends as `set_bound`, with no feed line. Only a draft the 
 held to it: not the person's own request or what-if, the server's give-back of sets it took, a lift the
 draft adds or a rebuilt week.
 
-A recovery week, a nutrition target and any row stored before this carry no premise: the recovery week
-keeps its own read, the others keep the fingerprint gate below.
+A recovery week and any row stored before this carry no premise: the recovery week keeps its own read, an
+old row keeps the fingerprint gate below.
+
+**A calorie draft is a step from the target in force, for one reason** (`src/repo/nutrition-premise.ts`).
+The server stores where it starts, the step, the goal, whether the cut is affirmed, maintenance and
+whether it is measured, the under-fuelling signs, illness on record, the newest target the person set,
+and `why`: `protect` (a raise with the under-fuelling or deficit signature, from a protective producer, or
+from a check-in the server judged protective), `hold` (no step) or `pace`. A number the person named
+carries none. Read back at every gate (`readNutritionPremise`):
+
+- **It only gets smaller.** Maintenance moving by `NUTRITION_TDEE_BAND_KCAL` or more against a pace step
+  takes that much off it; under `MIN_MEANINGFUL_TARGET_STEP_KCAL` it is over (`trend`). A stronger case
+  never adds to it: a bigger step is a new ask. `shrinkCalorieDraft` rewrites the same row and every open
+  decision about it from the number, waiting or announced, and its age stays. A yes (`applyProposalUnit`)
+  works it out once more, lands the smaller of what was shown and what holds today, and says the number.
+- **A raise on screen stops at maintenance** (`raiseCeiling`): the cut's anchor, or the measured estimate
+  for a protective raise whose cut was put in question since. One that lands by itself is held to it at its
+  boundary, with that receipt.
+- **It ends, with a reason**, when the person set their own target, the target moved or already got there,
+  a care number would be broken, or food care turned the deficit off (a lowering step only, one on a
+  clinician's hold included, and the line never names the condition). Illness ends only a lowering step.
+  The goal changing, or the cut being affirmed or put in question, ends everything but a protective raise,
+  and a protective raise ends when its signs positively settled. A hold ends when the target or
+  maintenance moved, never as "fulfilled".
+- **What cannot be read waits.** A failed read, or maintenance falling from measured to a formula
+  estimate, leaves an ask where it is, delays a landing a day, and refuses a yes.
+
+A protein step riding on a calorie draft outlives it (`keepProteinHalf`); no weigh-in ends one.
+`settleCalorieAsks` keeps one open calorie ask: the same direction at the same or a smaller step goes into
+the standing row; a bigger step or the other direction replaces it. A protective raise ends a standing
+lower target at its routing in every lead mode, is never replaced by a pace step, never goes quiet and
+does not age out, and a recent no to another calorie idea does not silence it. Pace steps and holds use
+the 21-day no and the quiet rules below; a check-in the person starts themselves is always answered.
 
 **One ask per lift.** `settleAgainstStandingAsks` (`src/domain/brain/autonomy-service.ts`) settles a new
 automatic bundle change by change against the open ones, before it is routed. The same lift, kind and
@@ -6028,7 +6060,7 @@ themselves (`asked_by_person` on a hold) never goes quiet. Today's one card asks
 conference's conductor are shown the open and declined asks (`standing_asks`; the conductor through the
 site `case_conference_asks`) and may return `replaces: [<id>]`; the server still refuses a floor, a louder
 tier or a request of the person's. The older per-lane refusals (recovery week, coverage, volume step,
-protein, calorie target, bodyweight rung) are unchanged.
+protein, the automatic check-in's five days, bodyweight rung) are unchanged.
 
 For a draft without a premise, quiet/announced changes compare that fingerprint again before scheduling and at the natural apply
 boundary. A plan edit or newly logged training evidence holds the draft for review; age is only a

@@ -11,6 +11,7 @@ import { recordSuggestion } from "../repo/memory.js";
 import { createMealPlan, getActiveNutritionTarget, getMealPlan, setMealRecipe, swapMealInPlan, validateMealPlanForPersistence } from "../repo/nutrition.js";
 import { computeGoalCheck, getProfile } from "../repo/profile.js";
 import { getProgramState } from "../repo/program-state.js";
+import { CHECKIN_INSTRUCTION } from "../repo/nutrition-premise.js";
 import { createProposal, getProposal } from "../repo/proposals.js";
 import { getRecentSessions } from "../repo/sessions.js";
 import { backgroundTimeoutForOp } from "../repo/settings.js";
@@ -582,8 +583,10 @@ async function calorieCheckin(
       .filter(Boolean)
       .join(" ");
   }
-  const proposal = createProposal(chosen, "nutrition: adaptive check-in", result.raw, {
+  const proposal = createProposal(chosen, CHECKIN_INSTRUCTION, result.raw, {
     kind: "nutrition_target",
+    // The server's reading of why it goes up, never the model's (nutrition-premise.ts).
+    protective: protectiveEvidence.length > 0,
     summary: typeof p.summary === "string" ? p.summary : "",
     nutrition,
     ...(step ? { protein_step: step } : {}),
@@ -611,14 +614,32 @@ async function calorieCheckin(
   });
   let autonomy: any = null;
   try {
-    autonomy = applyProposalWithAutonomy(Number(proposal.id), { requested_tier: "quiet_apply" });
+    autonomy = applyProposalWithAutonomy(Number(proposal.id), {
+      requested_tier: "quiet_apply",
+      asked_now: opts.initiated !== "auto",
+    });
   } catch {
     autonomy = null;
   }
+  if (autonomy?.declined_before || autonomy?.already_asked)
+    return {
+      ok: true as const,
+      change: false as const,
+      proposal: null,
+      summary: autonomy.already_asked
+        ? "A change to your calories is already suggested, so Cairn isn't adding another."
+        : "You recently passed on a similar nutrition change, so Cairn is holding the current target.",
+      reason: autonomy.already_asked ? ("already_asked" as const) : ("recent_veto" as const),
+      agent: chosen,
+      tried,
+      expenditure,
+      ...(goalDate ? { goal_date_adaptation: goalDate } : {}),
+    };
   return {
     ok: true as const,
     change: true,
-    proposal: getProposal(Number(proposal.id)),
+    // Said again, it is the ask already waiting for them.
+    proposal: getProposal(Number(autonomy?.kept_standing ? autonomy.proposal.id : proposal.id)),
     autonomy,
     summary: typeof p.summary === "string" ? p.summary : "",
     agent: chosen,

@@ -12,7 +12,7 @@ import {
   buildProgressionWithAutonomy,
 } from "../dist/domain/brain/autonomy-service.js";
 import { addDaysISO } from "../dist/repo/shared.js";
-import { db, repo } from "./_seed.js";
+import { db, marker, repo, seedHealthDoc } from "./_seed.js";
 
 afterEach(() => mock.timers.reset());
 // The database's own "now" follows the test's clock.
@@ -127,14 +127,76 @@ const disagrees = (mine, newer) =>
 const lever = (key) => (/Set$/.test(key) ? "sets" : /Long/.test(key) ? "reps" : /Swap$/.test(key) ? "swap" : "load");
 const sameLever = (a, b) => lever(a) === lever(b);
 
-// Endings that name something that really happened to the lift, the person or the plan.
-const NAMED = /^superseded_(new_pain|illness|person_edit|week_changed|fulfilled|missed_session|set_bound)$/;
+// The same month with a cut in it (`food`): what the team says about calories, as a step from the
+// number in force. They eat that number, the scale answers it, and a cold comes in week three.
+// [day of the month, hour, who, step in kcal]
+const FOOD_REVIEWS = [
+  [2, 20, "conference", -200],
+  [3, 10, "conference", -150],
+  [6, 20, "checkin", -200],
+  [9, 20, "conference", 0],
+  [10, 10, "conference", -250],
+  [13, 20, "checkin", -150],
+  [16, 20, "protect", 150],
+  [17, 10, "conference", -200],
+  [20, 20, "checkin", -150],
+  [23, 20, "conference", 150],
+  [24, 10, "conference", -150],
+  [27, 20, "checkin", -200],
+];
+const FOOD_AGENTS = {
+  conference: ["case_conference", "case conference: how is the cut going?"],
+  checkin: ["stub", "nutrition: adaptive check-in"],
+  protect: ["underfuel-brain", "auto: protective fuel correction"],
+};
+const COLD_DAY = 19;
+const MAINTENANCE = 2450;
+const kcalNow = () => Number(repo.computeGoalCheck()?.effective_target?.target_kcal);
 
-export function premiseMonth({ mode, days = 28 }) {
+function eatAndWeigh(date, kcal, scale) {
+  for (const [meal, part] of [
+    ["breakfast", 0.4],
+    ["dinner", 0.6],
+  ])
+    repo.addFoodNote(meal, "", { kcal: Math.round(kcal * part), protein_g: 80 }, undefined, { date });
+  const lb = scale + (kcal - MAINTENANCE) / 3500;
+  repo.logWeight(Number(lb.toFixed(1)), date);
+  return lb;
+}
+
+function seedCut() {
+  repo.setProfile({
+    sex: "male",
+    age: 40,
+    height_cm: 178,
+    weight_lb: 190,
+    start_weight_lb: 200,
+    goal_mode: "lose",
+    goal_weight_lb: 170,
+  });
+  const before = (n) => addDaysISO(MONTH_START, -n);
+  seedHealthDoc(
+    before(2),
+    [marker("Body Fat %", 30, { unit: "%" }), marker("Total Mass", 190, { unit: "lb" })],
+    "dexa"
+  );
+  repo.setNutritionTarget({ target_kcal: 2350, protein_g: 170, source: "checkin", effective_date: before(5) });
+  let scale = 191;
+  for (let n = 27; n >= 1; n--) scale = eatAndWeigh(before(n), 2350, scale);
+  return scale;
+}
+
+// Endings that name something that really happened to the lift, the person, the plan or the food.
+const NAMED =
+  /^superseded_(new_pain|illness|person_edit|week_changed|fulfilled|missed_session|set_bound|food_numbers|care_number|own_target|goal_changed|target_moved|fuel_settled|trend_moved|at_maintenance)$/;
+
+export function premiseMonth({ mode, days = 28, food = false }) {
   startClock();
   repo.setSettings({ lead_mode: mode, proactive_enabled: true, training_drive: "steady", coach_day: 0 });
   seedMonthPlan();
   repo.upsertExercise({ name: "Seated Cable Row", muscle_group: "back", mode: "reps" });
+  let scale = food ? seedCut() : 0;
+  const fuel = new Map();
   const team = new Map();
   const landed = new Set();
   const review = (who, keys) => {
@@ -161,13 +223,29 @@ export function premiseMonth({ mode, days = 28 }) {
     applyProposalWithAutonomy(Number(p.id), conference ? { requested_tier: "ask" } : {});
     if (!conference) repo.supersedeAutoEvolutionDrafts(p.id);
   };
+  const eat = (who, step) => {
+    const target_kcal = kcalNow() + step;
+    const [agent, instruction] = FOOD_AGENTS[who];
+    const p = repo.createProposal(agent, instruction, "", {
+      kind: "nutrition_target",
+      summary: step ? `Move calories to ${target_kcal}.` : "Keep calories where they are.",
+      rationale: "The team read the last weeks of food and weight.",
+      nutrition: { target_kcal, protein_g: 170, reason: "The log leaves room for it." },
+    });
+    const routed = applyProposalWithAutonomy(Number(p.id), {
+      requested_tier: who === "conference" ? "ask" : "quiet_apply",
+      ...(who === "protect" ? { safety_response: true } : {}),
+    });
+    fuel.set(Number(p.id), { step, target_kcal, routed });
+  };
   const look = () => {
-    for (const id of team.keys())
+    for (const id of [...team.keys(), ...fuel.keys()])
       if (["applied", "announced", "pending"].includes(String(repo.getProposal(id)?.autonomy?.status ?? "")))
         landed.add(id);
   };
   const reviewsAt = (day, hour) => {
     for (const [on, at, who, keys] of REVIEWS) if (on === day && at === hour) review(who, keys);
+    if (food) for (const [on, at, who, step] of FOOD_REVIEWS) if (on === day && at === hour) eat(who, step);
   };
   let trained = 0;
   for (let day = 0; day < days; day++) {
@@ -207,6 +285,8 @@ export function premiseMonth({ mode, days = 28 }) {
       else trainDay(n, date);
       trained = n;
     }
+    if (food) scale = eatAndWeigh(date, kcalNow(), scale);
+    if (food && day === COLD_DAY) repo.addContextEvent({ kind: "illness", title: "A cold", start_date: date });
     if (day === PAIN_DAY) repo.reportTrainingSymptom({ area_text: "left knee", onset_on: date });
     clockAt(date, 20);
     reviewsAt(day, 20);
@@ -227,28 +307,69 @@ export function premiseMonth({ mode, days = 28 }) {
         copy: Number(d.action?.regenerated_proposal_id),
       });
   }
-  // `partly`: of those that reached or stand, how many carry only some of what they first said.
-  const out = { mode, drafted: team.size, reached: 0, standing: 0, partly: 0, folded: 0, retired: {}, lost: {} };
   const count = (bag, key) => (bag[key] = (bag[key] ?? 0) + 1);
-  for (const [id, said] of team) {
-    let p = repo.getProposal(id);
-    let end = endings.get(id);
-    // Rewritten from today's picture: what became of the copy is what became of the idea.
-    if (end?.copy) {
-      p = repo.getProposal(end.copy);
-      if (["applied", "announced", "pending"].includes(String(p?.autonomy?.status ?? ""))) landed.add(Number(p.id));
-      end = endings.get(end.copy) ?? end;
+  // `partly`: of those that reached or stand, how many carry only some of what they first said.
+  const tally = (drafts, { less, newerSaid }) => {
+    const out = { drafted: drafts.size, reached: 0, standing: 0, partly: 0, folded: 0, retired: {}, lost: {} };
+    for (const [id, said] of drafts) {
+      let p = repo.getProposal(id);
+      let end = endings.get(id);
+      // Rewritten from today's picture: what became of the copy is what became of the idea.
+      if (end?.copy) {
+        p = repo.getProposal(end.copy);
+        if (["applied", "announced", "pending"].includes(String(p?.autonomy?.status ?? ""))) landed.add(Number(p.id));
+        end = endings.get(end.copy) ?? end;
+      }
+      if (p.status !== "superseded" && less(p, said)) out.partly += 1;
+      if (p.status === "applied" || (p.status === "draft" && landed.has(Number(p.id)))) out.reached += 1;
+      else if (p.status === "draft" && p.autonomy?.status === "review") out.standing += 1;
+      else if (p.parsed?.proposal_truth?.folded_into) out.folded += 1;
+      else if (said.routed?.already_asked) count(out.retired, "more_food_comes_first");
+      else if (end && NAMED.test(end.outcome)) count(out.retired, end.outcome);
+      else if (end?.newer && drafts.has(end.newer) && newerSaid(said, drafts.get(end.newer), p))
+        count(out.retired, newerSaid(said, drafts.get(end.newer), p));
+      else count(out.lost, end?.outcome ?? "replaced_without_a_word");
     }
-    if (p.status !== "superseded" && (p.parsed?.changes?.length ?? 0) < said.length) out.partly += 1;
-    if (p.status === "applied" || (p.status === "draft" && landed.has(Number(p.id)))) out.reached += 1;
-    else if (p.status === "draft" && p.autonomy?.status === "review") out.standing += 1;
-    else if (p.parsed?.proposal_truth?.folded_into) out.folded += 1;
-    else if (end && NAMED.test(end.outcome)) count(out.retired, end.outcome);
-    else if (end?.newer && team.has(end.newer) && disagrees(said, team.get(end.newer)))
-      count(out.retired, "newer_review_disagreed");
-    else count(out.lost, end?.outcome ?? "replaced_without_a_word");
+    return out;
+  };
+  const out = {
+    mode,
+    ...tally(team, {
+      less: (p, said) => (p.parsed?.changes?.length ?? 0) < said.length,
+      newerSaid: (said, newer) => disagrees(said, newer) && "newer_review_disagreed",
+    }),
+  };
+  if (food) {
+    out.food = tally(fuel, {
+      less: (p, said) => Math.abs(p.parsed.nutrition.target_kcal - said.target_kcal) >= 25,
+      // An ask that got smaller is compared at the number it had come to.
+      newerSaid: (said, newer, p) => {
+        const from = said.target_kcal - said.step;
+        if (Math.sign(said.step) !== Math.sign(newer.step)) return "newer_review_disagreed";
+        return Math.abs(newer.step) > Math.abs(p.parsed.nutrition.target_kcal - from) && "newer_review_asked_more";
+      },
+    });
+    out.food.asks_open = repo
+      .listBrainDecisions({ status: "review", limit: 100 })
+      .filter((d) => fuel.has(Number(d.source_ref_key))).length;
+    out.food.kcal = kcalNow();
+    out.food.weight = Math.round(scale);
   }
   out.sets = repo.getPlan().flatMap((d) => d.items.map((i) => i.sets));
+  if (process.env.SHOW && food)
+    for (const [id, said] of fuel) {
+      const p = repo.getProposal(id);
+      console.log(
+        "FOOD",
+        id,
+        said.step,
+        said.target_kcal,
+        "->",
+        p.status,
+        p.parsed.nutrition.target_kcal,
+        endings.get(id)
+      );
+    }
   if (process.env.SHOW)
     console.log(
       repo

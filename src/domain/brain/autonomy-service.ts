@@ -96,7 +96,20 @@ import {
 } from "../../repo/injury-symptom-link.js";
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
 import { buildRunPlanProposal } from "../../repo/run-progression.js";
-import { capProtectiveRaise, cutReaffirmation, deriveCutTarget } from "../../repo/cut-target.js";
+import { capProtectiveRaise } from "../../repo/cut-target.js";
+import {
+  type AskWords,
+  calorieStep,
+  calorieWay,
+  keepProteinHalf,
+  kcalInForce,
+  MIN_MEANINGFUL_TARGET_STEP_KCAL,
+  nutritionPremise,
+  type NutritionPremiseRead,
+  raiseCeiling,
+  shrinkCalorieDraft,
+  takeCalorieDraft,
+} from "../../repo/nutrition-premise.js";
 import { getSettings } from "../../repo/settings.js";
 import {
   bumpTrainingDataVersion,
@@ -191,11 +204,12 @@ import {
   askHasGoneUnanswered,
   askIsQuiet,
   endedAskLike,
+  endedCalorieAsk,
   endedAsks,
   rewriteBundle,
   stampAskAge,
 } from "../../repo/standing-asks.js";
-import { PREMISE_OUTCOME, premiseSetAsideWords } from "./premise-words.js";
+import { PREMISE_OUTCOME, premiseSetAsideWords } from "../../repo/premise-words.js";
 import { log } from "../../log.js";
 
 // Moved to focused siblings; re-exported so callers keep importing them from here.
@@ -1554,11 +1568,12 @@ function holdTodayScopedProposal(proposal: any, shape: ProposalShape, wouldHaveL
 function readDraftOnPremise(
   proposal: any,
   asOf: string,
-  opts: { floor?: boolean } = {}
+  opts: { floor?: boolean; waits?: boolean } = {}
 ): { proposal: any; freshness: ProposalFreshness } {
+  const id = Number(proposal.id);
+  if (nutritionPremise(proposal.parsed)) return readCalorieDraft(proposal, asOf, opts);
   const freshness = verifyProposalEvidenceFreshness(proposal.parsed, asOf);
   const read = freshness.premise;
-  const id = Number(proposal.id);
   if (!read) return { proposal, freshness };
   if (read.status === "changed" && read.keep && foldableDraft(proposal)) {
     const asks = askedChanges(proposal.parsed);
@@ -1597,6 +1612,81 @@ function readDraftOnPremise(
   return { proposal: read.facts || rebased ? (getProposal(id) ?? proposal) : proposal, freshness };
 }
 
+// The same read for a calorie step. It may get smaller in place, landing by itself or waiting:
+// the row, its age and its decision stay, and every sentence about it is said from the new
+// number, so a yes is always to what is on screen. It never gets bigger here.
+function readCalorieDraft(
+  proposal: any,
+  asOf: string,
+  opts: { floor?: boolean; waits?: boolean }
+): { proposal: any; freshness: ProposalFreshness } {
+  const id = Number(proposal.id);
+  // One that lands by itself is held to maintenance at its boundary, with its own receipt.
+  const cap = opts.waits || liveReviewHoldsForProposal(id).length > 0;
+  const freshness = verifyProposalEvidenceFreshness(proposal.parsed, asOf, { cap });
+  const kcal = (freshness.premise as NutritionPremiseRead).target_kcal;
+  if (kcal == null || onAnyFloor(proposal, opts.floor)) return { proposal, freshness };
+  sayCalorieDraft(id, () => shrinkCalorieDraft(id, kcal));
+  return { proposal: getProposal(id) ?? proposal, freshness };
+}
+
+const WEIGHT_PREDICTIONS = ["weight_trend_lb_wk", "intake_to_weight_response"];
+
+/** Rewrite a stored calorie draft, and what every open decision about it says and predicts. */
+function sayCalorieDraft(id: number, write: () => AskWords | null): boolean {
+  return withSqliteSavepoint(`say_calorie_draft_${id}`, () => {
+    const words = write();
+    if (!words) return false;
+    for (const decision of openDecisionsForProposal(id)) {
+      const action = { ...((decision.action ?? {}) as Record<string, any>) };
+      const context = (decision.context ?? {}) as Record<string, any>;
+      const said = [words.summary, words.rationale].filter(Boolean).join(" ").slice(0, 700);
+      if (typeof action.user_explanation === "string") action.user_explanation = said;
+      // Judged on the number that lands, which writes its own prediction (proposals.ts).
+      if (Array.isArray(action.deferred_expectations))
+        action.deferred_expectations = action.deferred_expectations.filter(
+          (entry: any) => !WEIGHT_PREDICTIONS.includes(entry?.metric_key)
+        );
+      patchBrainDecision(Number(decision.id), {
+        summary: clipProse(words.summary, 300),
+        rationale: words.rationale?.slice(0, 1_500) ?? null,
+        action,
+        ...(context.quiet_since
+          ? { context: { ...context, quiet_line: String(words.rationale || words.summary).slice(0, 700) } }
+          : {}),
+      });
+      for (const expectation of listBrainExpectations({ decisionId: Number(decision.id), limit: 50 }))
+        if (
+          ["pending", "mature"].includes(String(expectation.status)) &&
+          WEIGHT_PREDICTIONS.includes(String(expectation.metric_key))
+        )
+          db.prepare(`UPDATE brain_expectations SET status = 'canceled' WHERE id = ?`).run(Number(expectation.id));
+    }
+    return true;
+  });
+}
+
+/** A draft whose reason is already gone when it is routed ends there, with that reason. */
+function endedAtRouting(proposal: any, gone: DraftRetirement) {
+  if (nutritionPremise(proposal.parsed)) endCalorieDraft(proposal, gone);
+  else retireDraftWithDeadPremise(proposal, gone);
+  return {
+    ok: true,
+    applied: false,
+    superseded: true,
+    retired: gone.action_outcome,
+    reasons: [gone.why],
+    proposal: getProposal(Number(proposal.id)),
+  };
+}
+
+/** End a calorie draft with its reason. A protein step that rode with it stays, on its own. */
+function endCalorieDraft(proposal: any, retirement: DraftRetirement): void {
+  const id = Number(proposal.id);
+  if (!onAnyFloor(proposal) && sayCalorieDraft(id, () => keepProteinHalf(id, proposal.parsed))) return;
+  retireDraftWithDeadPremise(proposal, retirement);
+}
+
 // An ask on a floor keeps its own words until someone answers it: the floor is read back from
 // them (clinicianFloorHolds), so a composed or requoted sentence could lose it. Asked inside
 // every writer of a stored draft's words, never left to a caller.
@@ -1614,7 +1704,8 @@ function theirOwnAsk(decision: ParkedDecision): boolean {
 }
 
 /** The team's own idea: a week they asked to have evolved, or a question they put, is not. */
-const raisedUnasked = (proposal: any): boolean => isConferenceDraft(proposal) || !!automaticOrphanIntent(proposal);
+const raisedUnasked = (proposal: any): boolean =>
+  isConferenceDraft(proposal) || !!automaticOrphanIntent(proposal) || !!nutritionPremise(proposal?.parsed);
 
 const askedForByThem = (proposal: any): boolean => openDecisionsForProposal(Number(proposal.id)).some(theirOwnAsk);
 
@@ -1875,6 +1966,79 @@ function settleAgainstStandingAsks(proposal: any, tier: AutonomyTier, input: { f
   });
 }
 
+// ONE CALORIE ASK. The number has one value, so there is one open draft about it. Said again, or
+// smaller, it goes into the ask they are already looking at. A bigger step, or the other way, is
+// a new ask in the place of the old one. Fuel protection is the exception: nothing but a newer
+// protective raise moves it, and it ends a lower target the moment it is routed, in every lead mode.
+function settleCalorieAsks(
+  proposal: any,
+  tier: AutonomyTier,
+  input: { floor: boolean; asked_now?: boolean; keep_row?: boolean }
+): SettledDraft {
+  const id = Number(proposal.id);
+  const mine = nutritionPremise(proposal.parsed);
+  if (!mine || openDecisionsForProposal(id).length) return { proposal, done: null };
+  const today = localDateISO();
+  const protects = mine.why === "protect";
+  const drop = (extra: Record<string, unknown>, reason: string): SettledDraft => {
+    setProposalStatus(id, "superseded", { recordDecision: false });
+    return { proposal, done: { ok: true, applied: false, tier, proposal: getProposal(id), ...extra, reasons: [reason] } };
+  };
+  return withSqliteSavepoint(`settle_calories_${id}`, () => {
+    const ended = protects || input.floor || input.asked_now ? null : endedCalorieAsk(mine, today);
+    if (ended?.ended === "declined") {
+      stampProposalTruth(id, { declined_as: ended.proposal_id });
+      return drop({ declined_before: true }, "They said no to this recently and nothing about it has changed.");
+    }
+    for (const status of ["review", "announced", "pending"] as const)
+      for (const decision of listBrainDecisions({ status, kind: "nutrition_target", limit: 100 }) as ParkedDecision[]) {
+        const listed = decision.source_ref_type === "plan_proposal" ? getProposal(Number(decision.source_ref_key)) : null;
+        const theirs = nutritionPremise(listed?.parsed);
+        if (!listed || listed.status !== "draft" || !theirs || theirOwnAsk(decision)) continue;
+        const guards = theirs.why === "protect";
+        if (guards && !protects) {
+          if (input.floor) continue;
+          return drop({ already_asked: true }, "More food is already suggested, and that comes first.");
+        }
+        if (Number(listed.id) > id && guards === protects)
+          return drop({ already_asked: true }, "A newer draft already speaks for this number.");
+        const held = holdOnFloor(decision, listed);
+        const { proposal: standing, freshness } = held
+          ? { proposal: listed, freshness: verifyProposalEvidenceFreshness(listed.parsed, today) }
+          : readDraftOnPremise(listed, today);
+        const step = calorieStep(proposal.parsed, mine);
+        const open = calorieStep(standing.parsed, theirs);
+        const again =
+          guards === protects &&
+          calorieWay(mine) === calorieWay(theirs) &&
+          freshness.status === "current" &&
+          step <= open &&
+          TIER_LOUDNESS[tier] <= (TIER_LOUDNESS[String(decision.autonomy_tier)] ?? 0);
+        if (again && !input.floor && !input.keep_row && (!held || step === open)) {
+          if (step < open) sayCalorieDraft(Number(standing.id), () => takeCalorieDraft(Number(standing.id), proposal.parsed));
+          const kept = reaffirm(standing, decision);
+          settleQuietAsk(getProposal(Number(standing.id)), today);
+          stampProposalTruth(id, { folded_into: Number(standing.id) });
+          setProposalStatus(id, "superseded", { recordDecision: false });
+          return {
+            proposal,
+            done: {
+              ...keptAsk(getProposal(Number(standing.id)), getBrainDecision(Number(kept.id)) as ParkedDecision),
+              kept_standing: true,
+              folded_proposal_id: id,
+            },
+          };
+        }
+        // Only a newer ask on a floor answers one that is on a floor.
+        if (held && !input.floor) continue;
+        const gone = premiseRetirement(standing, freshness, today);
+        endCalorieDraft(standing, gone ?? replacedByNewer(id));
+      }
+    if (ended) stampAskAge(id, { since: ended.age.since, repeats: ended.age.repeats + 1 });
+    return { proposal: getProposal(id) ?? proposal, done: null };
+  });
+}
+
 // NO STANDING NAG. An ask they have left alone for three weeks, or that has been put to them
 // three more times, leaves Today and waits under Ask > Changes, where it can still be
 // answered. It comes back only as a new ask, once its evidence has really changed. A clinical
@@ -1883,8 +2047,8 @@ function settleQuietAsk(proposal: any, today: string): void {
   if (askIsQuiet(proposal?.parsed) || !askHasGoneUnanswered(proposal, today)) return;
   const decision = liveReviewHoldsForProposal(Number(proposal.id))[0];
   if (!decision || holdOnFloor(decision, proposal) || theirOwnAsk(decision)) return;
-  // Only what the team raised unasked can be a nag.
-  if (!raisedUnasked(proposal)) return;
+  // Only what the team raised unasked can be a nag, and protection never is one.
+  if (!raisedUnasked(proposal) || nutritionPremise(proposal.parsed)?.why === "protect") return;
   stampProposalTruth(Number(proposal.id), { quiet_since: today });
   patchBrainDecision(Number(decision.id), {
     context: {
@@ -1961,9 +2125,38 @@ function recheckStandingAsks(): number {
   return retired;
 }
 
+/**
+ * Every open calorie draft, waiting or landing by itself, read against its own premise. Food care
+ * that turns a deficit off ends any lower target the team wrote, a clinician's hold included: no
+ * answer to it could be right today.
+ */
+function recheckCalorieDrafts(): number {
+  let retired = 0;
+  const today = localDateISO();
+  for (const status of ["review", "announced", "pending"] as const)
+    for (const decision of listBrainDecisions({ status, kind: "nutrition_target", limit: 100 }) as ParkedDecision[]) {
+      try {
+        const listed = decision.source_ref_type === "plan_proposal" ? getProposal(Number(decision.source_ref_key)) : null;
+        if (!listed || listed.status !== "draft" || !nutritionPremise(listed.parsed) || theirOwnAsk(decision)) continue;
+        const { proposal, freshness } = readDraftOnPremise(listed, today);
+        const gone = premiseRetirement(proposal, freshness, today);
+        if (!gone) settleQuietAsk(proposal, today);
+        else if (!holdOnFloor(decision, proposal) || freshness.premise?.change === "food_care") {
+          endCalorieDraft(proposal, gone);
+          retired += 1;
+        }
+      } catch (err) {
+        recordAsyncFailure("apply", "recheck_calorie_draft", err);
+      }
+    }
+  return retired;
+}
+
 export function applyProposalWithAutonomy(
   proposalId: number,
   input: {
+    // The person started the check-in themselves: a recent no does not silence its answer.
+    asked_now?: boolean;
     requested_tier?: AutonomyTier;
     // Clinical provenance is derived by a server-owned caller (chat inspects the
     // athlete message, action rationale/constraints, study refs, and attachment).
@@ -2077,19 +2270,17 @@ export function applyProposalWithAutonomy(
     // it can no longer land by itself, but it is still theirs to answer.
     const waiting = proposalFreshness.premise?.change === "person_edit" ? liveReviewHoldsForProposal(proposalId)[0] : null;
     if (waiting) return keptAsk(proposal, waiting);
+    const calories = nutritionPremise(proposal.parsed);
+    // A calorie draft nothing can be read about today waits where it is.
+    const unread = calories && proposalFreshness.status === "unverified" ? liveReviewHoldsForProposal(proposalId)[0] : null;
+    if (unread) return keptAsk(proposal, unread);
     // The team's own draft whose reason is already gone ends here, with that reason.
     const gone =
-      foldableDraft(proposal) && !clinical ? premiseRetirement(proposal, proposalFreshness, localDateISO()) : null;
+      (calories || foldableDraft(proposal)) && !clinical
+        ? premiseRetirement(proposal, proposalFreshness, localDateISO())
+        : null;
     if (gone && !input.explicit_user_request && !input.user_locked && !input.clamp_refused) {
-      retireDraftWithDeadPremise(proposal, gone);
-      return {
-        ok: true,
-        applied: false,
-        superseded: true,
-        retired: gone.action_outcome,
-        reasons: [gone.why],
-        proposal: getProposal(proposalId),
-      };
+      return endedAtRouting(proposal, gone);
     }
     // Regenerate rather than ask: the athlete cannot adjudicate a fingerprint diff, and
     // the producer can simply read the question again from where they are now.
@@ -2191,7 +2382,22 @@ export function applyProposalWithAutonomy(
     clinical,
   });
   if (!explicitRequest) {
-    const settled = settleAgainstStandingAsks(proposal, policy.tier, { floor });
+    if (policy.tier === "ask" && nutritionPremise(proposal.parsed)) {
+      // About to be asked, so it is held to maintenance now: they are never shown a number that
+      // could not land, nor asked for one there is no room for.
+      const read = readDraftOnPremise(proposal, localDateISO(), { floor, waits: true });
+      const gone = floor ? null : premiseRetirement(read.proposal, read.freshness, localDateISO());
+      if (gone) return endedAtRouting(read.proposal, gone);
+      proposal = read.proposal;
+    }
+    const settled = nutritionPremise(proposal.parsed)
+      ? settleCalorieAsks(proposal, policy.tier, {
+          floor,
+          asked_now: input.asked_now,
+          // Half of a package is found again by its key, so it keeps its own row.
+          keep_row: input.coordination_key != null,
+        })
+      : settleAgainstStandingAsks(proposal, policy.tier, { floor });
     if (settled.done) return settled.done;
     proposal = settled.proposal;
   }
@@ -3050,7 +3256,8 @@ function receiptDay(iso: string): string {
 function newerConferenceReview(proposal: any): { id: number } | null {
   if (!isConferenceDraft(proposal)) return null;
   const scope = conferenceScope(proposal.parsed);
-  if (!scope) return null;
+  // A calorie draft was settled against the newer one when that was routed (settleCalorieAsks).
+  if (!scope || nutritionPremise(proposal.parsed)) return null;
   const rows = db
     .prepare(
       `SELECT id, parsed_json FROM plan_proposals
@@ -3130,6 +3337,7 @@ function draftRetirement(
   if (
     isConferenceDraft(proposal) &&
     String(proposal.instruction).includes(TEAM_REVIEW_QUESTION_LEAD) &&
+    nutritionPremise(proposal.parsed)?.why !== "protect" &&
     !askIsQuiet(proposal.parsed)
   ) {
     // Said again by a later review, it is about that review's week.
@@ -3441,6 +3649,8 @@ function resolveStaleSnapshotHold(
   proposal = read.proposal;
   const ceiling = waitingAgeCeilingDays(shape, proposal);
   const aged = draftAgeDays(proposal) > ceiling;
+  // Nothing about it could be read today: it waits rather than being read as moved.
+  if (!aged && freshness.status === "unverified" && nutritionPremise(proposal.parsed)) return "left";
   // Held to its own premise and that premise holds (again): it is an ordinary draft, routed
   // by today's policy at the tier it was first asked at.
   if (freshness.premise && freshness.status === "current" && !aged) {
@@ -3741,8 +3951,12 @@ export function thawParkedReviewDecisions(
         continue;
       }
       const { freshness } = readDraftOnPremise(proposal, localDateISO());
-      // Their own edit elsewhere on the plan: still their question, never landed for them.
-      if (freshness.premise?.change === "person_edit") {
+      // Their own edit elsewhere on the plan: still their question, never landed for them. And a
+      // calorie draft nothing can be read about today waits.
+      if (
+        freshness.premise?.change === "person_edit" ||
+        (freshness.status === "unverified" && nutritionPremise(proposal.parsed))
+      ) {
         skipped += 1;
         continue;
       }
@@ -3849,6 +4063,7 @@ export function adoptOrphanedDrafts(opts: { tells?: RequestTellBudget } = {}): {
   const closed = retireHoldsWithEndedSource();
   // Then every ask still waiting, read by its own premise: kept as it is, or retired with why.
   retired += recheckStandingAsks();
+  retired += recheckCalorieDrafts();
   // THIRD, still ahead of the thaw: a hold that exists only because the system could not
   // make up its mind (a stale snapshot, a caller's requested review) is re-decided by
   // today's policy once, or retired — never left parked as the athlete's question.
@@ -4068,63 +4283,28 @@ type BoundaryTargetRevalidation =
   | { outcome: "reduced"; target_kcal: number; from_kcal: number; ceiling_kcal: number }
   | { outcome: "set_aside"; from_kcal: number; ceiling_kcal: number; active_kcal: number };
 
-// The smallest calorie move that is worth calling a change — the floor of the same
-// canonical 100-250 kcal step this module's own bounded controller uses. Anything
-// under it costs a nutrition_targets row, the week's nutrition budget and a
-// follow-through window in exchange for a number nobody could feel.
-const MIN_MEANINGFUL_TARGET_STEP_KCAL = 100;
-
-// The calorie target the boundary must measure a queued raise against: THE SAME
-// NUMBER THE CHECK-IN SEAM DERIVES ITS `previous` FROM (coachOps.ts,
-// personalizeNutritionCheckinTarget). Not merely similar — identical, and in the
-// same precedence order, because the whole point of re-applying the law here is that
-// the two seams agree about what is currently in force.
-//
-// `getActiveNutritionTarget` is not that number and cannot lead the ladder. It
-// returns NULL once a target's adaptive review window elapses, and `effective_target`
-// answers that same case by falling back to the FORMULA — so on a review-due row the
-// stale accepted kcal is no longer what the athlete eats to. Reading it as `previous`
-// puts the clamp's floor BELOW the number in force, and "the raise isn't supported"
-// stops being a hold: a stale 1,500 row under a formula target of 1,988 let a queued
-// raise land at 1,850 and take 138 kcal off the athlete through a proposal that only
-// ever asked to add. A cut nobody asked for is the one outcome this clamp exists to
-// make impossible.
-//
-// So the goal's effective target leads, exactly as it does at the check-in. The two
-// accepted-row reads sit behind it for the case it cannot answer — no goal read at
-// all — with the stale row last, since by then any number in force beats none.
-function activeTargetKcalAtBoundary(asOf: string): number {
-  const ladder: Array<() => unknown> = [
-    () => (computeGoalCheck() as any)?.effective_target?.target_kcal,
-    () => (getActiveNutritionTarget(asOf) as any)?.target_kcal,
-    () => (getLatestNutritionTarget(asOf) as any)?.target_kcal,
-  ];
-  for (const read of ladder) {
-    try {
-      // `Number(null)` is 0, and a macro-only target row stores a null kcal — coerce
-      // absence to NaN so the ladder falls through instead of reading "0 kcal in force".
-      const value = Number(read() ?? Number.NaN);
-      if (Number.isFinite(value)) return value;
-    } catch {
-      // Each rung is independently fail-soft; a broken read falls to the next.
-    }
-  }
-  return Number.NaN;
-}
-
+// The raise is measured against the number the check-in seam measures its step from
+// (kcalInForce, repo/nutrition-premise.ts): on a review-due row the stale accepted kcal is not
+// in force, and reading it as `previous` would put the clamp's floor BELOW what they eat to,
+// so "the raise isn't supported" would become a cut nobody asked for.
 function revalidateNutritionTargetAtBoundary(proposal: any, asOf: string): BoundaryTargetRevalidation {
   const proposed = Number(proposal?.parsed?.nutrition?.target_kcal ?? Number.NaN);
   if (!Number.isFinite(proposed)) return { outcome: "unchanged" };
-  let anchor: ReturnType<typeof deriveCutTarget> = null;
+  let maintenance: ReturnType<typeof raiseCeiling> = null;
   try {
-    anchor = cutReaffirmation(asOf).reaffirmed ? deriveCutTarget(asOf) : null;
+    maintenance = raiseCeiling(proposal.parsed, asOf);
   } catch {
-    anchor = null;
+    maintenance = null;
   }
-  if (!anchor) return { outcome: "unchanged" };
-  const active = activeTargetKcalAtBoundary(asOf);
+  if (!maintenance) return { outcome: "unchanged" };
+  const active = kcalInForce(asOf);
   if (!Number.isFinite(active)) return { outcome: "unchanged" };
-  const capped = capProtectiveRaise(proposed, active, anchor.tdee_kcal, anchor.tdee_basis);
+  const capped = capProtectiveRaise(
+    proposed,
+    active,
+    maintenance.kcal,
+    maintenance.measured ? "logged_reality" : "formula_estimate"
+  );
   if (!capped.capped) return { outcome: "unchanged" };
   const ceiling = capped.target_kcal;
   // The cap took the raise, or all but a rounding remnant of it: there is no change
@@ -4755,13 +4935,23 @@ export function applyDueAnnouncedDecisions(
       const onPremise =
         proposalNeedsEvidenceFreshness(shape) &&
         coveragePremise !== "fits" &&
-        !!proposalPremise(proposal.parsed) &&
+        !!(proposalPremise(proposal.parsed) ?? nutritionPremise(proposal.parsed)) &&
         !(announced.context as any)?.normalized_apply_payload;
       let premiseFreshness: ProposalFreshness | null = null;
       if (onPremise && athleteRequest) premiseFreshness = verifyProposalEvidenceFreshness(proposal.parsed, asOf);
       else if (onPremise) {
         ({ proposal, freshness: premiseFreshness } = readDraftOnPremise(proposal, asOf));
         announced = getBrainDecision(announced.id!) ?? announced;
+      }
+      // Nothing about a calorie draft can be read today: it waits a day, up to its age ceiling.
+      if (
+        premiseFreshness?.status === "unverified" &&
+        nutritionPremise(proposal.parsed) &&
+        !(draftAgeDays(proposal) > draftAgeCeilingDays(shape))
+      ) {
+        patchBrainDecision(announced.id!, { effective_date: addDaysISO(asOf, 1) ?? asOf });
+        delayed.push(announced.id!);
+        continue;
       }
       const boundaryFreshness = premiseFreshness
         ? premiseFreshness
@@ -4881,7 +5071,11 @@ export function applyDueAnnouncedDecisions(
         const gone = premiseRetirement(proposal, boundaryFreshness, asOf);
         const theirs = decisionIsTheAthletes(announced);
         if (gone && !athleteAsked && !athleteRequest && !theirs.clinical && !theirs.user_locked) {
-          retireDraftWithDeadPremise(proposal, gone);
+          if (nutritionPremise(proposal.parsed)) {
+            endCalorieDraft(proposal, gone);
+            // Its protein step outlived it and lands on the next pass.
+            if (getProposal(proposalId)?.status === "draft") continue;
+          } else retireDraftWithDeadPremise(proposal, gone);
           patchBrainDecision(announced.id!, {
             context: {
               ...(announced.context ?? {}),

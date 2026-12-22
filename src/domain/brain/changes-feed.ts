@@ -21,7 +21,7 @@ import {
 import { latestBrainEvaluation } from "../../repo/brain-evaluations.js";
 import { getAppState, setAppState } from "../../repo/app-state.js";
 import { getProposal } from "../../repo/proposals.js";
-import { PREMISE_OUTCOME, premiseSetAsideWords } from "./premise-words.js";
+import { PREMISE_OUTCOME, premiseSetAsideWords } from "../../repo/premise-words.js";
 import { planAdaptationTitle } from "../../repo/plan-adaptations.js";
 import { athleteLine } from "../../repo/brain/clinician-ask.js";
 import { plainInline } from "../../lib/plain-text.js";

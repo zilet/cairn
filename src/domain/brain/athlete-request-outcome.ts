@@ -1,6 +1,7 @@
 import type { BrainDecision } from "../../brain/decision-contract.js";
 import { getBrainDecision, patchBrainDecision } from "../../repo/brain-decisions.js";
 import { askIsQuiet } from "../../repo/standing-asks.js";
+import { nutritionPremise } from "../../repo/nutrition-premise.js";
 import { proposalPremise } from "../../repo/proposal-premise.js";
 import { addChatMessage } from "../../repo/chat.js";
 import { recordAsyncFailure } from "../../diagnostics.js";
@@ -97,7 +98,10 @@ export function draftAgeCeilingDays(shape: { kind: string }): number {
 export function waitingAgeCeilingDays(shape: { kind: string }, proposal: { parsed?: any } | null | undefined): number {
   // Gone quiet, it waits where they can find it for as long as its reasons hold.
   if (askIsQuiet(proposal?.parsed)) return Number.POSITIVE_INFINITY;
-  return draftAgeCeilingDays(shape) + (proposalPremise(proposal?.parsed) ? 1 : 0);
+  const calories = nutritionPremise(proposal?.parsed);
+  // Protection waits for its answer as long as its signs do.
+  if (calories?.why === "protect") return Number.POSITIVE_INFINITY;
+  return draftAgeCeilingDays(shape) + (calories || proposalPremise(proposal?.parsed) ? 1 : 0);
 }
 
 /** Days since a proposal was drafted, or last said again by the team (`reaffirmed_at`);

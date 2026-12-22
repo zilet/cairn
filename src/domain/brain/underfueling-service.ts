@@ -13,6 +13,7 @@ import { MEAL_REFRESH_INSTRUCTION_KEY, MEAL_REFRESH_REQUEST_KEY } from "../../re
 import { mealPlanAutoDraftEnabled } from "../../repo/meal-plan-auto-draft.js";
 import { noFoodNumbers } from "../../repo/food-care.js";
 import { getActiveNutritionTarget } from "../../repo/nutrition.js";
+import { nutritionPremise } from "../../repo/nutrition-premise.js";
 import { getPlan } from "../../repo/plan.js";
 import { recompositionStageAt } from "../../repo/profile.js";
 import { createProposal, getProposal, setProposalStatus } from "../../repo/proposals.js";
@@ -443,13 +444,14 @@ function openProtectiveFuelAsk(): { decision: any; proposal: any; nutrition: any
  * athlete had a chance to read it.
  */
 function fuelAskMateriallyDiffers(standing: any, delta: number, state: string): boolean {
-  const prior = Number(standing?.delta_kcal);
+  // What it asked when it was written: held to maintenance since, it may show a smaller step.
+  const prior = Number(nutritionPremise(standing.proposal.parsed)?.step_kcal ?? standing.nutrition?.delta_kcal);
   if (!Number.isFinite(prior) || prior === 0) return true;
   if (Math.sign(prior) !== Math.sign(delta)) return true;
   if (Math.round(prior) !== Math.round(delta)) return true;
   // A draft written before `basis_state` existed carries no basis to compare, so it
   // is treated as different exactly once; its replacement records one.
-  return String(standing?.basis_state ?? "") !== String(state);
+  return String(standing.nutrition?.basis_state ?? "") !== String(state);
 }
 
 // The standing ask keeps its identity, its age and its place in the athlete's list.
@@ -491,7 +493,7 @@ function scheduleNutrition(
   // could ever be seen. Only a material change (different step, direction, or basis)
   // earns a new draft — and therefore the supersede of the old one.
   const standing = openProtectiveFuelAsk();
-  if (standing && !fuelAskMateriallyDiffers(standing.nutrition, boundedFuelStep(delta, today, ceiling), read.state)) {
+  if (standing && !fuelAskMateriallyDiffers(standing, boundedFuelStep(delta, today, ceiling), read.state)) {
     const decision = refreshStandingFuelAsk(standing.decision, read, today);
     return {
       ok: true,

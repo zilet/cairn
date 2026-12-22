@@ -21,3 +21,13 @@ for (const mode of Object.keys(ALIVE_BEFORE))
     const alive = month.reached + month.standing;
     assert.ok(mode === "lead" ? alive === ALIVE_BEFORE.lead : alive > ALIVE_BEFORE[mode] * 2, JSON.stringify(month));
   });
+
+// The same life with a cut in it, and twelve calorie reviews beside the twelve lift ones.
+for (const mode of Object.keys(ALIVE_BEFORE))
+  test(`every calorie draft of the month reaches the person or ends for a named reason (${mode})`, () => {
+    const month = premiseMonth({ mode, food: true });
+    if (process.env.SHOW) console.log("SIM", JSON.stringify(month));
+    assert.deepEqual([month.lost, month.food.lost], [{}, {}], JSON.stringify(month));
+    if (mode === "review_everything") assert.equal(month.food.reached, 0, "nothing lands without a yes");
+    assert.ok(month.food.asks_open <= 1, "one calorie ask at a time");
+  });

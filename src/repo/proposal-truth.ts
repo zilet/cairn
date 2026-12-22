@@ -7,6 +7,14 @@ import { clampEvidenceDate, clampProposalProvenanceDates } from "./proposal-prov
 import { addDaysISO, localDateISO, stampLocalDay } from "./shared.js";
 import { withSymptomClosures } from "./injury-symptom-link.js";
 import { captureProposalPremise, proposalPremise, readProposalPremise, type PremiseRead } from "./proposal-premise.js";
+import {
+  captureNutritionPremise,
+  MEASURED_TDEE_BASES,
+  nutritionPremise,
+  NUTRITION_EVIDENCE_WINDOW_DAYS,
+  NUTRITION_TDEE_BAND_KCAL,
+  readNutritionPremise,
+} from "./nutrition-premise.js";
 import { stableJson } from "../lib/numbers.js";
 import { isoDate } from "../lib/dates.js";
 
@@ -658,10 +666,7 @@ function contextFacts(windowStart: string, throughDate: string): Record<string, 
   }) as Record<string, unknown>;
 }
 
-const MEASURED_TDEE_BASES = new Set(["outcome_trend", "blended_outcome_prior"]);
-const NUTRITION_TDEE_BAND_KCAL = 50;
 const NUTRITION_TREND_BAND_LB_WK = 0.1;
-const NUTRITION_EVIDENCE_WINDOW_DAYS = 21;
 
 function bandNumber(value: number | null | undefined, step: number): number | null {
   if (value == null || !Number.isFinite(value) || step <= 0) return null;
@@ -833,6 +838,16 @@ function nutritionTargetProposal(payload: Record<string, any>): boolean {
   return payload.kind === "nutrition_target";
 }
 
+// A premise that cannot be read is no premise: the draft keeps the whole fingerprint.
+function keepPremise(payload: Record<string, any>, capture: () => unknown): void {
+  try {
+    const premise = capture();
+    if (premise) payload.proposal_truth.premise = premise;
+  } catch (err) {
+    recordAsyncFailure("proposal", "capture_premise", err);
+  }
+}
+
 export function prepareProposalPayload(parsed: unknown, instruction = ""): unknown {
   const source = object(parsed);
   if (!source) return parsed;
@@ -844,6 +859,7 @@ export function prepareProposalPayload(parsed: unknown, instruction = ""): unkno
     }
     payload.as_of_date = asOf;
     payload.proposal_truth = { version: 1, evidence: captureNutritionProposalEvidence(asOf) };
+    keepPremise(payload, () => captureNutritionPremise(payload, instruction, asOf));
     return payload;
   }
   if (!trainingProposal(payload)) return payload;
@@ -854,13 +870,7 @@ export function prepareProposalPayload(parsed: unknown, instruction = ""): unkno
   const evidence = captureProposalEvidence(asOf);
   payload.as_of_date = asOf;
   payload.proposal_truth = { version: 1, evidence };
-  // A premise that cannot be read is no premise: the draft keeps the whole fingerprint.
-  try {
-    const premise = captureProposalPremise(payload, instruction, asOf);
-    if (premise) payload.proposal_truth.premise = premise;
-  } catch (err) {
-    recordAsyncFailure("proposal", "capture_premise", err);
-  }
+  keepPremise(payload, () => captureProposalPremise(payload, instruction, asOf));
   normalizePayloadReasons(payload, asOf, evidence, "write");
   return payload;
 }
@@ -874,7 +884,7 @@ export function normalizeStoredProposalPayload(parsed: unknown, createdAt?: unkn
     const asOf = isoDate(payload.as_of_date) ?? isoDate(stored?.as_of_date) ?? datePart(createdAt) ?? localDateISO();
     payload.as_of_date = asOf;
     if (stored && stored.version === 1 && typeof stored.nutrition_fingerprint === "string") {
-      payload.proposal_truth = { version: 1, evidence: stored };
+      payload.proposal_truth = { ...payload.proposal_truth, version: 1, evidence: stored };
     }
     return payload;
   }
@@ -931,15 +941,31 @@ const PREMISE_COMPONENT = {
   fact: "context",
   pain: "context",
   illness: "context",
+  food_care: "nutrition",
+  care_number: "nutrition",
+  own_target: "nutrition",
+  goal: "nutrition",
+  target_moved: "nutrition",
+  settled: "nutrition",
+  trend: "nutrition",
+  at_maintenance: "nutrition",
 } as const;
 
 /** Is this draft still about something true? Its own premise answers when it has one; a draft
  * stored without one is held to the whole fingerprint, as before. */
-export function verifyProposalEvidenceFreshness(parsed: unknown, checkedAt = localDateISO()): ProposalFreshness {
+export function verifyProposalEvidenceFreshness(
+  parsed: unknown,
+  checkedAt = localDateISO(),
+  opts: { cap?: boolean } = {}
+): ProposalFreshness {
   const expected = proposalEvidenceSnapshot(parsed);
-  const premise = proposalPremise(parsed);
+  const calories = nutritionPremise(parsed);
+  const training = calories ? null : proposalPremise(parsed);
+  const premise = calories ?? training;
   if (premise) {
-    const read = readProposalPremise(premise, checkedAt);
+    const read: PremiseRead = training
+      ? readProposalPremise(training, checkedAt)
+      : readNutritionPremise(parsed, checkedAt, opts);
     return {
       status: read.status === "changed" || read.status === "unverified" ? read.status : "current",
       expected_fingerprint: expected?.fingerprint ?? null,

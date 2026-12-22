@@ -1,7 +1,7 @@
 // Why a draft was set aside when its own premise stopped holding, in plain words. One set per
 // reason, rotated by date and draft, so the changes feed never prints one literal for weeks.
-import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
-import type { PremiseChange } from "../../repo/proposal-premise.js";
+import { pickDayVariant } from "./brain/day-read-rules.js";
+import type { PremiseChange } from "./proposal-premise.js";
 
 /** The receipt's machine outcome per premise change; the feed words it from this. */
 export const PREMISE_OUTCOME: Record<PremiseChange, string> = {
@@ -13,6 +13,14 @@ export const PREMISE_OUTCOME: Record<PremiseChange, string> = {
   person_edit: "superseded_person_edit",
   pain: "superseded_new_pain",
   illness: "superseded_illness",
+  food_care: "superseded_food_numbers",
+  care_number: "superseded_care_number",
+  own_target: "superseded_own_target",
+  goal: "superseded_goal_changed",
+  target_moved: "superseded_target_moved",
+  settled: "superseded_fuel_settled",
+  trend: "superseded_trend_moved",
+  at_maintenance: "superseded_at_maintenance",
 };
 
 export const PREMISE_SET_ASIDE: Record<string, readonly string[]> = {
@@ -51,6 +59,47 @@ export const PREMISE_SET_ASIDE: Record<string, readonly string[]> = {
     "you have been unwell since it was written.",
     "you got sick after it was written.",
     "being unwell comes first, so it can wait for a fresh look.",
+  ],
+  // Never names what changed: the reason behind their food numbers is theirs to bring up.
+  superseded_food_numbers: [
+    "what your food numbers are worked out from changed since.",
+    "your food numbers are worked out differently now.",
+    "it came from how your food numbers were worked out before.",
+  ],
+  superseded_care_number: [
+    "you have a number from your care team, and that one stands.",
+    "the number from your care team comes first.",
+    "your care team gave you a number, and this would have gone past it.",
+  ],
+  superseded_own_target: [
+    "you set your own target since, and yours stands.",
+    "your own number came after it, so yours stays.",
+    "you have picked your own number since, and that is the one in use.",
+  ],
+  superseded_goal_changed: [
+    "what you are working toward changed since.",
+    "it was written for the goal you had before.",
+    "your goal is different now, so it no longer fits.",
+  ],
+  superseded_target_moved: [
+    "your target has already moved since it was written.",
+    "it was a step from a target you no longer have.",
+    "the target it was built on is no longer the one in use.",
+  ],
+  superseded_fuel_settled: [
+    "the signs that you needed more food have settled.",
+    "you have been eating enough since.",
+    "the need for more food behind it has passed.",
+  ],
+  superseded_trend_moved: [
+    "your recent weigh-ins no longer ask for it.",
+    "your weight has moved since, and the target you have fits it.",
+    "the scale has moved enough since that the step no longer fits.",
+  ],
+  superseded_at_maintenance: [
+    "your target already sits about where your maintenance does.",
+    "there is no room left between your target and your maintenance.",
+    "you are already close to maintenance, so there is nothing to add.",
   ],
 };
 

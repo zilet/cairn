@@ -1650,7 +1650,7 @@ export async function runCaseConference(
     const settled = getProposal(Number(proposal.id))?.parsed;
     if (settled?.proposal_truth?.recomposed) {
       const liftsOf = (payload: any): string[] =>
-        payload.changes
+        (payload.changes ?? [])
           .flatMap((change: any) => [change.exercise, change.swap?.from, change.swap?.to])
           .filter(Boolean)
           .map((name: unknown) => String(name).toLowerCase());
