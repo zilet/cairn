@@ -61,6 +61,8 @@ export const CUT_EVIDENCE_WINDOW_DAYS = 28;
 // intake days is the minimum from which a daily average can be.
 export const GROUNDED_MIN_WEIGH_INS = 2;
 export const GROUNDED_MIN_SPAN_DAYS = 7;
+/** Between two steps down the team suggests: a grounded span to settle in, and one to read. */
+export const LOWERING_SPACING_DAYS = 2 * GROUNDED_MIN_SPAN_DAYS;
 export const GROUNDED_MIN_INTAKE_DAYS = 7;
 
 // The optimal cut pace, as a share of bodyweight per week. At 168 lb this is

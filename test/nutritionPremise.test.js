@@ -14,7 +14,11 @@ import { runEnergyDeficiencyWatch } from "../dist/domain/brain/energy-deficiency
 import { upsertAttentionSchedule } from "../dist/repo/attention.js";
 import { estimateExpenditure } from "../dist/repo/expenditure.js";
 import { learnFoodCare } from "../dist/repo/food-care-learn.js";
-import { MIN_MEANINGFUL_TARGET_STEP_KCAL as SMALLEST, nutritionPremise } from "../dist/repo/nutrition-premise.js";
+import {
+  loweringFloorKcal,
+  MIN_MEANINGFUL_TARGET_STEP_KCAL as SMALLEST,
+  nutritionPremise,
+} from "../dist/repo/nutrition-premise.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 import { askIsQuiet } from "../dist/repo/standing-asks.js";
 import { clockAt, startClock } from "./_premiseMonth.js";
@@ -104,7 +108,7 @@ test("the server writes what a step starts from and why, never the draft's own a
   const lower = premise(draft(2000, CONFERENCE));
   assert.deepEqual(
     [lower.from, lower.step_kcal, lower.why, lower.cut],
-    [{ kcal: 2200, stored: true }, -200, "pace", true]
+    [{ kcal: 2200, stored: true, row: 1 }, -200, "pace", true]
   );
   assert.equal(lower.maintenance.measured, true);
   assert.equal(premise(draft(2400, CONFERENCE, { protective: true, why: "protect" })).why, "pace");
@@ -556,4 +560,182 @@ test("a weigh-in never ends a protein step, alone or beside calories", () => {
   assert.equal(repo.applyProposal(both.id).ok, true);
   const target = repo.getActiveNutritionTarget();
   assert.deepEqual([target.target_kcal, target.protein_g], [2200, 160]);
+});
+
+// ---------- how low, how much, how often ----------
+
+/** More to eat by their own formula: the floor under a team step rises with it. */
+const moreActive = () => repo.setProfile({ activity_factor: 1.57 });
+const landDue = (date) => {
+  clockAt(date, 7);
+  applyDueAnnouncedDecisions(date);
+  adoptOrphanedDrafts();
+};
+
+test("a team step down stops at the floor, or is over when there is none left", () => {
+  begin("review_everything", { target: 2000 });
+  const floor = loweringFloorKcal();
+  assert.ok(floor % 25 === 0 && floor > 1800 && floor <= 2000 - SMALLEST, String(floor));
+  const p = draft(1800, CONFERENCE);
+  route(p);
+  assert.equal(asks(p), floor);
+  assert.match(open()[0].summary, new RegExp(`from 2000 to ${floor} kcal`));
+  assert.equal(repo.applyProposal(p.id).ok, true);
+  assert.equal(eats(), floor);
+  clockAt(day(20));
+  record(0);
+  const next = draft(floor - 200, CONFERENCE);
+  assert.equal(route(next).retired, "superseded_at_floor");
+  assert.match(JSON.stringify(said()), /cut/);
+});
+
+for (const [how, land] of [
+  ["a yes", (p) => repo.applyProposal(p.id)],
+  ["a boundary", (p, routed) => applyDueAnnouncedDecisions(routed.effective_date)],
+  ["a caller that read nothing", (p, routed) => repo.applyProposal(p.id, { decisionId: routed.decision.id })],
+])
+  test(`a floor that rose since holds the step at the landing (${how})`, () => {
+    begin(how === "a yes" ? "review_everything" : "lead", { target: 2100 });
+    const p = draft(1875);
+    const routed = route(p);
+    assert.equal(asks(p), 1875);
+    moreActive();
+    const floor = loweringFloorKcal();
+    assert.ok(floor > 1875 && floor <= 2000, String(floor));
+    if (how === "a boundary") clockAt(routed.effective_date);
+    land(p, routed);
+    assert.equal(eats(), floor);
+  });
+
+test("an ask on a floor keeps its words, and a yes to it still lands no lower", () => {
+  begin("review_everything", { target: 2000 });
+  const p = draft(1800);
+  route(p, { clinical: true });
+  adoptOrphanedDrafts();
+  assert.deepEqual([asks(p), now(p).parsed.summary], [1800, "Move calories to 1800."]);
+  repo.applyProposal(p.id);
+  assert.equal(eats(), loweringFloorKcal());
+});
+
+test("a raise, a hold and their own number are neither floored, bounded nor spaced", () => {
+  begin("review_everything", { target: 2400, loss: 0.15 });
+  userSetNutritionTarget({ target_kcal: 2300 });
+  const raise = draft(2600, PROTECT);
+  assert.equal(route(raise).review_required, true);
+  assert.equal(asks(raise), 2600);
+  repo.setProposalStatus(raise.id, "discarded");
+  assert.equal(route(draft(2300, CONFERENCE)).review_required, true);
+  userSetNutritionTarget({ target_kcal: 2040 });
+  assert.equal(eats(), 2040);
+});
+
+test("one step down is 250 at most, stored and said at that", () => {
+  begin("review_everything");
+  const p = draft(1900, CONFERENCE);
+  assert.deepEqual([asks(p), premise(p).step_kcal], [1950, -250]);
+  assert.match(now(p).parsed.summary, /by 250 a day, from 2200 to 1950/);
+  assert.doesNotMatch(JSON.stringify([now(p).parsed.rationale, now(p).parsed.nutrition]), /1900/);
+});
+
+test("two weeks between steps down, whoever took the last one", () => {
+  begin("review_everything", { target: 2400 });
+  userSetNutritionTarget({ target_kcal: 2300 });
+  for (const n of [0, 5, 13]) {
+    clockAt(day(n));
+    record(0);
+    const p = draft(2150, CONFERENCE);
+    assert.equal(route(p).retired, "superseded_too_soon", String(n));
+    assert.deepEqual([now(p).status, open().length], ["superseded", 0]);
+  }
+  assert.deepEqual(said(), []);
+  clockAt(day(14));
+  record(0);
+  // Ending early was not a no.
+  assert.equal(route(draft(2150, CONFERENCE)).review_required, true);
+});
+
+test("a step down that was undone does not start the two weeks", () => {
+  begin();
+  const routed = route(draft(2000));
+  landDue(routed.effective_date);
+  assert.equal(eats(), 2000);
+  assert.equal(route(draft(1900)).retired, "superseded_too_soon");
+  revertDecision(routed.decision.id);
+  assert.notEqual(route(draft(1950)).retired, "superseded_too_soon");
+});
+
+test("in lead mode two evenings of asking for less land one step, not two", () => {
+  begin("lead", { target: 2350 });
+  for (const n of [0, 1]) {
+    clockAt(day(n), 20);
+    record(0);
+    route(draft(eats() - 150, CONFERENCE), { requested_tier: "ask" });
+    adoptOrphanedDrafts();
+    landDue(day(n + 1));
+    landDue(day(n + 2));
+  }
+  assert.equal(eats(), 2200);
+});
+
+test("less food is not suggested the evening a protective raise lands, nor for two weeks", () => {
+  begin("lead", { loss: 0.1, target: 2300 });
+  const raise = route(draft(2450, PROTECT), { safety_response: true });
+  landDue(raise.effective_date);
+  assert.equal(eats(), 2450);
+  clockAt(raise.effective_date, 20);
+  const evening = draft(2250, CONFERENCE);
+  assert.equal(route(evening, { requested_tier: "ask" }).retired, "superseded_fuel_first");
+  // Nor when they start the check-in themselves.
+  assert.equal(route(draft(2250), { asked_now: true }).retired, "superseded_fuel_first");
+  adoptOrphanedDrafts();
+  landDue(addDaysISO(raise.effective_date, 1));
+  assert.equal(eats(), 2450);
+  clockAt(addDaysISO(raise.effective_date, 14));
+  record(0.1);
+  assert.equal(route(draft(2250, CONFERENCE)).pending, true);
+});
+
+test("a check-in they started inside the two weeks is a question, and only their yes lands it", () => {
+  begin("lead", { target: 2400 });
+  userSetNutritionTarget({ target_kcal: 2300 });
+  const p = draft(2150);
+  const routed = route(p, { asked_now: true });
+  assert.deepEqual([routed.review_required, now(p).status], [true, "draft"]);
+  for (const n of [1, 2, 15, 16]) {
+    landDue(day(n));
+    record(0);
+  }
+  assert.deepEqual([now(p).status, eats()], ["draft", 2300]);
+  assert.equal(repo.applyProposal(p.id).ok, true);
+  assert.equal(eats(), 2150);
+});
+
+test("a review window running out does not end a protective ask; a pace step ends with it", () => {
+  begin("announce_first", { loss: 0.1 });
+  const raise = draft(2350, PROTECT);
+  const pace = draft(1950);
+  clockAt(day(40));
+  record(0.1);
+  const inForce = repo.computeGoalCheck().effective_target.target_kcal;
+  assert.ok(inForce < 2200);
+  assert.equal(fresh(pace).premise.change, "target_moved");
+  const read = fresh(raise);
+  assert.deepEqual([read.status, read.premise.target_kcal], ["current", inForce + 150]);
+  route(raise, { requested_tier: "ask" });
+  adoptOrphanedDrafts();
+  assert.deepEqual([now(raise).status, asks(raise)], ["draft", inForce + 150]);
+  assert.match(now(raise).parsed.summary, new RegExp(`by 150 a day, from ${inForce} to ${inForce + 150}`));
+});
+
+test("half of a package is not a lone draft's to end", () => {
+  begin("announce_first", { loss: 0.15 });
+  const half = draft(2300, PROTECT);
+  const routed = route(half, { safety_response: true, coordinated_update: true, coordination_key: "fuel-and-rest" });
+  const lone = draft(2400, PROTECT);
+  route(lone, { safety_response: true });
+  assert.deepEqual(
+    [now(half).status, repo.getBrainDecision(routed.decision.id).status],
+    ["draft", routed.decision.status]
+  );
+  assert.equal(now(lone).status, "draft");
 });

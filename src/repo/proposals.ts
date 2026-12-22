@@ -69,7 +69,7 @@ import {
   proposalEvidenceSnapshot,
   verifyProposalEvidenceFreshness,
 } from "./proposal-truth.js";
-import { nutritionPremise, readNutritionPremise } from "./nutrition-premise.js";
+import { calorieWay, nutritionPremise, readNutritionPremise } from "./nutrition-premise.js";
 import { PREMISE_OUTCOME, premiseSetAsideWords } from "./premise-words.js";
 import { replacesWhole } from "./proposal-overlap.js";
 import {
@@ -1417,10 +1417,12 @@ function applyProposalUnit(id: number, opts: ProposalApplyOptions = {}) {
   // keeps its already-reviewed kcal (with the absolute kcal floor) while the
   // current protein safety floor and any adjustment remain transparent.
   if (parsed.kind === "nutrition_target") {
-    // A yes, not a boundary (which has read it already): worked out again from today, and the
-    // smaller of what was shown and what holds today lands.
+    // A yes is worked out again from today, and the smaller of what was shown and what holds
+    // today lands. A boundary has read a raise already; a step down is read here whoever calls,
+    // so no path lands one under its floor.
+    const premise = nutritionPremise(parsed);
     const today =
-      opts.decisionId == null && nutritionPremise(parsed)
+      premise && (opts.decisionId == null || calorieWay(premise) < 0)
         ? readNutritionPremise(parsed, opts.freshnessCheckedAt ?? localDateISO(), { cap: true })
         : null;
     // A boundary re-clamp replaces the reviewed kcal BEFORE every floor and safety

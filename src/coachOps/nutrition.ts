@@ -635,13 +635,29 @@ async function calorieCheckin(
       expenditure,
       ...(goalDate ? { goal_date_adaptation: goalDate } : {}),
     };
+  // It ended as it was routed: too early, no room, or its reason was already gone.
+  if (autonomy?.retired)
+    return {
+      ok: true as const,
+      change: false as const,
+      proposal: null,
+      summary: `Your target stays where it is: ${autonomy.because}`,
+      reason: String(autonomy.retired).replace(/^superseded_/, ""),
+      agent: chosen,
+      tried,
+      expenditure,
+      ...(goalDate ? { goal_date_adaptation: goalDate } : {}),
+    };
+  // Said again, it is the ask already waiting for them. Routing may have made it smaller, or left
+  // its protein step alone: the answer says what is there.
+  const standing = getProposal(Number(autonomy?.kept_standing ? autonomy.proposal.id : proposal.id)) as any;
+  const said = standing?.parsed?.proposal_truth?.recomposed ? standing.parsed.summary : p.summary;
   return {
     ok: true as const,
     change: true,
-    // Said again, it is the ask already waiting for them.
-    proposal: getProposal(Number(autonomy?.kept_standing ? autonomy.proposal.id : proposal.id)),
+    proposal: standing,
     autonomy,
-    summary: typeof p.summary === "string" ? p.summary : "",
+    summary: typeof said === "string" ? said : "",
     agent: chosen,
     tried,
     expenditure,

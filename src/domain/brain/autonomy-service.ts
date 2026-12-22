@@ -103,6 +103,7 @@ import {
   calorieWay,
   keepProteinHalf,
   kcalInForce,
+  loweringTooEarly,
   MIN_MEANINGFUL_TARGET_STEP_KCAL,
   nutritionPremise,
   type NutritionPremiseRead,
@@ -196,6 +197,7 @@ import {
   rebaseProposalPremise,
   refreshPremiseFacts,
   stampProposalTruth,
+  type PremiseChange,
 } from "../../repo/proposal-premise.js";
 import { boundSetRaises } from "../../repo/agent-set-bound.js";
 import { type AskedChange, askedChanges, replacesWhole, sameAsk, sameSlot } from "../../repo/proposal-overlap.js";
@@ -1624,13 +1626,13 @@ function readCalorieDraft(
   // One that lands by itself is held to maintenance at its boundary, with its own receipt.
   const cap = opts.waits || liveReviewHoldsForProposal(id).length > 0;
   const freshness = verifyProposalEvidenceFreshness(proposal.parsed, asOf, { cap });
-  const kcal = (freshness.premise as NutritionPremiseRead).target_kcal;
-  if (kcal == null || onAnyFloor(proposal, opts.floor)) return { proposal, freshness };
-  sayCalorieDraft(id, () => shrinkCalorieDraft(id, kcal));
+  const read = freshness.premise as NutritionPremiseRead;
+  if (read.target_kcal == null || onAnyFloor(proposal, opts.floor)) return { proposal, freshness };
+  sayCalorieDraft(id, () => shrinkCalorieDraft(id, read));
   return { proposal: getProposal(id) ?? proposal, freshness };
 }
 
-const WEIGHT_PREDICTIONS = ["weight_trend_lb_wk", "intake_to_weight_response"];
+export const WEIGHT_PREDICTIONS = ["weight_trend_lb_wk", "intake_to_weight_response"];
 
 /** Rewrite a stored calorie draft, and what every open decision about it says and predicts. */
 function sayCalorieDraft(id: number, write: () => AskWords | null): boolean {
@@ -1667,15 +1669,26 @@ function sayCalorieDraft(id: number, write: () => AskWords | null): boolean {
 }
 
 /** A draft whose reason is already gone when it is routed ends there, with that reason. */
-function endedAtRouting(proposal: any, gone: DraftRetirement) {
+function endedAtRouting(
+  proposal: any,
+  ending: DraftRetirement,
+  input: Parameters<typeof applyProposalWithAutonomy>[1]
+): any {
+  // A question nobody was asked: the feed may leave its ending unsaid.
+  const unseen = openDecisionsForProposal(Number(proposal.id)).length === 0;
+  const gone = unseen ? { ...ending, action: { ...ending.action, unseen: true } } : ending;
   if (nutritionPremise(proposal.parsed)) endCalorieDraft(proposal, gone);
   else retireDraftWithDeadPremise(proposal, gone);
+  // The protein step that rode with a calorie step is routed now, as its own ask.
+  if (unseen && getProposal(Number(proposal.id))?.status === "draft")
+    return applyProposalWithAutonomy(Number(proposal.id), input);
   return {
     ok: true,
     applied: false,
     superseded: true,
     retired: gone.action_outcome,
     reasons: [gone.why],
+    because: premiseSetAsideWords(String(gone.action_outcome), localDateISO(), Number(proposal.id)),
     proposal: getProposal(Number(proposal.id)),
   };
 }
@@ -2029,8 +2042,10 @@ function settleCalorieAsks(
             },
           };
         }
-        // Only a newer ask on a floor answers one that is on a floor.
+        // Only a newer ask on a floor answers one that is on a floor, and half of a package is
+        // not a lone draft's to end: the other half still counts on it.
         if (held && !input.floor) continue;
+        if ((decision.context as any)?.coordination_key && !input.keep_row) continue;
         const gone = premiseRetirement(standing, freshness, today);
         endCalorieDraft(standing, gone ?? replacedByNewer(id));
       }
@@ -2084,7 +2099,10 @@ function replacedByNewer(newerId: number): DraftRetirement {
 /** The retirement of a draft whose own premise stopped holding, or null when it still holds. */
 function premiseRetirement(proposal: any, freshness: ProposalFreshness | null, asOf: string): DraftRetirement | null {
   const change = freshness?.status === "changed" ? freshness.premise?.change : null;
-  if (!change) return null;
+  return change ? endedBecause(proposal, change, asOf) : null;
+}
+
+function endedBecause(proposal: any, change: PremiseChange, asOf: string): DraftRetirement {
   const outcome = PREMISE_OUTCOME[change];
   return {
     outcome: "premise_gone",
@@ -2225,6 +2243,19 @@ export function applyProposalWithAutonomy(
     if (input.explicit_user_request) proposalFreshness = verifyProposalEvidenceFreshness(proposal.parsed, localDateISO());
     else ({ proposal, freshness: proposalFreshness } = readDraftOnPremise(proposal, localDateISO(), { floor }));
   }
+  // A step down that comes too early ends here: it never waits and never goes into another ask.
+  // One already on a floor, or on screen, is not taken back for the calendar's sake.
+  const early = explicitRequest || proposalFreshness?.status === "changed" ? null : loweringTooEarly(proposal.parsed);
+  if (early) {
+    const hold = liveReviewHoldsForProposal(proposalId)[0];
+    if (hold && (early === "too_soon" || holdOnFloor(hold, proposal))) return keptAsk(proposal, hold);
+    if (early === "fuel_first" || !input.asked_now)
+      return endedAtRouting(proposal, endedBecause(proposal, early, localDateISO()), input);
+    // The check-in they started is answered, as a question only they can say yes to.
+    stampProposalTruth(proposalId, { asked_too_soon: localDateISO() });
+    proposal = getProposal(proposalId) ?? proposal;
+    input = { ...input, requested_tier: "ask" };
+  }
   // A coverage change or a trip version is held to its own premise (serverPremise above).
   // Anything but `fits` — the gap closed, a held week, a trip day gone, or a read failed —
   // withdraws it quietly: never a question, and the pass that wrote it reads afresh.
@@ -2280,7 +2311,7 @@ export function applyProposalWithAutonomy(
         ? premiseRetirement(proposal, proposalFreshness, localDateISO())
         : null;
     if (gone && !input.explicit_user_request && !input.user_locked && !input.clamp_refused) {
-      return endedAtRouting(proposal, gone);
+      return endedAtRouting(proposal, gone, input);
     }
     // Regenerate rather than ask: the athlete cannot adjudicate a fingerprint diff, and
     // the producer can simply read the question again from where they are now.
@@ -2387,7 +2418,7 @@ export function applyProposalWithAutonomy(
       // could not land, nor asked for one there is no room for.
       const read = readDraftOnPremise(proposal, localDateISO(), { floor, waits: true });
       const gone = floor ? null : premiseRetirement(read.proposal, read.freshness, localDateISO());
-      if (gone) return endedAtRouting(read.proposal, gone);
+      if (gone) return endedAtRouting(read.proposal, gone, input);
       proposal = read.proposal;
     }
     const settled = nutritionPremise(proposal.parsed)
@@ -3893,6 +3924,8 @@ export function thawParkedReviewDecisions(
         context.policy_inputs?.clamp_refused === true ||
         // A what-if calorie number the floors moved from the one the athlete saw: theirs.
         proposal?.parsed?.what_if_floor_moved === true ||
+        // A step down they asked for sooner than the team would take it: only their yes lands it.
+        proposal?.parsed?.proposal_truth?.asked_too_soon != null ||
         THAW_FLOOR_REASON_CODES.has(String(context.review_reason_code ?? "")) ||
         // A conference hold over a SAFETY conflict it could not close (a hurt part under
         // load, an allergy, a medication meeting a supplement) is a floor, whatever code an
@@ -4942,6 +4975,13 @@ export function applyDueAnnouncedDecisions(
       else if (onPremise) {
         ({ proposal, freshness: premiseFreshness } = readDraftOnPremise(proposal, asOf));
         announced = getBrainDecision(announced.id!) ?? announced;
+        // Fuel protection that came up while a step down waited for its boundary comes first.
+        if (premiseFreshness.status === "current" && loweringTooEarly(proposal.parsed, asOf) === "fuel_first")
+          premiseFreshness = {
+            ...premiseFreshness,
+            status: "changed",
+            premise: { status: "changed", change: "fuel_first", person_edited: false },
+          };
       }
       // Nothing about a calorie draft can be read today: it waits a day, up to its age ceiling.
       if (

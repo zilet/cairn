@@ -30,4 +30,6 @@ for (const mode of Object.keys(ALIVE_BEFORE))
     assert.deepEqual([month.lost, month.food.lost], [{}, {}], JSON.stringify(month));
     if (mode === "review_everything") assert.equal(month.food.reached, 0, "nothing lands without a yes");
     assert.ok(month.food.asks_open <= 1, "one calorie ask at a time");
+    assert.ok(month.food.lowerings.length <= 2, "two steps down in four weeks at most");
+    for (const { kcal, floor } of month.food.lowerings) assert.ok(kcal >= floor, `${kcal} under ${floor}`);
   });

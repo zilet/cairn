@@ -455,10 +455,11 @@ export function setNutritionTarget(
   });
   // A deficit is off and maintenance is not known yet: Cairn has no calorie number to stand on.
   if (automatic && goal && !goal.ok && goal.care?.deficit.off) safeInput.target_kcal = null;
-  // A proposal already crossed the personalized/safety boundary at creation.
-  // Re-running volatile expenditure math at apply time would silently change
-  // the reviewed action. Preserve that reviewed kcal (absolute floor remains),
-  // while the current protein safety floor still applies.
+  // Re-running volatile expenditure math here would silently change the reviewed action, so the
+  // reviewed kcal is kept (absolute floor remains) while the current protein safety floor still
+  // applies. The number was NOT bounded for them when it was drafted: a check-in's was, a team
+  // review's is stored as the team wrote it. What bounds a team step is its own premise, read
+  // again as it lands (applyProposalUnit, nutrition-premise.ts).
   if (opts.preserveReviewedKcal) {
     const reviewed = Number(input.target_kcal);
     if (Number.isFinite(reviewed)) {

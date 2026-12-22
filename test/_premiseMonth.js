@@ -11,6 +11,7 @@ import {
   applyProposalWithAutonomy,
   buildProgressionWithAutonomy,
 } from "../dist/domain/brain/autonomy-service.js";
+import { loweringFloorKcal } from "../dist/repo/nutrition-premise.js";
 import { addDaysISO } from "../dist/repo/shared.js";
 import { db, marker, repo, seedHealthDoc } from "./_seed.js";
 
@@ -188,7 +189,7 @@ function seedCut() {
 
 // Endings that name something that really happened to the lift, the person, the plan or the food.
 const NAMED =
-  /^superseded_(new_pain|illness|person_edit|week_changed|fulfilled|missed_session|set_bound|food_numbers|care_number|own_target|goal_changed|target_moved|fuel_settled|trend_moved|at_maintenance)$/;
+  /^superseded_(new_pain|illness|person_edit|week_changed|fulfilled|missed_session|set_bound|food_numbers|care_number|own_target|goal_changed|target_moved|fuel_settled|trend_moved|at_maintenance|at_floor|too_soon|fuel_first)$/;
 
 export function premiseMonth({ mode, days = 28, food = false }) {
   startClock();
@@ -197,6 +198,9 @@ export function premiseMonth({ mode, days = 28, food = false }) {
   repo.upsertExercise({ name: "Seated Cable Row", muscle_group: "back", mode: "reps" });
   let scale = food ? seedCut() : 0;
   const fuel = new Map();
+  // Every time the number in force went down: the day, the number, and the floor that morning.
+  const lowerings = [];
+  let eaten = food ? kcalNow() : 0;
   const team = new Map();
   const landed = new Set();
   const review = (who, keys) => {
@@ -285,6 +289,11 @@ export function premiseMonth({ mode, days = 28, food = false }) {
       else trainDay(n, date);
       trained = n;
     }
+    if (food) {
+      const kcal = kcalNow();
+      if (kcal < eaten) lowerings.push({ day, kcal, floor: loweringFloorKcal(date) });
+      eaten = kcal;
+    }
     if (food) scale = eatAndWeigh(date, kcalNow(), scale);
     if (food && day === COLD_DAY) repo.addContextEvent({ kind: "illness", title: "A cold", start_date: date });
     if (day === PAIN_DAY) repo.reportTrainingSymptom({ area_text: "left knee", onset_on: date });
@@ -353,6 +362,7 @@ export function premiseMonth({ mode, days = 28, food = false }) {
       .listBrainDecisions({ status: "review", limit: 100 })
       .filter((d) => fuel.has(Number(d.source_ref_key))).length;
     out.food.kcal = kcalNow();
+    out.food.lowerings = lowerings;
     out.food.weight = Math.round(scale);
   }
   out.sets = repo.getPlan().flatMap((d) => d.items.map((i) => i.sets));

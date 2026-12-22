@@ -949,6 +949,9 @@ const PREMISE_COMPONENT = {
   settled: "nutrition",
   trend: "nutrition",
   at_maintenance: "nutrition",
+  at_floor: "nutrition",
+  too_soon: "nutrition",
+  fuel_first: "nutrition",
 } as const;
 
 /** Is this draft still about something true? Its own premise answers when it has one; a draft

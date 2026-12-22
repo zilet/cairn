@@ -9,19 +9,22 @@
 // A protein step alone is held by its own rule (domain/brain/protein-step.ts), and a number the
 // person named is theirs: neither carries this.
 import { db } from "../db.js";
-import { cutReaffirmation, deriveCutTarget } from "./cut-target.js";
+import { cutIntakeFloorAt, cutReaffirmation, deriveCutTarget, LOWERING_SPACING_DAYS } from "./cut-target.js";
 import { currentEnergyDeficiencyRead } from "./energy-deficiency-snapshot.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { deficitGuard, foodCareFacts, heldKcal, noFoodNumbers } from "./food-care.js";
+import { nutritionFloorsFor } from "./nutrition-safety.js";
 import { getActiveNutritionTarget, getLatestNutritionTarget } from "./nutrition.js";
 import { computeGoalCheck, effectiveGoalMode, getProfile } from "./profile.js";
 import { illnessKeys, type PremiseChange, type PremiseRead } from "./proposal-premise.js";
 import { proteinStepWords } from "./protein-target.js";
-import { localDateISO } from "./shared.js";
+import { addDaysISO, localDateISO } from "./shared.js";
 import { currentUnderfuelingRead } from "./underfueling-snapshot.js";
 
 /** The smallest calorie move worth calling a change: the floor of the bounded 100-250 step. */
 export const MIN_MEANINGFUL_TARGET_STEP_KCAL = 100;
+/** The most the team takes off in one step. */
+export const MAX_LOWERING_STEP_KCAL = 250;
 export const MEASURED_TDEE_BASES = new Set(["outcome_trend", "blended_outcome_prior"]);
 /** Maintenance moving by less than this is a weigh-in, not news. */
 export const NUTRITION_TDEE_BAND_KCAL = 50;
@@ -37,8 +40,11 @@ export interface NutritionPremise {
   version: 1;
   as_of_date: string;
   why: "protect" | "pace" | "hold";
-  /** The number in force it steps from, and whether that was a stored target or the formula. */
-  from: { kcal: number; stored: boolean };
+  /**
+   * The number in force it steps from, whether that was a stored target or the formula, and the
+   * latest target row then: a review window running out changes the number, never the row.
+   */
+  from: { kcal: number; stored: boolean; row?: number | null };
   /** The step as first asked, with its sign. What it asks now is the payload's own number. */
   step_kcal: number;
   goal: string;
@@ -53,9 +59,14 @@ export interface NutritionPremise {
 }
 
 export interface NutritionPremiseRead extends PremiseRead {
-  /** The smaller number the step comes to today. */
+  /** The number the step comes to today, when that is not what the draft says. */
   target_kcal?: number;
+  /** What it steps from today, and why it is not the step first asked. */
+  from_kcal?: number;
+  smaller?: Smaller;
 }
+
+type Smaller = "trend" | "maintenance" | "floor" | "bounded" | "in_force";
 
 const CONFIDENCE = ["none", "low", "medium", "high"];
 
@@ -99,6 +110,57 @@ function goalOf(date: string): Pick<NutritionPremise, "goal" | "cut"> {
   };
 }
 
+const latestRow = (date: string): number | null => getLatestNutritionTarget(date)?.id ?? null;
+
+/** The lowest the team may take calories on a date: the tighter of the cut's floor and theirs. */
+export function loweringFloorKcal(date = localDateISO()): number {
+  const lowest = Math.max(cutIntakeFloorAt(date) ?? 0, nutritionFloorsFor(computeGoalCheck()).kcalFloor);
+  return Math.ceil(lowest / ROUND_KCAL) * ROUND_KCAL;
+}
+
+/** Did the calories in force go down inside the spacing, whoever lowered them? */
+function loweredLately(since: string, date: string): boolean {
+  const rows = db
+    .prepare(
+      `SELECT effective_date AS on_date, target_kcal AS kcal FROM nutrition_targets
+        WHERE target_kcal IS NOT NULL AND effective_date <= ? ORDER BY effective_date DESC, id DESC`
+    )
+    .all(date) as Array<{ on_date: string; kcal: number }>;
+  // One day, one number: the last one written for it.
+  const days = rows.filter((row, i) => row.on_date !== rows[i - 1]?.on_date);
+  return days.some((row, i) => row.on_date > since && days[i + 1] != null && row.kcal < days[i + 1].kcal);
+}
+
+/** Did a protective raise land inside the spacing? One that was undone has no target row left. */
+function protectedLately(since: string, date: string): boolean {
+  const rows = db
+    .prepare(
+      `SELECT p.parsed_json FROM brain_decisions d
+         JOIN nutrition_targets t ON d.source_ref_type = 'nutrition_target' AND t.id = CAST(d.source_ref_key AS INTEGER)
+         JOIN plan_proposals p ON p.id = json_extract(d.action_json, '$.plan_proposal_id')
+        WHERE d.kind = 'nutrition_target' AND t.effective_date > ? AND t.effective_date <= ?`
+    )
+    .all(since, date) as Array<{ parsed_json: string }>;
+  return rows.some((row) => {
+    const parsed = JSON.parse(row.parsed_json);
+    const { underfueling_signature, energy_deficiency_signature } = parsed.nutrition ?? {};
+    return nutritionPremise(parsed)?.why === "protect" || !!(underfueling_signature || energy_deficiency_signature);
+  });
+}
+
+/**
+ * Why a team step down may not be routed today, or null. Two weeks between two of them, and none
+ * while they show signs of needing more food or within two weeks of being given more.
+ */
+export function loweringTooEarly(parsed: any, date = localDateISO()): "fuel_first" | "too_soon" | null {
+  const premise = nutritionPremise(parsed);
+  if (!premise || calorieWay(premise) >= 0) return null;
+  const since = addDaysISO(date, -LOWERING_SPACING_DAYS)!;
+  if (protectedLately(since, date)) return "fuel_first";
+  if (Object.values(SIGNS).some((read) => SHOWS.includes(read(date)))) return "fuel_first";
+  return loweredLately(since, date) ? "too_soon" : null;
+}
+
 const ownTarget = (): number =>
   Number((db.prepare(`SELECT MAX(id) AS id FROM nutrition_targets WHERE source = 'user'`).get() as any)?.id) || 0;
 
@@ -121,12 +183,16 @@ export const calorieStep = (parsed: any, premise: NutritionPremise): number =>
 /** Theirs already: a number from chat, or the answer to a question they put. */
 const theirWords = (instruction: string): boolean => /^(?:chat\b|background: chat|what[ -]?if\b)/i.test(instruction);
 
-/** The premise of a calorie payload, or null when there is no step here to hold it to. */
+/**
+ * The premise of a calorie payload, or null when there is no step here to hold it to. A step down
+ * past the most the team takes off at once is stored at that size, in words said from the number.
+ */
 export function captureNutritionPremise(parsed: any, instruction = "", asOf = localDateISO()): NutritionPremise | null {
   const to = askedKcal(parsed);
   const from = kcalInForce(asOf);
   if (!Number.isFinite(to) || !Number.isFinite(from) || theirWords(instruction)) return null;
-  const step = Math.round(to - from);
+  const step = Math.max(-MAX_LOWERING_STEP_KCAL, Math.round(to - from));
+  if (to - from < -MAX_LOWERING_STEP_KCAL) rewrite(parsed, () => sayStep(parsed, from, from + step, "bounded"));
   const signs = step > 0 ? (Object.keys(SIGNS) as Sign[]).filter((sign) => SHOWS.includes(SIGNS[sign](asOf))) : [];
   const protects =
     signs.length > 0 ||
@@ -136,7 +202,7 @@ export function captureNutritionPremise(parsed: any, instruction = "", asOf = lo
     version: 1,
     as_of_date: asOf,
     why: Math.abs(step) < ROUND_KCAL ? "hold" : step > 0 && protects ? "protect" : "pace",
-    from: { kcal: from, stored: getActiveNutritionTarget(asOf)?.target_kcal != null },
+    from: { kcal: from, stored: getActiveNutritionTarget(asOf)?.target_kcal != null, row: latestRow(asOf) },
     step_kcal: step,
     ...goalOf(asOf),
     maintenance: maintenanceOn(asOf),
@@ -195,8 +261,10 @@ export function readNutritionPremise(
     const inForce = kcalInForce(date);
     if (!Number.isFinite(inForce)) return unread;
     const stored = getActiveNutritionTarget(date)?.target_kcal != null;
-    // Between two readings of the formula nobody moved anything.
-    if (inForce !== premise.from.kcal && (stored || premise.from.stored))
+    // Between two readings of the formula nobody moved anything. Nor did anybody when the review
+    // window of the same target ran out: protection is read against what is in force now.
+    const rowStands = premise.from.row != null && premise.from.row === latestRow(date);
+    if (inForce !== premise.from.kcal && (stored || premise.from.stored) && !(why === "protect" && rowStands))
       return ends(way && (inForce - to) * way >= 0 ? "fulfilled" : "target_moved");
     const now = maintenanceOn(date);
     if (premise.maintenance.measured && !now.measured) return unread;
@@ -216,23 +284,41 @@ export function readNutritionPremise(
     const shown = (to - inForce) * way;
     if (shown <= 0) return ends("fulfilled");
     let step = Math.min(shown, first);
+    let smaller: Smaller = "in_force";
     if (why === "pace" && news * way < 0) {
       const today = first + news * way;
       if (today < Math.min(first, MIN_MEANINGFUL_TARGET_STEP_KCAL)) return ends("trend");
-      if (today < step) step = Math.floor(today / ROUND_KCAL) * ROUND_KCAL;
+      if (today < step) {
+        step = Math.floor(today / ROUND_KCAL) * ROUND_KCAL;
+        smaller = "trend";
+      }
+    }
+    let floored = false;
+    if (way < 0) {
+      const room = inForce - loweringFloorKcal(date);
+      if (room < step) {
+        if (room < Math.min(first, MIN_MEANINGFUL_TARGET_STEP_KCAL)) return ends("at_floor");
+        step = room;
+        smaller = "floor";
+        floored = true;
+      }
     }
     const ceiling = opts.cap && way > 0 ? raiseCeiling(parsed, date) : null;
     if (ceiling && inForce + step > ceiling.kcal) {
       if (!ceiling.measured) return unread;
       step = Math.round(ceiling.kcal - inForce);
+      smaller = "maintenance";
       if (step < Math.min(first, MIN_MEANINGFUL_TARGET_STEP_KCAL)) return ends("at_maintenance");
     }
     return {
       status: "current",
       change: null,
       person_edited: false,
-      // A drift of the formula alone is not worth new words.
-      ...(shown - step >= ROUND_KCAL ? { target_kcal: Math.round(inForce + step * way) } : {}),
+      // A drift of the formula alone is not worth new words. A floor is exact, and a raise that
+      // starts somewhere else now is said from there.
+      ...(shown - step >= ROUND_KCAL || floored || (why === "protect" && stored !== premise.from.stored)
+        ? { target_kcal: Math.round(inForce + step * way), from_kcal: inForce, smaller }
+        : {}),
     };
   } catch {
     return unread;
@@ -247,43 +333,56 @@ export interface AskWords {
 const proteinSaid = ({ protein_step: step }: any): string =>
   step ? proteinStepWords(step.from_g, step.to_g, step.heading_g, step.why) : "";
 
-function writeDraft(id: number, change: (parsed: any) => AskWords): AskWords | null {
-  const row = db.prepare(`SELECT parsed_json FROM plan_proposals WHERE id = ? AND status = 'draft'`).get(id) as any;
-  const parsed = row?.parsed_json ? JSON.parse(String(row.parsed_json)) : null;
-  if (!parsed) return null;
+function rewrite(parsed: any, change: (parsed: any) => AskWords): AskWords {
   const words = change(parsed);
   // The notes spoke for the number as it was first written.
   delete parsed.notes;
   delete parsed.rationale_provenance;
   Object.assign(parsed, words);
-  parsed.proposal_truth.recomposed = true;
+  parsed.proposal_truth = { ...parsed.proposal_truth, recomposed: true };
+  return words;
+}
+
+const WHY_SMALLER: Record<Smaller, string> = {
+  trend: "Your recent weigh-ins ask for a smaller step than first suggested.",
+  maintenance: "It stops at your measured maintenance, so the step is smaller than first suggested.",
+  floor: "It stops at the lowest this cut goes, so the step is smaller than first suggested.",
+  bounded: `Calories come down by ${MAX_LOWERING_STEP_KCAL} a day at most in one step.`,
+  in_force: "It is counted from the calories you have now.",
+};
+
+/** The step said from its two numbers, with the rest of the payload brought to them. */
+function sayStep(parsed: any, from: number, kcal: number, smaller: Smaller): AskWords {
+  const nutrition = parsed.nutrition;
+  const less = askedKcal(parsed) - kcal;
+  const said = [proteinSaid(parsed), WHY_SMALLER[smaller]].filter(Boolean).join(" ");
+  const carbs = Number(nutrition.carbs_g ?? Number.NaN);
+  if (Number.isFinite(carbs)) nutrition.carbs_g = Math.max(0, Math.round(carbs - less / 4));
+  Object.assign(nutrition, { target_kcal: kcal, prev_target_kcal: from, delta_kcal: kcal - from, reason: said });
+  const verb = kcal > from ? "Raise" : "Lower";
+  return {
+    summary: `${verb} calories by ${Math.abs(kcal - from)} a day, from ${from} to ${kcal} kcal.`,
+    rationale: said,
+  };
+}
+
+function writeDraft(id: number, change: (parsed: any) => AskWords): AskWords | null {
+  const row = db.prepare(`SELECT parsed_json FROM plan_proposals WHERE id = ? AND status = 'draft'`).get(id) as any;
+  const parsed = row?.parsed_json ? JSON.parse(String(row.parsed_json)) : null;
+  if (!parsed) return null;
+  const words = rewrite(parsed, change);
   db.prepare(`UPDATE plan_proposals SET parsed_json = ? WHERE id = ?`).run(JSON.stringify(parsed), id);
   return words;
 }
 
-/** The same ask at today's smaller number, said from the number. */
-export function shrinkCalorieDraft(id: number, kcal: number): AskWords | null {
+/** The same ask at the number it comes to today, said from that number. */
+export function shrinkCalorieDraft(id: number, read: NutritionPremiseRead): AskWords | null {
+  const { target_kcal, from_kcal, smaller = "in_force" } = read;
+  if (target_kcal == null || from_kcal == null) return null;
   return writeDraft(id, (parsed) => {
     const premise = nutritionPremise(parsed)!;
-    const { from } = premise;
-    const step = Math.abs(kcal - from.kcal);
-    const less = askedKcal(parsed) - kcal;
-    const nutrition = parsed.nutrition;
-    const rationale =
-      premise.why === "protect"
-        ? "It stops at your measured maintenance, so the step is smaller than first suggested."
-        : "Your recent weigh-ins ask for a smaller step than first suggested.";
-    const said = [proteinSaid(parsed), rationale].filter(Boolean).join(" ");
-    const carbs = Number(nutrition.carbs_g ?? Number.NaN);
-    if (Number.isFinite(carbs)) nutrition.carbs_g = Math.max(0, Math.round(carbs - less / 4));
-    Object.assign(nutrition, {
-      target_kcal: kcal,
-      prev_target_kcal: from.kcal,
-      delta_kcal: kcal - from.kcal,
-      reason: said,
-    });
-    const verb = kcal > from.kcal ? "Raise" : "Lower";
-    return { summary: `${verb} calories by ${step} a day, from ${from.kcal} to ${kcal} kcal.`, rationale: said };
+    if (from_kcal !== premise.from.kcal) premise.from = { ...premise.from, kcal: from_kcal, stored: false };
+    return sayStep(parsed, from_kcal, target_kcal, smaller);
   });
 }
 

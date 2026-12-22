@@ -208,8 +208,10 @@ test("a raise the evidence still supports crosses its boundary untouched", () =>
   const anchor = repo.deriveCutTarget(localDateISO());
   assert.ok(anchor);
   assert.equal(anchor.tdee_basis, "logged_reality");
-  const inForce = anchor.tdee_kcal - 500;
-  repo.setNutritionTarget({ target_kcal: inForce, protein_g: 175, source: "checkin" });
+  repo.setNutritionTarget({ target_kcal: anchor.tdee_kcal - 500, protein_g: 175, source: "checkin" });
+  // What is in force is what the target's own floor let through, not what was asked for.
+  const inForce = activeKcal();
+  assert.ok(inForce + 200 < anchor.tdee_kcal);
   const proposal = targetProposal("a step well inside maintenance", inForce + 200);
 
   const scheduled = applyProposalWithAutonomy(proposal.id, { requested_tier: "quiet_apply" });

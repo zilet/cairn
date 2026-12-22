@@ -6021,6 +6021,21 @@ carries none. Read back at every gate (`readNutritionPremise`):
   never adds to it: a bigger step is a new ask. `shrinkCalorieDraft` rewrites the same row and every open
   decision about it from the number, waiting or announced, and its age stays. A yes (`applyProposalUnit`)
   works it out once more, lands the smaller of what was shown and what holds today, and says the number.
+- **A step down has a floor and a size.** `loweringFloorKcal` is the tighter of the cut's own intake floor
+  and the person's calorie floor. A step stops there, or ends (`at_floor`) when less than the smallest
+  step is left. It is read at routing, at the boundary and on a yes, whoever calls the apply. A step past
+  `MAX_LOWERING_STEP_KCAL` is stored at that size, in words said from it.
+- **Steps down are spaced, and food comes first** (`loweringTooEarly`). None is routed within
+  `LOWERING_SPACING_DAYS` of the last time the calories in force went down, whoever lowered them
+  (`too_soon`), nor within the same days of a protective raise landing or while an under-fuelling sign
+  shows (`fuel_first`). Such a draft ends at its routing: it never waits or folds, it is not a no, and the
+  feed says nothing about a draft nobody was asked about. A step already waiting for its boundary ends as
+  `fuel_first` too. A check-in the person started is answered inside the spacing with a question that only
+  their yes lands (`asked_too_soon`); the floor and fuel first still hold. Raises, holds, protein steps and
+  the person's own numbers are never paced or floored by any of this.
+- **A review window running out is not a target that moved.** `from.row` is the latest target row. While it
+  is unchanged, a protective ask is read against the number in force now, at no more than its first step;
+  a pace step ends.
 - **A raise on screen stops at maintenance** (`raiseCeiling`): the cut's anchor, or the measured estimate
   for a protective raise whose cut was put in question since. One that lands by itself is held to it at its
   boundary, with that receipt.
@@ -6035,7 +6050,8 @@ carries none. Read back at every gate (`readNutritionPremise`):
 
 A protein step riding on a calorie draft outlives it (`keepProteinHalf`); no weigh-in ends one.
 `settleCalorieAsks` keeps one open calorie ask: the same direction at the same or a smaller step goes into
-the standing row; a bigger step or the other direction replaces it. A protective raise ends a standing
+the standing row; a bigger step or the other direction replaces it, except half of a coordinated package,
+which no lone draft ends. A protective raise ends a standing
 lower target at its routing in every lead mode, is never replaced by a pace step, never goes quiet and
 does not age out, and a recent no to another calorie idea does not silence it. Pace steps and holds use
 the 21-day no and the quiet rules below; a check-in the person starts themselves is always answered.

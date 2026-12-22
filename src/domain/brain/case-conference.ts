@@ -56,7 +56,7 @@ import { changesOnlyEaseLoad, changesReduceSets } from "../../repo/volume-guard.
 import { runChosen, runChosenWithCoachReads } from "../../runChosen.js";
 import { AgentFallbackError, agentSlotStats, DEFAULT_TIMEOUT_MS, dominantTriedState } from "../../agents.js";
 import { AGENT_BUSY_MAX_DEFERRALS, AGENT_BUSY_RETRY_MS, AgentBusyError, isAgentBusyError } from "../../agent-busy.js";
-import { applyProposalWithAutonomy } from "./autonomy-service.js";
+import { applyProposalWithAutonomy, WEIGHT_PREDICTIONS } from "./autonomy-service.js";
 import { conferenceClinicianNotes, recordConferenceClinicianNotes } from "./conference-clinician-notes.js";
 import { specialistCharter } from "./specialist-charters.js";
 import {
@@ -1657,6 +1657,11 @@ export async function runCaseConference(
       const left = liftsOf(settled);
       const gone = liftsOf(parsed).filter((name) => !left.includes(name));
       decision.user_explanation = [settled.summary, settled.rationale].filter(Boolean).join(" ").slice(0, 700);
+      // A smaller calorie step makes its own prediction about the scale when it lands.
+      if (settled.kind === "nutrition_target")
+        decision.expectations = decision.expectations.filter(
+          (entry) => !WEIGHT_PREDICTIONS.includes(String(entry.metric_key))
+        );
       decision.expectations = decision.expectations.filter(
         (entry) => !gone.some((name) => JSON.stringify(entry).toLowerCase().includes(name))
       );

@@ -21,6 +21,9 @@ export const PREMISE_OUTCOME: Record<PremiseChange, string> = {
   settled: "superseded_fuel_settled",
   trend: "superseded_trend_moved",
   at_maintenance: "superseded_at_maintenance",
+  at_floor: "superseded_at_floor",
+  too_soon: "superseded_too_soon",
+  fuel_first: "superseded_fuel_first",
 };
 
 export const PREMISE_SET_ASIDE: Record<string, readonly string[]> = {
@@ -95,6 +98,21 @@ export const PREMISE_SET_ASIDE: Record<string, readonly string[]> = {
     "your recent weigh-ins no longer ask for it.",
     "your weight has moved since, and the target you have fits it.",
     "the scale has moved enough since that the step no longer fits.",
+  ],
+  superseded_at_floor: [
+    "your calories are already as low as this cut goes.",
+    "this cut does not go any lower than what you have now.",
+    "there is nothing more to take off your calories in this cut.",
+  ],
+  superseded_too_soon: [
+    "your calories came down less than two weeks ago, and that step needs time to show.",
+    "the last step down is still settling, so the next one can wait.",
+    "two weeks between steps down shows what the last one did.",
+  ],
+  superseded_fuel_first: [
+    "eating enough comes first right now.",
+    "you needed more food lately, so this is not the time for less.",
+    "getting enough food in matters more than a lower number right now.",
   ],
   superseded_at_maintenance: [
     "your target already sits about where your maintenance does.",

@@ -90,7 +90,10 @@ export type PremiseChange =
   | "target_moved"
   | "settled"
   | "trend"
-  | "at_maintenance";
+  | "at_maintenance"
+  | "at_floor"
+  | "too_soon"
+  | "fuel_first";
 
 export interface PremiseRead {
   status: "current" | "rebase" | "changed" | "unverified";

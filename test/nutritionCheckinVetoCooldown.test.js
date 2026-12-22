@@ -136,6 +136,34 @@ test("an automatic check-in resumes once the veto is older than the window", () 
   assert.equal(agentRan, true, "the automatic path runs the agent once the veto ages out");
 });
 
+const EATS_AND_WEIGHS = [
+  'repo.setProfile({ age: 40, height_cm: 178, sex: "male", activity_factor: 1.55, weight_lb: 190, goal_mode: "lose", goal_weight_lb: 170 });',
+  "const ago = (n) => localDateISO(new Date(Date.now() - n * 86400000));",
+  "for (let i = 1; i <= 27; i++) {",
+  '  repo.addFoodNote("breakfast", "", { kcal: 1100, protein_g: 70 }, undefined, { date: ago(i) });',
+  '  repo.addFoodNote("dinner", "", { kcal: 1500, protein_g: 80 }, undefined, { date: ago(i) });',
+  "  if (i % 2) repo.logWeight(190, ago(i));",
+  "}",
+  "repo.setSessionFeedback(localDateISO(), { performance: 4 });",
+  "repo.setSessionFeedback(ago(1), { performance: 4 });",
+  'repo.setNutritionTarget({ target_kcal: 2700, protein_g: 135, source: "checkin", effective_date: ago(20) });',
+  'repo.setNutritionTarget({ target_kcal: 2550, protein_g: 135, source: "checkin", effective_date: ago(5) });',
+];
+
+test("inside two weeks of a step down an automatic check-in changes nothing; one they started asks", () => {
+  const auto = runCheckin({ initiated: "auto", setup: EATS_AND_WEIGHS }).result;
+  assert.deepEqual([auto.ok, auto.change, auto.proposal, auto.reason], [true, false, null, "too_soon"]);
+  assert.match(auto.summary, /^Your target stays where it is: /);
+  // A protein step that rode with it goes on alone, and is what the check-in says it did.
+  const swapped = EATS_AND_WEIGHS.map((line) => line.replace("protein_g: 135, source", "protein_g: 170, source"));
+  const protein = runCheckin({ initiated: "auto", setup: swapped }).result;
+  assert.equal(protein.proposal.parsed.nutrition.target_kcal, null);
+  assert.match(protein.summary, /^Protein goes from 170/);
+  const { result } = runCheckin({ setup: EATS_AND_WEIGHS });
+  assert.deepEqual([result.change, result.autonomy.review_required], [true, true]);
+  assert.equal(result.proposal.status, "draft");
+});
+
 test("a second check-in with the same answer is the ask already waiting, and the server says why it goes up", () => {
   const { result } = runCheckin({
     times: 2,
