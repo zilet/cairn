@@ -116,7 +116,9 @@ const PLAN = [
   { day_number: 5, name: "Lower B", items: [it("Deadlift", 3, 225, 3, 5), it("Bulgarian Split Squat", 3, 60, 8, 10)] },
 ];
 
-function seedAthlete({ goal } = {}) {
+// `role`: running that supports the lifting comes back to a held share of the build instead
+// (run-hold.ts, test/runHold.test.js), so the full resume is read on running that leads as much.
+function seedAthlete({ goal, role = "supporting" } = {}) {
   for (const [name, group] of EXERCISES) repo.upsertExercise({ name, muscle_group: group, mode: "reps" });
   repo.replacePlan(PLAN);
   repo.setProfile({
@@ -124,7 +126,7 @@ function seedAthlete({ goal } = {}) {
     sex: "male",
     primary_discipline: "hybrid",
     endurance_sport: "running",
-    training_intent: { priorities: ["strength", "muscle", "endurance"], endurance_role: "supporting" },
+    training_intent: { priorities: ["strength", "muscle", "endurance"], endurance_role: role },
     strength_schedule: { days: [{ dow: 1 }, { dow: 2 }, { dow: 3 }, { dow: 4 }, { dow: 5 }], source: "athlete" },
     endurance_schedule: {
       days: [
@@ -590,8 +592,9 @@ test("gather end to end: inside the window the snapshot carries it; the day afte
 
 const runDate = (plan, run) => addDays(plan.week_start, run.day_number - 1);
 
-test("the week after the half: easy and short through Thursday, no quality; Saturday's long run is training-sized", () => {
-  seedAthlete();
+for (const role of ["co_primary", "supporting"])
+test(`the week after the half (${role}): easy and short through Thursday, no quality; Saturday's long run is training-sized`, () => {
+  seedAthlete({ role });
   seedRunning();
   const plan = weeklyRunPlan("2026-11-02", { adjustToday: false });
   assert.equal(plan.available, true);
@@ -613,7 +616,9 @@ test("the week after the half: easy and short through Thursday, no quality; Satu
     plan.rationale.join(" | ")
   );
   // The restart reads the training weeks, never the race's kilometres.
-  assert.ok(
+  // Supporting running says the week it is held at instead.
+  if (role === "supporting") assert.match(plan.rationale[0], /Riverside Half/);
+  else assert.ok(
     plan.rationale.some((l) => POST_RACE_RESTART_VARIANTS.some((fn) => fn("Riverside Half") === l)),
     plan.rationale.join(" | ")
   );
@@ -660,7 +665,7 @@ const weekKm = (plan) => plan.runs.reduce((sum, r) => sum + (Number(r.target_dis
 const RESTARTED = (plan, event) => plan.rationale.some((l) => POST_RACE_RESTART_VARIANTS.some((fn) => fn(event) === l));
 
 test("half: the week after the window's capped days resumes toward the pre-race floor; the long run is training-sized", () => {
-  seedAthlete();
+  seedAthlete({ role: "co_primary" });
   seedRunning();
   const pre = preRaceRunCapacity(RACE);
   assert.equal(pre.floor_km, 29, "the best training week going in, the race never in it");
@@ -706,7 +711,7 @@ function seedMarathon() {
 }
 
 test("marathon: the capped recovery week is never the next base, and the long run is not stuck at 6 km", () => {
-  seedAthlete({ goal: { event: "City Marathon", distance_km: 42.2, target: "sub-4:00" } });
+  seedAthlete({ goal: { event: "City Marathon", distance_km: 42.2, target: "sub-4:00" }, role: "co_primary" });
   seedMarathon();
   // The day after, a spring 10k goes in.
   repo.setProfile({ endurance_goal: { mode: "race", event: "Spring 10K", date: "2027-04-11", distance_km: 10 } });

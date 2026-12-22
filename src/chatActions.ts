@@ -780,7 +780,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "drop_strength_objective", "exercise": "Barbell Row" }`,
     guidance: [
-      `Emit drop_strength_objective when they say to drop a lift goal, one action per goal; "replace my row goal with squat 300" is a drop plus a set_strength_objective. A new number on the same lift is only a set_strength_objective. It removes the goal, never the lift, its history or its place in the plan, so send no plan_update with it. If DATA.memory holds that goal as a fact, supersede it too. The server says which goal went, or asks when the name fits two: do not ask that yourself, and do not talk them out of it.`,
+      `Emit drop_strength_objective when they say to drop a lift goal, one action per goal; "replace my row goal with squat 300" is a drop plus a set_strength_objective. A new number on the same lift is only a set_strength_objective. It removes the goal, never the lift, its history or its place in the plan, so send no plan_update with it. If DATA.memory holds that goal as a fact, supersede it too. The server says which goal went, or asks when the name fits two: do not ask that yourself, and do not talk them out of it. When DATA shows no such goal, say there is none and emit nothing.`,
     ],
   },
   restore_strength_objective: {
@@ -957,6 +957,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `A lasting condition that does NOT hurt (scoliosis, hypermobility, a leg-length difference) is NOT an injury — use set_movement_considerations for it, never add_context_event.`,
       `Use "injury" for any pain/niggle they mention, "trip" for travel, "family_event" for a recurring family/kids commitment (meta {member, recurrence}, e.g. "Tue 17:00 soccer"), "life_event" otherwise.`,
       `A one-off planned activity on a named date ("On Saturday Jan 16 I'm planning a ski day") is a "life_event" titled with the activity, start_date and end_date both that day (its last day when it runs longer) — never set_endurance_schedule (that is every week), never log_activity.`,
+      `When THEY are ill now (a cold, flu, fever, a stomach bug), record it as a "life_event" titled with the illness ("Cold"), start_date the day it began or today, end_date null unless they said when it ended. That record is what makes the plan ease; advice alone changes nothing. Not for someone else's illness, cold weather, or a vague "a bit off" (that is a tag). If DATA.context_events already holds this illness, do not add it again.`,
       `Set start/end dates ONLY when the user actually gave them. NEVER guess or approximate a date (don't turn "in November" into a specific day) — leave start_date/end_date null when you don't know. If the exact date matters (e.g. a race they're training for), record the event with null dates and ask them once, in one brief line, for the real date rather than inventing a placeholder.`,
     ],
   },
@@ -965,7 +966,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     applyMode: "immediate",
     shape: `{ "type": "resolve_context_event", "id": <existing context_event id from DATA.context_events>, "date": "YYYY-MM-DD|null" }`,
     guidance: [
-      `resolve_context_event closes a healed injury / finished trip / passed life event on their timeline WITHOUT deleting it — it stays on record but stops making the plan work around it. Use it when the user confirms an injury/niggle is no longer bothering them (e.g. you gently asked about a past-window injury and they said it's fine). Only emit it for an id that is actually in DATA.context_events, and only when they've confirmed — never guess it's healed.`,
+      `resolve_context_event closes a healed injury / finished trip / passed life event on their timeline WITHOUT deleting it — it stays on record but stops making the plan work around it. Use it when the user confirms an injury/niggle is no longer bothering them (e.g. you gently asked about a past-window injury and they said it's fine) or says an illness is over ("the cold is gone", "I'm fine again"). Only emit it for an id that is actually in DATA.context_events, and only when they've confirmed — never guess it's healed. Closing it puts the plan back to normal at once: if you advise easing back in, say the plan itself is back to normal and offer to lighten those sessions.`,
     ],
   },
   log_context_tag: {
@@ -974,7 +975,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
     shape: `{ "type": "log_context_tag", "tags": ["${CONTEXT_TAG_VOCAB.map((t) => t.key).join('", "')}"], "date": "YYYY-MM-DD|omit" }`,
     guidance: [
       `log_context_tag tags TODAY (or a named day) with cheap, controlled-vocabulary life context — ${CONTEXT_TAG_VOCAB.map((t) => `${t.key} (${t.label})`).join(", ")}. It exists ONLY so the insight generator can later test outcomes against this context ("the mornings after travel ran a flatter HRV") and so a rough recovery reading with an overlapping tag reads as explained rather than concerning.`,
-      `Use it when the athlete mentions something in this vocabulary in passing ("flying to Denver today", "drinks tonight", "brutal week at work", "slept on a friend's couch", "feeling a bit off"). Tag it silently and move on: the tag exists only for that later outcome test, so it never earns a comment, warning, or acknowledgment in your reply, and you do not ask follow-up questions just to fill one. tags MUST be keys from the vocabulary above verbatim — never invent a new key, and never use this for an injury, a trip needing dates, or anything add_context_event already covers (those stay on the timeline; a tag is same-day and disposable). Omit "date" for today.`,
+      `Use it when the athlete mentions something in this vocabulary in passing ("flying to Denver today", "drinks tonight", "brutal week at work", "slept on a friend's couch", "feeling a bit off"). Tag it silently and move on: the tag exists only for that later outcome test, so it never earns a comment, warning, or acknowledgment in your reply, and you do not ask follow-up questions just to fill one. tags MUST be keys from the vocabulary above verbatim — never invent a new key, and never use this for an injury, a cold, flu or other illness they name, a trip needing dates, or anything add_context_event already covers (those stay on the timeline; a tag is same-day and disposable). Omit "date" for today.`,
     ],
   },
   log_supplement: {

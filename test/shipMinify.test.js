@@ -12,7 +12,7 @@ import { brotliCompressSync } from "node:zlib";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { BUNDLES, stripIndentation } from "../scripts/build-client.mjs";
+import { BUNDLES, dropRepeatedWindowExports, stripIndentation } from "../scripts/build-client.mjs";
 import { minifyCss, renderStyles } from "../scripts/build-styles.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,11 +52,28 @@ test("indentation inside template and string literals is kept byte-for-byte", ()
   assert.equal(printed("x.js", out), printed("x.js", source));
 });
 
+const guarded = (body) => `if (typeof window !== "undefined") {\n${body}\n}`;
+
+test("a window export block goes only when it repeats the globalThis one right before it", () => {
+  const onGlobal = "Object.assign(globalThis, { CairnX: X, a, b });";
+  assert.equal(dropRepeatedWindowExports(`${onGlobal}\n${guarded("Object.assign(window, { CairnX: X, a, b });")}\nrun();`), `${onGlobal}\n\nrun();`);
+  for (const kept of [
+    `${onGlobal}\n${guarded("Object.assign(window, { CairnX: X, a, b, c });")}`,
+    `${onGlobal}\n${guarded("Object.assign(window, { CairnX: Y });")}`,
+    `${onGlobal}\n${guarded("Object.assign(window, { ...X });")}`,
+    `${onGlobal}\n${guarded("Object.assign(window, { a });\nrun();")}`,
+    `${onGlobal}\nrun();\n${guarded("Object.assign(window, { a });")}`,
+    `${onGlobal}\n${guarded("Object.assign(window, { a });")} else { run(); }`,
+    guarded("Object.assign(window, { a });"),
+  ]) assert.equal(dropRepeatedWindowExports(kept), kept);
+});
+
 test("the served bundles are the stripped modules", () => {
   const bundle = BUNDLES.find((b) => b.output.endsWith("bundle-01-core.js"));
   const served = readFileSync(path.join(root, bundle.output), "utf8");
   for (const input of bundle.inputs) {
-    const stripped = stripIndentation(readFileSync(path.join(root, input), "utf8"), input).trimEnd();
+    const source = dropRepeatedWindowExports(readFileSync(path.join(root, input), "utf8"), input);
+    const stripped = stripIndentation(source, input).trimEnd();
     assert.ok(served.includes(stripped), `${input} ships stripped`);
   }
 });

@@ -320,13 +320,16 @@ export function sessionWorkflows(h) {
   }
 
   const away = /ERR_(INTERNET_DISCONNECTED|EMPTY_RESPONSE|SOCKET_NOT_CONNECTED|CONNECTION_(RESET|CLOSED|REFUSED))/;
+  // A record buzzes the phone. These taps are scripted clicks, never a user gesture, so Chrome
+  // refuses the buzz and logs it whenever the set is confirmed before the scenario ends.
+  const scriptedBuzz = /Blocked call to navigator\.vibrate because user hasn't tapped/;
   // A request refused while the page is offline is the point of the test, not a failure.
   const guarded = (run, allow = /$^/) => async (cdp, base, extra) => {
     const link = allow === away ? await openLink(base) : null;
     const { failures, off } = collectFailures(cdp, link?.base ?? base);
     try {
       await run(cdp, { ...extra.server, link }, extra);
-      const real = failures.filter((f) => !allow.test(f));
+      const real = failures.filter((f) => !allow.test(f) && !scriptedBuzz.test(f));
       ok(real.length === 0, "no browser runtime/load errors", real.join("\n"));
     } finally {
       off();

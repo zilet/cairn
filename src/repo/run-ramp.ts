@@ -53,7 +53,8 @@ const RACE_WEEK_FRACTION = 0.45;
 const FINAL_TAPER_FRACTION = 0.7;
 /** A reset week every 4th, counting back from the peak. */
 const DOWN_WEEK_EVERY = 4;
-const DOWN_WEEK_FRACTION = 0.75;
+/** A scheduled reset week's share of the level it pauses: the one number the engine prescribes and the ladder shows. */
+export const DOWN_WEEK_FRACTION = 0.8;
 /**
  * A reset is recovery, not lost ground: the week after one steps off the level the
  * reset paused (the week before it), not off the reset itself — PROVIDED the reset
@@ -64,9 +65,68 @@ const DOWN_WEEK_FRACTION = 0.75;
 export const RESET_TAKEN_FRACTION = 0.6;
 /** Long-run peak lands here, i.e. 3 weeks out, and holds through the peak week. */
 const LONG_PEAK_WEEKS_OUT = 3;
-/** A long run is at most this share of the race distance, and never over 20 km. */
+/** A long run is at most this share of the race distance, and up to the half never over 20 km. */
 const LONG_PEAK_OF_DISTANCE = 0.85;
 export const LONG_PEAK_CEILING_KM = 20;
+
+// ---- sizing: the race and the person decide how big the build is (race-sizing.ts) ----
+// Up to a half the figures above stand. Past it the long run is what the race is made of,
+// so the build is sized the other way round: the long run first (a share of the distance,
+// never past three hours at the athlete's own easy pace), then the week that carries it in
+// the runs they have. Sources: src/coachingEvidence.ts, by constant name.
+
+/** Races longer than this are built the marathon way. */
+export const MARATHON_FROM_KM = 23.5;
+/** The marathon build's own long-run peak, and the most a new-high step may take it to. */
+export const MARATHON_LONG_PEAK_KM = 30;
+export const MARATHON_LONG_CEILING_KM = 32;
+/** Losing weight on purpose: the longest run stops here, short of the kilometres that most need the fuel. */
+export const MARATHON_LONG_IN_CUT_KM = 26;
+/** The long-run peak's share of a race between the half and the marathon. */
+export const MARATHON_LONG_OF_DISTANCE = 0.71;
+/** No build's own long-run peak asks for more time on the feet than this. */
+export const LONG_RUN_MAX_MINUTES = 180;
+/** From 20 km up a long run also never grows by more than this in one step. */
+export const LONG_STEP_ABS_CAP_KM = 3;
+/** The long run's share of a marathon build's peak week, by the runs the week has. */
+export const LONG_SHARE_BY_RUN_DAYS = { three: 0.55, four: 0.5, five: 0.46 } as const;
+/** The marathon build's peak week, held to this band; `standard` where no time cap binds. */
+export const MARATHON_PEAK_CLAMP_KM = { min: 40, standard: 45, max: 65 } as const;
+/** Weeks of taper before a marathon's race week. */
+export const MARATHON_TAPER_WEEKS = 2;
+/** With a time on a race around the half, the long run climbs to this share of it (≤ 20 km). */
+export const HALF_TIME_TARGET_LONG_OF_DISTANCE = 0.95;
+/** What three runs hold of the standard week, and the most two runs give the long one. */
+export const THREE_RUN_SHARE_OF_STANDARD = 0.88;
+export const TWO_RUN_LONG_SHARE_CAP = 0.67;
+/** A race to finish, with no time on it: the week's share (a marathon's is higher) and the long run's. */
+export const FINISH_ONLY_WEEK_BAND = 0.8;
+export const FINISH_ONLY_MARATHON_WEEK_BAND = 0.9;
+export const FINISH_ONLY_LONG_BAND = 0.9;
+/** From this age a reset comes every third week. */
+export const MASTERS_AGE = 65;
+/** A peak this close under the demand is said to fit: rounding, not a shortfall. */
+export const FIT_FITS_TOLERANCE = 0.02;
+
+/** The person, as the race arithmetic reads them (`raceSizingFor`). Absent = the standard build. */
+export interface RaceSizing {
+  /** Runs in their ordinary week. */
+  run_days?: number | null;
+  /** Their own easy pace, minutes per km. */
+  easy_pace_min_per_km?: number | null;
+  /** The most running they said a week has room for, km: a hard ceiling on the build. */
+  weekly_cap_km?: number | null;
+  /** The race is there to be finished, no time on it. */
+  finish_only?: boolean;
+  /** Losing weight on purpose, in a build past the half: a smaller week and a shorter longest run. */
+  weight_cut?: boolean;
+  /** The race has a time on it. */
+  time_target?: boolean;
+  /** A reset every 3rd week instead of every 4th. */
+  down_week_every?: 3 | null;
+  /** The distance's own taper when it is longer than the engine's one week. */
+  taper_weeks?: 2 | null;
+}
 
 // ---- build levers: lessons from the last race (build-levers.ts) ----
 // A finished race's review may set a few of the numbers above for the NEXT build, from
@@ -90,6 +150,14 @@ export interface RampLevers {
   taper_weeks?: number;
   /** A reset week every N weeks counted back from the peak: 4 (the engine) or 3. */
   down_week_every?: number;
+  /** How the build is sized to this race and person (race-sizing.ts); not a lesson. */
+  sizing?: RaceSizing | null;
+  /**
+   * The week, counted back from the race, on which held running turns into this build
+   * (run-hold.ts); not a lesson. No reset before it or in its first two weeks: there is
+   * nothing yet to rest from. Absent where the running was never held.
+   */
+  opens_weeks_out?: number | null;
 }
 
 /** The engine's own taper length (weeks before race week) and reset cadence. */
@@ -125,10 +193,19 @@ export function rampLongStep(levers?: RampLevers | null): number {
   return v == null ? SUSTAINABLE_LONG_STEP_FACTOR : Math.min(SUSTAINABLE_LONG_STEP_FACTOR, v);
 }
 
-/** Taper weeks before race week under `levers`: 1 (the engine) or 2. */
+/**
+ * One safe long-run step from `longKm`: the step factor, and from `LONG_PEAK_CEILING_KM` up
+ * never more than `LONG_STEP_ABS_CAP_KM` on top.
+ */
+export function longStepCeilingKm(longKm: number, levers?: RampLevers | null): number {
+  const byShare = longKm * rampLongStep(levers);
+  return round1(longKm >= LONG_PEAK_CEILING_KM ? Math.min(byShare, longKm + LONG_STEP_ABS_CAP_KM) : byShare);
+}
+
+/** Taper weeks before race week: 1, or 2 from the race's own sizing or a lesson. A lesson never shortens it. */
 export function rampTaperWeeks(levers?: RampLevers | null): number {
-  const v = leverNumber(levers?.taper_weeks);
-  return v == null ? ENGINE_TAPER_WEEKS : Math.min(2, Math.max(1, Math.round(v)));
+  const own = Math.max(ENGINE_TAPER_WEEKS, leverNumber(levers?.sizing?.taper_weeks) ?? 0);
+  return Math.min(MARATHON_TAPER_WEEKS, Math.max(own, Math.round(leverNumber(levers?.taper_weeks) ?? own)));
 }
 
 /** Calendar weeks before race week the peak lands under `levers` (the engine: 2). */
@@ -136,26 +213,31 @@ export function rampPeakWeeksOut(levers?: RampLevers | null): number {
   return rampTaperWeeks(levers) + 1;
 }
 
-/** The reset cadence under `levers`: every 4th week (the engine) or every 3rd. */
+/** The reset cadence: every 4th week, or every 3rd from the athlete's own sizing or a lesson. */
 export function rampDownWeekEvery(levers?: RampLevers | null): number {
-  const v = leverNumber(levers?.down_week_every);
-  return v == null ? DOWN_WEEK_EVERY : Math.min(DOWN_WEEK_EVERY, Math.max(3, Math.round(v)));
+  const own = leverNumber(levers?.sizing?.down_week_every) ?? DOWN_WEEK_EVERY;
+  return Math.max(3, Math.min(DOWN_WEEK_EVERY, own, Math.round(leverNumber(levers?.down_week_every) ?? own)));
 }
 
-/** The highest peak week the distance's own formula ever asks (its clamp maximum). */
+/** The highest peak week a lesson may raise a build of this distance to. */
 export function peakWeeklyClampMaxKm(distanceKm: number): number | null {
   if (!Number.isFinite(distanceKm) || distanceKm < 8) return null;
+  if (distanceKm > MARATHON_FROM_KM) return 75;
   return distanceKm >= 15 ? 45 : 40;
 }
 
 /**
- * A LOWERED peak-week lever as a hard ceiling for this distance, or null (no lever, or
- * one at/above the distance's own demand — a raise is a target, never a ceiling).
+ * A LOWERED peak week as a hard ceiling for this distance, or null: a lesson from the last
+ * race, or the most running they said a week has room for (`sizing.weekly_cap_km`), the
+ * lower of the two. One at/above the distance's own demand is no ceiling: a raise is a
+ * target, and room to spare changes nothing.
  */
 export function loweredPeakWeekCapKm(distanceKm: number, levers?: RampLevers | null): number | null {
-  const cap = leverNumber(levers?.peak_week_cap_km);
-  const demand = peakWeeklyKm(distanceKm);
-  return cap != null && demand != null && cap < demand ? round1(cap) : null;
+  const demand = peakWeeklyKm(distanceKm, levers?.sizing);
+  if (demand == null) return null;
+  const caps = [leverNumber(levers?.peak_week_cap_km), leverNumber(levers?.sizing?.weekly_cap_km)];
+  const lowered = caps.filter((cap): cap is number => cap != null && cap < demand);
+  return lowered.length ? round1(Math.min(...lowered)) : null;
 }
 
 /**
@@ -165,7 +247,7 @@ export function loweredPeakWeekCapKm(distanceKm: number, levers?: RampLevers | n
 export function loweredLongRunCeilingKm(distanceKm: number, levers?: RampLevers | null): number | null {
   const cap = leverNumber(levers?.long_run_ceiling_km);
   if (cap == null || !Number.isFinite(distanceKm) || distanceKm <= 0) return null;
-  return cap < peakLongKm(distanceKm) ? round1(cap) : null;
+  return cap < peakLongKm(distanceKm, levers?.sizing) ? round1(cap) : null;
 }
 
 /**
@@ -218,6 +300,15 @@ export interface RaceRampDemonstrated {
   week_km?: number | null;
   /** The longest recent run taken well (`demonstratedLongKm`), km. */
   long_km?: number | null;
+  /**
+   * The same two figures as they stood when the build OPENED (`buildOpenCapacity`,
+   * run-capacity.ts). The new-high step is taken once, off these: read off the newest week
+   * instead, every week run as written became the base of the next new high and a followed
+   * plan never stopped climbing. 0 while the build has not opened: no step is taken yet.
+   * Absent, the step reads the figures above.
+   */
+  open_week_km?: number | null;
+  open_long_km?: number | null;
 }
 
 const positive = (v: unknown): number => {
@@ -226,17 +317,28 @@ const positive = (v: unknown): number => {
 };
 
 /**
+ * What the one new-high step stands on: the figure shown when the build opened, or what is
+ * shown now when that is less (ground lost since is not stepped off). Nothing (0) before
+ * the build opens; with no opening figure at all, what is shown now.
+ */
+function milestoneBase(shown: number, opened: number | null | undefined): number {
+  return opened == null ? shown : Math.min(positive(opened), shown);
+}
+
+/**
  * The peak week the build climbs toward: the race distance's own demand, or one
  * `NEW_PEAK_STEP` past the best harm-free week when that is higher (the step capped at
- * `PEAK_TARGET_CEILING_OF_DEMAND` × the demand, never under the week itself). Null when
- * the distance has no volume ramp at all (`peakWeeklyKm`).
+ * `PEAK_TARGET_CEILING_OF_DEMAND` × the demand, never under the week itself), taken once
+ * for the build off `openWeekKm`. Null when the distance has no volume ramp at all
+ * (`peakWeeklyKm`).
  */
 export function peakTargetKm(
   distanceKm: number,
   demonstratedWeekKm?: number | null,
-  levers?: RampLevers | null
+  levers?: RampLevers | null,
+  openWeekKm?: number | null
 ): number | null {
-  const demand = peakWeeklyKm(distanceKm);
+  const demand = peakWeeklyKm(distanceKm, levers?.sizing);
   if (demand == null) return null;
   // A lesson that the peak was too big is the build's ceiling, whatever was shown.
   const lowered = loweredPeakWeekCapKm(distanceKm, levers);
@@ -245,28 +347,38 @@ export function peakTargetKm(
   const raised = leverNumber(levers?.peak_week_cap_km);
   const base = raised != null ? Math.max(demand, raised) : demand;
   const shown = positive(demonstratedWeekKm);
-  const milestone = Math.min(shown * NEW_PEAK_STEP, demand * PEAK_TARGET_CEILING_OF_DEMAND);
+  const milestone = Math.min(milestoneBase(shown, openWeekKm) * NEW_PEAK_STEP, demand * PEAK_TARGET_CEILING_OF_DEMAND);
   return round1(Math.max(base, shown, milestone));
 }
 
 /**
  * The long run the build climbs toward: the race distance's own long-run peak, one
- * `NEW_LONG_PEAK_STEP` past the longest run taken well (up to the 20 km ceiling), and
- * never under that run itself.
+ * `NEW_LONG_PEAK_STEP` past the longest run taken well (up to 20 km, or 32 km and three
+ * hours in a marathon build), and never under that run itself. The step is taken once for the build, off `openLongKm`.
  */
 export function longPeakTargetKm(
   distanceKm: number,
   demonstratedLongKm?: number | null,
-  levers?: RampLevers | null
+  levers?: RampLevers | null,
+  openLongKm?: number | null
 ): number {
   // A lesson that the long run went too far is the build's ceiling, whatever was shown.
   const lowered = loweredLongRunCeilingKm(distanceKm, levers);
   if (lowered != null) return lowered;
   const raised = leverNumber(levers?.long_run_ceiling_km);
-  const race = raised != null ? Math.max(peakLongKm(distanceKm), raised) : peakLongKm(distanceKm);
+  const own = peakLongKm(distanceKm, levers?.sizing);
+  const race = raised != null ? Math.max(own, raised) : own;
   const shown = positive(demonstratedLongKm);
   if (!shown) return race;
-  const milestone = Math.min(shown * NEW_LONG_PEAK_STEP, Math.max(race, LONG_PEAK_CEILING_KM));
+  const milestone = Math.min(
+    milestoneBase(shown, openLongKm) * NEW_LONG_PEAK_STEP,
+    Math.max(
+      race,
+      distanceKm > MARATHON_FROM_KM
+        ? Math.min(levers?.sizing?.weight_cut ? MARATHON_LONG_IN_CUT_KM : MARATHON_LONG_CEILING_KM, longTimeCapKm(levers?.sizing))
+        : LONG_PEAK_CEILING_KM
+    )
+  );
   return round1(Math.max(race, milestone, shown));
 }
 
@@ -282,6 +394,8 @@ export const RECOVERY_EASY_CAP_KM = 7;
 /** The quality session's share of the week, and its floor. */
 export const QUALITY_WEEK_SHARE = 0.18;
 const QUALITY_MIN_KM = 5;
+/** The short set a trimmed week keeps in place of the whole session. */
+export const SHORT_QUALITY_KM = 4;
 /** The long run never carries more than this share of the week. */
 export const LONG_RUN_WEEK_SHARE_CAP = 0.55;
 /** A single easy run that carries the week's aerobic volume: at most this share of the week… */
@@ -291,10 +405,46 @@ const EASY_RUN_OF_LONG_CAP = 0.7;
 // …and one step past the longest mid-week run already run (SUSTAINABLE_LONG_STEP_FACTOR,
 // the same one-step rule the long run lives by).
 
+/** The long run's ordinary share of a week, when nothing already run well sets it higher. */
+export const LONG_RUN_BASE_SHARE = 0.35;
+/** A week that holds back (a spike, a dip, a longest run that cost something) keeps the long run at this share of the longest. */
+export const HOLD_WEEK_LONG_OF_LONGEST = 0.85;
+/** Past `LONG_PEAK_CEILING_KM` a reset week's long run eases to this share of the longest. */
+const RESET_LONG_SHARE = 0.8;
+/** The most a scheduled reset asks of the long run: all of it up to 20 km, less past it. */
+export function resetLongKm(longestKm: number): number {
+  return round1(Math.min(longestKm, Math.max(LONG_PEAK_CEILING_KM, longestKm * RESET_LONG_SHARE)));
+}
+
 /** The runs a week is made of, beyond its long run. */
 export interface RunWeekShape {
   easy_runs: number;
   quality: boolean;
+  /** A two-run week with a recurring day of other endurance beside it: its one easy run may grow. */
+  cross_training?: boolean;
+}
+
+/** The long run's most of a week made of these runs: two runs lean on it harder. */
+export function longRunShareCap(shape: RunWeekShape): number {
+  return Math.round(shape.easy_runs) + (shape.quality ? 1 : 0) === 1 ? TWO_RUN_LONG_SHARE_CAP : LONG_RUN_WEEK_SHARE_CAP;
+}
+
+/**
+ * The most the one easy run of a week may be: the volume run beside a quality session; the
+ * recovery band with none beside it; and, in a two-run week whose other endurance is a day
+ * of cross-training, the volume run again, at most half the long one. The other run of two
+ * is never cut under the longest they already do mid-week.
+ */
+export function loneEasyRunCapKm(
+  weekKm: number,
+  longKm: number,
+  shape: RunWeekShape,
+  demonstratedMidweekKm: number | null | undefined
+): number {
+  if (shape.quality) return easyRunCapKm(weekKm, longKm, demonstratedMidweekKm);
+  const recovery = round1(Math.max(recoveryEasyCapKm(longKm), Math.min(longKm, positive(demonstratedMidweekKm))));
+  if (!shape.cross_training) return recovery;
+  return Math.max(recovery, round1(Math.min(longKm / 2, easyRunCapKm(weekKm, longKm, demonstratedMidweekKm))));
 }
 
 /** The recovery band a lone easy run sits in when it is recovery (no quality beside it). */
@@ -312,7 +462,11 @@ export function recoveryEasyCapKm(longKm: number): number {
  * actually run (`demonstratedMidweekKm`). It never drops below the recovery band it
  * replaced, and with no mid-week run on record it IS that band.
  */
-export function easyRunCapKm(weeklyKm: number, longKm: number, demonstratedMidweekKm: number | null | undefined): number {
+export function easyRunCapKm(
+  weeklyKm: number,
+  longKm: number,
+  demonstratedMidweekKm: number | null | undefined
+): number {
   const floor = recoveryEasyCapKm(longKm);
   const shown = Number(demonstratedMidweekKm);
   if (!(Number.isFinite(shown) && shown > 0)) return floor;
@@ -341,18 +495,19 @@ export function deliverableRunWeek(
   weeklyKm: number,
   longKm: number,
   shape: RunWeekShape,
-  demonstratedMidweekKm: number | null | undefined
+  demonstratedMidweekKm: number | null | undefined,
+  /** A scheduled reset: the short quality set, and the long run held past its share as far as the week has room. */
+  reset = false
 ): { km: number; long_km: number; quality_km: number; easy_km: number } {
   const w = Math.max(0, weeklyKm);
-  const long = round1(Math.min(Math.max(0, longKm), w * LONG_RUN_WEEK_SHARE_CAP));
-  const quality = shape.quality ? qualityRunKm(w) : 0;
   const easyRuns = Math.max(0, Math.round(shape.easy_runs));
+  const quality = shape.quality ? (reset ? SHORT_QUALITY_KM : qualityRunKm(w)) : 0;
+  const longCap = Math.max(w * longRunShareCap(shape), reset ? w - quality - easyRuns * 3 : 0);
+  const long = round1(Math.min(Math.max(0, longKm), longCap));
   let easy = 0;
   if (easyRuns > 0) {
     easy = round1(Math.max(3, (w - long - quality) / easyRuns));
-    if (easyRuns === 1) {
-      easy = Math.min(easy, shape.quality ? easyRunCapKm(w, long, demonstratedMidweekKm) : recoveryEasyCapKm(long));
-    }
+    if (easyRuns === 1) easy = Math.min(easy, loneEasyRunCapKm(w, long, shape, demonstratedMidweekKm));
     easy = round1(Math.min(easy, Math.max(long, 3)));
   }
   return { km: round1(long + quality + easyRuns * easy), long_km: long, quality_km: quality, easy_km: easy };
@@ -530,21 +685,98 @@ export function weeksToRaceWeek(todayISO: string, raceISO: string): number | nul
 
 /**
  * Peak weekly volume a race distance asks for. Bands rather than one multiple:
- * a 5–10 km race is a higher multiple of its own distance than a marathon, and
- * both are clamped so neither end produces a number nobody should train at.
+ * a 5–10 km race is a higher multiple of its own distance than a half, and
+ * both are clamped so neither end produces a number nobody should train at. Past the
+ * half the week is the one that carries the long run at an ordinary share of the runs
+ * they have (`LONG_SHARE_BY_RUN_DAYS`), so a marathon is not a half with a bigger name.
+ * A race only to be finished asks a little less.
  * Under 8 km there is no meaningful volume ramp — a parkrun is trained by
  * quality and consistency, not by a mileage curve — so those return null and
  * the reactive plan is left alone entirely.
  */
-export function peakWeeklyKm(distanceKm: number): number | null {
+export function peakWeeklyKm(distanceKm: number, sizing?: RaceSizing | null): number | null {
   if (!Number.isFinite(distanceKm) || distanceKm < 8) return null;
-  if (distanceKm >= 15) return round1(clamp(2.0 * distanceKm, 25, 45));
-  return round1(clamp(2.2 * distanceKm, 20, 40));
+  if (distanceKm > MARATHON_FROM_KM) {
+    const long = peakLongKm(distanceKm, sizing);
+    const { min, standard, max } = MARATHON_PEAK_CLAMP_KM;
+    const least = long < peakLongKm(distanceKm) ? min : standard;
+    const week = clamp(long / marathonLongShare(sizing?.run_days), least, max);
+    return round1(Math.max(min, week * (sizing?.finish_only || sizing?.weight_cut ? FINISH_ONLY_MARATHON_WEEK_BAND : 1)));
+  }
+  const week = distanceKm >= 15 ? clamp(2.0 * distanceKm, 25, 45) : clamp(2.2 * distanceKm, 20, 40);
+  return round1(week * (sizing?.finish_only ? FINISH_ONLY_WEEK_BAND : 1));
+}
+
+/** The long run's share of a marathon peak week in `runDays` runs (four when unknown). */
+function marathonLongShare(runDays: number | null | undefined): number {
+  const days = leverNumber(runDays);
+  if (days == null) return LONG_SHARE_BY_RUN_DAYS.four;
+  return days <= 3
+    ? LONG_SHARE_BY_RUN_DAYS.three
+    : days < 5
+      ? LONG_SHARE_BY_RUN_DAYS.four
+      : LONG_SHARE_BY_RUN_DAYS.five;
+}
+
+/** How far `LONG_RUN_MAX_MINUTES` goes at their own easy pace; no limit without one. */
+function longTimeCapKm(sizing?: RaceSizing | null): number {
+  const pace = leverNumber(sizing?.easy_pace_min_per_km);
+  return pace == null ? Number.POSITIVE_INFINITY : round1(LONG_RUN_MAX_MINUTES / pace);
 }
 
 /** The longest single run the build climbs to for a race distance. */
-export function peakLongKm(distanceKm: number): number {
-  return round1(Math.min(LONG_PEAK_OF_DISTANCE * distanceKm, LONG_PEAK_CEILING_KM));
+export function peakLongKm(distanceKm: number, sizing?: RaceSizing | null): number {
+  let km: number;
+  if (distanceKm > MARATHON_FROM_KM) {
+    km = Math.min(
+      LONG_PEAK_OF_DISTANCE * distanceKm,
+      Math.max(LONG_PEAK_CEILING_KM, MARATHON_LONG_OF_DISTANCE * distanceKm),
+      sizing?.weight_cut ? MARATHON_LONG_IN_CUT_KM : MARATHON_LONG_PEAK_KM
+    );
+  } else {
+    const share = sizing?.time_target && distanceKm >= 15 ? HALF_TIME_TARGET_LONG_OF_DISTANCE : LONG_PEAK_OF_DISTANCE;
+    km = Math.min(share * distanceKm, LONG_PEAK_CEILING_KM) * (sizing?.finish_only ? FINISH_ONLY_LONG_BAND : 1);
+  }
+  return round1(Math.min(km, longTimeCapKm(sizing)));
+}
+
+/**
+ * The week the fit is read against: the distance's own, as the runs they have can carry
+ * it. Three well-run days are a full build, not a shortfall against a four-run week.
+ */
+export function fitDemandKm(distanceKm: number, sizing?: RaceSizing | null): number | null {
+  const standard = peakWeeklyKm(distanceKm, sizing);
+  const days = leverNumber(sizing?.run_days);
+  if (standard == null || distanceKm > MARATHON_FROM_KM || days == null || days >= 4) return standard;
+  if (days <= 2) return round1(Math.min(standard, peakLongKm(distanceKm, sizing) / TWO_RUN_LONG_SHARE_CAP));
+  return round1(standard * THREE_RUN_SHARE_OF_STANDARD);
+}
+
+/** A build opened off held running has nothing to reset in its first weeks. */
+const HOLD_END_RESET_FREE_WEEKS = 2;
+
+/**
+ * How many weeks before the race a build has to open for a week of `baseKm` to reach what
+ * the race and those run days ask, one safe step at a time around the resets. Between
+ * `min` and `max`; `max` when even that is not enough.
+ */
+export function raceRunwayWeeks(
+  distanceKm: number,
+  baseKm: number,
+  levers: RampLevers | null | undefined,
+  span: { min: number; max: number }
+): number {
+  const demand = fitDemandKm(distanceKm, levers?.sizing);
+  if (demand == null || !(baseKm > 0)) return span.min;
+  const room = loweredPeakWeekCapKm(distanceKm, levers) ?? demand;
+  const target = Math.min(demand, room) * (1 - FIT_FITS_TOLERANCE);
+  for (let weeks = span.min; weeks < span.max; weeks++) {
+    const opened = { ...levers, opens_weeks_out: weeks };
+    let steps = 0;
+    for (let w = weeks; w > rampPeakWeeksOut(levers); w--) if (!isRampDownWeek(w, opened)) steps++;
+    if (baseKm * rampBuildStep(levers) ** steps >= target) return weeks;
+  }
+  return span.max;
 }
 
 /**
@@ -553,6 +785,8 @@ export function peakLongKm(distanceKm: number): number {
  * than to an arbitrary calendar ordinal, and the peak week itself never resets.
  */
 function isRampDownWeek(weeksOut: number, levers?: RampLevers | null): boolean {
+  const opens = leverNumber(levers?.opens_weeks_out);
+  if (opens != null && weeksOut > opens - HOLD_END_RESET_FREE_WEEKS) return false;
   const stepsFromPeak = weeksOut - rampPeakWeeksOut(levers);
   return stepsFromPeak > 0 && stepsFromPeak % rampDownWeekEvery(levers) === 0;
 }
@@ -596,7 +830,12 @@ function longRunStep(
   if (out <= 0) {
     idealLongKm = round1(longPeak * 0.3);
   } else if (out === 1) {
-    idealLongKm = round1(longPeak * 0.55);
+    // After the peak week the taper's own rule holds here too: never past a share of the
+    // long run before it. (In a second taper week that run is already a taper one.)
+    const share = longPeak * 0.55;
+    idealLongKm = round1(
+      taperWeeks > 1 ? share : Math.min(share, Math.max(TAPER_LONG_FLOOR_KM, longBase * TAPER_LONG_OF_PREVIOUS))
+    );
   } else if (out <= taperWeeks) {
     idealLongKm = round1(
       Math.min(longPeak * EARLY_TAPER_LONG_FRACTION, Math.max(TAPER_LONG_FLOOR_KM, longBase * TAPER_LONG_OF_PREVIOUS))
@@ -609,7 +848,7 @@ function longRunStep(
     const steps = Math.max(1, out - peakOut);
     idealLongKm = round1(longBase * (longPeak / longBase) ** (1 / steps));
   }
-  const stepped = out <= taperWeeks ? idealLongKm : round1(Math.min(idealLongKm, longBase * rampLongStep(levers)));
+  const stepped = out <= taperWeeks ? idealLongKm : round1(Math.min(idealLongKm, longStepCeilingKm(longBase, levers)));
   // A lowered long-run ceiling (a lesson) is a hard ceiling on every long run of the build.
   return ceilingKm != null ? round1(Math.min(stepped, ceilingKm)) : stepped;
 }
@@ -660,10 +899,11 @@ function taperStepOffAnchor(out: number, taperWeeks: number): number {
  * Where a build's reachable peak sits against the volume the distance leans on, in three
  * plain bands — a FIT, never a grade. The one band rule: raceRamp's own walk and the
  * engine's race-feasibility sentence (which reads the race ladder's peak) both ask it.
+ * Within `FIT_FITS_TOLERANCE` it fits: 44.9 against 45 is rounding, not a stretch.
  */
 export function raceRampFitFor(reachablePeakKm: number, demandPeakKm: number): RaceRampFit {
   const reach = demandPeakKm > 0 ? Math.min(1, reachablePeakKm / demandPeakKm) : 1;
-  return reach >= 1 - 1e-9 ? "fits" : reach >= 0.85 ? "stretch" : "beyond_horizon";
+  return reach >= 1 - FIT_FITS_TOLERANCE ? "fits" : reach >= 0.85 ? "stretch" : "beyond_horizon";
 }
 
 export function raceRamp(
@@ -677,12 +917,13 @@ export function raceRamp(
 ): RaceRamp | null {
   if (!goal || goal.is_race === false) return null;
   const distance = Number(goal.distance_km);
-  const peak = Number.isFinite(distance) ? peakWeeklyKm(distance) : null;
-  if (peak == null) return null;
+  const standard = Number.isFinite(distance) ? peakWeeklyKm(distance, levers?.sizing) : null;
+  if (standard == null) return null;
   // The peak the build aims at: the race's demand, or a new high past what the athlete
-  // has run well (see peakTargetKm). `peak` stays the demand the fit is read against.
+  // has run well (see peakTargetKm). `peak` is the demand the fit is read against.
   // A lesson from the last race (`levers`) may lower it (a hard ceiling) or raise it.
-  const target = peakTargetKm(distance, demonstrated?.week_km, levers) ?? peak;
+  const target = peakTargetKm(distance, demonstrated?.week_km, levers, demonstrated?.open_week_km) ?? standard;
+  const peak = fitDemandKm(distance, levers?.sizing) ?? standard;
   const peakCap = loweredPeakWeekCapKm(distance, levers);
   const buildStep = rampBuildStep(levers);
   const taperWeeks = rampTaperWeeks(levers);
@@ -700,7 +941,7 @@ export function raceRamp(
   if (weeks < 0) return null;
 
   const anchor = Number.isFinite(anchorKm) && anchorKm > 0 ? anchorKm : 6;
-  const longPeak = longPeakTargetKm(distance, demonstrated?.long_km, levers);
+  const longPeak = longPeakTargetKm(distance, demonstrated?.long_km, levers, demonstrated?.open_long_km);
   const longCeiling = loweredLongRunCeilingKm(distance, levers);
   const downWeek = isRampDownWeek(weeks, levers);
   // The arrival — race week, the final taper week, the peak — is shaped in CALENDAR
@@ -793,12 +1034,15 @@ export function raceRamp(
   // The largest safe step, and never more than the ideal curve wanted anyway (a
   // race twenty weeks out has no business demanding the ceiling every week just
   // because the ceiling exists). Taper weeks step DOWN from the anchor, which is
-  // reachable by construction.
+  // reachable by construction. A build week never asks for less than the level it steps
+  // off: someone already past the peak target holds where they are.
   const safeStepKm = round1(anchor * (downWeek ? DOWN_WEEK_FRACTION : buildStep));
   const required_km =
     out <= taperWeeks
       ? round1(anchor * taperStepOffAnchor(out, taperWeeks))
-      : capWeekToPeakKm(anchor, round1(Math.min(safeStepKm, ideal_required_km)), peakCap);
+      : downWeek
+        ? safeStepKm
+        : Math.max(round1(anchor), capWeekToPeakKm(anchor, round1(Math.min(safeStepKm, ideal_required_km)), peakCap));
 
   // --- this week's long run ---
   // Anchored on what the athlete has DEMONSTRATED, not on a share of the week:

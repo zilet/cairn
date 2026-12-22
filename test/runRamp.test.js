@@ -88,12 +88,12 @@ beforeEach(() => {
 
 test("peak weekly volume bands by race distance, and short races get no ramp at all", () => {
   assert.equal(peakWeeklyKm(HALF_KM), 42.2, "a half asks for ~2× its own distance");
-  assert.equal(peakWeeklyKm(42.2), 45, "a marathon is clamped at the 45 km ceiling");
+  assert.equal(peakWeeklyKm(42.2), 60, "a marathon is sized off its own long run, over four runs");
   assert.equal(peakWeeklyKm(10), 22, "a 10k is a higher multiple of a shorter distance");
   assert.equal(peakWeeklyKm(5), null, "a 5k is not trained by a mileage curve");
   assert.equal(peakWeeklyKm(7.9), null);
   assert.equal(peakLongKm(HALF_KM), 17.9);
-  assert.equal(peakLongKm(42.2), 20, "the long run is capped at 20 km whatever the race");
+  assert.equal(peakLongKm(42.2), 30, "past the half the long run is the marathon's own");
 });
 
 test("a half 13 weeks out from a 14 km anchor: the ideal is out of reach, and the ASK is not", () => {
@@ -514,7 +514,7 @@ test("every new athlete-facing phrasing holds the reading grammar", () => {
     [100, 120],
     [0, 45],
   ]) {
-    for (const say of [...TIMELINE_FIT_VARIANTS, ...TIMELINE_CLOSE_VARIANTS]) rendered.push(say(supported, wanted));
+    for (const say of [...TIMELINE_FIT_VARIANTS, ...TIMELINE_CLOSE_VARIANTS]) rendered.push(say(`${supported} km`, `${wanted} km`));
   }
   for (const line of [...rendered, ...RACE_VS_SUPPORTING_VARIANTS]) {
     assert.equal(violatesReadingGrammar(line), null, `"${line}"`);
@@ -522,15 +522,15 @@ test("every new athlete-facing phrasing holds the reading grammar", () => {
   for (const set of [TIMELINE_FIT_VARIANTS, TIMELINE_CLOSE_VARIANTS, RACE_VS_SUPPORTING_VARIANTS]) {
     assert.ok(set.length >= 3, "a variant SET, never one literal printed for weeks");
   }
-  const oneRender = TIMELINE_FIT_VARIANTS.map((say) => say(24, 42));
+  const oneRender = TIMELINE_FIT_VARIANTS.map((say) => say("24 km", "42 km"));
   assert.equal(new Set(oneRender).size, oneRender.length, "no duplicate phrasings");
   assert.equal(new Set(RACE_VS_SUPPORTING_VARIANTS).size, RACE_VS_SUPPORTING_VARIANTS.length);
 });
 
 test("no phrasing anywhere in the new vocabulary reads as a demand or a shortfall", () => {
   const all = [
-    ...TIMELINE_FIT_VARIANTS.map((say) => say(24, 42)),
-    ...TIMELINE_CLOSE_VARIANTS.map((say) => say(38, 42)),
+    ...TIMELINE_FIT_VARIANTS.map((say) => say("24 km", "42 km")),
+    ...TIMELINE_CLOSE_VARIANTS.map((say) => say("38 km", "42 km")),
     ...RACE_VS_SUPPORTING_VARIANTS,
   ];
   for (const line of all) {

@@ -6796,8 +6796,9 @@ the run units — and the engine's `rationale` when the week still climbs. Nothi
 said. `raceRamp(…, demonstrated)` then aims
 the peak at `peak_target_km` = the race demand or one `NEW_PEAK_STEP` (1.1) past the floor (capped at
 `PEAK_TARGET_CEILING_OF_DEMAND` × the demand, never under the floor), and the long-run peak at
-`longPeakTargetKm` — one `NEW_LONG_PEAK_STEP` past the longest run taken well up to 20 km, never
-under it; `ideal_peak_km`, `needed_build_factor` and the fit stay measured against the demand. A
+`longPeakTargetKm` — one `NEW_LONG_PEAK_STEP` past the longest run taken well up to 20 km (32 in a
+marathon build), never under it; `ideal_peak_km`, `needed_build_factor` and the fit stay measured
+against the demand. A
 lighter closed week (any cause, not only the ramp's reset) RESUMES toward the floor via
 `capacityResumeKm` — bounded by `acwrCeilingKm`, so never a spike, and not at all with no chronic
 base, off an empty week, in the taper, or when the closed week itself carried harm. **The arrival is counted in calendar weeks to race week**
@@ -6809,7 +6810,43 @@ taper; the goal phase is the fallback only with no ramp. The reset cadence keeps
 **The fit read counts a reset as recovery too**: the constrained walk runs in calendar weeks from
 this week to the peak week and a reset week PAUSES it (no 0.75× the remaining weeks must re-climb);
 in the taper the peak is read back off the anchor, never walked forward from a taper week, and the
-fit sentence is silent there. **A week holds only what its runs carry**: a lone easy run beside a
+fit sentence is silent there. **Sized to the race and the runner (2026-12-22)**: `raceSizingFor`
+(`src/repo/race-sizing.ts`) reads the person once (stated or observed run days, their own easy pace,
+a time or only a finish in the target, age, a stated weekly limit when one is passed) into a
+`RaceSizing` the pure ramp is handed; `rampInputsForRace` joins it with the last race's levers and is
+the ONE set the week, the ladder and `plannedDoseOn` take, as of the week's Monday. Up to the half the
+standard peak stands (42.2 / 17.9 km; a time on a half takes the long run to 20). Past
+`MARATHON_FROM_KM` (23.5) the build is sized off its long run: 0.71 × the race up to 30 km and never
+past three hours at their easy pace, and a peak week that carries it in their runs (54.5 / 60 / 65 km
+on three / four / five), with a two-week taper and an 18-week opening (`racePhaseWindows`,
+profile.ts). A race only to be finished asks a little less; from 65 a reset comes every third week. The
+FIT is measured against `fitDemandKm`, what those run days can carry, so a three-run half is held to
+37.1 km and not 42.2; the peak itself still climbs to the standard. From 20 km up a long run also
+steps by at most 3 km. An ultra is held at the marathon's figures. `sized_on` names the facts that
+moved a figure. **Held between builds (2026-12-22)**: for an athlete who STATED that running supports
+the rest (`runningSupportsTheRest`), a week with no race inside its build window is held, not built
+(`src/repo/run-hold.ts`, `maintenanceHoldOn`): no step, no reset, no race pull, the long run at most
+half the week or 10 km. Its level
+(`heldRunLevelKm`) is the middle of the last six ordinary weeks, at most twelve back: race weeks, time off
+and the way back from it are passed over, a week above the level is clamped to it, and a return climbs by
+the mid-build resume or an ordinary step (`heldResumeKm`), never straight to the level. After a race with
+a volume ramp it is `MAINTENANCE_SHARE_OF_PEAK` (0.6) of the pre-race floor, and never under the level
+already held when that build opened. Every brake still outranks it, a cut they chose stands as before, and running that leads
+(`co_primary`, `primary`, or a role only guessed) never comes here. The build opens at the distance's
+window, or up to eight weeks sooner when `raceRunwayWeeks` says the held base needs them
+(`opens_weeks_out`, read at the week it would have opened so it never closes again), and has no reset
+in its first two weeks. `buildInputsForRace` is that plus `rampInputsForRace`: the engine and the
+ladder take it, and held rungs carry `opens_on`. **Two runs a week** give the long run up to 0.67 of
+the week (`longRunShareCap`), and the other run grows past the recovery band when a recurring
+cross-training day stands beside it (`loneEasyRunCapKm`), in the engine and the ladder alike.
+**An affirmed weight cut** eases a build
+past the half only (`weight_cut`: 0.9 of the week, the longest run stops at 26 km); a half or shorter is
+sized as if not in one. Past 20 km a **reset week** eases the long run too
+(`resetLongKm`). **What a week says it holds is what it
+owes** (`owedRuns`, `src/repo/owed-runs.ts`): every sentence, `race_build.this_week.km` and run
+compliance count the runs not called optional, plus an optional one once it is run, and name the rest
+beside the figure (`optional_text`). The engine, the ladder's rungs and every load read keep the whole week.
+**A week holds only what its runs carry**: a lone easy run beside a
 quality session is the aerobic volume day, capped by `easyRunCapKm` (≤ 35% of the week, ≤ 70% of
 the long run, one 1.15× step past the longest mid-week run of the anchored 28 days, never under the
 old 5–7 km recovery band, which still caps a lone easy run with no quality beside it); on an
@@ -6821,8 +6858,18 @@ handed the closed weeks, to `acwrCeilingKm` like the ladder), so
 "race day is shaping up around N km" names what three runs will really prescribe. And **no
 prescribed week trips the engine's own spike brake**: the week is trimmed (never below the level it
 steps off) to `acwrCeilingKm` — 1.4× the mean of the four closed weeks the next Monday's spike read
-divides by, under program-state's 1.5 bar. Phases are distance-aware (a ≥15 km race gets a
-14-week build), the base quality pool includes threshold, and a timed race inside 16 weeks opens an
+divides by, under program-state's 1.5 bar. **One walk (2026-12-22)**: with a dated race an ordinary
+build week IS the ladder's rung — `weeklyRunPlan` holds it to `max(the level it steps off,
+min(required_km, peak_target_km))` and its long run to the build's long-run peak (or a longer one
+already run). The race used only to pull the week up, so the ~10% step carried a followed plan far
+past the peak it showed (a marathon ladder peaking at 45 km was followed to 139 km). The new-high step
+is taken ONCE, off what stood when the build opened (`buildOpenCapacity`, `raceBuildOpensOn`; none
+before the opening): read off the newest week, every week run as written was the base of the next new
+high. Capacity shown since stays the floor, so an athlete already past the target holds where they are
+and is told so (`RUN_RACE_HOLD_VARIANTS`). `test/raceOneWalk*.test.js` follow invented athletes week by
+week (`test/_followRacePlan.js`): a change to the ramp, the ladder or the engine's sizing has to keep
+the week asked within 1.5 km of the rung shown. Phases are distance-aware (a ≥15 km race gets a
+14-week build, a marathon 18), the base quality pool includes threshold, and a timed race inside 16 weeks opens an
 endurance block instead of off-season strength. **The week is never applied anywhere**: runs are not
 plan items (migration 110), so there is no Monday apply tick, and `buildRunPlanProposal` /
 `buildRunPlanWithAutonomy` (REST `POST /api/program/run-plan/apply`, MCP `apply_run_plan`) answer the
@@ -6880,7 +6927,8 @@ new profile fields, and `{available:false, reason}` for everyone else. `raceBuil
   toward the floor through `capacityResumeKm` — the engine's rule, so the ladder never plans its
   peak under a week already run well. A build or peak rung bigger than every closed week on record
   (`best_week_km`) and every rung before it carries `new_high`, said in words (`newHighWords`: the
-  peak row reads "A new weekly high"), never a number. A projected rung is what the engine will
+  peak row reads "A new weekly high"), never a number; a peak within 5% of the biggest week RUN (this
+  week's rung included, a later planned rung not) is "About your biggest week". A projected rung is what the engine will
   PRESCRIBE: in the engine's own run week (`goal_feasibility.capacity`) it is held to
   `deliverableRunWeek`, and to `acwrCeilingKm` over the logged closed weeks and the rungs before it
   — the engine's own per-run caps and spike headroom, so the ladder never promises a 45 km week
@@ -6977,8 +7025,8 @@ make a build MORE conservative — their risky-direction bound IS the engine con
 | `long_step` (long-run step ceiling) | 1.15 (`SUSTAINABLE_LONG_STEP_FACTOR`) | 1.08–1.15 |
 | `taper_weeks` | 1 (peak 2 calendar weeks out) | 1–2 (2 = peak 3 weeks out) |
 | `down_week_every` | 4 | 3–4 |
-| `long_run_ceiling_km` | min(0.85 × distance, 20) | ≥ 0.6 × engine; above it only when the longest run was taken well, ≤ min(1.1 × that run, distance) |
-| `peak_week_cap_km` | `peakWeeklyKm(distance)` | ≥ 0.7 × engine; above it only with < 2 harmed weeks and a held week, ≤ min(1.1 × held week, the formula's clamp max 40/45) |
+| `long_run_ceiling_km` | `peakLongKm(distance, sizing)` | ≥ 0.6 × engine; above it only when the longest run was taken well, ≤ min(1.1 × that run, distance) |
+| `peak_week_cap_km` | `peakWeeklyKm(distance, sizing)` | ≥ 0.7 × engine; above it only with < 2 harmed weeks and a held week, ≤ min(1.1 × held week, 40 under 15 km / 45 to the half / 75 past it) |
 
 `validateBuildLevers` parses untrusted agent output: unknown keys are rejected, the first proposal
 per key is the one considered, a value only a little out of range (within
@@ -6997,7 +7045,11 @@ caps. The learned distance rides on the adopting decision (`context.race_distanc
 the `goal_reviews` row at adoption). A cap carries as a SHARE of the learned race's own engine
 figure (`capForRace`), so its direction survives: a lowering stays a lowering on the next race
 (never below the floor share), and a raise stays a raise of at most the km validated — one that
-would not clear the next race's own figure does not apply.
+would not clear the next race's own figure does not apply. The learned race's figure is the one that
+build was SIZED to (`engine_week_km` / `engine_long_km` in the lever facts, kept on the adopting
+decision); a cap learned before builds were sized is read against the figures that stood then (45 / 20
+km past the half, `legacyEngineCapKm`), or an old raise to 22 km would cut a 30 km build. Up to the
+half a lowering never loosens past the km it was learned at.
 
 **Adoption** (`adoptBuildLevers`). ONE `brain_decisions` row per review — kind
 `training_structure`, domain `training`, risk `moderate`, reversible, `source_ref_type:
@@ -8644,7 +8696,9 @@ depends on the AI sign-in panel `bundle-17-agent-login`), the first-run welcome 
 a day's glance (`bundle-18-glance`: the chip and row Today's strip draws), its view (`bundle-19-day-view`)
 and its page and peek (`bundle-12-calendar`), the journey reads (`bundle-20-journey`) and body metrics
 (`bundle-21-body`), the sheets that change today's session (`bundle-23-session-ideate`: Ideas to add,
-Adjust today), the exercise sheet a tapped name or art opens (`bundle-24-exercise-detail`; `wireGuides` stays eager),
+Adjust today), the exercise sheet a tapped name or art opens (`bundle-24-exercise-detail`; `wireGuides` stays eager), the session's "+ Add
+exercise" form (`bundle-28-add-exercise`: the tap itself opens the form eagerly, `armAddExercise`), Train's Energy read
+(`bundle-29-energy`, on top of train),
 the new-result card with You's follow-up cards (`bundle-25-health-arrival`; Today asks for it only when a result
 arrived today), plus Health / About you (`bundle-05-me-health`, depends on body metrics) are injected by `ensureBundle(name)` (`src/client/app/lazy-bundles.ts`), which
 loads the bundle and its `LAZY_BUNDLE_DEPS`, guarantees one `<script>` per bundle, resolves after
@@ -8700,7 +8754,8 @@ into `b` (bundle urls AND their stylesheets, preloaded `as=style`), so the build
 
 The served bundles also lose each line's leading indentation (`stripIndentation`, never inside a
 template or string literal; `test/shipMinify.test.js` proves every module parses to the same
-program), and `public/styles.css` is minified by `scripts/build-styles.mjs` (`minifyCss`: comments
+program) and each `window` export block that repeats the `globalThis` one right before it
+(`dropRepeatedWindowExports`), and `public/styles.css` is minified by `scripts/build-styles.mjs` (`minifyCss`: comments
 and redundant whitespace only, strings/urls/custom-property values verbatim, one rule per line). The
 partials under `src/styles/` and the per-module `public/js/*.js` outputs keep their formatting.
 `10-boot.js` is a 2-line shim (`startAppShell()`) — the boot sequence lives in

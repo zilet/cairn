@@ -1,4 +1,5 @@
 import { db } from "../db.js";
+import { contextEventReadsAsIllness } from "./context-effect.js";
 import { addDaysISO, localDateISO } from "./shared.js";
 import { tripRows, tripWindowEnd } from "./underfueling.js";
 
@@ -61,6 +62,8 @@ function spansOf(rows: any[]): DatedSpan[] {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) continue;
     const trip = row.kind === "trip";
     if (!trip && !title) continue;
+    // Being ill eases days (context-effect); it is not something they planned.
+    if (row.kind === "life_event" && contextEventReadsAsIllness(row)) continue;
     const ends = [row.end_date || (trip ? null : start), row.resolved_at].filter(Boolean).map((d) => String(d).slice(0, 10));
     const end = trip ? (tripWindowEnd(row) ?? start).slice(0, 10) : ends.sort()[0];
     // Called off, or closed, before it began.
@@ -75,7 +78,7 @@ export function datedSpansIn(from: string, to: string): DatedSpan[] {
   return spansOf(
     db
       .prepare(
-        `SELECT kind, title, start_date, end_date, resolved_at FROM context_events
+        `SELECT kind, title, detail, start_date, end_date, resolved_at FROM context_events
           WHERE ${SPAN_KINDS} AND (archived IS NULL OR archived = 0)
             AND start_date IS NOT NULL AND start_date <= ?
           ORDER BY start_date, id`

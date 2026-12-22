@@ -1,5 +1,7 @@
 // @ts-check
 // Today add/off-plan exercise controller: form wiring and transient card insertion.
+// LAZY (the "add-exercise" bundle): the first tap on "+ Add exercise" opens the form at
+// once (today-compatibility-bridges.ts armAddExercise) and hands it over to this module.
 
 type TodayAddExercisePending = { name: string; mode?: string | null };
 type TodayAddExerciseState = {
@@ -440,11 +442,8 @@ type TodayAddExerciseDeps = {
     return cardEl;
   }
 
-  async function appendOffPlanCard(name: string, mode: string | null | undefined, deps: TodayAddExerciseDeps): Promise<void> {
-    await hydrateFromNetwork(insertOffPlanCard(name, mode, deps), name, deps);
-  }
-
-  async function setupAddExercise(deps: TodayAddExerciseDeps): Promise<void> {
+  /** `opened`: the tap that loaded this module already opened the form. */
+  async function setupAddExercise(deps: TodayAddExerciseDeps, opened = false): Promise<void> {
     const btn = deps.root.querySelector<HTMLElement>("#addExBtn");
     const form = deps.root.querySelector<HTMLElement>("#addExForm");
     const input = deps.root.querySelector<HTMLInputElement>("#addExInput");
@@ -487,6 +486,7 @@ type TodayAddExerciseDeps = {
       input.focus();
       await loadExerciseOptions(datalist, deps);
     });
+    if (opened) void loadExerciseOptions(datalist, deps);
 
     input.addEventListener("input", () => {
       const knownMode = lookupExModeEntry(deps.state.exModes, input.value.trim())?.mode;
@@ -580,7 +580,6 @@ type TodayAddExerciseDeps = {
   const CAIRN_TODAY_ADD_EXERCISE_CONTROLLER = {
     exerciseNameKey,
     applyCanonicalExerciseName,
-    appendOffPlanCard,
     setupAddExercise,
   };
 

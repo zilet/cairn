@@ -291,6 +291,28 @@
         "brotli": 3072
       }
     },
+    "public/js/bundle-28-add-exercise.js": {
+      "lazy": "add-exercise",
+      "measured": {
+        "raw": 14237,
+        "brotli": 3600
+      },
+      "budget": {
+        "raw": 16384,
+        "brotli": 6144
+      }
+    },
+    "public/js/bundle-29-energy.js": {
+      "lazy": "energy",
+      "measured": {
+        "raw": 16514,
+        "brotli": 4675
+      },
+      "budget": {
+        "raw": 19456,
+        "brotli": 7168
+      }
+    },
     "public/styles.css": {
       "measured": {
         "raw": 538313,

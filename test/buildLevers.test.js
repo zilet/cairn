@@ -20,6 +20,7 @@ import {
   BUILD_LEVER_BOUNDS,
   buildLeversForRace,
   ENGINE_BUILD_LEVERS,
+  leverMovesBuild,
   raceDistanceClass,
   capForRace,
   rampLeversForRace,
@@ -757,4 +758,61 @@ test("with a two-week taper the ladder and the week print the same long run two 
   const plan = repo.weeklyRunPlan("2026-10-12", planOpts("2026-10-12"));
   const long = Number(plan.runs.find((r) => r.kind_label === "long")?.target_distance_km);
   assert.equal(long, ramp.required_long_km, plan.rationale.join(" | "));
+});
+
+// ── caps against a sized build (2026-12-22) ─────────────────────────────────
+
+const MARATHON = 42.2;
+const marathonReview = (id, extra = {}) => {
+  seedReview({ id, distance: MARATHON, date: "2026-04-12" });
+  const row = db.prepare("SELECT facts_json FROM goal_reviews WHERE id = ?").get(id);
+  const facts = JSON.parse(row.facts_json);
+  facts.build_lever_facts = { ...facts.build_lever_facts, ...extra };
+  db.prepare("UPDATE goal_reviews SET facts_json = ? WHERE id = ?").run(JSON.stringify(facts), id);
+};
+const resolvedCaps = () => buildLeversForRace(MARATHON, "2026-09-07");
+
+test("a marathon cap learned on the old 45 / 20 km build keeps its direction on a sized one", () => {
+  // A raise to 22 km was a lesson to go further: read against 30 it would cut the build.
+  assert.equal(capForRace("long_run_ceiling_km", 22, MARATHON, MARATHON), null);
+  assert.equal(capForRace("long_run_ceiling_km", 34, MARATHON, MARATHON), 34);
+  // A lowering lowers by the same share of the figure it was learned on.
+  assert.equal(capForRace("long_run_ceiling_km", 16, MARATHON, MARATHON), 24);
+  assert.equal(capForRace("peak_week_cap_km", 36, MARATHON, MARATHON), 48);
+
+  marathonReview(41);
+  adoptBuildLevers(41, one("long_run_ceiling_km", 22, "The longest run was taken well, with room for more."), "2026-04-20");
+  assert.equal(resolvedCaps().long_run_ceiling_km, 30);
+  assert.deepEqual(resolvedCaps().from_levers, []);
+  assert.equal(rampLeversForRace(MARATHON, "2026-09-07"), null);
+});
+
+test("a cap learned on a sized build is read against the figures that build had", () => {
+  marathonReview(42, { engine_week_km: 60, engine_long_km: 30 });
+  adoptBuildLevers(42, one("long_run_ceiling_km", 27, "The very longest runs cost more than they gave."), "2026-04-20");
+  assert.equal(resolvedCaps().long_run_ceiling_km, 27, "the same race again: the km that were learned");
+  const slow = buildLeversForRace(MARATHON, "2026-09-07", { easy_pace_min_per_km: 7.5 });
+  assert.equal(slow.long_run_ceiling_km, 21.6, "the same share of a shorter long run");
+});
+
+test("a half's long run found too long stays the ceiling when the next one has a time on it", () => {
+  assert.equal(capForRace("long_run_ceiling_km", 15, HALF, HALF, { sizing: { time_target: true } }), 15);
+  assert.equal(capForRace("long_run_ceiling_km", 15, HALF, HALF), 15);
+});
+
+test("caps are proposed against the build the runner actually had", () => {
+  const facts = halfFacts({
+    race_distance_km: MARATHON, longest_run_km: 30, held_week_km: 58, best_week_km: 60, engine_week_km: 60, engine_long_km: 30,
+  });
+  assert.equal(accept1(one("long_run_ceiling_km", 25), facts).value, 25);
+  assert.equal(accept1(one("peak_week_cap_km", 50), facts).value, 50);
+  reject1(one("long_run_ceiling_km", 12), facts);
+  // The same 25 km on an unsized record is a raise, and needs its evidence.
+  reject1(one("long_run_ceiling_km", 25), halfFacts({ race_distance_km: MARATHON, longest_run_km: 19 }));
+});
+
+test("a two-week taper is not credited to a lesson on a race that has one anyway", () => {
+  assert.equal(leverMovesBuild("taper_weeks", 2, MARATHON, { taper_weeks: 2 }), false);
+  assert.equal(leverMovesBuild("taper_weeks", 2, HALF), true);
+  assert.equal(leverMovesBuild("down_week_every", 3, HALF, { down_week_every: 3 }), false);
 });
