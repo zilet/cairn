@@ -10,7 +10,8 @@ import { extractJson } from "../agents.js";
 import type { CoachContext, PartialCoachContext } from "../repo/coach-context.js";
 import { type SensorSignal, sensorIsCurrent } from "../repo/sensor-freshness.js";
 import { RECOVERY_SAMPLE_FLOOR } from "../repo/recovery-trend.js";
-import { WEEKDAY_NAMES } from "../repo/profile.js";
+import { raceBuildOpensWeeks, WEEKDAY_NAMES } from "../repo/profile.js";
+import { raceWaiting } from "../repo/chosen-run-volume.js";
 import { localDateISO } from "../repo/shared.js";
 import { pickDayVariant } from "../repo/brain/day-read-rules.js";
 import { coerceFinite } from "../lib/numbers.js";
@@ -506,6 +507,9 @@ export function renderEnduranceGoal(ctx: any, focus: "training" | "nutrition" | 
       ? (g.weeks_to_race <= 0 ? "this week" : `~${g.weeks_to_race} week${g.weeks_to_race === 1 ? "" : "s"} out`)
       : "upcoming";
     const head = `TEMPORARY ENDURANCE EVENT — RACE: ${g.event || "a race"}${dist ? ` (${dist})` : ""}${g.target ? `, target ${g.target}` : ""}, ${when}${g.date ? ` (${g.date})` : ""}. Phase hint: ${g.phase || "build"}. This event stays separate from — and must not silently overwrite — the ordered durable athlete intent.`;
+    if (raceWaiting(String(ctx?.today || localDateISO()))) {
+      return `\nTEMPORARY ENDURANCE EVENT — RACE, STILL FAR OFF: ${g.event || "a race"}${dist ? ` (${dist})` : ""}, ${when}${g.date ? ` (${g.date})` : ""}.\n- The athlete cut their running knowing about this race. Preparation starts about ${raceBuildOpensWeeks(g.distance_km)} weeks before it; until then keep the running as they chose it. Mention the race only as calm context: never periodize toward it, argue for more runs or call the lighter weeks a shortfall.\n`;
+    }
     if (focus === "nutrition") {
       return `\n${head}\n- Fuel the build: periodize carbs to the week's long/quality runs; don't cut into fueling. In race week, top up carbs and ease off any deficit.\n`;
     }

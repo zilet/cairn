@@ -20,7 +20,7 @@
 // plan is a SUGGESTION applied only through the usual propose→apply path, never
 // auto-applied; this module computes, it never writes plan rows.
 // ============================================================================
-import { chosenRunCut } from "./chosen-run-volume.js";
+import { chosenRunCut, raceShortName, raceWaiting } from "./chosen-run-volume.js";
 import { brainSignal } from "../brain/snapshot.js";
 import { db } from "../db.js";
 import { getRecoverySummary } from "./coach.js";
@@ -955,6 +955,13 @@ const RUN_CHOSEN_CUT_VARIANTS: readonly string[] = [
   "The smaller run week is yours by choice; it holds as it is.",
 ];
 
+// The same, when a race they cut in front of is still waiting for its build.
+const RUN_RACE_WAITS_VARIANTS: readonly ((race: string, month: string) => string)[] = [
+  (race, month) => `Fewer runs, as you chose; ${race} in ${month} is still far off.`,
+  (race, month) => `The smaller week is your choice, and ${race} in ${month} is a long way off yet.`,
+  (race, month) => `Your days hold as you set them; ${race} is not until ${month}, with plenty of time.`,
+];
+
 const CHOSEN_WHY_RECOVERY_WEEK: readonly [string, ...string[]] = [
   "It is a recovery week, so they stay short and easy.",
   "A recovery week is on: keep them short and relaxed.",
@@ -1823,7 +1830,7 @@ function weeklyRunPlanRead(
   const statedSchedule = getEnduranceSchedule(d);
   const weekMove = statedSchedule?.week_move ?? null;
   const trainingIntent = opts?.trainingIntent ?? getTrainingIntent(profile);
-  const goal = opts?.goal ?? getEnduranceGoal(d);
+  const statedGoal = opts?.goal ?? getEnduranceGoal(d);
   // Today's readiness is the MORNING's (withMorningReadiness), never the day's last
   // sync: on a day the athlete has already trained, the stored value is the
   // post-workout recompute, and read as "readiness low" it turned the whole week
@@ -1879,9 +1886,21 @@ function weeklyRunPlanRead(
   const volumeAnchor = opts?.volumeAnchorDate ?? shiftDaysISO(week_start, -1);
   const baseKm = recordedWeeklyKm(volumeAnchor, 0, RUN_SPORT_PATTERNS);
   const configuredSports = configuredEnduranceSportKeys(profile?.endurance_sport, false);
-  const goalText = `${goal?.event || ""} ${goal?.label || ""}`;
+  // A cut to their run days that stands (chosen-run-volume.ts): nothing here rebuilds
+  // toward what they ran before it, rests a build that is not happening, or shortens a run.
+  // Once they clearly outrun it the week follows the log, still with no rebuild. A race
+  // they cut in front of is not planned toward until its preparation begins.
+  const lastSunday = shiftDaysISO(mondayOf(localDateISO()), -1);
+  const weekSunday = shiftDaysISO(week_start, 6);
+  const nowOrWeekEnd = localDateISO() < weekSunday ? localDateISO() : weekSunday;
+  const cutToday = d > nowOrWeekEnd ? d : nowOrWeekEnd;
+  const runCut = chosenRunCut(volumeAnchor < lastSunday ? volumeAnchor : lastSunday, cutToday);
+  const chosenCut = runCut === "holds";
+  const waitingRace = chosenCut ? raceWaiting(cutToday) : null;
+  const goal = waitingRace ? null : statedGoal;
+  const goalText = `${statedGoal?.event || ""} ${statedGoal?.label || ""}`;
   const explicitRunningGoal =
-    configuredSports.includes("run") || (!!goal && /\b(run|running|5k|10k|half|marathon|trail)\b/i.test(goalText));
+    configuredSports.includes("run") || (!!statedGoal && /\b(run|running|5k|10k|half|marathon|trail)\b/i.test(goalText));
   const isRunner = lastActualKm > 0 || baseKm > 0 || explicitRunningGoal;
   if (!isRunner) return NO_RUN_PLAN(week_start);
 
@@ -2095,17 +2114,6 @@ function weeklyRunPlanRead(
   // (the factor below), never a step on top of it. Read for EVERY week the window
   // touched, so a marathon's capped recovery week (or the capped days of a half's) is
   // never treated as delivered.
-  // A cut to their run days that stands (chosen-run-volume.ts): nothing here rebuilds
-  // toward what they ran before it, rests a build that is not happening, or shortens a run.
-  // Once they clearly outrun it the week follows the log, still with no rebuild.
-  const lastSunday = shiftDaysISO(mondayOf(localDateISO()), -1);
-  const weekSunday = shiftDaysISO(week_start, 6);
-  const nowOrWeekEnd = localDateISO() < weekSunday ? localDateISO() : weekSunday;
-  const runCut = chosenRunCut(
-    volumeAnchor < lastSunday ? volumeAnchor : lastSunday,
-    d > nowOrWeekEnd ? d : nowOrWeekEnd
-  );
-  const chosenCut = runCut === "holds";
   const preRace =
     postRaceResume && lastRace && !chosenCut
       ? (() => {
@@ -3759,9 +3767,20 @@ function weeklyRunPlanRead(
     planned_runs = planned_runs?.map(mark) ?? null;
   }
 
+  const choiceLine = waitingRace
+    ? pickDayVariant(
+        RUN_RACE_WAITS_VARIANTS,
+        week_start,
+        "run-race-waits"
+      )(
+        raceShortName(waitingRace),
+        new Date(`${waitingRace.date}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })
+      )
+    : null;
+
   // A chosen week of a few easy runs says three things: what it is, why it is that size,
   // and whose choice. Every line the engine weighed stays in `rationale_facts`.
-  let said = rationale;
+  let said = choiceLine ? [...rationale, choiceLine] : rationale;
   if (
     chosenCut &&
     !taper &&
@@ -3792,7 +3811,7 @@ function weeklyRunPlanRead(
     said = [
       what,
       health ?? pickDayVariant(lines, week_start, key),
-      pickDayVariant(RUN_CHOSEN_CUT_VARIANTS, week_start, "run-chosen-cut"),
+      choiceLine ?? pickDayVariant(RUN_CHOSEN_CUT_VARIANTS, week_start, "run-chosen-cut"),
     ];
   }
 
