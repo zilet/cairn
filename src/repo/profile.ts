@@ -1847,7 +1847,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
         };
   const effectiveMessage =
     accepted && accepted.target_kcal != null && !accepted.review_due
-      ? `Active target: ~${effective_target.target_kcal} kcal with ~${effective_target.protein_g} g protein${effective_target.carbs_g != null ? `, ${effective_target.carbs_g} g carbs` : ""}${effective_target.fat_g != null ? `, and ${effective_target.fat_g} g fat` : ""}. Cairn will recheck it against your weight trend and training performance.`
+      ? `Active target: ~${effective_target.target_kcal} kcal a day on average with ~${effective_target.protein_g} g protein${effective_target.carbs_g != null ? `, ${effective_target.carbs_g} g carbs` : ""}${effective_target.fat_g != null ? `, and ${effective_target.fat_g} g fat` : ""}. Cairn will recheck it against your weight trend and training performance.`
       : accepted?.review_due
         ? `${message} The prior adaptive target is review-due, so it remains visible in history but no longer overrides this current read.`
         : message;

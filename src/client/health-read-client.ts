@@ -321,7 +321,7 @@ function priorityMarkersSectionHtml(markersInput: unknown): string {
   if (!markers.length) {
     return `<div class="hb-section">
         <div class="hb-sechead"><span class="lbl">What matters now</span></div>
-        ${CairnUi.emptyStateHtml({ title: "No markers yet", body: "Add a lab report on the Records tab and Cairn pulls out what matters most." })}
+        ${CairnUi.emptyStateHtml({ title: "No markers yet", body: "Add a lab report in You, then + Add, and Cairn pulls out what matters most." })}
       </div>`;
   }
   const matters = markers.filter((marker) => optimalPhrase(marker).tone !== "ok");

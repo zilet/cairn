@@ -1124,6 +1124,26 @@ const LEAD_IN_RE = /^[^:\d\n]{1,40}:\s*(?=\S)/;
 const SPOKEN_LEAD_RE =
   /^(?:i\s+)?(?:just\s+)?(?:had|ate|eaten|drank|log(?:ged)?)\b(?:\s+(?:for\s+)?(?:breakfast|brunch|lunch|dinner|supper|a\s+snack|snack))?\s*:?\s*/i;
 
+// The command around the food is not part of the food: "add one pear as snack" is a pear.
+const MEAL_ADJ = String.raw`(?:(?:morning|mid-?morning|afternoon|mid-?afternoon|evening|late|early|light|quick|small|little|second|2nd|pre-?workout|post-?workout)\s+)*`;
+const ADD_COMMAND_RE =
+  /^(?:(?:please|pls|also|plus|and|oh|ok(?:ay)?|then|hey|now)[\s,]+)*(?:(?:can|could)\s+you\s+(?:please\s+)?)?(?:(?:add|log|track|record|enter|save|include)\s+(?:(?:in|down)\s+)?(?:to\s+(?:my\s+|the\s+)?(?:breakfast|brunch|lunch|dinner|supper|snacks?)\s+)?)(?=\S)/i;
+const ALSO_LEAD_RE = /^(?:(?:also|plus|and)[\s,]+)+(?=\S)/i;
+const MEAL_DESTINATION_TAIL_RE = new RegExp(
+  String.raw`[\s,]+(?:as|for)\s+(?:(?:a|an|my|the|today'?s)\s+)?${MEAL_ADJ}(?:breakfast|brunch|lunch|dinner|supper|snacks?)(?:\s+(?:please|today|too|as\s+well))?\s*[.!]*$`,
+  "i"
+);
+
+/**
+ * The athlete's food without the command wrapped around it: "Add one pear as snack" →
+ * "one pear". Words with no such command come back unchanged. PURE.
+ */
+export function foodEntryWords(text: unknown): string {
+  const raw = String(text ?? "").trim();
+  const bare = raw.replace(ADD_COMMAND_RE, "").replace(ALSO_LEAD_RE, "").replace(MEAL_DESTINATION_TAIL_RE, "").trim();
+  return bare || raw;
+}
+
 function foodRowFromWords(words: string): FoodIngredient | null {
   const text = words.replace(/\s+/g, " ").replace(/[.!]+$/, "").trim();
   if (!text || MEAL_HEADING_RE.test(text)) return null;
@@ -1161,7 +1181,7 @@ export function foodRowsFromWords(text: unknown): FoodIngredient[] {
   // not something eaten.
   const first = lines[0].replace(LEAD_IN_RE, "").replace(MEAL_LABEL_LEAD_RE, "").replace(SPOKEN_LEAD_RE, "").trim();
   lines = (first ? [first, ...lines.slice(1)] : lines.slice(1)).map((line, idx) =>
-    idx > 0 ? line.replace(CONTINUATION_CONJ_RE, "").trim() : line
+    idx > 0 ? line.replace(CONTINUATION_CONJ_RE, "").trim() : foodEntryWords(line)
   );
   const segments =
     lines.length === 1
@@ -1217,6 +1237,34 @@ export function explicitFoodMealLabel(text: unknown): "breakfast" | "lunch" | "d
   }
   if (EXPLICIT_SNACK_SLOT_RE.test(s)) return "snack";
   return null;
+}
+
+// A label the athlete put ON the food: "… as a snack", "… for lunch", "dinner: …", "my lunch
+// was …". Food talk that merely mentions a meal ("leftovers from dinner", "saving half for
+// lunch", "before breakfast") puts no label on it.
+const STATED_SLOT_RE = new RegExp(
+  String.raw`\b(?:as|for)\s+(?:(?:a|an|my|the|today'?s|yesterday'?s)\s+)?${MEAL_ADJ}(breakfast|lunch|dinner|supper|snack)s?\b(?!\s+(?:bars?|burritos?|sandwich(?:es)?|bowls?|box(?:es)?|plan|ideas?|time)\b)|^\s*(?:(?:my|today'?s|yesterday'?s)\s+)?${MEAL_ADJ}(breakfast|lunch|dinner|supper|snack)s?\s+(?:was|were)\b`,
+  "i"
+);
+const SLOT_UNCERTAIN_RE =
+  /\b(?:leftovers?|from|sav(?:e|ed|ing)|keep(?:ing)?|rest|half|later|plan\w*|tomorrow|before|after|not|no|instead|skip\w*|or|maybe)\b/i;
+
+/**
+ * The meal slot the athlete put on this food in so many words, or null when they named
+ * none, several, or only mentioned a meal in passing. Their label outranks a reader's. PURE.
+ */
+export function statedMealSlot(text: unknown): "breakfast" | "lunch" | "dinner" | "snack" | null {
+  const raw = String(text ?? "").replace(/[‘’]/g, "'");
+  if (!raw.trim() || SLOT_UNCERTAIN_RE.test(raw)) return null;
+  const labels = new Set(
+    [...raw.matchAll(/\b(breakfast|brunch|lunch|dinner|supper|snack)s?\b/gi)].map((m) =>
+      m[1].toLowerCase().replace("supper", "dinner")
+    )
+  );
+  if (labels.size !== 1) return null;
+  const label = [...labels][0];
+  if (label === "brunch") return null;
+  return STATED_SLOT_RE.test(raw) || mealLabelLead(raw) ? (label as "breakfast" | "lunch" | "dinner" | "snack") : null;
 }
 
 /**

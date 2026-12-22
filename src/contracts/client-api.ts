@@ -4202,6 +4202,8 @@ export interface ClientNextCheckup {
   prep: ClientCheckupPrep;
   // Optional for older cached payloads; the server always sends it (null when nothing is due).
   visit?: ClientCheckupVisit | null;
+  // A draw they said happened whose results are not in yet; `lede` then says the same line.
+  awaiting?: { drawn_on: string; line: string } | null;
   has_content: boolean;
   frame: string;
 }

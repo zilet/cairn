@@ -145,7 +145,7 @@ test("a complaint about run length lands: stored, followed, on the ledger, undoa
   assert.deepEqual(easyKm(plan), [9, 9]);
   assert.ok(plan.rationale.some((line) => EASY_RUN_STATED_VARIANTS.includes(line)));
 
-  const decision = repo.listBrainDecisions({ limit: 10 }).find((d) => /easy runs are now about/.test(d.summary));
+  const decision = repo.listBrainDecisions({ limit: 10 }).find((d) => /easy runs now aim for about/.test(d.summary));
   assert.ok(decision, "said on the ledger");
   // Restating the run days keeps the length; null hands it back.
   repo.setProfile({ endurance_schedule: { days: [{ dow: 2, kind: "easy" }], source: "chat" } });
