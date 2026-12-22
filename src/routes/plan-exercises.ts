@@ -434,6 +434,7 @@ planExercisesRouter.get("/program/variations", (req, res) => {
     return res.json(liftAlternatives(exercise, {
       bodyweightOnly: req.query.bodyweight === "1",
       avoidEquipment: avoid as any,
+      care: { by_choice: true }, // their own list to pick from
     }));
   }
   res.json(liftVariations(exercise));

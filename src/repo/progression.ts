@@ -55,7 +55,8 @@ import {
 // The equipment profile and the learned like/dislike memories are leaf reads the
 // prescription consumes; they live in their own modules so this engine keeps to
 // prescription, autoregulation and the proposal builders.
-import { ladderRungInForce } from "./bodyweight-progress.js";
+import { ladderRungInForce, rungSettling } from "./bodyweight-progress.js";
+import { steadyRungsOnly } from "./steadiness.js";
 import { neighbourRung } from "./bodyweight-ladder.js";
 import { availableEquipment, standingEquipment } from "./equipment.js";
 import { type ParsedPreference, learnedPreferences, preferenceRerank } from "./exercise-preferences.js";
@@ -1936,6 +1937,7 @@ function rankedVaryOptions(
       preferCompound: true,
       availableEquipment: equip.length ? equip : undefined,
       capability,
+      ...(capability.restricted ? { care: { steady: steadyRungsOnly(ctx?.date) } } : {}),
       excludeNames: exclude.length ? exclude : undefined,
     }) as ExerciseVariation[]
   ).filter((candidate) => {
@@ -2704,7 +2706,8 @@ function repsPrescription(
     // The engine's doors have no plateau run of their own to scope a no to, so a no spends
     // the move for good here (`plateauSince` null), exactly as this read always did; the
     // ladder passes its plateau's first session and lets a no from an EARLIER plateau lapse.
-    rangeLedger = !repRangeMoveSpent(name, repLow ?? null, null, date);
+    // A bodyweight rung proves itself first: no range move until RUNG_SESSIONS sessions on it.
+    rangeLedger = !rungSettling(name, date) && !repRangeMoveSpent(name, repLow ?? null, null, date);
     return rangeLedger;
   };
   // Whether the move stands in for an earned step (braked like one) or for a grind's deload.
@@ -2962,9 +2965,14 @@ function repsPrescription(
       } else {
         action = "hold";
         const climbing = ladderRungInForce(name, brakeCtx?.date);
-        const next = climbing ? neighbourRung(climbing.rung, "up", climbing.capability) : null;
-        why = next
+        const steady = climbing ? steadyRungsOnly(brakeCtx?.date) : false;
+        const next = climbing ? neighbourRung(climbing.rung, "up", climbing.capability, steady) : null;
+        why = climbing && rungSettling(name, brakeCtx?.date)
+          ? say(voice.BODYWEIGHT_RUNG_SETTLING, "bodyweight_rung_settling")
+          : next && !next.needs_yes
           ? say(voice.BODYWEIGHT_NEXT_RUNG, "bodyweight_next_rung")(next.name)
+          : climbing
+          ? say(voice.BODYWEIGHT_RUNG_DEEPEN, "bodyweight_rung_deepen")
           : say(voice.BODYWEIGHT_RANGE_OWNED_HOLD, "bodyweight_range_owned_hold");
         // The range is answered and there is no load to wait for: the same hold the top
         // set has already earned, so a push day may still host its reach here (an AMRAP
@@ -5206,7 +5214,7 @@ function computeProgramAdjustments(
         title: `${cap(g)} is due`,
         why: `${cap(g)} is ${reason} — work it in this week.`,
         group: g,
-        suggestions: examplesForGroup(g, 3),
+        suggestions: examplesForGroup(g, 3, standingEquipment(), { steady: steadyRungsOnly() }),
       });
     }
   }

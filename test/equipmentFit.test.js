@@ -142,11 +142,11 @@ test("a protected area is never what a stand-in loads", () => {
   assert.equal(answer.kind, "none");
   assert.equal(fitOrSubstitute("Barbell Bench Press", none, { taken: ["Push-Up"] }).stand_in.exercise, "Knee Push-Up");
   assert.equal(
-    fitOrSubstitute("Bulgarian Split Squat", none, { target_weight: 40 }).stand_in.exercise,
+    fitOrSubstitute("Bulgarian Split Squat", none, { target_weight: 40, steady: false }).stand_in.exercise,
     "Bodyweight Bulgarian Split Squat"
   );
   assert.equal(
-    fitOrSubstitute("Back Squat", none, { near: () => rungOf("Pistol Squat") }).stand_in.exercise,
+    fitOrSubstitute("Back Squat", none, { steady: false, near: () => rungOf("Pistol Squat") }).stand_in.exercise,
     "Pistol Squat"
   );
   assert.equal(fitOrSubstitute("Pull-Up", none).kind, "none");

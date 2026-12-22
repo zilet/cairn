@@ -54,7 +54,9 @@ import type {
   StrengthCapabilityRead,
 } from "../contracts/strength-capability.js";
 import { progressionLineageIds, resolveExerciseName } from "./exercise-canon.js";
+import { offeredFreely } from "./bodyweight-ladder.js";
 import { ladderRungInForce } from "./bodyweight-progress.js";
+import { steadyRungsOnly } from "./steadiness.js";
 import { equipmentBar } from "./equipment-fit.js";
 import { availableEquipment, standingEquipment } from "./equipment.js";
 import { classifyPattern, type Equipment, inferEquipment, suggestAlternatives } from "./exercise-variations.js";
@@ -499,10 +501,12 @@ export function variationCandidate(
   if (ladderRungInForce(lift.exercise, date)) return null;
   const pattern = classifyPattern(lift.exercise, lift.muscle_group ?? undefined);
   if (!pattern) return null;
+  const care = { steady: capability.restricted && steadyRungsOnly(date) };
   const options: Array<{ name: string; why: string; equipment: Equipment }> = suggestAlternatives(lift.exercise, {
     limit: 40,
     ...(equipment.length ? { availableEquipment: equipment } : {}),
     capability,
+    ...(capability.restricted ? { care } : {}),
     excludeNames: planNames,
   }).map((v) => ({ name: v.name, why: v.why, equipment: v.equipment }));
   // ...and the lifts of this unit he has trained lately, which the curated table may not name.
@@ -531,6 +535,7 @@ export function variationCandidate(
     const unit = capabilityUnitOf(stored, lift.muscle_group);
     if (!unit || unit.key !== unitKey) return;
     if (touches(stored, lift.muscle_group)) return;
+    if (capability.restricted && !offeredFreely(stored, care)) return;
     if (equipmentBar(stored, capability, { equipment: id != null ? (getExercise(id)?.equipment ?? null) : null })) return;
     ranked.push({
       exercise: stored,

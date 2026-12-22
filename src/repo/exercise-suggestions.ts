@@ -14,6 +14,8 @@
 // A candidate that resolves to nothing passes as written. The table's own filters and
 // ranking run first and are unchanged; the list is asked for wide and cut to `limit`
 // after the identity pass, so a dropped alias never shortens it.
+import { offeredFreely } from "./bodyweight-ladder.js";
+import { steadyRungsOnly } from "./steadiness.js";
 import { equipmentBar } from "./equipment-fit.js";
 import { equipmentOn } from "./equipment.js";
 import {
@@ -86,7 +88,8 @@ export function liftAlternatives(exerciseName: string, opts: AlternativesOpts = 
   const limit = opts.limit ?? 5;
   // What they do not have today is never offered; a caller may hand in its own answer.
   const capability = opts.capability === undefined ? equipmentOn() : opts.capability;
-  const pool = suggestAlternatives(exerciseName, { ...opts, capability, limit: Math.max(limit, CANDIDATE_POOL) });
+  const care = { steady: steadyRungsOnly(), ...opts.care };
+  const pool = suggestAlternatives(exerciseName, { ...opts, capability, care, limit: Math.max(limit, CANDIDATE_POOL) });
   return identityPass(exerciseName, pool, opts.excludeNames ?? [], limit);
 }
 
@@ -95,7 +98,9 @@ export function liftVariations(exerciseName: string, opts: { limit?: number } = 
   const limit = opts.limit ?? 5;
   const capability = equipmentOn();
   const pool = suggestVariations(exerciseName, { limit: Math.max(limit, CANDIDATE_POOL) }).filter(
-    (v) => !equipmentBar(v.name, capability, { equipment: v.equipment })
+    (v) =>
+      !equipmentBar(v.name, capability, { equipment: v.equipment }) &&
+      (!capability.restricted || offeredFreely(v.name, { steady: steadyRungsOnly() }))
   );
   return identityPass(exerciseName, pool, [], limit);
 }

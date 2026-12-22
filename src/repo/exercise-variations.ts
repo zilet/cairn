@@ -6,7 +6,7 @@ import {
   hasImplement,
   parseEquipmentCapability,
 } from "./equipment-capability.js";
-import { ladderPatternOf, rungsNearest } from "./bodyweight-ladder.js";
+import { ladderPatternOf, offeredFreely, rungsNearest } from "./bodyweight-ladder.js";
 import type { MuscleGroup } from "./exercise-canon.js";
 import { appliedProfileFor } from "./exercise-profile-lookup.js";
 import { isCountedShare, muscleCreditsShared } from "./muscle-credit.js";
@@ -397,7 +397,18 @@ const BAND_AND_FLOOR: Partial<Record<MovementPattern, ExerciseEntry[]>> = {
   shrug: [{ name: "Band Shrug", equipment: "bodyweight" }],
 };
 
-function entriesFor(pattern: MovementPattern, capability?: EquipmentCapability | null): ExerciseEntry[] {
+/** Who is looking: kept to steady rungs, or picking for themselves (bodyweight-ladder.ts). */
+export interface RungCare {
+  /** Unsaid reads as kept to steady rungs. */
+  steady?: boolean;
+  by_choice?: boolean;
+}
+
+function entriesFor(
+  pattern: MovementPattern,
+  capability?: EquipmentCapability | null,
+  care: RungCare = {}
+): ExerciseEntry[] {
   if (!capability?.restricted) return EXERCISE_MAP[pattern];
   const ladder = ladderPatternOf(pattern);
   const rungs = ladder
@@ -407,6 +418,7 @@ function entriesFor(pattern: MovementPattern, capability?: EquipmentCapability |
   return [...EXERCISE_MAP[pattern], ...(BAND_AND_FLOOR[pattern] ?? []), ...rungs].filter((entry) => {
     const key = entry.name.toLowerCase();
     if (seen.has(key) || !offerable(capability, entry)) return false;
+    if (!offeredFreely(entry.name, { steady: care.steady ?? true, by_choice: care.by_choice })) return false;
     seen.add(key);
     return true;
   });
@@ -575,6 +587,8 @@ export function suggestAlternatives(
     // What they have. When it restricts, a candidate that does not FIT is never offered at
     // all (a filter, where `availableEquipment` only sorts).
     capability?: EquipmentCapability | null;
+    // Read only when the capability restricts: which rungs may be put in front of them.
+    care?: RungCare;
   },
 ): ExerciseVariation[] {
   const limit = opts?.limit ?? 5;
@@ -583,7 +597,7 @@ export function suggestAlternatives(
 
   const normalised = exerciseName.trim().toLowerCase();
   // What they do not have is never offered, however far down the list.
-  const entries = entriesFor(pattern, opts?.capability);
+  const entries = entriesFor(pattern, opts?.capability, opts?.care);
   const avoid = new Set<Equipment>(opts?.avoidEquipment ?? []);
   const injuryAreas = opts?.injuryAreas ?? [];
   const exclude = new Set<string>((opts?.excludeNames ?? []).map((n) => String(n).trim().toLowerCase()));
@@ -675,13 +689,13 @@ const GROUP_PATTERNS: Record<string, MovementPattern[]> = {
 // Walking Lunge, Front Squat). Returns [] for a group we don't map (e.g. mobility,
 // where the caller supplies its own curated list).
 // With a capability that restricts, only movements it can do are named.
-export function examplesForGroup(group: string, n = 3, capability?: EquipmentCapability | null): string[] {
+export function examplesForGroup(group: string, n = 3, capability?: EquipmentCapability | null, care?: RungCare): string[] {
   const pats = GROUP_PATTERNS[(group || "").toLowerCase()];
   if (!pats || !pats.length) return [];
   const out: string[] = [];
   for (let i = 0; out.length < n && i < 8; i++) {
     for (const p of pats) {
-      const e = entriesFor(p, capability)[i];
+      const e = entriesFor(p, capability, care)[i];
       if (e && !out.includes(e.name)) {
         out.push(e.name);
         if (out.length >= n) break;

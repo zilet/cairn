@@ -47,6 +47,13 @@ export interface LadderRung {
   entry: boolean;
   /** Other names people log the same rung under. */
   also: readonly string[];
+  /**
+   * Upside down, anchored, hard on a joint at end range, or a fall to take: the person says
+   * yes to this one first, whatever the lead mode. Never a stand-in nobody asked for.
+   */
+  needs_yes: boolean;
+  /** Head-down, or a real fall: never offered to someone kept to steady rungs (steadiness.ts). */
+  unsteady: boolean;
   /** What a first-timer needs to know to set it up. */
   setup: string | null;
 }
@@ -62,6 +69,8 @@ const rung = (name: string, spec: RungSpec = {}): Omit<LadderRung, "pattern"> =>
   entry: false,
   also: [],
   setup: null,
+  needs_yes: false,
+  unsteady: false,
   ...spec,
 });
 const strength = (name: string, spec: RungSpec = {}): Omit<LadderRung, "pattern"> =>
@@ -72,15 +81,23 @@ const RUNGS: Readonly<Record<LadderPattern, ReadonlyArray<Omit<LadderRung, "patt
     rung("Incline Push-Up", { setup: "Hands on a sturdy step or a low wall." }),
     rung("Knee Push-Up", { also: ["Kneeling Push-Up"] }),
     rung("Push-Up", { entry: true }),
-    rung("Feet-Elevated Push-Up", { also: ["Decline Push-Up"], setup: "Feet on a sturdy step." }),
-    strength("Archer Push-Up"),
+    rung("Feet-Elevated Push-Up", { also: ["Decline Push-Up"], setup: "Feet on a sturdy step.", unsteady: true }),
+    strength("Archer Push-Up", { needs_yes: true }),
   ],
   "vertical-push": [
-    rung("Pike Push-Up", { entry: true }),
-    rung("Feet-Elevated Pike Push-Up", { also: ["Elevated Pike Push-Up"], setup: "Feet on a sturdy step." }),
+    rung("Backpack Overhead Press", { setup: "Load the pack until the last reps are work." }),
+    rung("Pike Push-Up", { entry: true, unsteady: true }),
+    rung("Feet-Elevated Pike Push-Up", {
+      also: ["Elevated Pike Push-Up"],
+      setup: "Feet on a sturdy step.",
+      needs_yes: true,
+      unsteady: true,
+    }),
     strength("Handstand Wall Negative", {
       also: ["Wall Handstand Negative"],
       setup: "Lower slowly with your heels against the wall, then come down and reset.",
+      needs_yes: true,
+      unsteady: true,
     }),
   ],
   squat: [
@@ -90,19 +107,33 @@ const RUNGS: Readonly<Record<LadderPattern, ReadonlyArray<Omit<LadderRung, "patt
     rung("Bodyweight Bulgarian Split Squat", {
       also: ["Bulgarian Split Squat"],
       setup: "Back foot on a sturdy step.",
+      unsteady: true,
     }),
-    strength("Box Pistol Squat", { setup: "Sit back to a sturdy box or step, one leg at a time." }),
-    strength("Pistol Squat"),
+    strength("Box Pistol Squat", {
+      setup: "Sit back to a sturdy box or step, one leg at a time.",
+      needs_yes: true,
+      unsteady: true,
+    }),
+    strength("Pistol Squat", { needs_yes: true, unsteady: true }),
   ],
   hinge: [
     rung("Glute Bridge", { rep_low: 10, rep_high: 15 }),
     rung("Single-Leg Glute Bridge", { entry: true }),
-    rung("Bodyweight Single-Leg RDL", { also: ["Single-Leg RDL", "Single-Leg Romanian Deadlift"] }),
+    rung("Bodyweight Single-Leg RDL", {
+      also: ["Single-Leg RDL", "Single-Leg Romanian Deadlift"],
+      unsteady: true,
+    }),
     strength("Nordic Curl Negative", {
       also: ["Nordic Negative"],
       setup: "Someone holds your ankles, or a strap that is truly fixed. Lower slowly, push back up with your hands.",
+      needs_yes: true,
+      unsteady: true,
     }),
-    strength("Nordic Curl", { setup: "Someone holds your ankles, or a strap that is truly fixed." }),
+    strength("Nordic Curl", {
+      setup: "Someone holds your ankles, or a strap that is truly fixed.",
+      needs_yes: true,
+      unsteady: true,
+    }),
   ],
   "horizontal-pull": [
     rung("Prone Y-T Raise", { also: ["Prone Y Raise", "Prone T Raise"] }),
@@ -124,7 +155,13 @@ const RUNGS: Readonly<Record<LadderPattern, ReadonlyArray<Omit<LadderRung, "patt
       also: ["Hang", "Bar Hang"],
     }),
     rung("Scapular Pull-Up", { needs: ["pull_up_bar"], also: ["Scap Pull", "Scap Pull-Up"], entry: true }),
-    strength("Pull-Up Negative", { needs: ["pull_up_bar"], also: ["Negative Pull-Up"] }),
+    // Stepped up to and lowered from the top: a drop to take, and the elbow under load at length.
+    strength("Pull-Up Negative", {
+      needs: ["pull_up_bar"],
+      also: ["Negative Pull-Up"],
+      needs_yes: true,
+      unsteady: true,
+    }),
     strength("Band-Assisted Pull-Up", { needs: ["pull_up_bar", "bands"] }),
     // The top: from here the ordinary assisted, unassisted, weighted path owns the lift.
     strength("Pull-Up", { needs: ["pull_up_bar"] }),
@@ -179,22 +216,36 @@ export function rungFits(r: LadderRung, capability: EquipmentCapability): boolea
   return r.needs.every((implement) => hasImplement(capability, implement) === "yes");
 }
 
-/** The next rung up (or back) this person can do with what they have. */
+/**
+ * The next rung up (or back) this person can do with what they have. `steady`: someone kept
+ * to steady rungs. The way up then ENDS at the first unsteady one (never past it to a harder
+ * rung), and the way back passes over it.
+ */
 export function neighbourRung(
   from: LadderRung,
   direction: "up" | "back",
-  capability: EquipmentCapability
+  capability: EquipmentCapability,
+  steady: boolean
 ): LadderRung | null {
   const rungs = LADDERS[from.pattern];
   const step = direction === "up" ? 1 : -1;
-  for (let i = rungs.findIndex((r) => r.name === from.name) + step; i >= 0 && i < rungs.length; i += step)
-    if (rungFits(rungs[i], capability)) return rungs[i];
+  for (let i = rungs.findIndex((r) => r.name === from.name) + step; i >= 0 && i < rungs.length; i += step) {
+    if (!rungFits(rungs[i], capability)) continue;
+    if (!steady || !rungs[i].unsteady) return rungs[i];
+    if (direction === "up") return null;
+  }
   return null;
 }
 
 /** Where on its ladder a rung sits, 0 the easiest. */
 export function rungIndex(r: LadderRung): number {
   return LADDERS[r.pattern].findIndex((other) => other.name === r.name);
+}
+
+/** May this name be put in front of someone nobody asked? Any movement that is no rung may. */
+export function offeredFreely(name: string, opts: { steady: boolean; by_choice?: boolean }): boolean {
+  const r = rungOf(name);
+  return r == null || ((opts.by_choice === true || !r.needs_yes) && !(opts.steady && r.unsteady));
 }
 
 /** The rungs of a pattern this person can do, nearest to `near` (else the usual entry) first. */

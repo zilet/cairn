@@ -382,19 +382,25 @@ export function equipmentWords(equipment: readonly SessionEquipment[]): string {
 }
 
 /** What a coach prompt is told about the equipment. One paragraph, no data dump. */
-export function equipmentPromptBlock(capability: EquipmentCapability): string {
+export function equipmentPromptBlock(capability: EquipmentCapability, opts: { steady?: boolean } = {}): string {
   const lacks = capability.prohibited.length ? ` They do NOT have ${equipmentWords(capability.prohibited)}.` : "";
+  const load = EXTERNAL_LOADS.some((e) => hasImplement(capability, e) === "yes");
+  // The riskier rungs are asked about one at a time (bodyweight-progress.ts), never planned in.
+  const rungs =
+    " Never add an inverted or feet-high pike press, a nordic, an archer push-up, a pistol or a pull-up negative yourself: Cairn asks them about those." +
+    (opts.steady
+      ? " Keep to steady movements: nothing head-down, nothing balanced on one leg under load. Progress those with reps, a slower tempo and pauses."
+      : "");
   if (capability.statement === "unstated")
     return "NO EQUIPMENT PROFILE ON RECORD: prefer movements that work in a normal gym, and keep at least one option per pattern that needs nothing but bodyweight.";
   if (capability.statement === "none")
-    return "EQUIPMENT: NONE, by their own word. Every movement must need nothing but bodyweight and the floor (a sturdy step or a loaded backpack is fine). Never program a barbell, dumbbell, cable, machine, band or bar, and never pulling on a table, a door or other furniture. Progress by reps, then a harder variation.";
+    return "EQUIPMENT: NONE, by their own word. Every movement must need nothing but bodyweight and the floor (a sturdy step or a loaded backpack is fine). Never program a barbell, dumbbell, cable, machine, band or bar, and never pulling on a table, a door or other furniture. Progress by reps, then a harder variation."  + rungs;
   if (capability.statement === "gym")
     return `AVAILABLE EQUIPMENT: a gym (${equipmentWords(capability.named)}).${lacks} Bias the main lifts toward heavier compound options they can progress on.`;
-  const load = EXTERNAL_LOADS.some((e) => hasImplement(capability, e) === "yes");
   const list = capability.allowed.length ? ` ${equipmentWords(capability.allowed)}, and nothing else.` : "";
   return `AVAILABLE EQUIPMENT:${list}${lacks} Every movement must be one they can do with this.${
     load
       ? " Bias the main lifts toward heavier compound options they can progress on."
-      : " There is no real weight to add, so progress by reps, then a harder variation, and never by pulling on a table, a door or other furniture."
+      : " There is no real weight to add, so progress by reps, then a harder variation, and never by pulling on a table, a door or other furniture." + rungs
   }`;
 }

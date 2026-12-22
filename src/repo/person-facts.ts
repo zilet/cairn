@@ -9,11 +9,11 @@ import type { EquipmentCapability } from "./equipment-capability.js";
 import { getProfile } from "./profile.js";
 import { copyDeep, requestMemo } from "./request-memo.js";
 import { localDateISO } from "./shared.js";
+import { type AgeBand, ageBand, type SteadinessFlags, steadinessFlags } from "./steadiness.js";
 import { effectiveTrainingDrive, type TrainingDriveValue } from "./training-drive.js";
 import { type EnduranceRole, getTrainingIntent, type TrainingPriority } from "./training-intent.js";
 
-/** Under 18 is `unknown` on purpose: nothing here is written for a minor. */
-export type AgeBand = "18-64" | "65+" | "unknown";
+export { type AgeBand, ageBand } from "./steadiness.js";
 
 export interface PersonAmbition {
   priorities: TrainingPriority[];
@@ -37,14 +37,10 @@ export interface PersonFacts {
   /** What they have trips aside: what a standing plan is built on. */
   standing_equipment: EquipmentCapability;
   age_band: AgeBand;
+  /** What they have said about falls and bone density (steadiness.ts). Null: nothing read. */
+  steadiness: SteadinessFlags;
   ambition: PersonAmbition;
   food: PersonFoodFacts | null;
-}
-
-export function ageBand(age: unknown): AgeBand {
-  const years = age == null || age === "" ? Number.NaN : Number(age);
-  if (!Number.isFinite(years) || years < 18 || years > 120) return "unknown";
-  return years >= 65 ? "65+" : "18-64";
 }
 
 export function personFacts(date: string = localDateISO()): PersonFacts {
@@ -58,6 +54,7 @@ export function personFacts(date: string = localDateISO()): PersonFacts {
         equipment: equipmentOn(date),
         standing_equipment: standingEquipment(date),
         age_band: ageBand(profile.age),
+        steadiness: steadinessFlags(date),
         ambition: {
           priorities: intent.priorities,
           endurance_role: intent.endurance_role,

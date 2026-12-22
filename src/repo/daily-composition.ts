@@ -6,6 +6,8 @@ import { pickDayVariant } from "./brain/day-read-rules.js";
 import { cardioPlanIdentity } from "./cardio-plan-identity.js";
 import { canonicalGroup, classifyMuscleGroup, isMobility, isPrepMovement, normalizedExerciseKey } from "./exercise-canon.js";
 import { cardioPainRelevance, REACH_NO_ROOM_WHY, type DailyDecisionEnvelope } from "./daily-decision.js";
+import { climbsByRung, offeredFreely } from "./bodyweight-ladder.js";
+import { steadyRungsOnly } from "./steadiness.js";
 import { dayEquipment, equipmentBar, fitOrSubstitute, NO_STAND_IN_NOTES, STAND_IN_REASONS, type StandIn } from "./equipment-fit.js";
 import {
   findExercise,
@@ -1325,6 +1327,8 @@ export function normalizeComposedSession(
     : null;
   const candidates = new Map(envelope.candidates.map((candidate) => [candidate.exercise.toLowerCase(), candidate]));
   const day = dayEquipment(envelope);
+  const climbsWithoutLoad = climbsByRung(day.capability);
+  const ownPlan = opts.planSnapshot === true || opts.planSourced === true;
   // Slots a stand-in serves, by the planned lift and by the stand-in itself: the decision's
   // own first, and one found here for a lift the decision never saw (another plan day).
   const standIns = new Map(
@@ -1400,6 +1404,19 @@ export function normalizeComposedSession(
       }
     }
     let stored = isCardio ? null : findExercise(exercise);
+    // An agent's own idea of a riskier bodyweight rung waits for the person's yes (the ladder
+    // asks); what the plan holds or they asked for today is theirs already.
+    if (
+      climbsWithoutLoad &&
+      !isCardio &&
+      !candidate &&
+      !ownPlan &&
+      !envelope.request?.same_day_request &&
+      !offeredFreely(exercise, { steady: steadyRungsOnly(envelope.date) })
+    ) {
+      rejected.push({ exercise, reason: "needs_their_yes" });
+      continue;
+    }
     if (!isCardio && !standInFor.has(exercise.toLowerCase())) {
       const bar = equipmentBar(exercise, day.capability, {
         equipment: stored?.equipment ?? null,
@@ -1408,7 +1425,6 @@ export function normalizeComposedSession(
       });
       if (bar) {
         const served = standIns.get(exercise.toLowerCase());
-        const ownPlan = opts.planSnapshot === true || opts.planSourced === true;
         const answer = served?.stand_in
           ? { kind: "stand_in" as const, stand_in: { exercise: served.exercise, ...served.stand_in } }
           : ownPlan
@@ -1417,6 +1433,7 @@ export function normalizeComposedSession(
                 muscle_group: stored?.muscle_group ?? null,
                 target_weight: finite(item.target_weight),
                 strict: day.strict,
+                steady: steadyRungsOnly(envelope.date),
                 taken: [...base.items.map((entry) => String(entry.exercise ?? "")), ...standInFor.keys()],
                 allowed: (name, group) =>
                   !(group != null && excluded.has(group)) &&

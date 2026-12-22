@@ -13,9 +13,12 @@
 //     RANGE_MOVE_PATIENCE capped sessions.
 //   - BACK: the best set under the rung's floor in RUNG_SESSIONS sessions running.
 //   - Pain, an injury or a plan adaptation on the lift or the next rung stops the way up,
-//     never the way back. A stated movement consideration that names the area is not a
-//     protective gate (movement-considerations.ts), so it does not stop the ladder for good:
-//     it turns the step up into a question instead of the coach's own move.
+//     never the way back.
+//   - THEIR YES (`needs_yes`): a riskier rung, or a step up in an area a stated movement
+//     consideration names, waits as one question in every lead mode. The consideration
+//     holds no load and reduces nothing; it only says who decides.
+//   - Someone kept to steady rungs (steadiness.ts) is never offered an unsteady one: the
+//     way up ends at the last steady rung, which goes on with reps, tempo and pauses.
 //   - An Undo or a no answers for that rung for the block (or NO_BLOCK_RUNG_DAYS without
 //     one), and a rung stepped back from waits RUNG_RETRY_DAYS before it is tried again.
 //   - Never two writes to the slot in one calendar week.
@@ -27,6 +30,7 @@ import {
   type LadderPattern,
   type LadderRung,
   neighbourRung,
+  offeredFreely,
   rungIndex,
   rungOf,
 } from "./bodyweight-ladder.js";
@@ -40,6 +44,7 @@ import { painAreaLoadsExercise } from "./pain-relevance.js";
 import { getPlan } from "./plan.js";
 import { sinceClause, slotAuthorship } from "./prescription-authorship.js";
 import { addDaysISO, localDateISO } from "./shared.js";
+import { steadyRungsOnly } from "./steadiness.js";
 import { exposureLighterOnPurpose } from "./whole-person-trajectory.js";
 
 /** Sessions in a row that must say the same thing before a rung moves, either way. */
@@ -78,6 +83,47 @@ export function ladderRungInForce(
 /** The unit key alone (strength-capability.ts asks per logged lift). */
 export function ladderUnitKey(name: string): string | null {
   return ladderRungInForce(name)?.unit_key ?? null;
+}
+
+// Every word that sets this rung apart is in what they said. Short of that, it is asked.
+const PLAIN_RUNG_WORDS = new Set(["bodyweight", "push", "pull", "up", "squat", "split", "curl", "single", "leg"]);
+function namesRung(words: string, rung: string): boolean {
+  const said = words.toLowerCase();
+  const own = rung
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w && !PLAIN_RUNG_WORDS.has(w));
+  return own.length > 0 && own.every((w) => new RegExp(`\\b${w}`).test(said));
+}
+
+/**
+ * The rungs a draft would bring in that nobody may add on this person's behalf: a riskier
+ * one, or an unsteady one for someone kept to steady rungs. Empty for everyone with weight
+ * to add. What is already on the plan is theirs, and so is a rung `words` (what they asked
+ * for) names: "harder push work" is not a yes to an archer push-up, "archer push-ups" is.
+ * A read that fails names none.
+ */
+export function riskyRungsBrought(parsed: any, words = ""): string[] {
+  try {
+    const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+    const names = [
+      ...list(parsed?.changes).map((c) => c?.swap?.to ?? c?.exercise),
+      ...list(parsed?.days).flatMap((d) => list(d?.items).map((i) => i?.exercise)),
+    ]
+      .map((n) => rungOf(String(n ?? "")))
+      .filter((r): r is LadderRung => r != null && (r.needs_yes || r.unsteady));
+    if (!names.length || !climbsByRung(standingEquipment())) return [];
+    const steady = steadyRungsOnly();
+    const planned = new Set(
+      (getPlan() as any[]).flatMap((day) => list(day?.items).map((item) => rungOf(String(item?.exercise ?? ""))))
+    );
+    const brought = names.filter(
+      (r) => !planned.has(r) && !offeredFreely(r.name, { steady }) && !namesRung(words, r.name)
+    );
+    return [...new Set(brought.map((r) => r.name))];
+  } catch {
+    return [];
+  }
 }
 
 /** The rung this person trained last in a pattern, else the one on their plan. */
@@ -131,12 +177,14 @@ export interface LadderStep {
   from: LadderRung;
   direction: "up" | "back" | null;
   to: LadderRung | null;
+  /** The reps `to` is written at. Null for a hold. */
+  range: { rep_low: number; rep_high: number } | null;
   /** `step`: move it. Anything else says why it stays. */
   code: LadderStepCode;
   /** The first of the sessions the step stands on. */
   since: string | null;
-  /** A stated movement consideration names this area: the step up is theirs to say yes to. */
-  ask: boolean;
+  /** The step up is theirs to say yes to: why it asks, or null when it does not. */
+  needs_yes: "rung" | "considered" | null;
 }
 
 /** What the ladder needs to remember about its own earlier changes. */
@@ -200,7 +248,35 @@ function considered(name: string, group: string | null): boolean {
   );
 }
 
+/**
+ * Is this a rung the person has only just started: fewer than RUNG_SESSIONS comparable
+ * sessions since its slot was last written? False for every lift no ladder moves.
+ */
+export function rungSettling(name: string, asOf: string = localDateISO()): boolean {
+  const held = ladderRungInForce(name, asOf);
+  if (!held) return false;
+  const id = resolveExerciseName(name).exercise_id;
+  if (id == null) return true;
+  const row = db.prepare(`SELECT MAX(prescribed_at) AS stamp FROM plan_items WHERE exercise_id = ?`).get(Number(id)) as
+    | { stamp: string | null }
+    | undefined;
+  return rungSessions(held.rung, Number(id), row?.stamp ?? null, asOf).length < RUNG_SESSIONS;
+}
+
 const num = (v: unknown): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+
+// A harder rung starts at its own range. An easier one they had already taken past its first
+// range goes back to the range they left it at: fewer reps than they own is no way to build,
+// and the smaller numbers would read as strength lost.
+function rangeFor(to: LadderRung, toId: number | null, direction: "up" | "back", asOf: string): LadderStep["range"] {
+  if (to.measure === "seconds") return null;
+  const own = { rep_low: to.rep_low, rep_high: to.rep_high };
+  const moved = direction === "back" ? movedRepRangeFor(own.rep_low, own.rep_high, { compound: true }) : null;
+  if (!moved || toId == null) return own;
+  const last = rungSessions(to, toId, null, asOf).slice(0, RUNG_SESSIONS);
+  const owned = last.length === RUNG_SESSIONS && last.every((s) => s.values.every((v) => v >= moved.rep_low));
+  return owned ? { rep_low: moved.rep_low, rep_high: moved.rep_high } : own;
+}
 
 function readStep(
   lift: string,
@@ -221,9 +297,10 @@ function readStep(
     from,
     direction: null,
     to: null,
+    range: null,
     code: "earning",
     since: null,
-    ask: false,
+    needs_yes: null,
   };
   const id = resolveExerciseName(lift).exercise_id;
   if (id == null) return base;
@@ -244,14 +321,15 @@ function readStep(
 
   const direction = latest.every(capped) ? "up" : latest.every(under) ? "back" : null;
   if (!direction) return base;
-  const to = neighbourRung(from, direction, capability);
+  const to = neighbourRung(from, direction, capability, steadyRungsOnly(asOf));
   const step: LadderStep = { ...base, direction, to, since: latest[latest.length - 1].date };
   const say = (code: LadderStepCode): LadderStep => ({ ...step, code });
   if (!to) return say("top");
+  const toId = resolveExerciseName(to.name).exercise_id;
+  step.range = rangeFor(to, toId == null ? null : Number(toId), direction, asOf);
 
   if (slots.some((s) => (slotAuthorship(s.prescribed_at, null, asOf).since ?? "") >= mondayOf(asOf)))
     return say("changed_this_week");
-  const toId = resolveExerciseName(to.name).exercise_id;
   const planned = (getPlan() as any[]).flatMap((day) => (Array.isArray(day?.items) ? day.items : []));
   if (
     planned.some(
@@ -290,7 +368,8 @@ function readStep(
       if (moved && streak < RANGE_MOVE_PATIENCE && !repRangeMoveSpent(lift, low, step.since, asOf))
         return say("range_first");
     }
-    if (considered(to.name, group)) return { ...step, code: "step", ask: true };
+    if (to.needs_yes || considered(to.name, group))
+      return { ...step, code: "step", needs_yes: to.needs_yes ? "rung" : "considered" };
   }
   return say("step");
 }

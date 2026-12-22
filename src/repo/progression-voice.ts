@@ -843,6 +843,21 @@ export const BODYWEIGHT_NEXT_RUNG: VoiceSet1 = [
   (next) => `The range is yours at bodyweight; ${next} is the way up from here.`,
 ];
 
+// A capped session on a rung that has only just been started: nothing moves off one good day.
+export const BODYWEIGHT_RUNG_SETTLING: VoiceSet = [
+  "Every set reached the top of the range on a movement that is still new. Hold it here and let it settle first.",
+  "A strong start on a new movement. Keep the range as it is until it feels like yours.",
+  "The range is covered already. This version is still fresh, so stay with it a little longer.",
+];
+
+// The range is owned and the harder version is either theirs to choose or not for them:
+// the same movement still has room.
+export const BODYWEIGHT_RUNG_DEEPEN: VoiceSet = [
+  "You own this range. There is still room in this movement: another rep or two, a slower way down, or a pause at the bottom.",
+  "Every set reached the top. Make the same movement harder with a slow lowering, a pause at the bottom, or a few more reps.",
+  "The range is yours at bodyweight. Slow it down, pause where it is hardest, or add a rep where it is there.",
+];
+
 // ---- after a recovery week --------------------------------------------------
 // The latest session was the recovery week's lighter dose. It is not a test of this
 // load, so nothing is stepped or cut off it; the card stays where the work was.
@@ -946,6 +961,8 @@ export function progressionVoicePhrases(): string[] {
     REPEATED_TOP_SET_REP_RANGE,
     BODYWEIGHT_REP_RANGE_EARNED,
     BODYWEIGHT_RANGE_OWNED_HOLD,
+    BODYWEIGHT_RUNG_SETTLING,
+    BODYWEIGHT_RUNG_DEEPEN,
     RECOVERY_WEEK_RESUME_HOLD,
   ];
   const one: Array<[VoiceSet1, string | number]> = [

@@ -11,6 +11,7 @@ import {
 } from "./equipment-capability.js";
 import { climbsByRung, LADDER_PATTERNS, type LadderPattern, rungOf } from "./bodyweight-ladder.js";
 import { currentRung } from "./bodyweight-progress.js";
+import { steadyRungsOnly } from "./steadiness.js";
 import { equipmentOn } from "./equipment.js";
 import { dayEquipment, equipmentBar, fitOrSubstitute, STAND_IN_REASONS, type StandIn } from "./equipment-fit.js";
 import { withMorningReadiness } from "./brain/read-adherence.js";
@@ -275,6 +276,9 @@ export interface DailyDecisionSnapshot {
   // own request says nothing about it, with the rung they are on per bodyweight ladder.
   // Omit-when-idle: absent for a gym and for nobody-said, so those hash as before.
   on_hand?: DayOnHand;
+  // Beside anything that rules equipment out: is this person kept to steady bodyweight rungs
+  // (steadiness.ts)? Omit-when-idle, like on_hand.
+  steady_rungs?: boolean;
   plan: {
     day_number: number | null;
     focus: string | null;
@@ -1216,6 +1220,7 @@ export function gatherDailyDecisionSnapshot(
       ? safe(() => sameDayAthleteRequest(requestDayNumber, d), null)
       : null;
   const onHand = safe(() => dayOnHand(opts.equipment, d), undefined);
+  const restricted = !!onHand || parseEquipmentCapability(opts.equipment).restricted;
   // What the log says about carrying the planned sets (volume-tolerance.ts), read only on
   // a lifting day that carries a PRECAUTIONARY trim for it to answer — today that is the
   // learned plan-complexity ease alone (a new precautionary trim must widen this gate).
@@ -1236,6 +1241,7 @@ export function gatherDailyDecisionSnapshot(
       ...(sameDayRequest ? { same_day_request: sameDayRequest } : {}),
     },
     ...(onHand ? { on_hand: onHand } : {}),
+    ...(restricted ? { steady_rungs: safe(() => steadyRungsOnly(d), true) } : {}),
     plan: {
       day_number: selected?.day_number ?? null,
       focus: text(selected?.focus ?? planDay?.focus ?? null, 160),
@@ -3353,6 +3359,7 @@ export function buildDailySessionDecision(
         taken,
         strict: day.strict,
         allowed,
+        steady: snapshot.steady_rungs !== false,
         near: (pattern) => rungOf(snapshot.on_hand?.rungs?.[pattern] ?? ""),
       });
       if (answer.kind === "fits") {

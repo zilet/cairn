@@ -20,9 +20,9 @@
 //     swap on every plan day the lift sits on, with the new rung's own rep range, marked
 //     `unit_plateau.ladder`. The log is its evidence, so it waits for no plateau, block
 //     boundary or accessory rule; it still takes the unit's one change of the week, an Undo is
-//     its no for the block, and a stated movement consideration on the area makes a step UP a
-//     question (under `lead` the policy says that as a heads-up for the next day, with Undo).
-//     Its own gates live with the read.
+//     its no for the block, and its own gates live with the read.
+//     A step to a riskier rung, or UP in an area a movement consideration names, is
+//     `needs_yes`: one question in every lead mode, never landed by silence.
 // Never autonomous: rotating a compound anchor (left to the program redraw as ladder
 // output), set quality (a note), volume (the volume step's own path), anything waiting.
 //
@@ -60,6 +60,9 @@ import { nextPrescription } from "../../repo/progression.js";
 import { createProposal, getProposal, setProposalStatus } from "../../repo/proposals.js";
 import { isPrepPlanItem, PLAN_ITEM_EFFECT_TIER, planItemEffectTier } from "../training/plan-item-order.js";
 import { bodyweightLadderSteps, type LadderStep, type LadderStepContext } from "../../repo/bodyweight-progress.js";
+import { neighbourRung } from "../../repo/bodyweight-ladder.js";
+import { standingEquipment } from "../../repo/equipment.js";
+import { steadyRungsOnly } from "../../repo/steadiness.js";
 import { recoveryWeekStatus } from "../../repo/recovery-week.js";
 import { addDaysISO, localDateISO } from "../../repo/shared.js";
 import {
@@ -189,11 +192,22 @@ const RUNG_UP_ACTS: ReadonlyArray<(from: string, to: string) => string> = [
   (from, to) =>
     `You have outgrown ${from}. ${to} is the harder version, so expect fewer reps at first. Undo puts ${from} back.`,
 ];
+// A step that waits for their yes. Each names what they can do instead where they are.
+const RUNG_YES_SUMMARIES: ReadonlyArray<(from: string, to: string) => string> = [
+  (from, to) => `${to} could follow ${from}, if you want it.`,
+  (from, to) => `${from} is yours now. ${to} is there if you want it.`,
+];
+const RUNG_YES_OFFERS: ReadonlyArray<(from: string, to: string) => string> = [
+  (from, to) =>
+    `Would you like to try ${to}? It asks a lot more of you. Staying with ${from} works too: more reps, a slower way down, or a pause.`,
+  (from, to) =>
+    `${to} is a bigger step, so it is your pick. ${from} still has room as well, with more reps, a slower way down or a pause. Which suits you?`,
+];
 const RUNG_CONSIDERED_OFFERS: ReadonlyArray<(from: string, to: string) => string> = [
   (from, to) =>
-    `Every set of ${from} reached the top of its range. ${to} would be the next step up, and with what you told us about how you move, it is your call.`,
+    `With what you told us about how you move, trying ${to} is your pick. Staying with ${from} works too: more reps, a slower way down, or a pause.`,
   (from, to) =>
-    `You have outgrown ${from}. ${to} is the harder version whenever it suits the way you move; it is your call.`,
+    `${to} is the harder version, if it suits the way you move. ${from} still has room as well, with more reps, a slower way down or a pause. Which do you prefer?`,
 ];
 const RUNG_UP_OFFERS: ReadonlyArray<(from: string, to: string) => string> = [
   (from, to) =>
@@ -217,9 +231,17 @@ function rungWords(step: LadderStep, date: string): { summary: string; explanati
   const key = `${step.unit_key}:${step.lift}:${step.direction}`;
   const setup = step.to?.setup ? ` ${step.to.setup}` : "";
   const act = step.direction === "back" ? RUNG_BACK_ACTS : RUNG_UP_ACTS;
-  const offer = step.direction === "back" ? RUNG_BACK_OFFERS : step.ask ? RUNG_CONSIDERED_OFFERS : RUNG_UP_OFFERS;
+  const offer =
+    step.direction === "back"
+      ? RUNG_BACK_OFFERS
+      : step.needs_yes === "considered"
+        ? RUNG_CONSIDERED_OFFERS
+        : step.needs_yes
+          ? RUNG_YES_OFFERS
+          : RUNG_UP_OFFERS;
+  const summaries = step.needs_yes ? RUNG_YES_SUMMARIES : RUNG_SUMMARIES;
   return {
-    summary: pickDayVariant(RUNG_SUMMARIES, date, `bodyweight_rung_summary:${key}`)(step.lift, to),
+    summary: pickDayVariant(summaries, date, `bodyweight_rung_summary:${key}`)(step.lift, to),
     explanation: pickDayVariant(act, date, `bodyweight_rung_act:${key}`)(step.lift, to) + setup,
     ask: pickDayVariant(offer, date, `bodyweight_rung_ask:${key}`)(step.lift, to) + setup,
   };
@@ -331,13 +353,13 @@ export function rungStepPayload(
   const w = rungWords(step, date);
   return {
     summary: w.summary,
-    rationale: w.explanation,
+    rationale: step.needs_yes ? w.ask : w.explanation,
     changes: step.slots.map((slot) => ({
       day_number: slot.day_number,
       swap: { from: step.lift, to: to.name },
       ...(to.measure === "seconds"
         ? { mode: "timed", target_seconds: to.rep_low }
-        : { mode: "reps", rep_low: to.rep_low, rep_high: to.rep_high }),
+        : { mode: "reps", ...(step.range ?? { rep_low: to.rep_low, rep_high: to.rep_high }) }),
       reason:
         step.direction === "up" ? `The next step up from ${step.lift}.` : `One step back from ${step.lift} to build.`,
     })),
@@ -353,6 +375,7 @@ export function rungStepPayload(
       since: step.since,
       block_id: blockId,
       to_lift: to.name,
+      ...(step.needs_yes ? { needs_yes: true } : {}),
       explanation: w.ask,
     },
   };
@@ -364,11 +387,24 @@ const rungContext = (
   touches: LadderStepContext["touches"]
 ): LadderStepContext => ({ rows, touches, block_id: ladder.block?.id ?? null });
 
+// An open question stays the ONE question: a softer session does not withdraw it only to ask
+// again. It goes when its subject did (the lift moved, the rung is no longer one to offer, the
+// log now says step back) and while either lift is protected: pain is no day to ask.
+function rungQuestionStands(change: any, step: LadderStep | undefined, date: string): UnitPlateauPremise {
+  if (!step || step.direction === "back" || step.code === "on_plan" || step.code === "declined") return "gone";
+  const to = neighbourRung(step.from, "up", standingEquipment(date), steadyRungsOnly(date));
+  if (!to || to.name !== String(change.to_lift ?? "")) return "gone";
+  const touches = liftProtectedOn(date);
+  if (touches(step.lift, step.muscle_group) || touches(to.name, step.muscle_group)) return "gone";
+  return "fits";
+}
+
 // Does a routed rung change still stand? The same read that made it, asked again.
 function rungStepStillFits(change: any, date: string, ownId: number | null): UnitPlateauPremise {
   const rows = ladderChangeRows().filter((r) => r.id !== ownId);
   const steps = bodyweightLadderSteps(date, rungContext({ block: blockBoundary() }, rows, liftProtectedOn(date)));
   const step = steps.find((s) => s.lift === String(change.lift ?? "") && s.unit_key === String(change.unit_key ?? ""));
+  if (change.needs_yes === true) return rungQuestionStands(change, step, date);
   if (!step || step.direction !== change.ladder || step.to?.name !== String(change.to_lift ?? "")) return "gone";
   if (step.code === "on_plan" || step.code === "declined") return "gone";
   if (step.code !== "step" || recoveryWeekStatus(date) != null) return "held";
@@ -652,19 +688,18 @@ export function settleUnitPlateau(opts: { date?: string; act?: boolean; dry?: bo
   }
 }
 
-// Write one change and hand it to the ordinary autonomy path. `ask`: the change is the
-// athlete's to make whatever the lead mode.
+// Write one change and hand it to the ordinary autonomy path, which reads `needs_yes` off
+// the draft itself (registerServerPremise below).
 function route(
   payload: Record<string, unknown>,
   rung: Parameters<typeof routedOutcome>[1],
   withdrawn: number[],
-  blocked: UnitPlateauOutcome["blocked"],
-  ask = false
+  blocked: UnitPlateauOutcome["blocked"]
 ): UnitPlateauOutcome {
   const proposal = createProposal(UNIT_PLATEAU_AGENT, UNIT_PLATEAU_INSTRUCTION, "", payload) as any;
   const id = Number(proposal?.id);
   if (!Number.isFinite(id) || id <= 0) return outcome("none", { withdrawn, blocked });
-  const routed = applyProposalWithAutonomy(id, ask ? { requested_tier: "ask" } : {}) as any;
+  const routed = applyProposalWithAutonomy(id, {}) as any;
   if (routed?.review_required === true) return routedOutcome(id, rung, withdrawn, blocked, routed);
   if (routed?.ok === true && routed?.superseded !== true && routed?.decision?.id != null)
     return routedOutcome(id, rung, withdrawn, blocked, routed);
@@ -720,8 +755,8 @@ function runPass(date: string, act: boolean, dry: boolean): UnitPlateauOutcome {
       lever: "variation",
       lift: step.lift,
       to_lift: step.to.name,
-      rep_low: step.to.measure === "reps" ? step.to.rep_low : null,
-      rep_high: step.to.measure === "reps" ? step.to.rep_high : null,
+      rep_low: step.range?.rep_low ?? null,
+      rep_high: step.range?.rep_high ?? null,
       summary: String(payload.summary ?? "") || null,
       explanation: String(payload.rationale ?? "") || null,
       withdrawn,
@@ -733,8 +768,7 @@ function runPass(date: string, act: boolean, dry: boolean): UnitPlateauOutcome {
       payload,
       { unit_key: step.unit_key, lever: "variation", plan_lift: { exercise: step.lift } },
       withdrawn,
-      blocked,
-      step.ask
+      blocked
     );
   }
   for (const rung of ladder.units) {
@@ -783,5 +817,6 @@ registerServerPremise({
       Number.isFinite(Number(proposal?.id)) ? Number(proposal.id) : null
     ),
   waits_for_composed_day: true,
+  needs_yes: (proposal) => proposal?.parsed?.unit_plateau?.needs_yes === true,
   explanation: (proposal) => proposal?.parsed?.unit_plateau?.explanation,
 });

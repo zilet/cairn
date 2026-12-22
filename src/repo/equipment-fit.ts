@@ -6,7 +6,15 @@
 // silence. Read-only; it knows nothing about the day, so the caller passes what is already
 // on the card and what a protective rule keeps out.
 // ============================================================================
-import { climbsByRung, ladderPatternOf, type LadderRung, rungFits, rungOf, rungsNearest } from "./bodyweight-ladder.js";
+import {
+  climbsByRung,
+  ladderPatternOf,
+  type LadderRung,
+  offeredFreely,
+  rungFits,
+  rungOf,
+  rungsNearest,
+} from "./bodyweight-ladder.js";
 import {
   type EquipmentCapability,
   exerciseFit,
@@ -43,6 +51,8 @@ export interface FitOptions {
   strict?: boolean;
   /** False for a movement a protective rule keeps out (an excluded area, reported pain). */
   allowed?: (name: string, muscleGroup: string | null) => boolean;
+  /** Kept to steady rungs (steadiness.ts). Unsaid reads as yes: a stand-in is never a dare. */
+  steady?: boolean;
   /** The rung this person is on for the pattern, when the log says. */
   near?: (pattern: LadderRung["pattern"]) => LadderRung | null;
 }
@@ -108,6 +118,7 @@ export function fitOrSubstitute(
   if (!name || !capability.recognized || !capability.restricted) return { kind: "fits" };
   if (!equipmentBar(name, capability, opts)) return { kind: "fits" };
 
+  const steady = opts.steady ?? true;
   const taken = new Set((opts.taken ?? []).map((n) => normalizedExerciseKey(n)));
   const own = normalizedExerciseKey(name);
   const free = (candidate: string) => {
@@ -122,9 +133,12 @@ export function fitOrSubstitute(
         // The same movement without its weight first ("Bulgarian Split Squat" at a load).
         const itself = rungOf(name);
         const near = itself && rungFits(itself, capability) ? itself : (opts.near?.(ladder) ?? null);
-        return rungsNearest(ladder, capability, near)
-          .filter((r) => free(r.name))
-          .map(asStandIn);
+        return (
+          rungsNearest(ladder, capability, near)
+            // A rung that takes a yes stands in only for the person already on it.
+            .filter((r) => free(r.name) && offeredFreely(r.name, { steady, by_choice: r === near }))
+            .map(asStandIn)
+        );
       })()
     : [];
   const variants = (): StandIn[] =>
@@ -133,6 +147,7 @@ export function fitOrSubstitute(
       preferCompound: true,
       availableEquipment: rankedEquipment(capability),
       capability,
+      care: { steady },
     })
       .filter((v) => rungOf(v.name) == null && free(v.name))
       .map((v) => {

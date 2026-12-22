@@ -7,6 +7,7 @@ import { examplesForGroup } from "../repo/exercise-variations.js";
 import { liftAlternatives } from "../repo/exercise-suggestions.js";
 import { pressSlotKey } from "../repo/plan-quality.js";
 import { getProgramState } from "../repo/program-state.js";
+import { steadyRungsOnly } from "../repo/steadiness.js";
 import { equipmentPromptBlock } from "../repo/equipment-capability.js";
 import { availableEquipment, standingEquipment } from "../repo/equipment.js";
 import { programBalance } from "../repo/progression.js";
@@ -263,7 +264,7 @@ export function buildProgramEvolutionPrompt(userInstruction?: string, state?: an
   // The user's persisted equipment, so any rotated/introduced movement is one they
   // can actually load. Empty → no constraint.
   const equipBlock = capability.restricted
-    ? `\n${equipmentPromptBlock(capability)} Only rotate in movements that follow this.\n`
+    ? `\n${equipmentPromptBlock(capability, { steady: steadyRungsOnly() })} Only rotate in movements that follow this.\n`
     : equip.length
     ? `\nAVAILABLE EQUIPMENT: ${equip.join(", ")}. Only rotate in movements the user can load with this; bias toward heavier compound options for progressive overload.\n`
     : "";
@@ -278,7 +279,7 @@ export function buildProgramEvolutionPrompt(userInstruction?: string, state?: an
     const due: string[] = Array.isArray(bal?.due) ? bal.due : [];
     const over: string[] = Array.isArray(bal?.over) ? bal.over : [];
     if (due.length || over.length) {
-      const ex = (g: string) => (examplesForGroup(g, 2, capability) as string[]).join(", ");
+      const ex = (g: string) => (examplesForGroup(g, 2, capability, { steady: capability.restricted && steadyRungsOnly() }) as string[]).join(", ");
       weakBlock = `\nVOLUME BALANCE — REBALANCE toward weak points (this is how a real coach builds a body, not by repeating the same lifts):\n${
         due.length ? `- LAGGING (under their productive set range or untrained lately): ${due.slice(0, 6).join(", ")}. Bias any added/rotated movement to a lagging group — e.g. ${due.slice(0, 2).map((g) => `${g} (${ex(g)})`).join("; ")}.\n` : ""
       }${over.length ? `- WELL-SERVED (running high): ${over.join(", ")} — you may redirect a set or two from here to a lagging group rather than adding net volume.\n` : ""}`;
@@ -450,7 +451,7 @@ export function buildWeekComposePrompt(userInstruction?: string): string {
   const equip = (() => { try { return availableEquipment(); } catch { return []; } })();
   const capability = standingEquipment();
   const equipBlock = capability.restricted
-    ? `\n${equipmentPromptBlock(capability)}\n`
+    ? `\n${equipmentPromptBlock(capability, { steady: steadyRungsOnly() })}\n`
     : equip.length
     ? `\nAVAILABLE EQUIPMENT: ${equip.join(", ")}. Every movement in this week must be one they can load with this. Bias the main lifts toward heavier compound options they can progress on.\n`
     : `\nNO EQUIPMENT PROFILE ON RECORD: prefer movements that work in a normal gym, and keep at least one option per pattern that needs nothing but bodyweight.\n`;
