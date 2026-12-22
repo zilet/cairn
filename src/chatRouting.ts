@@ -669,6 +669,72 @@ export function namesBodyOrCare(message: unknown): boolean {
   return BODY_BESIDE_FOOD_RE.test(String(message ?? "").replace(/[‘’]/g, "'"));
 }
 
+// ---- Beside the food, something only the coach can do ---------------------------------------
+// "swap Thursday's run, I had a big lunch", "that's not what I ate", "had soup, does that fit":
+// each carries a real food log, so the capture rules fired and the lane that files a row
+// answered a sentence that asked for something else. Three classes, each read by its shape
+// and never by the food in it. A wrong hit costs one coach turn; a miss drops the request.
+const TRAINING_THING = String.raw`(?:runs?|rides?|swims?|hikes?|workouts?|sessions?|training|cardio|intervals?|tempo|long\s+one|lifts?|lifting|squats?|deadlifts?|bench|presses|rows|lunges|sets|(?<!chicken\s|turkey\s|frog\s|lamb\s|duck\s)legs?(?:\s+day)?|(?:push|pull|upper|lower|rest|easy|hard|long|leg|gym)\s+(?:body\s+)?(?:day|session|run|ride)|upper\s+body|lower\s+body|deload|plan)`;
+const COMING_DAY = String.raw`(?:tomorrow|tonight|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|satur|sun)(?:day)?s?|next\s+week|(?:this|the)\s+weekend|a\s+day|(?:later|earlier)\s+in\s+the\s+week)`;
+// The verb and its object sit in one clause; between them only a few words.
+const CHANGES_TRAINING_RE = new RegExp(
+  [
+    String.raw`\b(?:swap|move|shift|reschedule|push|skip|cancel|drop|change|replace|switch|shorten|lighten|trade|postpone|delay|reduce|trim|make|build|create|design|give\s+me|bump|bring\s+forward)\s+(?:[\w'-]+\s+){0,4}?${TRAINING_THING}\b`,
+    // "add my run, 5k" is a log; "add my long run to Sunday" is a plan.
+    String.raw`\b(?:add|put|do|have)\s+(?:[\w'-]+\s+){0,4}?${TRAINING_THING}\s+(?:[\w'-]+\s+){0,2}?${COMING_DAY}\b`,
+    String.raw`\b(?:no|not|can'?t|instead\s+of|rather|want\s+to|wanna|let'?s)\s+(?:[\w'-]+\s+){0,4}?(?:${TRAINING_THING}|train|run|ride|lift)\s+(?:[\w'-]+\s+){0,2}?${COMING_DAY}\b`,
+  ].join("|"),
+  "i"
+);
+
+/** A request to change, move, skip or build training (never a report of training done). */
+export function asksToChangeTraining(message: unknown): boolean {
+  return CHANGES_TRAINING_RE.test(String(message ?? "").replace(/[‘’]/g, "'"));
+}
+
+const DISPUTES_LOG_RE = new RegExp(
+  [
+    // what the coach did with it
+    String.raw`\byou(?:'ve|\s+have)?\s+(?:just\s+|already\s+|only\s+)?(?:logged|put|added|counted|wrote|entered|recorded|saved|got|missed|forgot|deleted|removed|changed|double[- ]\w+|didn'?t\s+(?:log|add|count|save))\b`,
+    String.raw`\b(?:that|this|it|the\s+[\w-]+)(?:'s|\s+is|\s+was|\s+are)\s+(?:wrong|incorrect|a\s+duplicate|duplicated|(?:on\s+)?(?:there|in|listed|logged)\s+(?:twice|two\s+times|double))\b`,
+    String.raw`\b(?:that|this|it)(?:'s|\s+is|\s+was)?(?:\s+not|n'?t)\s+(?:what|right|correct|true|mine)\b|\b(?:isn'?t|wasn'?t)\s+(?:right|correct|what\s+i)\b`,
+    String.raw`\b(?:logged|counted|entered|added)\s+(?:[\w'-]+\s+){0,3}?(?:twice|double)\b`,
+    // what they had already said, or never ate
+    String.raw`\bi\s+(?:already\s+)?(?:said|told\s+you)\b`,
+    String.raw`\bi\s+(?:never|didn'?t|did\s+not)\s+(?:ate|eat|had|have|say|said)\s+(?:that|this|it|those|any\s+of)\b`,
+  ].join("|"),
+  "i"
+);
+
+/** The entry, or the coach's account of it, is being disputed: which one is wrong needs the thread. */
+export function disputesTheLog(message: unknown): boolean {
+  return DISPUTES_LOG_RE.test(String(message ?? "").replace(/[‘’]/g, "'"));
+}
+
+const CLAUSE_ASKS_RE = new RegExp(
+  [
+    // inverted, so "had pasta, was great" is no question; "can you log it" is a request to file
+    String.raw`^(?:does|do|did|is|are|am|was|were|will|would|can|could|should|has|have)\s+(?:i|we|that|this|it|these|those|there)\b`,
+    String.raw`^(?:does|do|is|are|will|can|should)\s+(?:the|my)\b`,
+    String.raw`^how\b|^why\b|^what(?:'s|\s+(?:about|else|now|next|is|are|do|does|can|should|would|will))\b|^which\s+(?:one|is|are)\b`,
+    String.raw`^(?:any\s+(?:good|better|thoughts|ideas?)|thoughts|ok(?:ay)?\s+or\s+not|good\s+or\s+bad|good\s+idea|too\s+much)\b`,
+  ].join("|"),
+  "i"
+);
+const WONDERS_RE = /\b(?:wonder(?:ing)?\s+(?:if|whether|how|what)|or\s+not|tell\s+me\s+(?:if|whether|how|what))\b/i;
+
+/** Some clause asks something, with or without its "?". */
+export function asksBesideFood(message: unknown): boolean {
+  const text = String(message ?? "").replace(/[‘’]/g, "'");
+  return text.includes("?") || WONDERS_RE.test(text) || clauses(text).some((clause) => CLAUSE_ASKS_RE.test(clause));
+}
+
+// French for bread, read with the words around it so an English pain is never missed: only
+// the bread leaves the sentence, and "du pain, and my knee pain is back" still names one.
+const FRENCH_BREAD_RE =
+  /\b(?:de|du|des|le|un|au|mon|ce|avec|et|petit)\s+pain\b|\bpain\s+(?:au|aux|complet|grill[eé]|perdu|de\s+(?:mie|seigle|campagne)|blanc|beurr[eé])(?![\w])/gi;
+const withoutFrenchBread = (message: string): string => message.replace(FRENCH_BREAD_RE, " ");
+
 /** How many DIFFERENT meals are headed in one message ("morning snack: … breakfast: …"). */
 export function mealHeadingCount(message: unknown): number {
   const labels = new Set<string>();
@@ -880,9 +946,12 @@ export function decideChatRouting(input: ChatRoutingInput): ChatRoutingDecision 
   // Food beside a body complaint, a condition or a medicine is the coach's to read.
   // So is a bare "make it two" right after the coach asked something: it may answer that.
   const answersCoach = input?.talk === "asked" && captures.includes("capture_correction") && !namesConcreteFood(message);
-  if (aboutFood && (namesBodyOrCare(message) || answersCoach)) {
+  if (aboutFood && (namesBodyOrCare(message) || answersCoach || disputesTheLog(message) || asksBesideFood(message))) {
     lane = "coach";
   }
+  // Training to change is the coach's whatever was captured beside it: the capture lane has
+  // no plan to change and would file the lunch and drop the request.
+  if (captures.length > 0 && asksToChangeTraining(message)) lane = "coach";
 
   const raiseDeep = (reason: ChatRoutingReasonCode) => {
     lane = "deep";
@@ -893,7 +962,7 @@ export function decideChatRouting(input: ChatRoutingInput): ChatRoutingDecision 
     deepReasons.push(reason);
     raiseDeep(reason);
   };
-  if (CLINICAL_OR_INJURY.test(message)) deep("clinical_or_injury");
+  if (CLINICAL_OR_INJURY.test(withoutFrenchBread(message))) deep("clinical_or_injury");
   if (LAB_OR_IMAGING.test(message)) {
     deep("lab_or_imaging");
     // A lab or imaging interpretation is clinical health context even when the

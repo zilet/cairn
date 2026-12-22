@@ -143,6 +143,107 @@ test("a caller that does not say where the talk stands gets no new route", () =>
     );
 });
 
+// ---------- the coach's, whatever the food beside it ----------
+
+const STAYS_WITH_COACH = {
+  "a request to change training": [
+    "swap Thursday's run, I had a big lunch",
+    "move legs to Friday, had pizza last night",
+    "had a huge dinner, push my long run back a day",
+    "skip squats today, I only had a banana",
+    "I had two burgers so make tomorrow's session shorter",
+    "ate late, can we do intervals on Saturday instead",
+    "had pasta, cancel tonight's workout",
+    "log a banana and build me a push session",
+    "build me a push session and log a banana",
+    "add my long run to Sunday, had oats already",
+    "add my long run to Sunday",
+    "no run tomorrow, had too much pizza",
+    "had soup, I'd rather ride on Wednesday",
+    "had a big breakfast, give me an easier leg day",
+  ],
+  "a complaint about what was logged": [
+    "no, I said I had oats",
+    "you logged it twice",
+    "that's not what I ate",
+    "that's wrong, I never ate that",
+    "you put the eggs in twice",
+    "the rice is there twice",
+    "I told you I had salmon",
+    "you forgot the toast",
+    "you got the chicken wrong",
+    "it's a duplicate",
+    "I didn't eat that",
+    "that isn't right, I had soup",
+    "why did you log a pizza",
+    "I already told you about lunch",
+  ],
+  "a question beside food, with no mark": [
+    "had soup, does that fit",
+    "had two eggs and toast, is that enough",
+    "ate a burger, how much protein is left",
+    "had pasta. can I still have dessert",
+    "had a bagel, what about dinner",
+    "had oats, will that do before intervals",
+    "chicken and rice for lunch, thoughts",
+    "had salmon, any good",
+    "had a banana, was that too early",
+    "had yogurt, wondering if it fits my target",
+    "had rice and beans, do I need more protein",
+    "had pizza, ok or not",
+  ],
+};
+for (const [kind, messages] of Object.entries(STAYS_WITH_COACH))
+  for (const message of messages)
+    test(`${kind}: ${JSON.stringify(message)}`, () => {
+      for (const talk of ["quiet", "receipt", undefined]) {
+        const decision = route(message, talk);
+        assert.notEqual(decision.lane, "capture", `${talk}: ${decision.reason_codes.join(",")}`);
+        assert.equal(isInstantFoodCaptureDecision(decision, message), false);
+      }
+      assert.notEqual(classifyChatRoute({ message, recent_food_capture: true }).lane, "capture");
+      assert.equal(isInstantFoodCaptureDecision(classifyChatRoute({ message }), message), false);
+    });
+
+test("a log that only looks like one of those is still a log", () => {
+  for (const message of [
+    "had a banana before my run",
+    "had a gel during the ride",
+    "had chicken legs and rice",
+    "had two eggs and toast",
+    "had pasta, which was great",
+    "had soup when I got home",
+    "had a banana, can you log it",
+    "had eggs twice today",
+    "log my run, 5k in 28 minutes",
+    "add my run, 5k",
+    "ran 5k and had a banana",
+    "had a protein bar after training",
+  ])
+    assert.equal(route(message, "quiet").lane, "capture", message);
+  for (const message of ["No not the snack. This is lunch", "I had 75g of it", "make it 200g", "actually it was 200g"])
+    assert.equal(route(message, "receipt").lane, "capture", message);
+});
+
+test("bread in French is not a pain", () => {
+  for (const message of [
+    "deux tranches de pain",
+    "du pain et du beurre",
+    "un pain au chocolat",
+    "j'ai mangé le pain",
+    "pain complet avec du fromage",
+  ])
+    assert.notEqual(route(message, "quiet").lane, "deep", message);
+  for (const message of [
+    "knee pain since Monday",
+    "pain in my shoulder",
+    "had toast, still in pain",
+    "du pain ce matin, but the knee pain is back",
+    "a sharp pain after lunch",
+  ])
+    assert.equal(route(message, "quiet").lane, "deep", message);
+});
+
 // ---------- where the talk stands ----------
 
 const say = (role, content, minutesAgo, meta = null) => {
