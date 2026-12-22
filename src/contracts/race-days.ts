@@ -89,6 +89,8 @@ export interface RaceDay {
   lift: RaceDayLift | null;
   /** Neither a run nor a lift: the calendar's rest day. */
   rest: boolean;
+  /** Set on such a day when the week keeps it for cross-training: its name, never "Rest". */
+  cross?: string;
   /** A trip covers the date (the plan week's / leg map's `travel`); null otherwise. */
   travel: { label: string } | null;
   /** Coach changes in effect on the day (or announced to land by it). */

@@ -5,6 +5,7 @@
 //
 // Split out of the former intelligence.ts monolith (K4). Plan-day selection lives
 // in plan-selection.ts; adaptive nutrition in expenditure.ts.
+import { crossTrainingDayName } from "./cross-training-day.js";
 import { liftingOnScreens } from "./lifting-screens.js";
 import { activityLoadFamily } from "./endurance-sports.js";
 import { createHash } from "node:crypto";
@@ -235,6 +236,8 @@ import {
   STATED_KEY_QUALITY_DOSE_WHY,
   STATED_LIFT_DOSE_LEAD,
   TEMPLATE_REST_DAY_WHY,
+  TEMPLATE_CROSS_DAY_WHY,
+  crossDayNoun,
   TRAIN_CAVEAT_LEAD,
   TRAIN_CLEAR_WHY,
   TRAIN_QUIET_WHY,
@@ -3560,19 +3563,29 @@ function computeDayRead(
       resolve: () => {
         if (!templateRestDay()) return null;
         const pick = adaptivePlanDay();
+        const crossName = crossTrainingDayName(d);
+        const noun = crossName ? crossDayNoun(crossName) : "";
         (signals as any).template_rest_day = {
           day_number: pick?.day_number ?? null,
           focus: pick?.focus ?? null,
           calendar: true,
+          ...(crossName ? { day_name: crossName } : {}),
         };
         return {
-          outcome: DAY_READ_OUTCOMES.template_rest_day,
+          outcome: crossName
+            ? {
+                ...DAY_READ_OUTCOMES.template_rest_day,
+                reasons: TEMPLATE_CROSS_DAY_WHY.map((render) => render(noun)) as [string, ...string[]],
+              }
+            : DAY_READ_OUTCOMES.template_rest_day,
           read: {
             kind: "rest" as const,
             // No focus: there is no session to name, and putting the rest day's own
             // label ("Rest") in the focus slot would render as a thing to go and do.
             focus: null,
-            why: pickDayVariant(TEMPLATE_REST_DAY_WHY, d, "template_rest_day"),
+            why: crossName
+              ? pickDayVariant(TEMPLATE_CROSS_DAY_WHY, d, "template_rest_day")(noun)
+              : pickDayVariant(TEMPLATE_REST_DAY_WHY, d, "template_rest_day"),
             est_minutes: null,
             signals,
           },

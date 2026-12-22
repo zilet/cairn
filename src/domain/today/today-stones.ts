@@ -350,7 +350,7 @@ function strengthStone(state: UnifiedSignalState | null, ctx: Voiced, lifting: b
   }
   // The Brief's own easy/rest read rides the strength line as a caveat; the stone agrees.
   if (line.state === "not_started" && line.suggestion) return stone("strength", W.gently, "watch", line.caveat ?? text);
-  if (line.state === "rest_day") return stone("strength", W.rest_day, "ok", text);
+  if (line.state === "rest_day") return stone("strength", line.cross ? W.off : W.rest_day, "ok", text);
   if (line.state === "no_lift") return stone("strength", W.off, "ok", text);
   if (line.state === "none") {
     // No plan today: only lifting evidence with a voice of its own may name the stone

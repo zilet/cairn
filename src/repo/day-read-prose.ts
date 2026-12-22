@@ -1560,6 +1560,9 @@ export function dayReadHeadline(
     return pickDayVariant(STARTING_OUT_HEADLINE, date, "headline:starting_out");
   if (drive) return pickDayVariant(TRAIN_DRIVE_HEADLINE, date, "headline:train_drive");
   if (push) return pickDayVariant(TRAIN_PUSH_HEADLINE, date, "headline:train_push");
+  const crossDay = (read?.signals?.template_rest_day as { day_name?: string } | undefined)?.day_name;
+  if (kind === "rest" && crossDay)
+    return pickDayVariant(CROSS_DAY_HEADLINE, date, "headline:cross_day")(crossDayNoun(crossDay));
   const variants = DAY_READ_HEADLINE_VARIANTS[kind] ?? DAY_READ_HEADLINE_VARIANTS.train;
   return pickDayVariant(variants, date, `headline:${kind || "train"}`);
 }
@@ -1713,6 +1716,23 @@ export const TEMPLATE_REST_DAY_WHY: readonly string[] = [
   "No lift and no run in your week today, so it is open — an easy walk is the whole ask, and even that is optional.",
 ];
 
+// The same rule on a day the week keeps for cross-training: it is that day, never a rest
+// day. The name is the server's ("Ski day", "Cross-training").
+export const TEMPLATE_CROSS_DAY_WHY: ReadonlyArray<(day: string) => string> = [
+  (day) => `No lift and no run in your week today. It is your ${day}, so go by feel.`,
+  (day) => `Your week keeps today for your ${day}: nothing else to fit in around it.`,
+  (day) => `This is the ${day} in your week. Take it at whatever effort suits you, or leave it.`,
+];
+export const CROSS_DAY_HEADLINE: ReadonlyArray<(day: string) => string> = [
+  (day) => `Your ${day} today.`,
+  (day) => `Today is your ${day}.`,
+];
+/** "ski day", "cross-training day": a server day name as a sentence says it. */
+export function crossDayNoun(name: string): string {
+  const lower = name.toLowerCase();
+  return lower.endsWith(" day") ? lower : `${lower} day`;
+}
+
 // The stated KEY run kept on with a dose (2026-10-16). Spoken after the brake's own
 // voice when the run engine had nothing of its own to say about the morning; the run
 // noun is "long run" or "quality session". A suggestion, never a gate, no number.
@@ -1733,6 +1753,7 @@ export const STATED_RUN_DAY_WHY: readonly string[] = [
 
 export const DAY_READ_WHY_VARIANTS: Readonly<Record<string, readonly string[]>> = {
   template_rest_day: TEMPLATE_REST_DAY_WHY,
+  "template_rest_day:cross": TEMPLATE_CROSS_DAY_WHY.map((render) => render("ski day")),
   stated_run_day: STATED_RUN_DAY_WHY,
   stated_key_run_dosed: [
     ...STATED_KEY_RUN_DOSE_WHY.map((render) => render("long run")),
@@ -1829,6 +1850,7 @@ export const DAY_READ_REQUIRED_CONCEPT: Readonly<Record<string, RegExp>> = {
   // read as an unexplained quiet day, which is exactly the sentence a first-class
   // rest day was built to stop producing.
   template_rest_day: /\b(?:plan|week|template)\b/i,
+  "template_rest_day:cross": /\bweek\b/i,
   // The run is this read's whole basis: a phrasing that stops naming it is an
   // unexplained quiet day on the morning the week asked for a run.
   stated_run_day: /\brun\b/i,

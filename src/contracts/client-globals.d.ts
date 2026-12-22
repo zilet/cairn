@@ -7383,6 +7383,7 @@ declare global {
     race: boolean;
     done: boolean;
     rest: boolean;
+    cross: string;
     run: { title: string; figure: string; structure: string; done: boolean; kind: string } | null;
     lift: { name: string; marks: string[]; heavy: boolean } | null;
     /** "Travelling · Clearwater"; "" with no trip. */

@@ -46,6 +46,8 @@ import type {
   DayDetailWeek,
   DayDetailZoneKey,
 } from "../../contracts/day-detail.js";
+import { crossTrainingDayOn, crossDayName } from "../../repo/cross-training-day.js";
+import { sleepWords } from "./standing/words.js";
 import { addDaysISO, mondayOf } from "../../lib/dates.js";
 import { type DayCard, composedDayCard, recoveryDayCard } from "./day-card.js";
 import { getActiveDailySession } from "../../repo/adaptive-session.js";
@@ -1584,6 +1586,25 @@ const HEAD_LIFT_RUN: readonly ((lift: string, run: string) => string)[] = [
   (lift, run) => `${lift} first, then ${run}.`,
 ];
 
+const CROSS_USUAL: readonly ((time: string) => string)[] = [
+  (time) => `Yours usually runs about ${time}.`,
+  (time) => `About ${time} is what you usually do.`,
+];
+const CROSS_LOG: readonly string[] = [
+  "Tell chat how it went and it counts toward your week.",
+  "Say how it went in chat and it joins your week.",
+];
+
+/** A cross-training day's two quiet facts: what is usual for it, and how to log it. */
+function crossWhy(date: string, ahead: boolean): string {
+  const usual = safe(() => crossTrainingDayOn(date)?.typical_min ?? null, null);
+  const parts = [
+    ahead && usual ? pickDayVariant(CROSS_USUAL, date, "day-detail:cross:usual")(sleepWords(Math.round(usual / 5) * 5)) : "",
+    pickDayVariant(CROSS_LOG, date, "day-detail:cross:log"),
+  ];
+  return parts.filter(Boolean).join(" ");
+}
+
 function headlineOf(
   date: string,
   status: DayDetailStatus,
@@ -1738,9 +1759,12 @@ export function dayDetail(date: string, opts: { today?: string } = {}): DayDetai
     status,
     placed,
     focus: focusLine(lift, run, status, cell?.cross?.label),
-    ...(status === "rest" && cell?.cross ? { cross: cell.cross.label } : {}),
+    ...(status === "rest" && cell?.cross ? { cross: crossDayName(cell.cross.label) } : {}),
     headline: headlineOf(day, status, lift, run, done, day < today, cell?.cross?.label),
-    why: whyLine(day, asOf, weekRead, lift, run, covered, build, liftSlot, runUnits),
+    why:
+      status === "rest" && cell?.cross
+        ? crossWhy(day, day >= today)
+        : whyLine(day, asOf, weekRead, lift, run, covered, build, liftSlot, runUnits),
     week: weekRead,
     lift,
     run,
