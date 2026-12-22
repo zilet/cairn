@@ -5,7 +5,8 @@
 // false claim. The refusal VARIANT sets they rotate through live here too.
 //
 // chatTurns.ts re-exports every public name below, so existing importers are unchanged.
-import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, PERMANENT_QUESTION_VARIANTS, withoutKeepClaims, withoutKeepQuestions } from "./chat-listed-swap.js";
+import type { KeptSets } from "./repo/plan-adaptations.js";
+import { CHANGE_KEPT_VARIANTS, CHANGE_OVER_VARIANTS, KEPT_SETS_VARIANTS, PERMANENT_QUESTION_VARIANTS, WHICH_SWAP_VARIANTS, withoutKeepClaims, withoutKeepQuestions } from "./chat-listed-swap.js";
 import * as repo from "./repo.js";
 import type { ChatActionType, MisfiledCaptureNote } from "./chatActions.js";
 import {
@@ -659,6 +660,21 @@ export function reconcileChatPlanReply(
       line
     );
   }
+  // The name they gave fits none, or more than one, of today's swaps: nothing was kept yet.
+  const which = plans.find((result) => Array.isArray(result.keep_which));
+  if (which) {
+    const options = which.keep_which as string[];
+    const line =
+      options.length === 1
+        ? `Today's only swap is ${options[0]}.`
+        : pickDayVariant(WHICH_SWAP_VARIANTS, localDateISO(), "chat-listed-swap-which")(orList(options));
+    if (which.more !== true) return line;
+    const others = applied.filter((entry) => !Array.isArray(recordOrNull(entry.result)?.keep_which));
+    return appendReceipt(
+      reconcileChatPlanReply(withoutKeepClaims(withoutPlanSuccessClaims(reply)), message, others, drafts, explicitPlanEdit, factKept),
+      line
+    );
+  }
   const out = reconcilePlanReplyCore(reply, message, applied, drafts, explicitPlanEdit, factKept);
   const receipts = [
     ...datedPlanChangeReceipts(applied),
@@ -667,9 +683,14 @@ export function reconcileChatPlanReply(
     ...plans
       .filter((result) => result.kept === true)
       .map((result) => pickDayVariant(CHANGE_KEPT_VARIANTS, localDateISO(), "chat-listed-swap-kept")(String(result.kept_change))),
+    ...plans
+      .flatMap((result) => (Array.isArray(result.kept_sets) ? (result.kept_sets as KeptSets[]) : []))
+      .map((sets) => pickDayVariant(KEPT_SETS_VARIANTS, localDateISO(), "chat-listed-swap-sets")(sets)),
   ].filter((line) => !out.includes(line));
   return receipts.length ? appendReceipt(out, receipts.join(" ")) : out;
 }
+
+const orList = (items: string[]): string => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
 
 /**
  * A place in today's list was changed for today: the server asks whether to keep it, as the

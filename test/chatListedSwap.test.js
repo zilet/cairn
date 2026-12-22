@@ -416,7 +416,8 @@ test("a reply never says a refused lift change was made, whatever else landed be
     OPENER,
     "I've swapped the Assisted Pull-Up for the Single-Arm Dumbbell Row.",
     "The Single-Arm DB Row is now your opener.",
-    "I'll keep the Single-Arm DB Row in your plan.",
+    "I've kept the Single-Arm DB Row in your plan.",
+    "I'm keeping the Single-Arm DB Row on Pull day, and we can go up when it feels easy.",
     "The Single-Arm DB Row replaces the Assisted Pull-Up from here on.",
   ]) {
     const out = ground(`${claim} I'm also moving Friday's lifts to Saturday.`, [refused, moved]);
@@ -431,4 +432,147 @@ test("a reply never says a refused lift change was made, whatever else landed be
   assert.equal(ground(ROW_SAID, [oneDay]), ROW_SAID);
   const both = { type: "plan_update", result: { ok: true, persisted: true, applied: [{ exercise: "Single-Arm DB Row", from: "Assisted Pull-Up", action: "swapped" }] }, lifts: ROW };
   assert.equal(ground(OPENER, [refused, both]), OPENER, "refused once and landed once: it landed");
+});
+
+// ── a light day's dose is not the plan's ────────────────────────────────────────────
+const slot = (exercise) => repo.getPlanDay(1).items.find((item) => item.exercise === exercise);
+const swapDecision = () => repo.listBrainDecisions({ limit: 10 }).find((row) => row.action?.swaps?.length);
+const SETS_AHEAD = /3 sets from next time/;
+
+test("a kept swap from a light day takes its slot's own 3 sets once the day is over, and says so", async () => {
+  seedPull();
+  await turn("Swap the first one for dumbbells.", ROW_SAID, dated(...ROW, { rep_low: 10, rep_high: 10, target_weight: 40 }));
+  const reply = await turn("Make it permanent.", "It stays.");
+  assert.match(reply, SETS_AHEAD, reply);
+  assert.equal(slot("Single-Arm DB Row").sets, 2, "today stays as light as it was");
+  assert.equal(activePlanAdaptations(TODAY).length, 0, "nothing ends any more");
+  expirePlanAdaptations(TOMORROW);
+  const { sets, rep_low, rep_high, target_weight } = slot("Single-Arm DB Row");
+  assert.deepEqual([sets, rep_low, rep_high, target_weight], [3, 10, 10, null], "the reps are the new lift's");
+  const kept = swapDecision();
+  assert.equal(kept.action.changes[0].sets, 3);
+  assert.match(kept.rationale, /was 2 sets on the day and went to that slot's 3/);
+  expirePlanAdaptations(localDaysAgo(-2));
+  assert.equal(slot("Single-Arm DB Row").sets, 3, "once");
+  assert.equal(revertDecision(kept.id).ok, true);
+  assert.ok(lifts().includes("Assisted Pull-Up") && !lifts().includes("Single-Arm DB Row"));
+  assert.equal(slot("Assisted Pull-Up").sets, 3);
+});
+
+test("an Undo before the day is over leaves no set count behind to write", async () => {
+  seedPull();
+  await turn("Swap the first one for dumbbells.", ROW_SAID, dated(...ROW));
+  await turn("yes", "It stays.");
+  assert.equal(revertDecision(swapDecision().id).ok, true);
+  expirePlanAdaptations(TOMORROW);
+  assert.deepEqual([slot("Assisted Pull-Up").sets, lifts().includes("Single-Arm DB Row")], [3, false]);
+});
+
+test("a dose they named themselves is the one that stays", async () => {
+  const again = (extra) => ({ type: "plan_update", summary: "Dose", changes: [{ day_number: 1, exercise: "Single-Arm DB Row", sets: 2, ...extra }] });
+  for (const [ask, keep, actions, sets, reps] of [
+    ["Swap the first one for dumbbells, 2 sets.", "make it permanent", [], 2, 12],
+    ["Swap the first one for dumbbells.", "make it permanent, 2 sets", [], 2, 12],
+    ["Swap the first one for dumbbells.", "make it permanent and do 4 sets", [again({ sets: 4 })], 4, 12],
+    ["Swap the first one for dumbbells.", "make it permanent and do 4 sets", [], 4, 12],
+    ["Swap the first one for dumbbells.", "make it permanent and do 8 reps", [again({ rep_low: 8, rep_high: 8 })], 3, 8],
+  ]) {
+    seedPull();
+    await turn(ask, ROW_SAID, dated(...ROW, { target_weight: 40 }));
+    const reply = await turn(keep, "Done.", ...actions);
+    expirePlanAdaptations(TOMORROW);
+    const { sets: got, rep_low } = slot("Single-Arm DB Row");
+    assert.deepEqual([got, rep_low], [sets, reps], `${ask} ${keep}: ${reply}`);
+    if (sets !== 3) assert.doesNotMatch(reply, SETS_AHEAD, reply);
+    reset();
+  }
+});
+
+test("a load eased for a light day gives way to the lift's own history; one they named stays", async () => {
+  for (const [ask, target] of [["Swap the first one for dumbbells.", 60], ["Swap the first one for dumbbells at 50 lb.", 50]]) {
+    seedPull();
+    db.exec("DELETE FROM logged_sets; DELETE FROM sessions;");
+    for (const ago of [21, 14, 7])
+      for (let set = 0; set < 3; set++) repo.logSetByName({ exercise: "Single-Arm DB Row", weight: 60, reps: 10, date: localDaysAgo(ago) });
+    await turn(ask, ROW_SAID, dated(...ROW, { rep_low: 8, rep_high: 12, target_weight: 50 }));
+    await turn("make it permanent", "Done.");
+    assert.equal(slot("Single-Arm DB Row").target_weight, 50, "today's card is the eased one");
+    expirePlanAdaptations(TOMORROW);
+    const next = repo.nextPrescription("Single-Arm DB Row", undefined, { date: TOMORROW });
+    const load = next.suggested.weight;
+    if (target === 60) assert.ok(load >= 60, JSON.stringify(next).slice(0, 400));
+    else assert.equal(load, 50, JSON.stringify(next).slice(0, 400));
+    reset();
+  }
+});
+
+// ── naming the lift that came in ────────────────────────────────────────────────────
+test("naming the lift that came in for today keeps that one, whichever was last", async () => {
+  for (const [said, kept, gone] of [
+    ["Keep the pulldown", PULLDOWN, ROW],
+    ["make the straight-arm pulldown permanent", PULLDOWN, ROW],
+    ["Make the dumbbell row permanent", ROW, PULLDOWN],
+    ["yes, keep the DB rows from now on", ROW, PULLDOWN],
+  ]) {
+    seedPull();
+    await turn("Swap the third one for something else.", PULLDOWN_SAID, dated(...PULLDOWN));
+    await turn("Swap the first one for dumbbells.", ROW_SAID, dated(...ROW));
+    await turn("how much protein is in lentils?", "About 18 g a cooked cup.");
+    const reply = await turn(said, "Will do.", dated(...kept, { lasting: true }));
+    assert.ok(saysKept(reply, `${kept[1]} in for ${kept[0]}`), `${said}: ${reply}`);
+    expirePlanAdaptations(TOMORROW);
+    assert.ok(lifts().includes(kept[1]) && lifts().includes(gone[0]) && !lifts().includes(gone[1]), said);
+    reset();
+    db.exec("DELETE FROM brain_decisions;"); // one week's worth of changes, not four
+  }
+});
+
+test("a name that fits two swaps, or none of them, is asked about, and the answer keeps it", async () => {
+  const curls = ["Face Pull", "Cable Row"];
+  seedPull();
+  await turn("Swap the first one for dumbbells.", ROW_SAID, dated(...ROW));
+  await turn("Swap the fourth one for a cable row.", "Cable rows are in.", dated(...curls));
+  const asked = await turn("make the row permanent", "Done, the row stays for good.", dated(...ROW, { lasting: true }));
+  assert.match(asked, /Single-Arm DB Row \(in for Assisted Pull-Up\)/, asked);
+  assert.match(asked, /Cable Row \(in for Face Pull\).*\?$/, asked);
+  assert.doesNotMatch(asked, /stays for good/, asked);
+  assert.equal(activePlanAdaptations(TODAY).length, 2, "nothing is kept while it is unclear");
+  const kept = await turn("the cable one", "OK.");
+  assert.ok(saysKept(kept, "Cable Row in for Face Pull"), kept);
+  reset();
+
+  seedPull();
+  await turn("Swap the first one for dumbbells.", ROW_SAID, dated(...ROW));
+  const none = await turn("make the lat pulldown permanent", "Done.");
+  assert.ok(none.includes("Single-Arm DB Row (in for Assisted Pull-Up)") && endsOnQuestion(none), none);
+  assert.ok(saysKept(await turn("yes", "OK."), "Single-Arm DB Row in for Assisted Pull-Up"));
+});
+
+test("words about something else keep nothing", async () => {
+  seedPull();
+  await turn("Swap the first one for dumbbells today.", ROW_SAID, dated(...ROW));
+  for (const said of ["keep the reps low", "keep the dumbbell row for today", "keep the dumbbell row light", "keep the face pull", "keep the assisted pull-up", "don't keep the dumbbell row", "keep the dumbbell row?", "the dumbbell row", "keep the dumbbell row, just for today"]) {
+    const reply = await turn(said, "Sure.");
+    assert.ok(!saysKept(reply, "Single-Arm DB Row in for Assisted Pull-Up"), `${said}: ${reply}`);
+    assert.equal(activePlanAdaptations(TODAY).length, 1, said);
+  }
+});
+
+test("a true sentence about a lift stands beside a refused change to it", () => {
+  const refused = { type: "plan_update", result: { ok: false, persisted: false, error: "not on that day" }, lifts: ["Bench Press", "Barbell Row"] };
+  for (const fine of [
+    "Your bench press is now 10 lb above last week.",
+    "Your Bench Press goal is now 200 lb, as you set it in October.",
+    "The Barbell Row is now your strongest pull by the log.",
+    "Next step: I'll add a set to the Barbell Row once two sessions go clean.",
+    'You said "I made the bench press my first lift", and that order suits you.',
+    "I keep an eye on Bench Press volume; it's fine.",
+  ]) {
+    const { reply } = groundReply({ reply: fine, applied: [refused], ctx: { proposedReply: fine, message: "x" } });
+    assert.equal(reply, fine);
+  }
+  for (const claim of ["The Bench Press is now first on Push day.", "I've added a set to the Barbell Row.", "I'm making the Bench Press your regular opener."]) {
+    const { reply } = groundReply({ reply: claim, applied: [refused], ctx: { proposedReply: claim, message: "x" } });
+    assert.ok(!reply.includes(claim), reply);
+  }
 });

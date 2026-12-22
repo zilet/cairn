@@ -46,6 +46,8 @@
 import { db } from "../db.js";
 import { addDaysISO } from "../lib/dates.js";
 import { isPersonSuperseded, personSupersededMarker, planChangeKey } from "./plan-annotation-release.js";
+import { progressionLineageIds } from "./exercise-canon.js";
+import { recentWorkingWeight } from "./exercises.js";
 import { getEnduranceGoal } from "./profile.js";
 import { localDateISO, localDayOfStamp, clipProse } from "./shared.js";
 
@@ -57,8 +59,12 @@ export type PlanAdaptationKind = "updated" | "removed" | "added" | "swapped";
 // through the ordinary autonomy path (a restore draft landed, scheduled, or held under the
 // review posture) — settled by autonomy-service.settleAdaptationReturns to `restored`
 // when it lands and stands, `kept` when the athlete says no (Undo, Hold, discard).
+// `keeping`: a swap made for one day that they then asked to keep. Nothing comes back, but the
+// day's own dose ends with the day: `after.lasting` is what the slot takes the morning after
+// (settleKeptDoses), and the row is `kept` from then on.
 export type PlanAdaptationStatus =
   | "active"
+  | "keeping"
   | "restored"
   | "skipped"
   | "cancelled"
@@ -87,6 +93,16 @@ export interface AdaptationItemRow {
   // Only on a `before` snapshot of a lift set aside: who stood either side of it.
   prev_exercise_id?: number | null;
   next_exercise_id?: number | null;
+  // Only on the `after` of a swap: the parts of its dose the person named themselves...
+  asked?: AskedDose;
+  // ...and, once they keep it, what the slot takes when the day is over.
+  lasting?: { sets: number | null; from_history: boolean };
+}
+
+/** Which parts of a dose were the person's own words. */
+export interface AskedDose {
+  sets: boolean;
+  target: boolean;
 }
 
 export interface PlanAdaptationRow {
@@ -287,7 +303,7 @@ function activeRowFor(dayNumber: number, exercise: string): PlanAdaptationRow | 
 function activeRowsOnDay(dayNumber: number): PlanAdaptationRow[] {
   return (
     db
-      .prepare(`SELECT * FROM plan_adaptations WHERE status = 'active' AND day_number = ? ORDER BY id`)
+      .prepare(`SELECT * FROM plan_adaptations WHERE status IN ('active', 'keeping') AND day_number = ? ORDER BY id`)
       .all(Number(dayNumber)) as any[]
   ).map(hydrate);
 }
@@ -405,7 +421,7 @@ export function cancelPlanAdaptationsForProposal(proposalId: number, note = "the
     db
       .prepare(
         `UPDATE plan_adaptations SET status = 'cancelled', resolution_note = ?, resolved_at = datetime('now')
-          WHERE proposal_id = ? AND status = 'active'`
+          WHERE proposal_id = ? AND status IN ('active', 'keeping')`
       )
       .run(note, Number(proposalId)).changes
   );
@@ -528,7 +544,7 @@ export function supersedePlanAdaptationsForDeletedDay(dayNumber: number): number
       db
         .prepare(
           `UPDATE plan_adaptations SET status = 'superseded', resolution_note = ?, resolved_at = datetime('now')
-            WHERE status = 'active' AND day_number = ?`
+            WHERE status IN ('active', 'keeping') AND day_number = ?`
         )
         .run(`plan day ${Number(dayNumber)} was taken off the plan since`, Number(dayNumber)).changes
     );
@@ -557,6 +573,12 @@ export function supersedePlanAdaptationsForRequest(proposalId: number, changes: 
       if (row.proposal_id === Number(proposalId)) continue;
       const held = [row.exercise, row.before?.exercise, row.after?.exercise];
       if (!names.some((name) => held.some((h) => sameName(h, name)))) continue;
+      if (row.status === "keeping" && !c.swap && !c.remove && c.sets == null) {
+        // A new load or rep range for a kept lift is theirs; the slot's own sets still return.
+        const target = ["target_weight", "rep_low", "rep_high", "target_seconds"].some((field) => c[field] != null);
+        if (target && row.after?.lasting) saveAfter(row.id, { ...row.after, lasting: { ...row.after.lasting, from_history: false } });
+        continue;
+      }
       resolve(row.id, "superseded", `${row.exercise} was changed at your request since, so it stays as you asked`);
       count += 1;
     }
@@ -567,26 +589,79 @@ export function supersedePlanAdaptationsForRequest(proposalId: number, changes: 
 const isSwap = (row: PlanAdaptationRow): boolean =>
   !row.layer && !!row.before && !!row.after && row.before.exercise_id !== row.after.exercise_id;
 
-/** The swap made last among those that end `today`. */
-export function latestSwapInForce(today: string): PlanAdaptationRow | null {
-  const row = (
+function saveAfter(id: number, after: AdaptationItemRow): void {
+  db.prepare(`UPDATE plan_adaptations SET after_json = ? WHERE id = ?`).run(JSON.stringify(after), id);
+}
+
+/** The swaps that end `today` and nobody has kept yet, the one made last first. */
+export function swapsInForce(today: string): PlanAdaptationRow[] {
+  return (
     db.prepare(`SELECT * FROM plan_adaptations WHERE status = 'active' AND until_date = ? ORDER BY id DESC`).all(today) as any[]
   )
     .map(hydrate)
-    .find(isSwap);
-  return row ?? null;
+    .filter(isSwap);
+}
+
+/** Remember which parts of a one-day swap's dose the person named themselves. */
+export function noteAskedDose(proposalId: number, asked: AskedDose): void {
+  if (!asked.sets && !asked.target) return;
+  for (const raw of db.prepare(`SELECT * FROM plan_adaptations WHERE proposal_id = ? AND status = 'active'`).all(Number(proposalId))) {
+    const row = hydrate(raw);
+    if (row.after && isSwap(row)) saveAfter(row.id, { ...row.after, asked });
+  }
+}
+
+/** Which change to keep: a proposal's, the swap made last, or the very rows. */
+export type KeepPick = { proposal_id: number } | { row_ids: readonly number[] } | "latest_swap";
+
+/**
+ * What a kept swap's slot takes once the day is over, or null when it stays as it stands. The
+ * set count belongs to the slot, so a light day's cut ends with the day. A load or rep target
+ * eased with it, below what the log of that lift shows, is not a baseline either: its stamp
+ * goes, and the ordinary progression reads the lift's own history again.
+ */
+function lastingDose(row: PlanAdaptationRow, named: { sets: number | null; target: boolean }, today: string): AdaptationItemRow["lasting"] | null {
+  const { before, after } = row;
+  if (!before || !after || !isSwap(row)) return null;
+  const standing = named.sets ?? (after.asked?.sets ? null : before.sets);
+  const sets = standing != null && standing !== after.sets ? standing : null;
+  const light = !after.asked?.sets && before.sets != null && after.sets != null && after.sets < before.sets;
+  const from_history = light && !named.target && !after.asked?.target && easedBelowHistory(after, today);
+  return sets != null || from_history ? { sets, from_history } : null;
+}
+
+function easedBelowHistory(item: AdaptationItemRow, today: string): boolean {
+  const worked = recentWorkingWeight(item.exercise, 3, today, item.rep_low);
+  if (worked != null) return item.target_weight == null || worked >= item.target_weight;
+  const ids = progressionLineageIds(item.exercise);
+  return (
+    item.target_weight == null &&
+    ids.length > 0 &&
+    db
+      .prepare(
+        `SELECT 1 FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+          WHERE ls.exercise_id IN (${ids.map(() => "?").join(", ")}) AND s.date < ? LIMIT 1`
+      )
+      .get(...ids, today) != null
+  );
 }
 
 /**
  * They want one change that ends today kept: its rows end here and nothing comes back. The
  * change's own Undo still puts the old lift back. A proposal that swapped a lift keeps the swap
  * alone; whatever else it did for the day still ends with it. Empty when none is in force.
+ * `named` is the dose they gave while keeping it.
  */
-export function keepPlanAdaptations(pick: { proposal_id: number } | "latest_swap", today: string): PlanAdaptationRow[] {
+export function keepPlanAdaptations(
+  pick: KeepPick,
+  today: string,
+  named: { sets: number | null; target: boolean } = { sets: null, target: false }
+): PlanAdaptationRow[] {
   let rows: PlanAdaptationRow[];
   if (pick === "latest_swap") {
-    const latest = latestSwapInForce(today);
-    rows = latest ? [latest] : [];
+    rows = swapsInForce(today).slice(0, 1);
+  } else if ("row_ids" in pick) {
+    rows = swapsInForce(today).filter((row) => pick.row_ids.includes(row.id));
   } else {
     const all = (
       db
@@ -596,8 +671,66 @@ export function keepPlanAdaptations(pick: { proposal_id: number } | "latest_swap
     const swaps = all.filter(isSwap);
     rows = swaps.length ? swaps : all;
   }
-  for (const row of rows) resolve(row.id, "superseded", "you asked to keep this change, so it stays");
+  for (const row of rows) {
+    const lasting = lastingDose(row, named, today);
+    if (row.after && lasting) saveAfter(row.id, { ...row.after, lasting });
+    resolve(row.id, lasting ? "keeping" : "superseded", "you asked to keep this change, so it stays");
+  }
   return rows;
+}
+
+export interface KeptSets {
+  exercise: string;
+  today: number | null;
+  next: number;
+}
+
+/** The kept swaps whose set count changes once the day is over. */
+export function keptSetsAhead(ids: readonly number[]): KeptSets[] {
+  return planAdaptationRowsByIds(ids).flatMap((row) =>
+    row.status === "keeping" && row.after?.lasting?.sets != null
+      ? [{ exercise: row.after.exercise, today: row.after.sets, next: row.after.lasting.sets }]
+      : []
+  );
+}
+
+export interface SettledKeptDose {
+  row: PlanAdaptationRow;
+  /** The set count written, or null when the slot's sets were left alone. */
+  sets: number | null;
+  /** The slot's stamp was cleared, so the lift's own history sets its next target. */
+  fromHistory: boolean;
+}
+
+/**
+ * The morning after: each kept swap takes its slot's own set count. Runs after the restores of
+ * the same pass, and waits while another change still lies over the slot. A slot that moved
+ * since keeps what it holds: only the day's own set count is replaced.
+ */
+export function settleKeptDoses(today: string): SettledKeptDose[] {
+  const out: SettledKeptDose[] = [];
+  for (const row of rowsWithStatus("keeping")) {
+    const { after } = row;
+    if (row.until_date >= today || !after?.lasting) continue;
+    if (activeRowsOnDay(row.day_number).some((other) => other.status === "active" && [other.before, other.after].some((item) => sameName(item?.exercise, after.exercise)))) continue;
+    const decision = decisionOf(row, true);
+    if (decision?.status === "reverted") {
+      resolve(row.id, "cancelled", "the change was undone");
+      continue;
+    }
+    const slot = sameDay(row, dayState(row.day_number)) ? liveRow(row.day_number, after.exercise_id, after.exercise) : null;
+    const theirs = isPersonSuperseded(personSupersededMarker(decision?.context ?? null), planChangeKey(row.day_number, after.exercise));
+    if (!slot || theirs) {
+      resolve(row.id, "superseded", `${after.exercise} was changed since, so it stays as it is`);
+      continue;
+    }
+    const sets = after.lasting.sets != null && slot.sets === after.sets ? after.lasting.sets : null;
+    if (sets != null) db.prepare(`UPDATE plan_items SET sets = ? WHERE id = ?`).run(sets, slot.id);
+    if (after.lasting.from_history) db.prepare(`UPDATE plan_items SET prescribed_at = NULL WHERE id = ?`).run(slot.id);
+    resolve(row.id, "kept", null);
+    out.push({ row, sets, fromHistory: after.lasting.from_history });
+  }
+  return out;
 }
 
 /** Has every scoped part of this change had its last day, with the plan back (or due back) as it was? */

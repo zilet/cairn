@@ -142,7 +142,10 @@ import {
   type PlanAdaptationRestoreOutcome,
   type PlanAdaptationRow,
   adaptationDecisionWords,
+  adaptationDateWords,
+  type KeepPick,
   keepPlanAdaptations,
+  settleKeptDoses,
   keptChangeWords,
   planChangeIsOver,
 } from "../../repo/plan-adaptations.js";
@@ -1059,21 +1062,76 @@ function decisionForAppliedProposal(proposalId: number, result: any) {
 
 export type KeptPlanChange = { state: "kept"; rows: PlanAdaptationRow[]; what: string } | { state: "over" };
 
+/** The dose they gave in the words that kept it. */
+export type KeptDose = { sets: number | null; target: boolean };
+
 /**
  * A change made for today is to stay: the restore is called off and the ledger's own record
  * stops saying that part ends. `over` when its day has passed, null when nothing is in force.
  */
-export function keepTodaysPlanChange(pick: { proposal_id: number } | "latest_swap"): KeptPlanChange | null {
+export function keepTodaysPlanChange(pick: KeepPick, dose?: KeptDose): KeptPlanChange | null {
   return withSqliteSavepoint("keep_todays_plan_change", () => {
     const today = localDateISO();
-    const rows = keepPlanAdaptations(pick, today);
-    if (!rows.length) return pick !== "latest_swap" && planChangeIsOver(pick.proposal_id, today) ? { state: "over" as const } : null;
-    const what = rows.map(keptChangeWords).join(", ");
-    const decisionId = rows[0].decision_id;
-    const decision =
-      decisionId != null ? getBrainDecision(decisionId) : decisionForAppliedProposal(Number(rows[0].proposal_id), null);
-    if (decision?.id) recordKeptChange(decision as BrainDecision & { id: number }, rows, what);
-    return { state: "kept" as const, rows, what };
+    const rows = keepPlanAdaptations(pick, today, dose);
+    if (!rows.length) return pick !== "latest_swap" && "proposal_id" in pick && planChangeIsOver(pick.proposal_id, today) ? { state: "over" as const } : null;
+    for (const proposalId of new Set(rows.map((row) => row.proposal_id))) {
+      const own = rows.filter((row) => row.proposal_id === proposalId);
+      const decision = keptChangeDecision(own[0]);
+      if (decision) recordKeptChange(decision, own, own.map(keptChangeWords).join(", "));
+    }
+    return { state: "kept" as const, rows, what: rows.map(keptChangeWords).join(", ") };
+  });
+}
+
+function keptChangeDecision(row: PlanAdaptationRow): (BrainDecision & { id: number }) | null {
+  const decision = row.decision_id != null ? getBrainDecision(row.decision_id) : decisionForAppliedProposal(Number(row.proposal_id), null);
+  return decision?.id ? (decision as BrainDecision & { id: number }) : null;
+}
+
+/**
+ * The morning after, a swap kept from a light day takes its slot's own set count. It is the end
+ * of the same change, so the same decision records it, and its snapshot moves with the plan:
+ * its Undo still finds what it wrote.
+ */
+function settleKeptSwaps(today: string): number[] {
+  return withSqliteSavepoint("settle_kept_swaps", () => {
+    const settled = settleKeptDoses(today);
+    for (const { row, sets, fromHistory } of settled) {
+      const decision = keptChangeDecision(row);
+      if (!decision) continue;
+      const lift = String(row.after?.exercise ?? row.exercise);
+      const key = planChangeKey(row.day_number, lift);
+      const isSlot = (dayNumber: unknown, item: any) => planChangeKey(dayNumber, item?.exercise) === key;
+      if (sets != null) {
+        const action = (decision.action ?? {}) as Record<string, any>;
+        const was = row.after?.sets;
+        patchBrainDecision(decision.id, {
+          rationale: `${decision.rationale ?? ""} ${lift} ${was != null ? `was ${was} ${was === 1 ? "set" : "sets"} on the day and ` : ""}went to that slot's ${sets} from ${adaptationDateWords(today)}.`.trim().slice(0, 1_500),
+          action: {
+            ...action,
+            changes: (Array.isArray(action.changes) ? action.changes : []).map((change: any) =>
+              isSlot(change?.day_number, change) ? { ...change, sets } : change
+            ),
+          },
+        });
+      }
+      const rollback = getBrainRollback(decision.id);
+      if (rollback?.kind !== "training_plan" || rollback.payload?.version !== 2) continue;
+      const { after, after_stamps: stamps } = rollback.payload;
+      const stampKey = `${row.day_number}|${lift.trim().toLowerCase()}`;
+      saveBrainRollback(decision.id, "training_plan", {
+        ...rollback.payload,
+        after: (Array.isArray(after) ? after : []).map((day: any) => ({
+          ...day,
+          items: (Array.isArray(day?.items) ? day.items : []).map((item: any) =>
+            sets != null && isSlot(day?.day_number, item) ? { ...item, sets } : item
+          ),
+        })),
+        ...(stamps && fromHistory ? { after_stamps: { ...stamps, [stampKey]: null } } : {}),
+      });
+    }
+    if (settled.length) afterSqliteCommit(bumpTrainingDataVersion);
+    return [...new Set(settled.map(({ row }) => row.day_number))];
   });
 }
 
@@ -5865,12 +5923,19 @@ export function expirePlanAdaptations(today: string = localDateISO()): PlanAdapt
     afterSqliteCommit(bumpTrainingDataVersion);
     return { ...outcome, decision: finalized ?? recorded.decision };
   });
-  if (result.restored.length) {
+  // After the restores, each on its own feet: a slot another change lay over is itself again.
+  let settledDays: number[] = [];
+  try {
+    settledDays = settleKeptSwaps(today);
+  } catch (error) {
+    log.warn("[brain] could not settle a kept swap's sets", { error });
+  }
+  if (result.restored.length || settledDays.length) {
     invalidateDayRead();
     try {
       refreshPreparedDayForPlanChange({
         date: today,
-        day_numbers: [...new Set(result.restored.map((row) => row.day_number))],
+        day_numbers: [...new Set([...result.restored.map((row) => row.day_number), ...settledDays])],
       });
     } catch (err) {
       recordAsyncFailure("apply", "refresh_prepared_day", err);

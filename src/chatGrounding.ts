@@ -1134,10 +1134,30 @@ function landed(entry: AppliedEntry): boolean {
 // what happened. One refused part beside a landed one still leaves "I'm making the row your
 // opener" standing over its own refusal (2026-12-22). So a sentence that says a NAMED lift was
 // changed is held to that lift: refused, it goes; in for the day only, it cannot say "for good".
+// Only a done or doing form is a claim: "I keep an eye on", "I'll add a set once …" are not.
+const LIFT_ADV = String.raw`(?:(?:now|also|just|already|then)\s+)*`;
+const LIFT_ACT_ASIDE = String.raw`(?!\s+(?:an\s+eye|in\s+mind|track|(?:a\s+)?notes?|sure|sense)\b)`;
 const SAYS_CHANGED = new RegExp(
-  String.raw`\bI(?:['’](?:m|ve|ll)|\s+(?:am|have|will))?\s+(?:(?:now|also|just|already|then)\s+)*(?:${PLAN_PAST}|${PLAN_ING}|made|making|kept|keeping|set|setting|gave|giving|make|swap|move|change|add|drop|replace|remove|update|switch|keep|lower|raise|bump|cut|trim)\b|\b(?:is|are)\s+now\b|['’]s\s+now\b|\b(?:replaces|takes\s+(?:the\s+place\s+of|over\s+from))\b`,
+  [
+    String.raw`\bI(?:['’]ve|\s+have)\s+${LIFT_ADV}(?:${PLAN_PAST}|made|kept|set|gave|given)\b${LIFT_ACT_ASIDE}`,
+    String.raw`\bI\s+${LIFT_ADV}(?!(?:cut|put)\b)(?:${PLAN_PAST}|made|kept|gave)\b${LIFT_ACT_ASIDE}`,
+    String.raw`\bI(?:['’]m|\s+am)\s+${LIFT_ADV}(?:${PLAN_ING}|making|keeping|setting|giving|cutting|bumping)\b${LIFT_ACT_ASIDE}`,
+    String.raw`(?:\b(?:is|are)|['’]s)\s+now\b.*\b(?:opener|first|in\s+(?:your|the)\s+(?:\w+\s+)?plan|in\s+for|swapped|on\s+(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b`,
+    String.raw`\b(?:replaces|takes\s+(?:the\s+place\s+of|over\s+from))\b`,
+  ].join("|"),
   "i"
 );
+const LIFT_LATER = /\b(?:once|if|when|unless|until|next\s+step)\b/i;
+const LIFT_NOT_THE_PLAN = /\b(?:goals?|logs?|logged|(?:above|below|than)\s+(?:your\s+)?last)\b/i;
+const LONG_QUOTE = /["“][^"”\n]*["”]/g;
+
+/** Does this sentence say, as done, that something in the plan was changed? */
+function saysLiftChanged(sentence: string): boolean {
+  const text = sentence.replace(/[*_]/g, "").replace(LONG_QUOTE, " ").trim();
+  // A condition that opens the sentence governs all of it; a later one only its own clause.
+  if (/^(?:once|if|when|unless|until|next\s+step)\b/i.test(text)) return false;
+  return text.split(/[,;](?=\s)/).some((clause) => SAYS_CHANGED.test(clause) && !LIFT_LATER.test(clause) && !LIFT_NOT_THE_PLAN.test(clause));
+}
 const SAYS_LASTING =
   /\b(?:regular|permanent(?:ly)?|for\s+good|from\s+(?:now|here|this\s+week)\s+on|going\s+forward|standing|every\s+(?:week|time|\w+day))\b/i;
 export const LIFT_CHANGE_REFUSED_VARIANTS: ReadonlyArray<(lift: string) => string> = [
@@ -2315,7 +2335,7 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   // The server's own lines already in the reply: a refusal said there is not said twice.
   const serverSaid = liftKey(reply.split("\n").filter((line) => line.trim() && !modelAuthored(line)).join(" "));
   const liftClaim = (unit: string): { lift: string; line: string } | null => {
-    if (unit.trim().endsWith("?") || !SAYS_CHANGED.test(unit.replace(/[*_]/g, ""))) return null;
+    if (unit.trim().endsWith("?") || !saysLiftChanged(unit)) return null;
     const said = liftKey(unit);
     const first = (lifts: string[]) =>
       lifts.filter((lift) => said.includes(liftKey(lift))).sort((a, b) => said.indexOf(liftKey(a)) - said.indexOf(liftKey(b)))[0];

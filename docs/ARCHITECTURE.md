@@ -4462,11 +4462,19 @@ reply's last question whether to make it permanent (`withKeepQuestion`), unless 
 a question of the model's about keeping it goes, its others stay. Two answers keep it, both acted on by the
 server (`keepAnswer`): a plain yes, only while that question is the last one the message asks
 (`endsOnKeepQuestion`), and words that name the act ("make it permanent", "from now on") right after the swap,
-asked or not; "keep that swap" names it from further off. `keepTodaysPlanChange` keeps the swap made last (the
+asked or not; "keep that swap" names it from further off, and so does the name of the lift that came in
+("keep the pulldown", `keepNamedSwap`, read against today's swaps only; a name that fits more than one, or a
+"make X permanent" that fits none, is asked about, and a name alone answers that). `keepTodaysPlanChange` keeps the swap made last (the
 rest of its proposal still ends), names it, and rewrites the decision so the ledger no longer says it ends. The
 model's own change to that slot is settled by the keep (`changesBesideKept`). Any other plan change of the
 model's beside a bare yes is not made and is said; what they ask for in the same message goes through the
 ordinary gates and lands beside the keep. A yes after the day is over keeps nothing and says so.
+A light day's dose is not kept with the lift: the row waits as `keeping`, and the morning after the slot takes
+the set count of the lift it replaced (`settleKeptDoses`), unless the person named the sets. A load or rep target
+eased below the lift's own log loses its stamp then, so the ordinary progression sets the next one. Today's card
+does not move, the reply says the coming sets, and the same decision and its Undo snapshot follow the plan.
+Known limit: "swap the first one" when the coach's previous message held no list is still logged as a background
+change. It lands and is asked about, but the rule for the same lift with another implement does not reach it.
 A sentence that says a NAMED lift was changed is held to that lift (`liftsByOutcome`, `src/chatGrounding.ts`):
 refused, it goes, whatever else landed; in for the day only, it cannot say "your regular".
 "Only for today" over a plan change that stays (no row has `until`, or it is queued for a later day) is

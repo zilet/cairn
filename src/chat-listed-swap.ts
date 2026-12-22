@@ -1,6 +1,6 @@
 // "Swap the third one" is about the list the coach just gave them. Whose day that list is,
 // the one question the change leaves open, and the answer that settles it.
-import { sameLiftAsAny } from "./repo/exercise-canon.js";
+import { expandedExerciseKey, resolveExerciseName, sameLiftAsAny } from "./repo/exercise-canon.js";
 
 export const PERMANENT_QUESTION_VARIANTS = [
   "That's for today. Want me to make it permanent?",
@@ -11,6 +11,19 @@ export const PERMANENT_QUESTION_VARIANTS = [
 export const CHANGE_KEPT_VARIANTS: ReadonlyArray<(what: string) => string> = [
   (what) => `Kept: ${what}, in your plan from now on.`,
   (what) => `It stays in your plan until you change it: ${what}.`,
+];
+
+/** A light day's set count ends with the day; the slot's own comes back. */
+export const KEPT_SETS_VARIANTS: ReadonlyArray<(of: { exercise: string; today: number | null; next: number }) => string> = [
+  ({ exercise, next }) => `${exercise} is ${setsWords(next)} from next time.`,
+  ({ exercise, today, next }) => `${exercise}: ${today == null ? "" : `${setsWords(today)} today, `}${setsWords(next)} from next time.`,
+];
+const setsWords = (count: number): string => `${count} ${count === 1 ? "set" : "sets"}`;
+
+/** Which of today's swaps they mean. Each option reads "Cable Row (in for Barbell Row)". */
+export const WHICH_SWAP_VARIANTS: ReadonlyArray<(options: string) => string> = [
+  (options) => `Which of today's swaps should stay: ${options}?`,
+  (options) => `Which one do you want to keep: ${options}?`,
 ];
 
 export const CHANGE_OVER_VARIANTS = [
@@ -138,4 +151,93 @@ export function keepAnswer(message: string | null | undefined): KeepAnswer | nul
     return keeps || /[a-z]/.test(joint[0]) || REQUEST_RE.test(more) ? read(said, more) : null;
   }
   return null;
+}
+
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+const COUNT = String.raw`(\d{1,2}|${Object.keys(NUMBER_WORDS).join("|")})`;
+const SETS_SAID_RE = new RegExp(String.raw`\b${COUNT}\s*(?:sets?\b|[x×]\s*\d)`, "i");
+const TARGET_SAID_RE =
+  /\b\d+(?:\.\d+)?\s*(?:lbs?|kgs?|pounds?|kilos?|reps?|sec(?:ond)?s?)\b|\b\d{1,2}\s*[x×]\s*\d|\b(?:at|with|of)\s+\d+\b|\b(?:light(?:er)?|heav(?:y|ier)|easier)\b/i;
+/** "do 4 sets", "3 sets of 10": all they say is the dose of the lift they are keeping. */
+const ONLY_A_DOSE_RE = new RegExp(
+  String.raw`^(?:(?:please|just|do|make\s+it|with|at|for|use|go\s+with)\s+)*${COUNT}\s*(?:sets?\b|[x×]\s*\d{1,3}\b)[\s,]*(?:(?:of\s+)?\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?:\s+reps?)?)?(?:\s+(?:(?:per|a|each)\s+side|each|instead|please|of\s+(?:it|them)|next\s+time|every\s+time))*$`,
+  "i"
+);
+
+/** Which parts of the dose are their own words? */
+export function doseSaid(message: string | null | undefined): { sets: boolean; target: boolean } {
+  const text = String(message ?? "");
+  return { sets: SETS_SAID_RE.test(text), target: TARGET_SAID_RE.test(text) };
+}
+
+/** The dose they gave the lift they are keeping, in what they said beside the keep. */
+export function doseBesideKeep(more: string | null | undefined): { sets: number | null; target: boolean } {
+  const text = String(more ?? "").trim();
+  const said = ONLY_A_DOSE_RE.exec(text)?.[1]?.toLowerCase();
+  if (!said) return { sets: null, target: false };
+  return { sets: NUMBER_WORDS[said] ?? Number(said), target: TARGET_SAID_RE.test(text) };
+}
+
+const LIFT = String.raw`([a-z0-9][a-z0-9 '/&-]{1,80}?)`;
+const LEAD = String.raw`^(?:${YES}[\s,]+)?(?:${ASKING_FOR}[\s,]+)*`;
+const MAKE_LIFT_RE = new RegExp(String.raw`${LEAD}make\s+(?:(?:the|my|that|this)\s+)?${LIFT}\s+(?:permanent|stick)(?:[\s,]+${AFTER})*$`);
+const KEEP_LIFT_RE = new RegExp(String.raw`${LEAD}keep\s+(?:(?:the|my|that|this)\s+)?${LIFT}(?:[\s,]+${AFTER})*$`);
+const BARE_LIFT_RE = new RegExp(String.raw`^(?:(?:just|only)\s+)?(?:(?:the|my|that|this)\s+)?${LIFT}(?:[\s,]+${KIND})?$`);
+
+export interface NamedKeep<T> {
+  /** `keep` these; or the name fits more than one, or none, of today's swaps: ask about these. */
+  state: "keep" | "which";
+  swaps: T[];
+  more: string | null;
+}
+
+/**
+ * "Make the dumbbell row permanent": they name the lift that came in for today. It is read
+ * against today's swaps only. `answering` is a reply to the server's own "which one?", where
+ * the name alone is enough. Null when their words are about something else.
+ */
+export function keepNamedSwap<T extends { in: string; out: string }>(
+  message: string | null | undefined,
+  todaysSwaps: () => readonly T[],
+  answering: () => boolean = () => false
+): NamedKeep<T> | null {
+  const text = String(message ?? "").replace(/[‘’]/g, "'").toLowerCase().replace(/\s+/g, " ").trim().replace(/[.!\s]+$/, "");
+  if (!text || text.length > 400) return null;
+  let swaps: readonly T[] | null = null;
+  let ask: NamedKeep<T> | null = null;
+  const openings = [
+    { said: text, more: null as string | null },
+    ...[...text.matchAll(JOINT_RE)].reverse().map((joint) => ({ said: text.slice(0, joint.index), more: text.slice(joint.index + joint[0].length) || null })),
+  ];
+  for (const { said, more } of openings) {
+    const made = MAKE_LIFT_RE.exec(said);
+    const name = (made ?? KEEP_LIFT_RE.exec(said) ?? (!more && BARE_LIFT_RE.test(said) && answering() ? BARE_LIFT_RE.exec(said) : null))?.[1];
+    if (!name || (more && TAKES_BACK_RE.test(more))) continue;
+    swaps ??= todaysSwaps();
+    if (!swaps.length) return null;
+    if (/^both(?:\s+(?:of\s+(?:them|those)|swaps))?$/.test(name) && swaps.length === 2) return { state: "keep", swaps: [...swaps], more };
+    const parts = name.split(/\s*(?:&|\band\b)\s*(?:(?:the|my|that|this)\s+)?/).filter(Boolean);
+    const fits = parts.map((part) => swapsNamed(part, swaps as readonly T[]));
+    if (fits.length && fits.every((fit) => fit.length === 1)) return { state: "keep", swaps: [...new Set(fits.flat())], more };
+    if (parts.length !== 1 || ask) continue;
+    if (fits[0].length > 1) ask = { state: "which", swaps: fits[0], more };
+    else if (made && resolveExerciseName(name).exercise_id != null) ask = { state: "which", swaps: [...swaps], more };
+  }
+  return ask;
+}
+
+/** Today's swaps whose new lift this names: by identity, else by words of its name. */
+function swapsNamed<T extends { in: string; out: string }>(name: string, swaps: readonly T[]): T[] {
+  const said = name.replace(/^new\s+|\s+(?:swap|change|one|exercise|lift)$/g, "").trim();
+  const same = sameLiftAsAny([said]);
+  const exact = swaps.filter((swap) => same(swap.in));
+  // The full name of the lift that went out is a wish to have it back.
+  if (exact.length || swaps.some((swap) => same(swap.out))) return exact;
+  const words = expandedExerciseKey(said).split(" ").filter(Boolean);
+  if (!words.length) return [];
+  return swaps.filter((swap) => {
+    const own = expandedExerciseKey(swap.in).split(" ");
+    const tail = words.join("");
+    return words.every((word) => own.includes(word)) || (tail.length > 4 && own.join("").endsWith(tail));
+  });
 }
