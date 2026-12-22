@@ -453,9 +453,37 @@ mirrors the GET envelope exactly, `{activityId, exerciseSets}` — omitting the 
 `activityId` 400s ("Activity ID should not be Null in the Exercises Object"), a shape
 only a live canary run against a real account could confirm. Every failure is
 therefore a quiet no-op: the Cairn log is the record of truth and a write that didn't
-land costs nothing but a retry on the next sync. A create that lands and a PUT that
-then fails is remembered locally so the retry writes onto the same activity rather
+land costs nothing but a later retry (**Retries**, below). A create that lands and a PUT
+that then fails is remembered locally so the retry writes onto the same activity rather
 than inventing a second one.
+
+**Slot times are UTC.** A shell's slots start when the session started, on the first pass
+and on every retry. The synced row's `start_time` is Garmin's `startTimeLocal`, a
+wall-clock time with no zone, so a watch recording's is converted before it is used.
+
+**When a write errors.** A 500 (or a 404) on the exerciseSets PUT is looked into before the
+job gives up, each call on a 15 s deadline: read the sets back, and if they already say what
+was sent (movement, reps, load) the write landed; else PUT once with the sub-names dropped;
+else ask for the activity itself. Only a 404/410 there means it is gone. An empty shell
+Cairn made in an earlier job and that is gone is replaced, once. A watch recording, or a
+shell whose sets had landed, was removed by a person: it gets a `tombstone` and nothing is
+made, written or deleted until they send the session again. A failure names its step
+(`put_sets`, `create`, …) in the log, on the result and on the diagnostic row.
+
+**Retries.** `sessions.garmin_json.export_retry` is the memory of a write that did not
+land, and `nextGarminExportRetry` (`src/repo/garmin-export-retry.ts`, pure) is every rule
+about it. A failure that belongs to the session counts: five tries, 15 min, 1 h, 4 h and
+12 h apart at the least, then it stops. A sign-in, rate-limit, network or timeout failure
+does not count: it waits 30 min (2 h on a 429) and stops a week after the first one. Until
+the wait is over an export makes no Garmin call. A changed session or a new home for the
+sets starts the count over; a landed write removes the record. It is bookkeeping: no
+session read or prompt carries it.
+
+**A create is never repeated blind.** `create_unconfirmed_at` is set before the create is
+sent and cleared by its answer. While it stands no second shell is made; a sync that read
+the session's day afterwards settles it, by adopting the marked shell it found or by
+finding none. Neither an edit nor a resend clears it, so for a session older than the usual
+window run a sync that reaches its date (`days`, up to 180).
 
 **FILL vs REPLACE.** When writing onto a watch activity Cairn first GETs the existing
 `exerciseSets`. If the watch recorded *exactly* as many plausible ACTIVE slots
@@ -489,7 +517,9 @@ next pass. A 404/410 marks the shell `calories_refused`, and it stops being owed
 
 **Lookback.** `finishSession` exports the session just finished. A Garmin *sync* only
 enqueues finished sessions from the last 7 days, so turning the (default-on) toggle on
-does not silently backfill a month of history into the athlete's Garmin calendar.
+does not silently backfill a month of history into the athlete's Garmin calendar. Beyond
+that it offers only what a write already failed for: any session with a retry record that
+has not stopped, and one from the last 30 days left as an empty shell by an older version.
 
 ### Backfilling history
 
@@ -612,9 +642,14 @@ and the only trace was a log line nobody reads. Each attempt now records a
 `diagnostic_events` row (`source: worker`, `kind: garmin_export`, fingerprinted by
 error class so a day of timeouts is one issue with a count) and a one-line status on
 `settings.garmin_last_export_status` / `garmin_last_export_attempt_at`
-(`src/repo/garmin-export-telemetry.ts`). The sync line and the Settings toggle read
-that status and say so once — "Last Garmin write failed 2h ago · it tries again on the
-next sync" — never more than once, and never as a demand. The two configuration skips
+(`src/repo/garmin-export-telemetry.ts`). The status answers for every session, not the last
+one to run: `failed: <class>` while any is still being retried, `stopped: <session date>`
+for 30 days once one was given up on, else the ok line. The sync line and the Settings
+toggle read that status and say so once — "Last Garmin write failed 2h ago · it tries again
+on its own", or that the session didn't reach Garmin and Cairn's log has all of it — never
+more than once, and never as a demand. For a stopped session Settings adds "Send again",
+which posts the backfill below for that one day. A skip that only waits writes no
+diagnostic row. The two configuration skips
 (toggle off, no credentials) write neither: a feature that is switched off is not an
 outcome.
 

@@ -114,6 +114,7 @@ export const CLIENT_API_CONTRACT_PATHS = [
   "/garmin/daily",
   "/garmin/unreconciled",
   "/garmin/reconcile",
+  "/garmin/export-backfill",
   "/garmin/sync",
   "/recent-training",
   "/stats",
