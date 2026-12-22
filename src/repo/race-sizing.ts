@@ -17,6 +17,7 @@ import { median, round2 } from "../lib/numbers.js";
 import { withoutShadowActivities } from "./activity-shadow.js";
 import { rampLeversForRace } from "./build-levers.js";
 import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
+import { cutReaffirmation } from "./cut-target.js";
 import { getHrModel } from "./hr-model.js";
 import { getProfile, getStandingEnduranceSchedule } from "./profile.js";
 import { raceRunDates } from "./race-recovery.js";
@@ -52,7 +53,7 @@ export interface WeeklyRunCap {
  * runs a week, the long run's km inside three hours, the weekly ceiling's km, their age.
  */
 export interface RaceSizedOn {
-  on: "run_days" | "long_run_time" | "stated_time" | "finish_only" | "time_target" | "age";
+  on: "run_days" | "long_run_time" | "stated_time" | "finish_only" | "weight_cut" | "time_target" | "age";
   value: number | null;
 }
 
@@ -179,25 +180,27 @@ export function raceSizingFor(
       ]
         .filter((v): v is number => v != null)
         .map((v) => Math.round(v * 10) / 10);
-      const timed = namesATime(target);
+      // Losing weight on purpose is not when a build reaches for its full size.
+      const cutting = safe(() => cutReaffirmation(monday).reaffirmed) === true;
+      const timed = !cutting && namesATime(target);
       const age = safe(() => positive(getProfile()?.age));
       const sizing: RaceSizing = {
         run_days: safe(() => ordinaryRunDays(monday)),
         easy_pace_min_per_km: pace,
         weekly_cap_km: capKm.length ? Math.min(...capKm) : null,
-        finish_only: !timed && namesOnlyFinishing(target),
+        finish_only: cutting || (!timed && namesOnlyFinishing(target)),
         time_target: timed,
         down_week_every: age != null && age >= MASTERS_AGE ? 3 : null,
         taper_weeks: km > MARATHON_FROM_KM ? 2 : null,
       };
-      return { ...sizing, sized_on: sizedOn(km, sizing, age) };
+      return { ...sizing, sized_on: sizedOn(km, sizing, age, cutting) };
     },
     copyDeep
   );
 }
 
 /** The facts that moved a figure of this build, in the order a sentence would take them. */
-function sizedOn(km: number, sizing: RaceSizing, age: number | null): RaceSizedOn[] {
+function sizedOn(km: number, sizing: RaceSizing, age: number | null, cutting: boolean): RaceSizedOn[] {
   const out: RaceSizedOn[] = [];
   const without = (key: keyof RaceSizing): RaceSizing => ({ ...sizing, [key]: null });
   if (fitDemandKm(km, sizing) !== fitDemandKm(km, without("run_days")))
@@ -206,7 +209,7 @@ function sizedOn(km: number, sizing: RaceSizing, age: number | null): RaceSizedO
   if (long < peakLongKm(km, without("easy_pace_min_per_km"))) out.push({ on: "long_run_time", value: long });
   const cap = sizing.weekly_cap_km ?? null;
   if (cap != null && cap < (peakWeeklyKm(km, sizing) ?? 0)) out.push({ on: "stated_time", value: cap });
-  if (sizing.finish_only) out.push({ on: "finish_only", value: null });
+  if (sizing.finish_only) out.push({ on: cutting ? "weight_cut" : "finish_only", value: null });
   if (long > peakLongKm(km, without("time_target"))) out.push({ on: "time_target", value: null });
   if (sizing.down_week_every === 3) out.push({ on: "age", value: age });
   return out;

@@ -592,8 +592,9 @@ test("gather end to end: inside the window the snapshot carries it; the day afte
 
 const runDate = (plan, run) => addDays(plan.week_start, run.day_number - 1);
 
-test("the week after the half: easy and short through Thursday, no quality; Saturday's long run is training-sized", () => {
-  seedAthlete({ role: "co_primary" });
+for (const role of ["co_primary", "supporting"])
+test(`the week after the half (${role}): easy and short through Thursday, no quality; Saturday's long run is training-sized`, () => {
+  seedAthlete({ role });
   seedRunning();
   const plan = weeklyRunPlan("2026-11-02", { adjustToday: false });
   assert.equal(plan.available, true);
@@ -615,7 +616,9 @@ test("the week after the half: easy and short through Thursday, no quality; Satu
     plan.rationale.join(" | ")
   );
   // The restart reads the training weeks, never the race's kilometres.
-  assert.ok(
+  // Supporting running says the week it is held at instead.
+  if (role === "supporting") assert.match(plan.rationale[0], /Riverside Half/);
+  else assert.ok(
     plan.rationale.some((l) => POST_RACE_RESTART_VARIANTS.some((fn) => fn("Riverside Half") === l)),
     plan.rationale.join(" | ")
   );

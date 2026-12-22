@@ -68,6 +68,7 @@ import {
   deliverableRunWeek,
   DEMONSTRATED_CAPACITY_WEEKS,
   HOLD_WEEK_LONG_OF_LONGEST,
+  resetLongKm,
   LONG_RUN_BASE_SHARE,
   raceRamp,
   rampTaperWeeks,
@@ -80,7 +81,7 @@ import {
 import { raceSizingFor } from "./race-sizing.js";
 import { owedRuns } from "./owed-runs.js";
 import { getRunCompliance, optionalRunsWords } from "./sessions.js";
-import { buildInputsForRace, buildOpening, heldRunLevelKm, maintenanceLongKm, openingDateWords } from "./run-hold.js";
+import { buildInputsForRace, buildOpening, heldRunLevelKm, heldLongRunCapKm, heldResumeKm, openingDateWords } from "./run-hold.js";
 import {
   type BuildLeverKey,
   buildLeverSourceTitle,
@@ -896,6 +897,8 @@ export function projectRaceBuildWeeks(
     holdUntilOpen?: boolean;
     /** The week that held running keeps until its build opens (heldRunLevelKm, run-hold.ts). */
     heldLevelKm?: number | null;
+    /** The Monday that level (and the longest run behind it) is read at: the walk's first. */
+    heldFromMonday?: string;
     /**
      * How the build is sized and the last race's lessons on it (race-sizing.ts
      * `rampInputsForRace`), with when held running opens (run-hold.ts `buildInputsForRace`), the same set weeklyRunPlan hands raceRamp — so every rung is the engine's own.
@@ -961,9 +964,11 @@ export function projectRaceBuildWeeks(
     // Held running keeps its own level (run-hold.ts), the engine's held week rung by rung.
     const maintained = opensWeeksOut != null && r.weeks_to_race > opensWeeksOut;
     const held = waits || maintained;
+    if (!isLive && maintained && opts?.heldLevelKm) anchor = Math.min(anchor, opts.heldLevelKm);
     if (!isLive && !afterHarm && !waits && !r.taper_week) {
-      const floor = maintained ? (opts?.heldLevelKm ?? null) : shown.week_km;
-      const resumed = capacityResumeKm(anchor, floor, history, ENDURANCE_CHRONIC_FLOOR_KM);
+      const resumed = maintained
+        ? heldResumeKm(anchor, opts?.heldLevelKm ?? anchor, history)
+        : capacityResumeKm(anchor, shown.week_km, history, ENDURANCE_CHRONIC_FLOOR_KM);
       if (resumed > anchor) {
         anchor = resumed;
         r = raceRamp(goal, monday, anchor, long, null, shown, levers) ?? r;
@@ -1000,11 +1005,11 @@ export function projectRaceBuildWeeks(
     let longKm = live
       ? (live.long_km ?? r.required_long_km)
       : kind === "down"
-        ? round1(Math.min(r.required_long_km, long))
+        ? round1(Math.min(r.required_long_km, resetLongKm(long)))
         : waits
           ? anchorLongKm
           : maintained
-            ? round1(Math.min(long, maintenanceLongKm(anchor)))
+            ? round1(heldLongRunCapKm(anchor, long, opts?.heldFromMonday ?? monday))
             : r.required_long_km;
     // A projected rung is what the engine will PRESCRIBE, not the volume it is asked
     // for: in the athlete's own run week (`capacity`, the engine's fixed run count)
@@ -2241,6 +2246,7 @@ export function raceLadderFor(
       // The same sizing and lessons weeklyRunPlan resolves for this week (as of its Monday).
       levers: buildInputsForRace(goal, thisMonday),
       heldLevelKm: safe(() => heldRunLevelKm(thisMonday)),
+      heldFromMonday: thisMonday,
       // The engine's own run week, when its run count is fixed — so a projected rung is
       // what the engine will prescribe in those runs, not a volume they cannot carry.
       capacity: plan?.goal_feasibility?.capacity

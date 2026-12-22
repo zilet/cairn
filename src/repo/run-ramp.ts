@@ -405,6 +405,12 @@ const EASY_RUN_OF_LONG_CAP = 0.7;
 export const LONG_RUN_BASE_SHARE = 0.35;
 /** A week that holds back (a spike, a dip, a longest run that cost something) keeps the long run at this share of the longest. */
 export const HOLD_WEEK_LONG_OF_LONGEST = 0.85;
+/** Past `LONG_PEAK_CEILING_KM` a reset week's long run eases to this share of the longest. */
+const RESET_LONG_SHARE = 0.8;
+/** The most a scheduled reset asks of the long run: all of it up to 20 km, less past it. */
+export function resetLongKm(longestKm: number): number {
+  return round1(Math.min(longestKm, Math.max(LONG_PEAK_CEILING_KM, longestKm * RESET_LONG_SHARE)));
+}
 
 /** The runs a week is made of, beyond its long run. */
 export interface RunWeekShape {

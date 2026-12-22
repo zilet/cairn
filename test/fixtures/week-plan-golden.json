@@ -98,7 +98,7 @@
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality).",
-      "You're near the mileage that time tends to want: this build heads toward about 34 km a week, and the target sits on weeks near 37 km. Small enough gap to leave open."
+      "You're near the mileage that time tends to want: this build heads toward about 34 km a week, and that time usually goes with weeks near 37 km. Small enough gap to leave open."
      ]
     },
     {
@@ -161,7 +161,7 @@
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
       "The runs stay on your usual days: Sunday (long), Tuesday (easy), Thursday (quality).",
-      "Running the way you're running now, race day arrives on roughly 15 km a week; a time like that usually sits on weeks closer to 37 km. Both are good options — take the day as it comes, or move the target."
+      "Running the way you're running now, race day arrives on roughly 15 km a week; a time like that usually goes with weeks near 37 km. Both are good options — take the day as it comes, or move the target."
      ]
     },
     {
@@ -374,14 +374,14 @@
        "easy",
        2,
        "Easy run",
-       9.2,
+       9.1,
        null
       ],
       [
        "quality",
        4,
        "Tempo run",
-       5.3,
+       4.9,
        null
       ],
       [
@@ -393,7 +393,7 @@
       ]
      ],
      "rationale": [
-      "The running stays near 28 km a week while the lifting leads, with no climb and nothing to make up.",
+      "The running stays near 27 km a week while the lifting leads, with no climb and nothing to make up.",
       "Running is supporting the higher durable priorities, so the week stays at three runs at most.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",
@@ -434,14 +434,14 @@
        "easy",
        2,
        "Easy run",
-       9.2,
+       9.1,
        null
       ],
       [
        "quality",
        4,
        "Tempo run",
-       5.3,
+       4.9,
        null
       ],
       [
@@ -453,7 +453,7 @@
       ]
      ],
      "rationale": [
-      "The running stays near 28 km a week while the lifting leads, with no climb and nothing to make up.",
+      "The running stays near 27 km a week while the lifting leads, with no climb and nothing to make up.",
       "Running is supporting the higher durable priorities, so the week stays at three runs at most.",
       "It's been all one pace lately — adding a single quality session to lift your ceiling.",
       "The week's packed enough that the quality run still lands near a leg day — keep it controlled and well fuelled.",

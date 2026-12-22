@@ -213,6 +213,11 @@ test("an optional run is named beside the week's target on the card and the lane
   const num = (logged) => paint(win, build({ this_week: week(logged) })).querySelector(".race-week-num").textContent;
   assert.equal(num(0), "32 km planned, one run optional");
   assert.equal(num(18), "18 km · plan 32, one run optional");
+  // The ladder's open row prints what the week owes; its bar and the rungs around it stay whole.
+  const row = (logged) =>
+    paint(win, build({ this_week: { ...week(logged), km: 26 } })).querySelector(".is-current .race-ladder-km").textContent;
+  assert.equal(row(5), "5 of 26 km, one run optional");
+  assert.equal(row(0), "26 km, one run optional");
   const model = (logged) => win.CairnRaceWeekRuns.thisWeekModel(build({ this_week: week(logged) }), "km");
   const lane = (logged) => win.CairnRaceView.volumeFigureHtml(model(logged), "horizon-tw").replace(/<[^>]*>/g, "");
   assert.equal(lane(0), "32 km planned, one run optional");

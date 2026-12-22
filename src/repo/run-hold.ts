@@ -11,16 +11,17 @@
 // carries when the build opens beside the sizing and the lessons, so both hold and open on
 // the same Monday. Endurance-led running (co-primary, primary) never comes here.
 
-import { addDaysISO, daysBetweenISO } from "../lib/dates.js";
-import { round1 } from "../lib/numbers.js";
-import { RUN_SPORT_PATTERNS } from "./endurance-sports.js";
+import { db } from "../db.js";
+import { addDaysISO, daysBetweenISO, mondayOf } from "../lib/dates.js";
+import { median, round1 } from "../lib/numbers.js";
+import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
 import { raceBuildOpensOn, raceBuildOpensWeeks } from "./profile.js";
-import { weeklyKm } from "./program-state.js";
+import { ENDURANCE_CHRONIC_FLOOR_KM, weeklyKm } from "./program-state.js";
 import { raceEffortBefore, raceRunDates } from "./race-recovery.js";
 import { rampInputsForRace } from "./race-sizing.js";
 import { copyFlat, requestMemo } from "./request-memo.js";
 import { preRaceRunCapacity } from "./run-capacity.js";
-import { peakWeeklyKm, type RampLevers, raceRunwayWeeks } from "./run-ramp.js";
+import { capacityResumeKm, longStepCeilingKm, peakWeeklyKm, type RampLevers, raceRunwayWeeks } from "./run-ramp.js";
 import { getTrainingIntent, isStrengthLedIntent } from "./training-intent.js";
 
 /** After a race the held week is this share of the week the build had reached. */
@@ -28,8 +29,13 @@ export const MAINTENANCE_SHARE_OF_PEAK = 0.6;
 /** A held week's long run: half the week, or this when half is less. Never past the longest already run. */
 export const MAINTENANCE_LONG_MIN_KM = 10;
 export const MAINTENANCE_LONG_WEEK_SHARE = 0.5;
-/** The held level is the middle of this many closed weeks: one light week is not the new level. */
+/** The held level is the middle of this many ordinary weeks, found within the last twelve. */
 const HELD_LEVEL_WEEKS = 6;
+const HELD_LEVEL_LOOK_BACK = 12;
+/** Under this share of the best week is time off; back at this one, the return is over. */
+const TIME_OFF_SHARE = 0.5;
+const BACK_TO_ORDINARY_SHARE = 0.85;
+const HELD_RETURN_STEP = 1.1;
 const HELD_LEVEL_MIN_WEEKS = 3;
 /** A base too small for the usual window opens the build this many weeks sooner at most. */
 const EARLY_OPENING_MAX_WEEKS = 8;
@@ -54,36 +60,107 @@ export function maintenanceLongKm(weekKm: number): number {
 }
 
 /**
- * The week a hold keeps, read at a Monday from the closed weeks before it: for six weeks
- * after a race, the maintenance share of what the build had reached; otherwise the middle of
- * the last six weeks, races left out. Null with too little running to have a level.
+ * The week a hold keeps after a race its running was built for: the maintenance share of what
+ * the build reached, and never under what was already held when it opened. A small build, or a
+ * race entered late, was no peak to come down from.
+ */
+function heldAfterRaceKm(race: { goal_date: string; run_date: string; distance_km: number }): number | null {
+  const floor = preRaceRunCapacity(race.run_date).floor_km;
+  if (floor == null) return null;
+  const goal = { is_race: true, date: race.goal_date, distance_km: race.distance_km };
+  const raceMonday = mondayOf(race.run_date);
+  const opened = buildOpening(goal, buildInputsForRace(goal, raceMonday))?.opens_on;
+  const habit = opened && opened < raceMonday ? heldRunLevelKm(opened) : null;
+  return round1(Math.max(floor * MAINTENANCE_SHARE_OF_PEAK, Math.min(floor, habit ?? 0)));
+}
+
+/**
+ * The week a hold keeps, read at a Monday from the closed weeks before it: the middle of the
+ * last six ordinary ones. A race's week, an empty week and the weeks climbing back from one say
+ * nothing about the ordinary, so they are passed over, up to twelve weeks back; a race with a
+ * build behind it ends the look back (heldAfterRaceKm). Null with too little running to have a level.
  */
 export function heldRunLevelKm(monday: string): number | null {
   return requestMemo(
     `held_run_level:${monday}`,
     () => {
-      const from = addDaysISO(monday, -7 * HELD_LEVEL_WEEKS) ?? monday;
-      const race = raceEffortBefore(monday);
-      if (race && race.run_date >= from && peakWeeklyKm(race.distance_km) != null) {
-        const floor = preRaceRunCapacity(race.run_date).floor_km;
-        if (floor != null) return round1(floor * MAINTENANCE_SHARE_OF_PEAK);
-      }
       const sunday = addDaysISO(monday, -1) ?? monday;
-      const races = [...raceRunDates(from, sunday)].map((date) => daysBetweenISO(sunday, date) ?? 0);
-      const weeks: number[] = [];
-      for (let back = HELD_LEVEL_WEEKS - 1; back >= 0; back--) {
-        // A week that held a race says nothing about the ordinary one.
-        if (races.some((days) => Math.floor(days / 7) === back)) continue;
-        const km = weeklyKm(sunday, back, RUN_SPORT_PATTERNS);
-        if (km > 0 || weeks.length) weeks.push(km);
+      const from = addDaysISO(monday, -7 * HELD_LEVEL_LOOK_BACK) ?? monday;
+      const race = raceEffortBefore(monday);
+      const built = race && race.run_date >= from && peakWeeklyKm(race.distance_km) != null ? race : null;
+      const builtBack = built ? Math.floor((daysBetweenISO(sunday, built.run_date) ?? 0) / 7) : null;
+      const raceWeeks = new Set(
+        [...raceRunDates(from, sunday)].map((date) => Math.floor((daysBetweenISO(sunday, date) ?? 0) / 7))
+      );
+      const weeks: { back: number; km: number }[] = [];
+      for (let back = 0; back < (builtBack ?? HELD_LEVEL_LOOK_BACK); back++) {
+        if (!raceWeeks.has(back)) weeks.push({ back, km: weeklyKm(sunday, back, RUN_SPORT_PATTERNS) });
       }
-      if (weeks.filter((km) => km > 0).length < HELD_LEVEL_MIN_WEEKS) return null;
-      weeks.sort((a, b) => a - b);
-      const mid = weeks.length >> 1;
-      return round1(weeks.length % 2 ? weeks[mid] : (weeks[mid - 1] + weeks[mid]) / 2);
+      const ordinary = ordinaryWeeks(weeks);
+      if (built && ordinary.length < HELD_LEVEL_WEEKS) {
+        const after = heldAfterRaceKm(built);
+        if (after != null) return after;
+      }
+      const level = median(ordinary.slice(0, HELD_LEVEL_WEEKS));
+      return ordinary.length < HELD_LEVEL_MIN_WEEKS || level == null ? null : round1(level);
     },
     copyFlat
   );
+}
+
+/**
+ * The kilometres of the ordinary weeks, most recent first. A week under half the best is time
+ * off, and the ones after it are the way back until they are near the best again. The best is
+ * the second biggest: one outlier must not make everything else look like time off.
+ */
+function ordinaryWeeks(weeks: readonly { back: number; km: number }[]): number[] {
+  const run = weeks.map((w) => w.km).filter((km) => km > 0);
+  const best = [...run].sort((a, b) => b - a)[Math.min(1, run.length - 1)] ?? 0;
+  const out: number[] = [];
+  let returning = false;
+  for (const week of [...weeks].sort((a, b) => b.back - a.back)) {
+    if (week.km < best * TIME_OFF_SHARE) returning = true;
+    else if (returning && week.km >= best * BACK_TO_ORDINARY_SHARE) returning = false;
+    if (!returning) out.unshift(week.km);
+  }
+  return out.length >= HELD_LEVEL_MIN_WEEKS ? out : run;
+}
+
+/** The longest run, races left out, of the weeks a held level is read from: what a held long run may come back to. */
+export function heldLongestRunKm(monday: string): number | null {
+  return requestMemo(
+    `held_longest_run:${monday}`,
+    () => {
+      const from = addDaysISO(monday, -7 * HELD_LEVEL_LOOK_BACK) ?? monday;
+      const races = raceRunDates(from, monday);
+      const sport = activitySportWhere("activities", RUN_SPORT_PATTERNS);
+      const rows = db
+        .prepare(
+          `SELECT date, distance_km AS km FROM activities WHERE date >= ? AND date < ? AND distance_km > 0 AND (${sport.sql})`
+        )
+        .all(from, monday, ...sport.params) as unknown as { date: string; km: number }[];
+      const longest = Math.max(0, ...rows.filter((row) => !races.has(row.date)).map((row) => Number(row.km)));
+      return longest > 0 ? round1(longest) : null;
+    },
+    copyFlat
+  );
+}
+
+/** One week back toward the held level: the mid-build resume, or an ordinary step when the month behind is too thin for one. */
+export function heldResumeKm(anchorKm: number, levelKm: number, priorWeeksKm: readonly number[]): number {
+  if (!(levelKm > anchorKm)) return anchorKm;
+  return Math.max(
+    capacityResumeKm(anchorKm, levelKm, priorWeeksKm, ENDURANCE_CHRONIC_FLOOR_KM),
+    round1(Math.min(levelKm, anchorKm * HELD_RETURN_STEP))
+  );
+}
+
+/** A held week's long run: up to its share, one safe step at a time, never past the longest already run. */
+export function heldLongRunCapKm(weekKm: number, recentLongestKm: number, monday: string): number {
+  const cap = maintenanceLongKm(weekKm);
+  if (!(recentLongestKm > 0)) return cap;
+  const shown = Math.max(recentLongestKm, heldLongestRunKm(monday) ?? 0);
+  return Math.min(cap, shown, longStepCeilingKm(recentLongestKm));
 }
 
 /**

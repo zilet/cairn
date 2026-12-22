@@ -72,3 +72,21 @@ test("a stated weekly limit reaches the ramp through the one set it takes", () =
   const inputs = rampInputsForRace({ distance_km: 21.1, target: "sub-1:55" }, MONDAY, { weeklyCap: { minutes: 180 } });
   near(inputs.sizing.weekly_cap_km, 30.5, 0.5, "three hours at their easy pace");
 });
+
+test("past 20 km a reset week eases the long run, in the week and on the ladder; under it, it holds", () => {
+  const weeks = follow(PEOPLE.marathonFive, { ladders: [0] });
+  let eased = 0;
+  for (const [i, w] of weeks.entries()) {
+    const rung = weeks[0].ladder[i];
+    if (rung?.kind !== "down") continue;
+    const shown = Math.max(18, ...weeks.slice(0, i).map((x) => x.long));
+    if (shown <= 20) assert.ok(w.long <= shown, `${w.monday}`);
+    else {
+      eased++;
+      const most = Math.max(20, shown * 0.8) + 0.06;
+      assert.ok(w.long <= most && rung.long_km <= most, `${w.monday}: ${w.long} / ${rung.long_km} after ${shown}`);
+    }
+  }
+  assert.ok(eased >= 1);
+  assert.ok(longest(weeks) >= 29.5, `${longest(weeks)}`);
+});

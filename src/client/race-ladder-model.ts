@@ -108,12 +108,16 @@
       const loggedKm = current ? (unplanned(week) ? (logged ?? km) : logged) : null;
       const shut = current && closed;
       const noPlan = unplanned(week);
+      // The open week prints what it owes, as the card above does; its bar stays the whole week.
+      const owed = current && !shut ? num(thisWeek?.km) : null;
+      const planKm = owed != null && owed > 0 ? owed : km;
+      const optional = current && !shut && thisWeek?.optional_text ? `, ${thisWeek.optional_text}` : "";
       const kmWords =
         loggedKm == null
-          ? kmText(km, units)
+          ? `${kmText(planKm, units)}${optional}`
           : shut
             ? kmText(loggedKm, units)
-            : `${distNum(loggedKm, units)} of ${kmText(km, units)}`;
+            : `${distNum(loggedKm, units)} of ${kmText(planKm, units)}${optional}`;
       const recap = shut
         ? closedRow
           ? // The km sits beside the bar already: the foot says the count and the plan it ran against.
@@ -150,8 +154,8 @@
           loggedKm != null
             ? noPlan
               ? `${kmText(loggedKm, units)} run`
-              : `${kmText(loggedKm, units)} run of ${kmText(km, units)} planned`
-            : `${kmText(km, units)} planned`,
+              : `${kmText(loggedKm, units)} run of ${kmText(planKm, units)} planned${optional}`
+            : `${kmText(planKm, units)} planned${optional}`,
         ].join(": "),
       };
     });

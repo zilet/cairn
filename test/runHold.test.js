@@ -190,3 +190,63 @@ test("the two-run split: the long run up to two thirds, the other run grows only
   assert.equal(deliverableRunWeek(26, 17, two, 5).easy_km, 7);
   assert.equal(deliverableRunWeek(26, 17, { ...two, cross_training: true }, 7.5).easy_km, 8.5);
 });
+
+// ── the habit survives a small build, a gap and an outlier (Fable's cases, 2026-12-22) ──
+
+const HABIT = { ...NO_RACE, runs: [[1, 7], [3, 7], [6, 12]] };
+const range = (weeks) => [Math.min(...kms(weeks)), biggest(weeks)];
+
+test("a 10K or a half entered three weeks out does not cut the habit the build never lifted", () => {
+  for (const [km, weeksOut] of [[10, 10], [21.1, 3]]) {
+    const person = { ...HABIT, km, weeks: weeksOut, target: "sub-2:00" };
+    const weeks = follow(person, { weeks: weeksOut + 18, ladders: false });
+    const after = weeks.slice(weeks.findIndex((w) => w.race) + 3);
+    const [least, most] = range(after);
+    assert.ok(least >= 24 && most <= 27.5, `${km} km: ${kms(after)}`);
+    assert.ok(Math.min(...after.map((w) => w.long)) >= 11, `${km} km: ${after.map((w) => w.long)}`);
+  }
+});
+
+test("weeks off come back to the held level by safe steps, never at once and never lower for good", () => {
+  for (const off of [1, 3]) {
+    const weeks = follow(HABIT, { weeks: 22, ladders: false, live: (w, i) => (i >= 4 && i < 4 + off ? [] : undefined) });
+    const back = weeks.slice(4 + off);
+    assert.ok(back.at(-1).km >= 24.2 && back.at(-1).long >= 11, `${off} off: ${kms(weeks)} / ${weeks.map((w) => w.long)}`);
+    assert.ok(biggest(back) <= 27, `${kms(back)}`);
+    if (off === 3) assert.ok(back[0].km <= 20, `never straight back: ${kms(back)}`);
+    // Beyond the first week back, no week grows by more than the resume's own ceiling allows.
+    for (let i = 2; i < back.length; i++) assert.ok(back[i].km <= back[i - 1].km * 1.4 + 0.1, `${kms(back)}`);
+  }
+});
+
+test("one outlier week is theirs, and is not the new level", () => {
+  const weeks = follow({ ...NO_RACE, runs: [[1, 6], [3, 6], [6, 10.5]] }, {
+    weeks: 14,
+    ladders: false,
+    live: (w, i) => (i === 3 ? [...w.runs, { day: 7, km: 45 - w.km, kind: "easy" }] : undefined),
+  });
+  for (const w of weeks.slice(4)) assert.ok(w.km <= 24 && w.km >= 20 && w.long <= 12.5, `${kms(weeks)} / ${weeks.map((x) => x.long)}`);
+});
+
+test("running more for weeks on end does become the level", () => {
+  const weeks = follow(HABIT, {
+    weeks: 14,
+    ladders: false,
+    live: (w, i) => (i >= 2 && i < 8 ? [[2, 9], [4, 9], [7, 15]].map(([day, km]) => ({ day, km, kind: "easy" })) : undefined),
+  });
+  assert.ok(weeks.at(-1).km >= 30, `${kms(weeks)}`);
+});
+
+test("the ladder walks a hold the way the week does, after time off and after an outlier", () => {
+  for (const [name, live] of [
+    ["three weeks off", (w, i) => (i >= 3 && i < 6 ? [] : undefined)],
+    ["an outlier", (w, i) => (i === 3 ? [...w.runs, { day: 7, km: 20, kind: "easy" }] : undefined)],
+  ]) {
+    const weeks = follow(PEOPLE.halfFarOff, { weeks: 16, ladders: [8, 12], live });
+    for (const [at, i] of [[8, 9], [12, 13], [12, 15]]) {
+      const shown = weeks[at].ladder.find((r) => r.week_start === weeks[i].monday);
+      assert.ok(Math.abs(shown.km - weeks[i].km) <= 1.5, `${name}, ${weeks[i].monday}: ${shown.km} shown, ${weeks[i].km} asked`);
+    }
+    assert.ok(Math.abs(weeks.at(-1).km - weeks[2].km) <= 1, `${name}: ${kms(weeks)}`);
+  }
+});

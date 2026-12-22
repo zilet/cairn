@@ -6783,9 +6783,12 @@ steps by at most 3 km. An ultra is held at the marathon's figures. `sized_on` na
 moved a figure. **Held between builds (2026-12-22)**: for an athlete who STATED that running supports
 the rest (`runningSupportsTheRest`), a week with no race inside its build window is held, not built
 (`src/repo/run-hold.ts`, `maintenanceHoldOn`): no step, no reset, no race pull, the long run at most
-half the week or 10 km. Its level is the middle of the last six closed weeks, so one light week is made
-good, and for six weeks after a race with a volume ramp it is `MAINTENANCE_SHARE_OF_PEAK` (0.6) of the
-pre-race floor. Every brake still outranks it, a cut they chose stands as before, and running that leads
+half the week or 10 km. Its level
+(`heldRunLevelKm`) is the middle of the last six ordinary weeks, at most twelve back: race weeks, time off
+and the way back from it are passed over, a week above the level is clamped to it, and a return climbs by
+the mid-build resume or an ordinary step (`heldResumeKm`), never straight to the level. After a race with
+a volume ramp it is `MAINTENANCE_SHARE_OF_PEAK` (0.6) of the pre-race floor, and never under the level
+already held when that build opened. Every brake still outranks it, a cut they chose stands as before, and running that leads
 (`co_primary`, `primary`, or a role only guessed) never comes here. The build opens at the distance's
 window, or up to eight weeks sooner when `raceRunwayWeeks` says the held base needs them
 (`opens_weeks_out`, read at the week it would have opened so it never closes again), and has no reset
@@ -6793,7 +6796,9 @@ in its first two weeks. `buildInputsForRace` is that plus `rampInputsForRace`: t
 ladder take it, and held rungs carry `opens_on`. **Two runs a week** give the long run up to 0.67 of
 the week (`longRunShareCap`), and the other run grows past the recovery band when a recurring
 cross-training day stands beside it (`loneEasyRunCapKm`), in the engine and the ladder alike.
-**What a week says it holds is what it
+**An affirmed weight cut** sizes a build as
+one to finish (`weight_cut` in `sized_on`), and past 20 km a **reset week** eases the long run too
+(`resetLongKm`). **What a week says it holds is what it
 owes** (`owedRuns`, `src/repo/owed-runs.ts`): every sentence, `race_build.this_week.km` and run
 compliance count the runs not called optional, plus an optional one once it is run, and name the rest
 beside the figure (`optional_text`). The engine, the ladder's rungs and every load read keep the whole week.

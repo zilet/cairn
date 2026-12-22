@@ -71,6 +71,7 @@ import {
   DOWN_WEEK_FRACTION,
   easyRunCapKm,
   HOLD_WEEK_LONG_OF_LONGEST,
+  resetLongKm,
   isRampDownWeekOn,
   LONG_RUN_BASE_SHARE,
   loweredLongRunCeilingKm,
@@ -98,9 +99,9 @@ import {
   buildInputsForRace,
   buildOpening,
   heldRunLevelKm,
-  MAINTENANCE_SHARE_OF_PEAK,
   maintenanceHoldOn,
-  maintenanceLongKm,
+  heldLongRunCapKm,
+  heldResumeKm,
   openingDateWords,
   runningSupportsTheRest,
 } from "./run-hold.js";
@@ -820,7 +821,7 @@ export const TIMELINE_FIT_VARIANTS: ReadonlyArray<(supported: string, wanted: st
   (supported, wanted) =>
     `Where this is heading: about ${supported} a week by race day, where that finish time usually leans on weeks nearer ${wanted}. Nothing to fix — you can run the day off this build, or give the time more room. Your call.`,
   (supported, wanted) =>
-    `Running the way you're running now, race day arrives on roughly ${supported} a week; a time like that usually sits on weeks closer to ${wanted}. Both are good options — take the day as it comes, or move the target.`,
+    `Running the way you're running now, race day arrives on roughly ${supported} a week; a time like that usually goes with weeks near ${wanted}. Both are good options — take the day as it comes, or move the target.`,
   (supported, wanted) =>
     `This trajectory supports something near ${supported} a week come race day, and that time tends to want weeks around ${wanted}. Worth knowing rather than chasing — keep going as you are, or pick a softer number to aim at.`,
   (supported, wanted) =>
@@ -833,7 +834,7 @@ export const TIMELINE_CLOSE_VARIANTS: ReadonlyArray<(supported: string, wanted: 
   (supported, wanted) =>
     `This is tracking close to what that time usually leans on — about ${supported} a week by race day against weeks of roughly ${wanted}. Close enough that the next few weeks will tell you more than any decision today would.`,
   (supported, wanted) =>
-    `You're near the mileage that time tends to want: this build heads toward about ${supported} a week, and the target sits on weeks near ${wanted}. Small enough gap to leave open.`,
+    `You're near the mileage that time tends to want: this build heads toward about ${supported} a week, and that time usually goes with weeks near ${wanted}. Small enough gap to leave open.`,
   (supported, wanted) =>
     `Race day is shaping up around ${supported} a week, a touch under the ${wanted} a week that time usually asks. Worth knowing; nothing to change today.`,
   (supported, wanted) =>
@@ -2209,7 +2210,7 @@ function weeklyRunPlanRead(
   if (postRaceResume && lastRace) {
     // Held running comes back to its maintenance share of that, not to all of it.
     const raceHadRamp = peakWeeklyKm(lastRace.distance_km) != null;
-    const resumeTo = (preRace?.floor_km ?? 0) * (maintenanceHold && raceHadRamp ? MAINTENANCE_SHARE_OF_PEAK : 1);
+    const resumeTo = (maintenanceHold && raceHadRamp ? heldRunLevelKm(week_start) : preRace?.floor_km) ?? 0;
     if (resumeTo > anchorKm + 0.05) {
       anchorKm = capacityResumeKm(
         anchorKm,
@@ -2469,14 +2470,17 @@ function weeklyRunPlanRead(
   // the closed week itself carried harm evidence: capacity is never pushed through harm.
   if (maintenanceHold) {
     // Held running has a level of its own: the middle of its last weeks, so one light week
-    // is made good and a build's old peak is not climbed back to.
-    const level = !postRaceResume && closedWeekKm > 0 ? heldRunLevelKm(week_start) : null;
-    if (level != null && level > anchorKm + 0.05) {
-      const resumed = capacityResumeKm(
+    // is made good, one outlier is not kept up, and a build's old peak is not climbed back to.
+    const level = closedWeekKm > 0 ? heldRunLevelKm(week_start) : null;
+    if (level != null && anchorKm > level) {
+      anchorKm = level;
+      ramp = rampAt(anchorKm);
+    }
+    if (!postRaceResume && level != null && level > anchorKm + 0.05) {
+      const resumed = heldResumeKm(
         anchorKm,
         level,
-        [3, 2, 1, 0].map((b) => recordedWeeklyKm(volumeAnchor, b, RUN_SPORT_PATTERNS)),
-        ENDURANCE_CHRONIC_FLOOR_KM
+        [3, 2, 1, 0].map((b) => recordedWeeklyKm(volumeAnchor, b, RUN_SPORT_PATTERNS))
       );
       if (resumed > anchorKm + 0.05 && closedWeekRunHarm(volumeAnchor) == null) {
         anchorKm = resumed;
@@ -3182,6 +3186,11 @@ function weeklyRunPlanRead(
         }
       : null;
   const longShareCap = twoRunShape ? longRunShareCap(twoRunShape) : LONG_RUN_WEEK_SHARE_CAP;
+  // Past 20 km the reset eases the long run too.
+  if (holdsDemonstratedLong && prevLong > resetLongKm(prevLong)) {
+    heldLongCeilingKm = resetLongKm(prevLong);
+    longKm = round1(Math.min(longKm, heldLongCeilingKm));
+  }
   // The share cap yields to that hold only as far as the demonstrated distance and the
   // room the week has left once the other runs take their minimum — never further.
   const longShareCapKm = holdsDemonstratedLong
@@ -3211,11 +3220,10 @@ function weeklyRunPlanRead(
   if (buildLongCeilingKm != null) longKm = round1(Math.min(longKm, buildLongCeilingKm));
   // Held running keeps its long run at half the week or 10 km, and never past one already run.
   if (maintenanceHold && !taper && !recoveryWeek) {
-    heldLongCeilingKm = Math.min(
-      heldLongCeilingKm ?? Number.POSITIVE_INFINITY,
-      maintenanceLongKm(weeklyKm),
-      prevLong > 0 ? prevLong : Number.POSITIVE_INFINITY
-    );
+    const cap = heldLongRunCapKm(weeklyKm, prevLong, week_start);
+    // Back from weeks off, the long run steps toward the one it held.
+    if (!longSuppressed && !spiking && !recoveryDown) longKm = Math.max(longKm, Math.min(cap, longRoomKm, longShareCapKm));
+    heldLongCeilingKm = Math.min(heldLongCeilingKm ?? Number.POSITIVE_INFINITY, cap);
     longKm = round1(Math.min(longKm, heldLongCeilingKm));
   }
 

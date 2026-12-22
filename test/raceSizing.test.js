@@ -5,6 +5,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { repo, resetTables } from "./_seed.js";
+import { MONDAY as WALK_MONDAY, PEOPLE, seedPerson } from "./_followRacePlan.js";
 import { ownEasyPaceMinPerKm, raceSizingFor, rampInputsForRace } from "../dist/repo/race-sizing.js";
 import { getEnduranceGoal, raceBuildOpensOn, raceBuildOpensWeeks } from "../dist/repo/profile.js";
 import { phaseForWeeks } from "../dist/repo/race-build.js";
@@ -234,4 +235,18 @@ test("the sizing reads the same from every morning of a week", () => {
   const monday = JSON.stringify(size({}));
   run(shift(MONDAY, 1), 20, 4);
   assert.equal(JSON.stringify(raceSizingFor({ distance_km: HALF }, shift(MONDAY, 4))), monday);
+});
+
+test("an affirmed weight cut sizes the build to finish; out of the cut nothing changes", () => {
+  seedPerson({ ...PEOPLE.marathonFive });
+  const goal = { distance_km: 42.2, target: "sub-4:00" };
+  const plain = raceSizingFor(goal, WALK_MONDAY);
+  assert.equal(plain.finish_only, false);
+  repo.setProfile({ weight_lb: 190, goal_weight_lb: 170, goal_mode: "lose" });
+  const cut = raceSizingFor(goal, WALK_MONDAY);
+  assert.deepEqual([cut.finish_only, cut.time_target], [true, false]);
+  assert.ok(cut.sized_on.some((f) => f.on === "weight_cut") && !cut.sized_on.some((f) => f.on === "finish_only"));
+  assert.ok(peakWeeklyKm(42.2, cut) < peakWeeklyKm(42.2, plain));
+  repo.setProfile({ weight_lb: 170, goal_weight_lb: 170, goal_mode: "maintain" });
+  assert.deepEqual(raceSizingFor(goal, WALK_MONDAY), plain);
 });

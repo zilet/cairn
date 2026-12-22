@@ -58,6 +58,7 @@ test("the fit sentence names both weekly distances with their unit", () => {
   for (const say of [...TIMELINE_FIT_VARIANTS, ...TIMELINE_CLOSE_VARIANTS]) {
     const text = say("17 mi", "26 mi");
     assert.match(text, /weeks[^.]*26 mi|26 mi a week/, "what the second figure is a number of");
+    assert.doesNotMatch(text, /sits on weeks/);
     assert.equal(violatesReadingGrammar(text), null, text);
   }
 });
