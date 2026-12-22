@@ -12,6 +12,7 @@ import { weekRead } from "../dist/domain/training/week-read.js";
 import { raceBuild } from "../dist/repo/race-build.js";
 import { getCoachingFocus } from "../dist/repo/coach.js";
 import { coachingFocus } from "../dist/repo/coaching-focus.js";
+import { createBlock } from "../dist/repo/program-blocks.js";
 import { todayPath } from "../dist/repo/today-path.js";
 import { weekStage, weekFrameLine, rungStage } from "../dist/repo/week-stage.js";
 import { STAGE_WORD, STAGE_WEEK_WORD, stageKeyOf, stageKeyOfBlockPhase } from "../dist/repo/stage-words.js";
@@ -103,4 +104,27 @@ test("every surface names this week with the one stage word", (t) => {
     if (day.week.race) assert.notEqual(day.week.race.word, word);
     if (mark) assert.notEqual(mark.word, word);
   }
+});
+
+test("someone who says they don't lift is not named a lifting block's week; a race still names theirs", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  seedDemo();
+  repo.setProfile({ endurance_goal: null });
+  createBlock({ goal: "Strength", focus: "strength", total_weeks: 6, week_index: 2 });
+  assert.ok(weekStage(localDateISO()), "the block names a lifter's week");
+  assert.match(weekFrameLine().line, /block week/);
+  repo.setProfile({ training_intent: { strength_role: "none" } });
+  assert.equal(weekStage(localDateISO()), null);
+  const frame = weekFrameLine();
+  assert.equal(frame.block, null);
+  // Nothing is invented: Horizon then leads with the week's own dates.
+  assert.equal(frame.headline, null);
+  assert.equal(frame.purpose, null);
+  const said = Object.values(weekRead().frame).filter((v) => typeof v === "string").join(" ");
+  assert.doesNotMatch(said, /volume|sets|lift|block/i);
+  repo.setProfile({
+    endurance_goal: { mode: "race", event: "Riverside Half", date: "2026-10-18", distance_km: 21.1, target: "sub-1:45" },
+  });
+  assert.equal(weekStage(localDateISO())?.source, "race");
+  assert.match(weekFrameLine().headline, /Riverside Half/);
 });

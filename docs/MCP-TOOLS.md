@@ -6,7 +6,7 @@ Cairn serves an MCP server at **`/mcp`** (Streamable HTTP). These tools are thin
 wrappers over the same `src/repo.ts` layer the REST API uses. When `CAIRN_AUTH_TOKEN`
 is set, `/mcp` requires the token (`Authorization: Bearer …`).
 
-**331 tools.**
+**333 tools.**
 
 | Tool | Description |
 |---|---|
@@ -62,6 +62,7 @@ is set, `/mcp` requires the token (`Authorization: Bearer …`).
 | `dispute_belief` | Mark one coach belief 'that's not right' by its id (from list_beliefs). This is NEVER a one-tap inversion — it only sets the belief aside: it stops feeding prompts/personal-response modifiers and is recorded as a negative outcome for the pattern that produced it, but stays visible under set_aside for transparency. Reversible via undispute_belief. |
 | `draft_meal_plan` | Queue a durable goal-aware weekly meal-plan refresh and bounded verification pass. Returns a job immediately; poll get_agent_job. In Lead mode the result announces and becomes current at the next food-day boundary with Undo; review posture keeps a draft. Lean-safe, protein, fiber, and longevity floors always apply. |
 | `draft_plan_update` | Run a coaching agent over recent logs and route the plan update through Cairn's autonomy policy. In Lead mode bounded reversible changes land now or at a natural boundary and structural changes announce first; review posture keeps a draft. Returns the proposal and autonomy outcome. |
+| `drop_strength_objective` | Drop one lift goal, only when the athlete says to: the goal is theirs. Archives it (nothing is deleted) and changes neither the lift, its history nor the plan. Idempotent: changed is false when it was already dropped or was completed, which stays a milestone; null when there is no such goal. |
 | `ensure_active_block` | Ensure ONE active periodization block exists — auto-creates a sensible default aligned to the user's goal (strength base, or an endurance-base/peak block sized to an approaching race) when none is running. Idempotent: returns the existing active block untouched if the user is mid-block. Keeps periodization live. |
 | `evolve_program` | Read the deterministic program-state (per-lift trend + plateau/stall) and draft a plan EVOLUTION — progress what's working, deload/rotate what's stalled, introduce novelty, periodize — then route it through the autonomy layer. Under lead_mode='lead' a bounded, reversible evolution quiet-applies at its natural boundary and a structural restructure announces first (with one-tap Undo); under 'review_everything' it stays a DRAFT to review then apply_proposal. Returns the proposal + the program-state snapshot + the autonomy outcome. |
 | `exercise_guide_status` | Whether the optional exercise guide library is imported, and how much of it matched: total guides stored, how many are linked to the athlete's own exercises, how many low-confidence suggestions await confirmation, and how many demonstration photos are cached locally. |
@@ -283,6 +284,7 @@ is set, `/mcp` requires the token (`Authorization: Bearer …`).
 | `reset_chat` | Start a fresh coaching conversation: distill durable facts (preferences, constraints, decisions) from the live chat into memory via one agent call, then archive every current message. Never deletes — archived turns stay in the DB and exports. Archiving never blocks on the agent; on agent failure the chat is still reset with distilled=0. |
 | `resolve_context_event` | Close a life-timeline event as healed/over (an injury the user confirms is no longer bothering them). Closing keeps the event on the timeline and in exports while it stops gating the day-read and coach as a hard constraint. `date` defaults to today. |
 | `resolve_training_symptom` | Mark one symptom record resolved only when the athlete explicitly says to close it. This records their lifecycle choice and does not change any clinical status. |
+| `restore_strength_objective` | Bring back a lift goal the athlete dropped, with its original target and baseline. Only when they ask. A goal set on that lift since then stays and is returned as held_by; a target their logged sets reached meanwhile comes back completed; null when there is nothing to bring back. |
 | `revert_brain_decision` | Undo one reversible autonomous coaching decision using its server-owned rollback snapshot. The user's word wins; returns a calm error when the decision is not reversible. |
 | `review_goal` | Queue the one look-back for a finished goal not yet reviewed (pending or failed) instead of waiting for the nightly pass. Returns a job immediately; poll get_agent_job. A frozen review is never rewritten, and a race still in its recovery days is refused until they are done ({ok:false, error}). |
 | `run_health_review` | Queue a durable whole-picture health review over the user's context and marker history. Returns a job immediately; poll get_agent_job. |

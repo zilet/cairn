@@ -26,13 +26,21 @@ import {
   answerOf,
   answerToLoosening,
   answerToNotedByMistake,
+  aboutAnother,
+  afterNo,
+  birthIn,
   askCare,
   askCareAgain,
   askedBesides,
   type CareQuestion,
   careQuestions,
   closeCareQuestions,
+  endRead,
+  noThatCorrects,
+  noToEndedLately,
   questionJustAsked,
+  saidBesidesTheWeeks,
+  undoesIt,
   withoutOwnQuestions,
 } from "./food-care-ask.js";
 import {
@@ -54,12 +62,15 @@ import {
   type CareRegister,
   type CareStatement,
   type CareTopic,
+  afterYes,
   careStatements,
   daysAgo,
   lastCareStatements,
   normalizeCareText,
   proteinAnswered,
   takesOurProtein,
+  weeksAnswered,
+  whenEnded,
 } from "./food-care-words.js";
 import { eatingOfAnother, mayBePregnant, skippedAMeal } from "./food-care-phrases.js";
 import { learnFoodTaste } from "./food-taste.js";
@@ -106,6 +117,8 @@ export interface CareNews {
   undo?: { id: number; topic: CareTopic; was: number[] }[];
   /** What was just put back, said in one line (food-care-voice.ts). */
   restored?: Gone[];
+  /** They spoke of a loss further back, with no pregnancy on record: nothing changed. */
+  loss?: true;
 }
 type Gone = NonNullable<CareNews["gone"]>[number];
 
@@ -140,6 +153,7 @@ export function careNews(): CareNews {
       ...(kept?.gone?.length ? { gone: kept.gone } : {}),
       ...(kept?.undo?.length ? { undo: kept.undo } : {}),
       ...(kept?.restored?.length ? { restored: kept.restored } : {}),
+      ...(kept?.loss ? { loss: true } : {}),
     };
   } catch {
     return { filed: [], unread: [], topics: [] };
@@ -433,19 +447,97 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   const said = normalizeCareText(text).trim();
   if (question.yes.never && NOTED_BY_MISTAKE[question.yes.topic]) return notedByMistake(said, String(coachSaid), question, date);
   const ending = question.yes.topic === "pregnancy" && question.yes.state === "off";
+  let along: ReturnType<typeof weeksAnswered> = null;
   let answer = question.loosens ? answerToLoosening(said, question.yes) : answerOf(said, question.yes.topic, ending);
+  const saidNo = answer === "no";
+  if (question.yes.topic === "pregnancy") {
+    const right = weeksPutRight(said, question.yes.weeks);
+    // "Yes, miscarriage two weeks ago": to either question it is the ending, with its day.
+    const after = afterYes(said);
+    const lost = after == null ? null : endRead(after);
+    const day = after == null ? null : daysAgo(after);
+    const lostLately = lost?.loss && lost.is === "over" && day != null && day <= AFTER_PREGNANCY_DAYS && !weeksAnswered(said) && !aboutAnother(said) ? day : null;
+    // "No, 22 weeks" puts the number right and says yes to the rest, whichever way it was asked.
+    if (saidNo && right) {
+      if (ending) {
+        closeCareQuestions((q) => q.key === question.key, false, date);
+        return learnOne(right.statement, date, true, true) ? [{ topic: "pregnancy", state: "on" }] : [];
+      }
+      along = right.along;
+      answer = "yes";
+    } else if (saidNo && ending) {
+      // "He was born in september", "she's 3 months old": over, and longer ago than the rest lasts.
+      const birth = birthIn(said);
+      const since = birth && (birth.days ?? endedDays(whenEnded(birth.clause), date));
+      if (since != null && since > AFTER_PREGNANCY_DAYS) {
+        if (since <= LAST_CHILD_DAYS) return overBefore(question, false, date);
+        // An older child says nothing about this pregnancy.
+        askCareAgain(question.key);
+        return [];
+      }
+      const { says, end } = noToEndedLately(said);
+      const ago = daysAgo(said);
+      const when = says === "over" && end?.loss ? whenEnded(said) : null;
+      // "I lost the baby in august": the day it is filed on, however long ago.
+      if (when?.ended_on?.month) return lostOn(question, endedDays(when, date) ?? 0, date);
+      // An end with no date of its own keeps its rest, and is not asked about again.
+      if (says === "over" && (ago == null ? end != null : ago <= AFTER_PREGNANCY_DAYS))
+        return endedOn(question, ago ?? 0, question.yes.loss === true || end?.loss === true, date);
+      // "We lost her two months ago": over, with nothing left to rest from.
+      if (says !== "stands" && end?.loss && question.no) return overBefore(question, true, date);
+      if (says === "stands" && question.no) answer = "aside";
+    } else if (!saidNo && lostLately != null) return endedOn(question, lostLately, true, date);
+    else if (!saidNo && !ending) {
+      along = weeksAnswered(said);
+      // "No more, 22 weeks" is not a yes.
+      if (along?.no) along = null;
+      if (along) answer = answerOf(along.said, "pregnancy");
+    }
+  }
+  // "No, we lost her in march": nothing is on record to take off, and nothing is asked. It is answered.
+  if (answer === "no" && question.yes.topic === "pregnancy" && !ending && !question.loosens) {
+    const meant = noThatCorrects(said, "pregnancy");
+    if ((meant === "loss" || meant === "earlier loss") && longOver(said, meant, date)) addNews({ loss: true });
+  }
   // "I'm not allergic to milk" opens like a no and says yes to "is it gone?": read as what it says.
   if (answer === "no" && careStatements(said, "first_person").some((s) => !s.unsure && sameThing(question.yes, s))) return [];
   let yes = question.yes;
+  // "Yes, 22 weeks": their number wins over the one on file.
+  let besides: ReturnType<typeof saidBesidesTheWeeks> = null;
+  if (along) {
+    const { at_least: _least, ...rest } = yes;
+    yes = { ...rest, weeks: along.weeks };
+    // An end they said plainly is read as what it says.
+    if (!careStatements(said, "first_person").some((s) => s.topic === "pregnancy" && s.state === "off"))
+      besides = saidBesidesTheWeeks(along.rest, along.weeks);
+    // "Yes, 38 weeks, he's here" is a yes, whatever "he" does to it, and so is "no heartbeat issues".
+    const end = endRead(along.rest);
+    const stands = (end?.is === "goes_on" || end?.is === "not") && !aboutAnother(along.rest);
+    if (besides === "loss" || besides === "arrived" || stands) answer = "yes";
+  }
   // "No, 1,800" and "yes, 16" name the number themselves; one that loosens is asked about in turn.
+  // "No, 90, not 60" names 90, and "no, at least 2,000" says which way it goes.
+  const corrected = saidNo ? said.replace(/[ ,]*\bnot \d[\d,]*\d(?: ?(?:g|grams|calories|kcal|cals))?(?=\s*(?:$|[,.;!]|but\b))/g, "") : said;
+  const bound = !saidNo ? undefined : /\b(?:at most|no more than|max(?:imum)?|up to)\b/.test(said) ? "limit" : /\b(?:at least|no less than|min(?:imum)?)\b/.test(said) ? "minimum" : undefined;
   const n = Number(
-    /^(?:(?:no|yes|yeah|yep|nope)[ ,.!]*)?(?:it's |its |i'm |she said |he said |they said )?(\d{1,2},\d{3}|\d{1,4})(?: ?(?:g|grams|calories|kcal|cals))?(?: a day)?[.! ]*$/
-      .exec(said)?.[1]
+    /^(?:(?:no|yes|yeah|yep|nope)[ ,.!]*)?(?:it's |its |i'm |she said |he said |they said )?(\d{1,2},\d{3}|\d{1,4})(?: ?(?:g|grams|calories|kcal|cals))?(?: of protein)?(?: a day)?(?: now| instead)?[.! ]*$/
+      .exec(bound || corrected !== said ? corrected.replace(/\b(?:at most|no more than|max(?:imum)?|up to|at least|no less than|min(?:imum)?|but)\b ?/g, "").replace(/^[ ,]+/, "").replace(/ +(?=[.! ]*$)/, "") : said)?.[1]
       ?.replace(",", "")
   );
+  if (question.loosens && saidNo && /^clinician_/.test(yes.topic)) {
+    const instead = numberInstead(question.yes, n, bound, date);
+    if (instead) {
+      closeCareQuestions((q) => q.key === question.key, true, date);
+      // Stricter than theirs it holds at once, and any other is asked about.
+      return learnOne(instead, date, true) ? [{ topic: instead.topic, state: "on" }] : [];
+    }
+    // "No, she said 0.5 per kg": a number, and not one to file from this.
+    if (!(n > 0) && !aboutAnother(said) && namesAnother(afterNo(corrected), numberHeld(question.yes, date) ?? question.yes) && namesAnother(afterNo(corrected), question.yes))
+      answer = "aside";
+  }
   if (n > 0 && !(question.loosens && answer === "no")) {
-    if (yes.kcal && n >= 800 && n <= 4500) yes = { ...yes, kcal: { ...yes.kcal, kcal: n } };
-    else if (yes.protein?.g_per_day != null && n >= 40 && n <= 350) yes = { ...yes, protein: { ...yes.protein, g_per_day: n } };
+    if (yes.kcal && n >= 800 && n <= 4500) yes = { ...yes, kcal: { ...yes.kcal, kcal: n, ...(bound ? { bound } : {}) } };
+    else if (yes.protein?.g_per_day != null && n >= 40 && n <= 350) yes = { ...yes, protein: { ...yes.protein, g_per_day: n, ...(bound ? { bound } : {}) } };
     else if (yes.topic === "age" && n >= 10 && n < 18) yes = { ...yes, age: n };
     if (JSON.stringify(yes) !== JSON.stringify(question.yes)) {
       closeCareQuestions((q) => q.key === question.key, true, date);
@@ -456,6 +548,22 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
       return learnOne(yes, date, true, yes.topic === "age") ? [{ topic: yes.topic, state: yes.state }] : [];
     }
     if (n === (yes.topic === "age" ? yes.age : (yes.kcal?.kcal ?? yes.protein?.g_per_day))) answer = "yes";
+  }
+  if (answer === "no" && question.yes.state === "on" && !question.loosens) {
+    const meant = noThatCorrects(said, yes.topic);
+    if (meant === "yes" || meant === "aside") answer = meant;
+    if (yes.topic === "allergy" && !aboutAnother(said)) {
+      const foods = foodsInstead(said, yes.foods ?? []);
+      if (foods) answer = foods.length ? "yes" : "aside";
+      if (foods?.length) yes = { ...yes, foods };
+    }
+    // "No, 0.8 g per kg", "no, nearly 17": theirs, and not what was asked about.
+    const rest = aboutAnother(said) ? "" : afterNo(corrected);
+    if (yes.topic === "age" ? /\b1[0-7]\b/.test(rest) && !/\b(?:1[89]|[2-9]\d|not)\b/.test(rest) : namesAnother(rest, yes) || (yes.protein && /\d ?g?(?:rams)? ?(?:per|a|\/) ?(?:kg|kilo)/.test(rest)))
+      answer = "aside";
+    // Not pregnant any more: that is an ending, and "are you pregnant?" is not put again.
+    if ((meant === "ended" || meant === "loss") && !longOver(said, meant, date))
+      raise({ topic: "pregnancy", state: "off", ended_days: null, ...(meant === "loss" ? { loss: true } : {}) }, date);
   }
   // "Yes, 60 g" to a question about 90 g, or "yes, I turned 18" to "are you 17?".
   if (answer === "yes" && namesAnother(said, question.yes)) answer = "aside";
@@ -473,7 +581,46 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   if (answer === "keep") return [];
   // Under 18 with no number given counts as 17 until they say.
   const statement = answer === "yes" ? (yes.topic === "age" && !yes.age ? { ...yes, age: 17 } : yes) : question.no;
-  return statement && learnOne(statement, date, true, true) ? [{ topic: statement.topic, state: statement.state }] : [];
+  const learned = statement && learnOne(statement, date, true, true);
+  // The baby may be here, or lost: asked, and the pregnancy stands until they say.
+  if (answer === "yes" && besides)
+    raise({ topic: "pregnancy", state: "off", ended_days: null, ...(besides === "loss" ? { loss: true } : {}) }, date);
+  return learned ? [{ topic: statement.topic, state: statement.state }] : [];
+}
+
+/** Whether the date they gave for the end puts it further back than the rest lasts. */
+function longOver(said: string, meant: ReturnType<typeof noThatCorrects>, date: string): boolean {
+  if (meant === "earlier loss") return true;
+  // "He's born in april" may be a due date.
+  if (meant === "ended" && /\bborn\b/.test(said) && !birthIn(said)) return false;
+  return (endedDays(whenEnded(said), date) ?? 0) > AFTER_PREGNANCY_DAYS;
+}
+
+/** Their answer says it ended, and how long ago: filed with its rest, and not asked about again. */
+function endedOn(question: CareQuestion, days: number, loss: boolean, date: string): LearnedCare[] {
+  closeCareQuestions((q) => q.key === question.key, false, date);
+  if (!learnOne({ topic: "pregnancy", state: "off", ended_days: days }, date, true, true)) return [];
+  settledAs = { topic: "pregnancy", mistake: false, loss };
+  return [{ topic: "pregnancy", state: "off" }];
+}
+
+/** A child past a year is not the one this pregnancy was about. */
+const LAST_CHILD_DAYS = 365;
+/** Over, and longer ago than the rest lasts: it only comes off the record. */
+function overBefore(question: CareQuestion, loss: boolean, date: string): LearnedCare[] {
+  closeCareQuestions((q) => q.key === question.key, true, date);
+  if (!foodCareFacts(date).pregnancy || !learnOne(question.no ?? { topic: "pregnancy", state: "off" }, date, true, true)) return [];
+  settledAs = { topic: "pregnancy", mistake: false, loss };
+  return [{ topic: "pregnancy", state: "off" }];
+}
+
+/** A loss they date to a month: about the pregnancy on record, which is what was asked. */
+function lostOn(question: CareQuestion, days: number, date: string): LearnedCare[] {
+  if (days <= AFTER_PREGNANCY_DAYS || !foodCareFacts(date).pregnancy) return endedOn(question, days, true, date);
+  closeCareQuestions((q) => q.key === question.key, false, date);
+  if (!file({ topic: "pregnancy", state: "off", ended_days: days }, date)) return [];
+  settledAs = { topic: "pregnancy", mistake: false, loss: true };
+  return [{ topic: "pregnancy", state: "off" }];
 }
 
 /**
@@ -496,7 +643,11 @@ function notedByMistake(said: string, coachSaid: string, question: CareQuestion,
   if (is === "aside") askCareAgain(question.key);
   if (!is || is === "aside") return [];
   closeCareQuestions((q) => q.key === question.key, is === "no", date);
-  if (is === "no") return [];
+  if (is === "no") {
+    // "No, 22 weeks": it was only the number.
+    const right = topic === "pregnancy" ? weeksPutRight(said, foodCareFacts(date).pregnancy_weeks) : null;
+    return right && learnOne(right.statement, date, true, true) ? [{ topic, state: "on" }] : [];
+  }
   let statement: CareStatement = question.yes;
   if (is === "ended") {
     const days = topic === "pregnancy" ? (named ? endedDays(named, date) : daysAgo(said)) : null;
@@ -507,6 +658,49 @@ function notedByMistake(said: string, coachSaid: string, question: CareQuestion,
   if (!learnOne(statement, date, true, true)) return [];
   settledAs = { topic, mistake: is === "mistake", loss: answer.loss || named?.loss === true };
   return [{ topic, state: "off" }];
+}
+
+/** The care team's number in force, for a question about it. */
+function numberHeld({ topic }: CareStatement, date: string): CareStatement | null {
+  const { clinician_kcal: kcal, clinician_protein: protein } = foodCareFacts(date);
+  if (topic === "clinician_kcal") return kcal ? { topic, state: "on", kcal } : null;
+  return protein ? { topic, state: "on", protein } : null;
+}
+
+/** "No, 50 g", where 60 holds and 90 was asked about: the number they say instead, going the way theirs goes. */
+function numberInstead(asked: CareStatement, n: number, bound: "limit" | "minimum" | undefined, date: string): CareStatement | null {
+  const held = numberHeld(asked, date);
+  if (!held || !(n > 0) || n === (asked.kcal?.kcal ?? asked.protein?.g_per_day) || n === (held.kcal?.kcal ?? held.protein?.g_per_day)) return null;
+  if (held.kcal) return n >= 800 && n <= 4500 ? { ...held, kcal: { ...held.kcal, kcal: n, ...(bound ? { bound } : {}) } } : null;
+  return n >= 20 && n <= 350 ? { ...held, protein: { ...held.protein!, g_per_kg: null, g_per_day: n, ...(bound ? { bound } : {}) } } : null;
+}
+
+/** How far along they are in an answer that puts the weeks right, and is about nothing else. */
+function weeksPutRight(said: string, onFile?: number | null) {
+  const along = weeksAnswered(said, onFile);
+  if (!along || answerOf(along.said, "pregnancy") !== "yes" || undoesIt(along.rest)) return null;
+  // "No, 22 weeks, we lost her."
+  if (["loss", "arrived"].includes(saidBesidesTheWeeks(along.rest, along.weeks) ?? "")) return null;
+  return { along, statement: { topic: "pregnancy", state: "on", weeks: along.weeks } satisfies CareStatement };
+}
+
+/**
+ * "No, just peanuts": the foods they name instead of the ones asked about. Empty when they name one
+ * of those and it is not plain which way ("no, milk is fine"); null when they name none.
+ */
+function foodsInstead(said: string, asked: readonly string[]): string[] | null {
+  const rest = afterNo(said).replace(/[.! ]+$/, "");
+  const named = rest
+    .replace(/[ ,]+(?:and )?not [a-z ]+$/, "")
+    .replace(/^(?:it's |its )?(?:(?:just|only|to|the) )*/, "");
+  const words = named.split(/[ ,]+/).filter((word) => word && !/^(?:and|or)$/.test(word));
+  const read = words.length <= 5 ? careStatements(`I'm allergic to ${named}`, "first_person").at(-1) : null;
+  const foods = read?.topic === "allergy" && read.state === "on" && !read.unsure ? (read.foods ?? []) : [];
+  const all = asked.every((a) => foods.some((f) => foodWord(a) === foodWord(f)));
+  // Only foods and nothing else, or it says something about them.
+  if (foods.length && !all && foods.join(" ").split(" ").length === words.length) return foods;
+  const only = foods.join(" ").split(" ").length === words.length;
+  return (all ? only : asked.length > 1 && asked.some((food) => rest.includes(foodWord(food)))) ? [] : null;
 }
 
 /** Their answer carries a number, and it is not the one they were asked about. */

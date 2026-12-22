@@ -30,7 +30,9 @@ test("the day page names the cross-training day and still says rest on a rest da
   const detail = await dayDetail(cross);
   assert.equal(detail.cross, "Ski day");
   assert.doesNotMatch(said(detail), /\brest\b/i);
-  assert.match(detail.why, /chat/);
+  // Logging is said once the day is here; a day still ahead has nothing to log yet.
+  assert.doesNotMatch(detail.why ?? "", /chat|how it went/i);
+  assert.match((await dayDetail(cross, { today: cross })).why, /chat/);
   const rest = await dayDetail(free);
   assert.equal(rest.cross, undefined);
   assert.match(rest.headline, /rest day/i);

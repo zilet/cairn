@@ -16,7 +16,7 @@
 // ============================================================================
 import { db } from "../db.js";
 import { latestUserVetoAt } from "./brain-decisions.js";
-import { contextEventReadsAsIllness } from "./context-effect.js";
+import { contextEventReadsAsIllness, illnessActiveOn } from "./context-effect.js";
 import { getActiveBlock } from "./program-blocks.js";
 import { addDaysISO, localDateISO, stampLocalDay, localDayStartStamp } from "./shared.js";
 import { runDownCheckinCorroboratedOn } from "./felt-brake.js";
@@ -170,7 +170,10 @@ export function newSafetyGradeSignalSince(since: string, today = localDateISO())
       today
     );
     for (const event of events) {
-      const clinical = String(event?.kind ?? "") === "injury" || contextEventReadsAsIllness(event);
+      // An illness left open is news only while it eases training (illnessActiveOn); an injury
+      // stays news until it is closed.
+      const clinical =
+        String(event?.kind ?? "") === "injury" || (contextEventReadsAsIllness(event) && illnessActiveOn(today));
       if (!clinical) continue;
       const resolved = String(event?.resolved_at ?? "").slice(0, 10);
       const end = String(event?.end_date ?? "").slice(0, 10);

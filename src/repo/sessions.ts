@@ -1,3 +1,4 @@
+import { withoutGarminExportRetry } from "./garmin-export-retry.js";
 import { db } from "../db.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { median, plausibleRir } from "../lib/numbers.js";
@@ -65,7 +66,7 @@ function hydrateSession(s: any) {
   if (!s) return s;
   let garmin: any = null;
   try {
-    garmin = s.garmin_json ? JSON.parse(s.garmin_json) : null;
+    garmin = withoutGarminExportRetry(s.garmin_json ? JSON.parse(s.garmin_json) : null);
   } catch {
     garmin = null;
   }
@@ -1209,7 +1210,8 @@ export function updateSet(
 
 // Most recent logged set for an exercise across all sessions (for prefill).
 // Timed sets have reps NULL but a duration_sec — both count as a real set.
-export function getLastSet(exercise: string) {
+// `before` (YYYY-MM-DD) keeps it to earlier days: a session's own sets are not its "last time".
+export function getLastSet(exercise: string, before?: string) {
   // Alias-aware: the prefill for "Incline DB Press" is the last set logged on the
   // catalog row that spelling resolves to.
   const exerciseId = resolveExerciseName(exercise).exercise_id;
@@ -1220,10 +1222,11 @@ export function getLastSet(exercise: string) {
        FROM logged_sets ls
        JOIN sessions s ON s.id = ls.session_id
        WHERE ls.exercise_id = ? AND (ls.reps IS NOT NULL OR ls.duration_sec IS NOT NULL)
+         AND (? IS NULL OR s.date < ?)
        ORDER BY s.date DESC, ls.id DESC
        LIMIT 1`
     )
-    .get(exerciseId) as any;
+    .get(exerciseId, before ?? null, before ?? null) as any;
   return row ?? null;
 }
 
@@ -1858,11 +1861,17 @@ function mondayOfISO(dateISO: string): string {
 // Plain-language summary — a ratio, never a grade. Prefer distance (the runner's
 // native unit); fall back to session count when there's no prescribed mileage.
 // Shared with the live-plan fallback so the two bases read identically.
+/** ", one run optional": said beside the owed figure, never inside it. "" with none. */
+export function optionalRunsWords(n: number): string {
+  return n > 0 ? `, ${n === 1 ? "one run" : n === 2 ? "two runs" : `${n} runs`} optional` : "";
+}
+
 export function runComplianceInWords(parts: {
   prescribed_sessions: number;
   prescribed_km: number;
   actual_sessions: number;
   actual_km: number;
+  optional_open?: number;
 }): string {
   if (parts.prescribed_sessions === 0) {
     return parts.actual_sessions > 0
@@ -1871,7 +1880,7 @@ export function runComplianceInWords(parts: {
   }
   if (parts.prescribed_km > 0) {
     const units = athleteUnits().distance;
-    return `${distanceWords(parts.actual_km, units)} logged this week · ${distanceWords(parts.prescribed_km, units)} planned`;
+    return `${distanceWords(parts.actual_km, units)} logged this week · ${distanceWords(parts.prescribed_km, units)} planned${optionalRunsWords(parts.optional_open ?? 0)}`;
   }
   return `${parts.actual_sessions} of ${parts.prescribed_sessions} run${parts.prescribed_sessions === 1 ? "" : "s"} this week`;
 }

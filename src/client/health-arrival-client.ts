@@ -55,17 +55,67 @@
     return `${r.title}${r.date ? ` · ${fmtDate(r.date)}` : ""}`;
   }
 
+  type Delta = DexaCompare["deltas"][number];
+
+  /** The pairs that stand open; every other metric folds behind "By region". */
+  const DEXA_LEAD = ["body_fat_pct", "fat_mass", "lean_mass", "visceral_fat"];
+
+  function changeWords(d: Delta): string {
+    if (d.direction === "steady") return "steady";
+    const size = String(d.deltaText || "").replace(/^[+-]/, "");
+    return d.direction && size ? `${d.direction} ${size}` : "";
+  }
+
+  /** Before over after from zero on the measure's own scale, each number at its bar's end. */
+  function dexaPairHtml(d: Delta, hidden: boolean): string {
+    const top = Math.max(Math.abs(d.current), Math.abs(Number(d.previous)));
+    const bar = (value: number, text: string, which: "before" | "after"): string => {
+      // A score below zero has no length to draw; its number still says it.
+      const share = top > 0 && value >= 0 ? Math.round((value / top) * 100) / 100 : 0;
+      return `<span class="dx-row is-${which}"><i class="dx-bar" style="--f:${share}"></i><span class="dx-num">${escHtml(text)}</span></span>`;
+    };
+    const change = changeWords(d);
+    return `<div class="dx-pair"${hidden ? ` aria-hidden="true"` : ""}>
+      <span class="dx-head"><strong>${escHtml(d.label)}</strong>${change ? `<span class="dx-change">${escHtml(change)}</span>` : ""}</span>
+      ${bar(Number(d.previous), String(d.previousText ?? ""), "before")}${bar(d.current, d.currentText, "after")}
+    </div>`;
+  }
+
+  function dexaPairsHtml(dexa: DexaCompare): string {
+    const pairs = dexa.deltas.filter((d) => d.delta != null && d.previous != null);
+    if (!pairs.length) return "";
+    const lead = DEXA_LEAD.map((key) => pairs.find((d) => d.key === key)).filter((d): d is Delta => !!d);
+    const open = lead.length ? lead : pairs.slice(0, 4);
+    const rest = pairs.filter((d) => !open.includes(d));
+    const rows = open
+      .map(
+        (d) =>
+          `<tr><th scope="row">${escHtml(d.label)}</th><td>${escHtml(d.previousText ?? "")}</td><td>${escHtml(d.currentText)}</td><td>${escHtml(changeWords(d))}</td></tr>`
+      )
+      .join("");
+    const before = fmtDate(dexa.previous?.date);
+    const after = fmtDate(dexa.latest?.date);
+    const key =
+      before && after
+        ? `<p class="dx-key" aria-hidden="true"><span class="is-before">${escHtml(before)}</span><span class="is-after">${escHtml(after)}</span></p>`
+        : "";
+    return `<div class="dx">
+      ${key}
+      ${open.map((d) => dexaPairHtml(d, true)).join("")}
+      <div class="sr-only"><table><caption>Scan comparison</caption><thead><tr><th scope="col">Measure</th><th scope="col">${escHtml(before || "Before")}</th><th scope="col">${escHtml(after || "Now")}</th><th scope="col">Change</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${rest.length ? `<details class="dx-more"><summary>By region ›</summary>${rest.map((d) => dexaPairHtml(d, false)).join("")}</details>` : ""}
+    </div>`;
+  }
+
   function dexaCompareHtml(dexa: DexaCompare | null | undefined, opts: { heading?: string } = {}): string {
     if (!dexa?.available) return "";
-    const items = dexa.deltas
-      .filter((d) => (dexa.previous ? d.delta != null : true))
-      .slice(0, 8)
-      .map((d) => {
-        const prev = d.previousText ? `Previously ${escHtml(d.previousText)}` : "Baseline";
-        const delta = d.deltaText ? ` (${escHtml(d.deltaText)})` : "";
-        return `<li><strong>${escHtml(d.label)}</strong> ${escHtml(d.currentText)}${delta} <span>${prev}</span></li>`;
-      })
-      .join("");
+    // One scan has nothing to draw against: its figures as a short list.
+    const items = dexa.previous
+      ? ""
+      : dexa.deltas
+          .slice(0, 8)
+          .map((d) => `<li><strong>${escHtml(d.label)}</strong> ${escHtml(d.currentText)}</li>`)
+          .join("");
     const span =
       dexa.days_between != null && dexa.days_between > 0
         ? ` · ${Math.round(dexa.days_between)} days between scans`
@@ -73,7 +123,7 @@
     return `<section class="health-arrival-dexa">
       ${opts.heading ? `<div class="lbl">${escHtml(opts.heading)}</div>` : ""}
       ${dexa.headline ? `<p class="health-arrival-dexa-h"><strong>${escHtml(dexa.headline)}</strong>${escHtml(span)}</p>` : ""}
-      ${items ? `<ul>${items}</ul>` : ""}
+      ${dexa.previous ? dexaPairsHtml(dexa) : items ? `<ul>${items}</ul>` : ""}
       ${dexa.now_words ? `<p>${escHtml(dexa.now_words)}</p>` : ""}
     </section>`;
   }
@@ -183,11 +233,45 @@
       ${inRecord ? followupInner : `<details><summary>${summaryLabel}</summary>${followupInner}</details>`}`;
   }
 
+  /** A result this many days past the day it was read folds to one row. */
+  const FRESH_DAYS = 7;
+
+  function isOld(day: string | null | undefined): boolean {
+    const read = Date.parse(`${String(day || "").slice(0, 10)}T12:00:00Z`);
+    const today = typeof localISO === "function" ? Date.parse(`${localISO()}T12:00:00Z`) : NaN;
+    return Number.isFinite(read) && Number.isFinite(today) && today - read > FRESH_DAYS * 86_400_000;
+  }
+
+  /** The one row an old result leaves: "DEXA · Nov 24 · compared with Jun 2", into the record. */
+  function oldResultRowHtml(row: { id: number; label: string; date?: string | null; previousDate?: string | null; review?: boolean }): string {
+    const day = (iso: string | null | undefined): string =>
+      !iso ? "" : typeof shortDate === "function" ? shortDate(iso) : String(iso);
+    const words = [
+      row.label,
+      day(row.date),
+      row.previousDate ? `compared with ${day(row.previousDate)}` : "",
+      row.review ? "to review" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return `<button type="button" class="you-old-result" data-result-record="${escAttr(row.id)}"><span>${escHtml(words)}</span><span class="chev" aria-hidden="true">›</span></button>`;
+  }
+
   function healthArrivalHtml(
     r: Arrival,
     today: boolean,
     inRecord = false
   ): string {
+    // You's landing only: Today's card and a record's own page always read whole.
+    if (!today && !inRecord && isOld(r.processedOn)) {
+      return oldResultRowHtml({
+        id: r.id,
+        label: r.kind === "dexa" ? "DEXA" : r.title,
+        date: r.date,
+        previousDate: r.dexaCompare?.previous?.date ?? r.previousDate ?? null,
+        review: r.imaging && !r.confirmed,
+      });
+    }
     const eyebrow = today ? "New result" : inRecord ? "Your result" : "Latest result";
     const headline = arrivalHeadline(r);
     const body = r.imaging ? imagingBodyHtml(r, inRecord) : labsBodyHtml(r, inRecord);
@@ -276,5 +360,5 @@
     }
   }
 
-  Object.assign(globalThis, { mountHealthArrival, healthArrivalHtml, dexaCompareHtml });
+  Object.assign(globalThis, { mountHealthArrival, healthArrivalHtml, dexaCompareHtml, oldResultRowHtml, isOldResult: isOld });
 }

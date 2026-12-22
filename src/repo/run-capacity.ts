@@ -48,6 +48,7 @@ import {
   nextMorningPhysiologyBrake,
   type HarmEvidence,
 } from "./brain/read-adherence.js";
+import { illnessActiveOn } from "./context-effect.js";
 import { activitySportWhere, RUN_SPORT_PATTERNS } from "./endurance-sports.js";
 import { getEnduranceSchedule, isoDow, raceBuildOpensOn } from "./profile.js";
 import { DEMONSTRATED_CAPACITY_WEEKS } from "./run-ramp.js";
@@ -117,14 +118,7 @@ function weekTotals(runs: RunDay[]): Map<string, { km: number; dates: string[] }
 
 function illnessCoversDay(iso: string): boolean {
   try {
-    return !!db
-      .prepare(
-        `SELECT 1 FROM context_events
-          WHERE kind IN ('illness','sick') AND (archived IS NULL OR archived = 0)
-            AND (start_date IS NULL OR start_date <= ?)
-            AND COALESCE(end_date, resolved_at, ?) >= ? LIMIT 1`
-      )
-      .get(iso, iso, iso);
+    return illnessActiveOn(iso);
   } catch {
     return false;
   }

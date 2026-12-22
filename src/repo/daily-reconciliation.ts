@@ -2,6 +2,7 @@ import { getActiveDailySessionForSession } from "./adaptive-session.js";
 import { cardioEffortRecordsForDate, type CardioEffort, type CardioEffortRecord } from "./activities.js";
 import { shadowedActivity } from "./activity-shadow.js";
 import { db } from "../db.js";
+import { illnessActiveOn } from "./context-effect.js";
 import { canonicalEnduranceSport } from "./endurance-sports.js";
 import {
   canonicalGroup,
@@ -360,14 +361,7 @@ function confounders(session: any, date: string, otherActivity: boolean): string
     )
     .get(date, date);
   if (travel) out.push("travel_window");
-  const illness = db
-    .prepare(
-      `SELECT 1 FROM context_events
-        WHERE kind IN ('illness','sick') AND (archived IS NULL OR archived = 0) AND resolved_at IS NULL
-          AND (start_date IS NULL OR start_date <= ?) AND (end_date IS NULL OR end_date >= ?) LIMIT 1`
-    )
-    .get(date, date);
-  if (illness) out.push("illness_window");
+  if (illnessActiveOn(date)) out.push("illness_window");
   if (session?.joint_pain != null && String(session.joint_pain).trim()) out.push("joint_pain");
   if (finite(session?.soreness) != null && Number(session.soreness) >= 4) out.push("high_soreness");
   if (finite(session?.performance) != null && Number(session.performance) <= 2) out.push("low_performance");

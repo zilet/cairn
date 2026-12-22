@@ -77,6 +77,7 @@ function runComplianceReadFor(weekStart: string): RunCompliance {
       prescribed_km,
       actual_sessions: actuals.actual_sessions,
       actual_km: actuals.actual_km,
+      optional_open: runs.length - counted.length,
     }),
     basis: "live_plan",
   };

@@ -105,6 +105,7 @@ export { registerSymptomExtractionHook } from "./repo/symptom-extraction-hooks.j
 export * from "./repo/support-work.js"; // lagging compound → build the under-trained contributing muscle
 export * from "./repo/session-primer.js"; // the pre-session "a coach was already here" read
 export * from "./repo/strength-objectives.js"; // athlete-selected anchor-lift comeback journey
+export * from "./repo/strength-objective-drop.js"; // the person's own drop of a lift goal, and its way back
 export * from "./repo/program-blocks.js";
 export * from "./repo/exercise-variations.js";
 export * from "./repo/performance.js"; // training-intelligence: capacity benchmark + imbalance + the lever

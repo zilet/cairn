@@ -6,13 +6,13 @@
 // (SWR key "horizon:team-week") for the team's seats and link note: they fill their two
 // slots when they land, a failed read simply leaves them out, and the landing never waits.
 //
-// A column tap PEEKS the day: the fold under the shape opens and the drill controller
+// A column tap, in either week, PEEKS the day: the one fold under the two weeks opens and the drill controller
 // (CairnDrill, the "calendar" bundle, loaded by that tap) mounts the day's compact view
 // into it, adds ?peek= to history and ends it with "Open day ›" (the day's page, read
 // under Horizon). Tapping the open column again, its Close, or Back folds it. A row (the
 // day-by-day rows) opens the day's page through `data-open-day` (day-open-client.ts →
 // CairnDrill). "All of the season ›" / "+N more ›", "Behind you ›" and the changes link
-// hand over to the screen. A starter opener or the link note's chip hands chat its
+// hand over to the screen. "Plan something ›" opens its sheet (plan-ahead-client.ts). A starter opener or the link note's chip hands chat its
 // sentence (state.chatPrefill, the same hand-off the health surfaces use) and switches to
 // Ask — never sent for the athlete. Links to a thread's page carry `data-horizon-href`;
 // the Horizon controller routes them. Fetch + paint + delegate only; every word is the read's.
@@ -71,14 +71,46 @@
     let team: ClientTeamSeats | null = null;
     let teamRaw = "";
     let selected: string | null = null;
-    /** The trail mark whose words are open; kept across a repaint while that mark still exists. */
-    let mark = 0;
+    /** The trail mark whose words are open (undefined: the next one), kept across a repaint while it exists. */
+    let mark: number | undefined;
     /** …or the walked stone whose words are open (null: a mark's). */
     let stone: number | null = null;
     let detailTeardown: (() => void) | null = null;
+    let roomWatch: MutationObserver | null = null;
     const host = slot as HTMLElement;
     const q = <T extends Element = HTMLElement>(sel: string): T | null => host.querySelector<T>(sel);
     const drill = (): typeof CairnDrill | null => (typeof CairnDrill !== "undefined" ? CairnDrill : null);
+
+    /** A day either week draws, as its glance. */
+    function dayOn(date: string): ClientDayGlance | undefined {
+      return [...(model?.glances ?? []), ...(model?.next_week?.glances ?? [])].find((g) => g.date === date);
+    }
+
+    /**
+     * While a day's read loads, its fold holds about the room that kind of day takes, so what
+     * is under it moves once, with the tap, and not again when the words land.
+     */
+    function holdRoom(fold: HTMLElement, date: string): void {
+      const day = dayOn(date);
+      fold.setAttribute("data-hwk-room", day?.lift ? "lift" : day?.run ? "run" : "rest");
+    }
+
+    /** Let the room go the moment the words are in. */
+    function watchRoom(fold: HTMLElement): void {
+      const body = q("[data-hwk-peek] [data-drill-body]");
+      const settle = (): boolean => {
+        if (body?.getAttribute("aria-busy") === "true") return false;
+        fold.removeAttribute("data-hwk-room");
+        return true;
+      };
+      roomWatch?.disconnect();
+      roomWatch = null;
+      if (!body || settle() || typeof MutationObserver === "undefined") return;
+      roomWatch = new MutationObserver(() => {
+        if (settle()) roomWatch?.disconnect();
+      });
+      roomWatch.observe(body, { attributes: true, attributeFilter: ["aria-busy"] });
+    }
 
     function markSelected(): void {
       host.querySelectorAll<HTMLElement>("[data-week-day]").forEach((btn) => {
@@ -92,7 +124,9 @@
       detailTeardown?.();
       detailTeardown = null;
       const fold = q("[data-hwk-fold]");
+      roomWatch?.disconnect();
       if (fold) {
+        fold.removeAttribute("data-hwk-room");
         fold.classList.remove("is-open");
         fold.setAttribute("inert", "");
       }
@@ -107,6 +141,7 @@
       selected = date;
       markSelected();
       detailTeardown?.();
+      holdRoom(fold, date);
       fold.classList.add("is-open");
       fold.removeAttribute("inert");
       fold.setAttribute("aria-label", q(`[data-week-day="${date}"]`)?.getAttribute("aria-label") || "The day opened");
@@ -123,6 +158,7 @@
           onClose: () => closeDay(),
           onShow: (id) => openDay(id),
         });
+        watchRoom(fold);
       });
     }
 
@@ -161,10 +197,14 @@
       detailTeardown?.();
       detailTeardown = null;
       selected = null;
+      // …and a fold the athlete opened stays open.
+      const folds = Array.from(host.querySelectorAll("details[data-hwk-keep][open]"), (d) =>
+        d.getAttribute("data-hwk-keep")
+      );
       const calm = typeof deps.reducedMotion === "function" ? deps.reducedMotion() : false;
       host.innerHTML = CairnHorizonWeek.landingHtml(next, {
         enter: enter && !calm,
-        mark: mark < (next.journey?.marks.length ?? 0) ? mark : (mark = 0),
+        mark: mark != null && mark < (next.journey?.marks.length ?? 0) ? mark : (mark = undefined),
         stone: stone != null && stone < (next.journey?.walked?.length ?? 0) ? stone : (stone = null),
         seasonHref: deps.seasonHref,
         changesHref: deps.changesHref,
@@ -172,7 +212,8 @@
         // The plot inside the page's two 16 px gutters (an over-count would claim room a label does not have).
         width: host.clientWidth > 64 ? host.clientWidth - 32 : null,
       });
-      if (keep && next.days.some((d) => d.date === keep)) openDay(keep);
+      for (const key of folds) q(`details[data-hwk-keep="${key}"]`)?.setAttribute("open", "");
+      if (keep && dayOn(keep)) openDay(keep);
     }
 
     /** The team's read landed: fill its two slots in place (the landing is not repainted). */
@@ -236,6 +277,7 @@
           deps.onSeason?.();
         },
         "hwk-behind": () => deps.onBehind?.(),
+        "hwk-plan": () => void withBundle("calendar", () => CairnPlanAhead.openSheet()),
         "hwk-changes": (el, event) => {
           if (modified(event) || !deps.onChanges) return;
           event.preventDefault();
@@ -244,6 +286,7 @@
       });
       return () => {
         live = false;
+        roomWatch?.disconnect();
         detailTeardown?.();
         detailTeardown = null;
         const d = drill();

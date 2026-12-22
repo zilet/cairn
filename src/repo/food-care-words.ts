@@ -876,6 +876,62 @@ function gestationWeeks(match: RegExpExecArray): number | null {
   return months != null ? Math.round(months * 4.345) : null;
 }
 
+// "22 weeks", "22w3d", "22+3", "twenty two weeks", "22 to 23 weeks" (read as 22).
+const GESTATION = new RegExp(
+  String.raw`(?<![\d.+-])\b(?:(?<low>\d{1,2}) ?(?:-|\u2013|to|or) ?)?(?:(?<n>forty[\s-](?:one|two)|${NUM})(?:\.\d| and a half)? ?(?:we+k+s?|weaks?|wks?|w)(?![a-z])(?:,? ?(?:and )?\d ?(?:days?|d)(?![a-z]))?|(?<plus>\d{1,2}) ?\+ ?[0-6](?!\d)(?: ?weeks?)?)`,
+  "g"
+);
+const HOW_FAR_ALONG =
+  /^(?:(?:i'm|i am|it's|its|but|at|now|about|around|roughly|approximately|approx|nearly|almost|only|just|already|actually|currently|exactly|like|probably|pregnant|expecting|with|twins|and|so|~)[ ,.!]*)*$/;
+/** "22 weeks left", "18 more weeks", "6 weeks postpartum": a time that is not how far along they are. */
+const ANOTHER_TIME =
+  /^[^,.;!?\n]*\b(?:ago|left|to go|go|more|until|till?|before|away|from now|remain\w*|post ?-?partum|pp|old|later|since|back|early|earlier|late|after|or)\b/;
+
+const YES_LEAD =
+  /^\W*(?:(?:oh|um|uh|well|haha|lol|omg)\b[ ,.!]*)*(?:yes+|yeah+|yep|yup|yea|ya|aye|correct|i am)\b(?!')[ ,.!-]*/;
+const NO_LEAD =
+  /^\W*(?:(?:oh|um|uh|well|haha|lol|omg|sorry)\b[ ,.!]*)*(?:(?:(?:no|nope|nah|wrong|incorrect|(?:that's|thats) (?:not right|wrong)|not (?:quite|really|right|exactly))\b[ ,.!-]*)+(?:(?:wait|way|sorry|actually)\b[ ,.!-]*)*|(?=not \d))/;
+
+/**
+ * How far along they say they are after a "yes", or a "no" to the weeks on file (1 to 42), with the answer written plainly
+ * ("yes, 22 weeks", so that no spelling of it hides the yes) and what they said besides. Null when no
+ * week is given, more than one is, or the number may be something else ("due in 6 weeks", "she's 22").
+ */
+export function weeksAnswered(
+  said: string,
+  onFile?: number | null
+): { weeks: number; said: string; rest: string; no: boolean } | null {
+  const yes = YES_LEAD.exec(said)?.[0];
+  const lead = yes ?? NO_LEAD.exec(said)?.[0];
+  if (lead == null) return null;
+  // "22 weeks, not 14" says 22, and so does "not 14, 22" where 14 is on file.
+  let notThat = false;
+  // "I was 14 weeks last week, 15 now" says 15.
+  const all = said.slice(lead.length);
+  const now = all.replace(/\bi was (?:at )?\d{1,2} ?(?:weeks?|w)\b[^,.;!\n]*?(?:[,.;!\n]+|\b(?:and|but)\b|$)\s*/, "");
+  const told = (now === all ? all : now.replace(/^(\W*(?:(?:and|but|so|i'm|it's|now|at) )*\d{1,2})(?=(?: (?:now|today))?\W*$)/, "$1 weeks"))
+    .replace(/[ ,]*\b(?:and )?not (?:at )?(\d{1,2})(?: ?(?:weeks?|w))?(?=\s*(?:$|[,.;!\n]|but\b))/g, (_all, n) => {
+      notThat ||= Number(n) === onFile;
+      return "";
+    })
+    .replace(/^(\W*(?:(?:but|i'm|it's) )*\d{1,2})(?=\W*$)/, (bare) => (notThat ? `${bare} weeks` : bare));
+  const found = [...told.matchAll(GESTATION)].flatMap((hit) => {
+    const high = numberOf(hit.groups?.n?.replace(/\s+/g, " ") ?? hit.groups?.plus);
+    const low = numberOf(hit.groups?.low);
+    const before = told.slice(0, hit.index);
+    const after = told.slice(hit.index + hit[0].length);
+    const own = /[^,.;!\n]*$/.exec(before)?.[0] ?? "";
+    if (high == null || high < 1 || high > 42 || !HOW_FAR_ALONG.test(own.trim()) || ANOTHER_TIME.test(after)) return [];
+    if (low != null && (low >= high || high - low > 2)) return [];
+    return [{ weeks: low ?? high, before: before.slice(0, before.length - own.length).trim(), after }];
+  });
+  if (!found.length || found.some((hit) => hit.weeks !== found[0].weeks)) return null;
+  const [{ weeks, before, after }] = found;
+  // "38 weeks healthy boy": the baby is said beside it, not asked for.
+  const besides = after.replace(/^ (?=(?:(?:and|with|it's|its|a|healthy|beautiful|little|baby) )*(?:boy|girl|baby|twins)\b)/, ", ");
+  return { weeks, said: `yes, ${before ? `${before} ` : ""}${weeks} weeks${besides}`, rest: `${before} ${after}`.trim(), no: yes == null };
+}
+
 const DAYS: Record<string, number> = { d: 1, w: 7, m: 30, y: 365 };
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -892,9 +948,32 @@ export function daysAgo(clause: string): number | null {
   return WEEKDAYS.some((day) => clause.includes(day)) ? 3 : null;
 }
 
+/** One they chose is not called a loss. */
+const CHOSEN = /\b(?:abortion|terminat\w+|ended (?:the|my) pregnancy)\b/;
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const JUST_NOW =
   /\b(?:just|finally|today|tonight|this (?:morning|week)|(?:is|are|'s) here|here!|arrived|right now|miscarrying|having a miscarriage|no heartbeat|recently|the other day|(?:one|1) day old|newborn)\b/;
+
+/** "In august", "on march 3rd", "last may": when, and nothing about whether. */
+export const withoutMonth = (text: string): string =>
+  text.replace(new RegExp(String.raw`\b(?:back )?(?:in|on|last) (?:early |mid |late |the \d{1,2}(?:st|nd|rd|th)? of )?${MONTH}\b(?: \d{1,2}(?:st|nd|rd|th)?\b)?(?:,? (?:19|20)\d\d)?`, "g"), " ");
+/** When a sentence puts an ending, for one that is known to speak of it. */
+export const whenEnded = (sentence: string): CareStatement =>
+  dated({ topic: "pregnancy", state: "off", ended_days: null }, sentence);
+const A_CHILD = new RegExp(
+  String.raw`^(?:(?:(?:he|she|they|(?:the|my|our) (?:baby|babies|twins|little one|boy|girl))(?:'s| is|'re| are)|i have|i've got|with)(?: (?:now|already|about|almost|over|just|nearly|a|an))* (?<n>${NUM})[ -](?<unit>day|week|month)s?[ -]old|(?:my|our) (?:son|daughter)(?:'s| is)(?: (?:now|already|about|almost|over|just|nearly))* (?<own>${NUM})[ -](?<ownUnit>day|week|month)s?(?:[ -]old)?)(?: (?:now|already|today))*$`
+);
+/** "She's 3 months old", "my son is four months": days since a birth. "She's five months" may be a bump. */
+export function childDaysIn(clause: string): number | null {
+  const child = A_CHILD.exec(clause)?.groups;
+  const n = numberOf((child?.n ?? child?.own)?.replace(/\s+/g, " "));
+  return n == null ? null : n * ({ day: 1, week: 7, month: 30 }[child!.unit ?? child!.ownUnit] ?? 30);
+}
+/** What an answer says after its "yes"; null when it does not open with one. */
+export const afterYes = (said: string): string | null => {
+  const lead = YES_LEAD.exec(said)?.[0];
+  return lead == null ? null : said.slice(lead.length).trim();
+};
 
 /** An ending with no day in its own words takes one from the rest of its sentence, if there is one. */
 function dated(statement: CareStatement, sentence: string): CareStatement {
@@ -904,7 +983,7 @@ function dated(statement: CareStatement, sentence: string): CareStatement {
   if (/\b(?:(?:some|many|a few|a couple of|several) )?years (?:ago|back)\b|\b(?:ages|a long time|long) ago\b|\bwhen i was (?:young|younger|in my|a teen|\d\d)/.test(sentence))
     return { ...statement, ended_days: 1000 };
   const year = /\b(?:19|20)\d\d\b/.exec(sentence)?.[0];
-  const month = new RegExp(String.raw`\b(?:in|last|back in|early|late|mid|since|of) (?:early |late |mid )?(${MONTH})\b`).exec(sentence)?.[1];
+  const month = new RegExp(String.raw`\b(?:in|on|last|back in|early|late|mid|since|of) (?:early |late |mid )?(${MONTH})\b`).exec(sentence)?.[1];
   if (year || month)
     return {
       ...statement,
@@ -1027,7 +1106,7 @@ const theirsToo = (clause: string): { soft?: boolean } => (/^i(?:'| )/.test(clau
 
 function readOne(clause: string, note: boolean, around: Around): CareStatement | null {
   if (some(LOST, clause) || (LOST_IT.test(clause) && around.pregnancy && !around.others))
-    return { topic: "pregnancy", state: "off", ended_days: daysAgo(clause), loss: true, ...theirsToo(clause) };
+    return { topic: "pregnancy", state: "off", ended_days: daysAgo(clause), ...(CHOSEN.test(clause) ? {} : { loss: true }), ...theirsToo(clause) };
   if (some(BORN, clause) && !(around.others && !/^(?:i|i've|my|our)\b/.test(clause)))
     return { topic: "pregnancy", state: "off", ended_days: daysAgo(clause), ...theirsToo(clause) };
   const after = POSTPARTUM.exec(clause);

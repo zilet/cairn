@@ -10,6 +10,12 @@
 // carries it forward so a later watch sync can't silently forget we wrote.
 import { db } from "../db.js";
 import { isStrengthGarminType } from "./activities.js";
+import {
+  type GarminExportRetry,
+  type GarminExportRetryEvent,
+  type GarminExportRetrySkip,
+  nextGarminExportRetry,
+} from "./garmin-export-retry.js";
 
 export interface GarminSessionExportRecord {
   activity_id: string;
@@ -330,6 +336,135 @@ export function sessionsEligibleForGarminExport(since: string, until?: string): 
     )
     .all(from, from, to, to) as any[];
   return rows.map((row) => Number(row.id));
+}
+
+// ---- writes still owed -------------------------------------------------------------
+// The record itself, and every rule about it, is garmin-export-retry.ts. These read and
+// write it on the session blob, and answer "which sessions are still owed a write".
+
+export function getSessionGarminExportRetry(sessionId: number): GarminExportRetry | null {
+  const row = db.prepare(`SELECT garmin_json FROM sessions WHERE id = ?`).get(sessionId) as any;
+  const retry = parseGarminBlob(row?.garmin_json).export_retry;
+  return retry && typeof retry === "object" ? (retry as GarminExportRetry) : null;
+}
+
+/** Tell a session's retry record what happened; the answer says whether to stay off the network. */
+export function advanceSessionGarminExportRetry(
+  sessionId: number,
+  event: GarminExportRetryEvent,
+  now: Date = new Date()
+): GarminExportRetrySkip | undefined {
+  const before = getSessionGarminExportRetry(sessionId);
+  const { state, skip } = nextGarminExportRetry(before, event, now);
+  if (JSON.stringify(state) !== JSON.stringify(before)) {
+    const row = db.prepare(`SELECT garmin_json FROM sessions WHERE id = ?`).get(sessionId) as any;
+    const blob = parseGarminBlob(row?.garmin_json);
+    if (state) blob.export_retry = state;
+    else delete blob.export_retry;
+    db.prepare(`UPDATE sessions SET garmin_json = ? WHERE id = ?`).run(
+      Object.keys(blob).length ? JSON.stringify(blob) : null,
+      sessionId
+    );
+  }
+  return skip;
+}
+
+/**
+ * The person asked for this session again. The tries start over, and a shell of ours they
+ * had removed on Garmin is forgotten, so the next export may make a new one.
+ */
+export function resendSessionGarminExport(sessionId: number): void {
+  const removed = getSessionGarminExportRetry(sessionId)?.tombstone;
+  const prior = getSessionGarminExport(sessionId);
+  if (removed && prior?.source === "manual" && prior.activity_id === removed) {
+    deleteGarminActivityByExternalId(removed);
+    clearSessionGarminExport(sessionId);
+  }
+  advanceSessionGarminExportRetry(sessionId, { type: "resend" });
+}
+
+interface GarminExportRetryRow {
+  id: number;
+  date: string;
+  retry: GarminExportRetry;
+}
+
+/** These read the whole history, so one malformed blob must not fail a sync. */
+const SAFE_BLOB = `CASE WHEN json_valid(s.garmin_json) THEN s.garmin_json ELSE '{}' END`;
+
+/** Finished sessions Cairn still has something to send for that carry a retry record. */
+function garminExportRetryRows(): GarminExportRetryRow[] {
+  const rows = db
+    .prepare(
+      `SELECT s.id AS id, s.date AS date, json_extract(${SAFE_BLOB}, '$.export_retry') AS retry
+         FROM sessions s
+        WHERE s.finished_at IS NOT NULL
+          AND json_extract(${SAFE_BLOB}, '$.export_retry') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM logged_sets ls WHERE ls.session_id = s.id)
+          AND COALESCE(json_extract(${SAFE_BLOB}, '$.cairn_sets_authoritative'), 1) != 0
+        ORDER BY s.date DESC, s.id DESC`
+    )
+    .all() as any[];
+  return rows.map((row) => ({
+    id: Number(row.id),
+    date: String(row.date ?? ""),
+    retry: parseGarminBlob(row.retry) as GarminExportRetry,
+  }));
+}
+
+/**
+ * Sessions a sync still owes a write, beyond its own short window: every one with a
+ * retry record that has not stopped (the record bounds it, so its date does not have to),
+ * and one that failed before there were records — a shell created with nothing on it —
+ * from `since` on.
+ */
+export function sessionsOwedToGarmin(since: string): number[] {
+  const retrying = garminExportRetryRows()
+    .filter(({ retry }) => !retry.gave_up_at && !retry.tombstone)
+    .map(({ id }) => id);
+  const unfinished = db
+    .prepare(
+      `SELECT s.id AS id
+         FROM sessions s
+        WHERE s.finished_at IS NOT NULL
+          AND s.date >= ?
+          AND json_extract(${SAFE_BLOB}, '$.export.fingerprint') = ''
+          AND json_extract(${SAFE_BLOB}, '$.export_retry') IS NULL
+          AND EXISTS (SELECT 1 FROM logged_sets ls WHERE ls.session_id = s.id)
+          AND COALESCE(json_extract(${SAFE_BLOB}, '$.cairn_sets_authoritative'), 1) != 0
+        ORDER BY s.date DESC, s.id DESC`
+    )
+    .all(String(since ?? "").slice(0, 10)) as any[];
+  return [...new Set([...retrying, ...unfinished.map((row) => Number(row.id))])];
+}
+
+/**
+ * A sync read every activity on the days `readWhole` answers true for, as Garmin listed
+ * them at `at`. That settles a create on one of them whose answer was lost: its shell is
+ * linked by now, or it was never made.
+ */
+export function settleUnconfirmedGarminCreates(readWhole: (date: string) => boolean, at: string): void {
+  for (const { id, date, retry } of garminExportRetryRows()) {
+    if (retry.create_unconfirmed_at && readWhole(date)) advanceSessionGarminExportRetry(id, { type: "synced", at });
+  }
+}
+
+/** How long a stopped session is still mentioned. */
+const STOPPED_NOTE_DAYS = 30;
+
+/**
+ * The one line that outranks the last outcome while a session is owed: still being
+ * retried, or lately given up on. Null when nothing is.
+ */
+export function owedGarminExportStatus(now: Date = new Date()): { status: string; at: string } | null {
+  const rows = garminExportRetryRows().map(({ date, retry }) => ({ date, ...retry }));
+  const newest = (key: "last_at" | "gave_up_at", among: typeof rows) =>
+    among.filter((row) => row[key]).sort((a, b) => String(b[key]).localeCompare(String(a[key])))[0];
+  const retrying = newest("last_at", rows.filter((row) => !row.gave_up_at && !row.tombstone));
+  if (retrying) return { status: `failed: ${retrying.last_class ?? "unknown"}`, at: String(retrying.last_at) };
+  const horizon = new Date(now.getTime() - STOPPED_NOTE_DAYS * 86_400_000).toISOString();
+  const stopped = newest("gave_up_at", rows.filter((row) => String(row.gave_up_at ?? "") > horizon));
+  return stopped ? { status: `stopped: ${stopped.date}`, at: String(stopped.gave_up_at) } : null;
 }
 
 /**

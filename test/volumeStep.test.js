@@ -816,6 +816,57 @@ test("a trip holds it", () => {
   assertHeld("trip");
 });
 
+for (const [title, trained, end] of [
+  ["Head cold", false, (id) => repo.resolveContextEvent(id)],
+  ["Feeling run down", true, (id) => repo.updateContextEvent(id, { end_date: day(-1) })],
+]) {
+  test(`an illness holds it (${title}, trained today: ${trained}); it comes by itself, once, when it ends`, () => {
+    base();
+    const ill = repo.addContextEvent({ kind: "life_event", title, start_date: day(-2) });
+    if (trained) logLift("Back Squat", 0, 150, 4);
+    assertHeld("illness", { parity: false });
+    end(ill.id);
+    const out = settleVolumeStep({ act: true });
+    assert.equal(out.status, "routed", "over, so the step resumes");
+    // A day with sets already logged lands it at the next boundary, as with no illness.
+    const landed = applyDueAnnouncedDecisions(day(1)).applied;
+    assert.deepEqual(landed, trained ? [out.decision_id] : []);
+    assert.equal(benchSets(), 4);
+    assert.equal(settleVolumeStep({ act: true }).hold, "week_used", "and it is not added twice");
+    assert.equal(benchSets(), 4);
+    assert.equal(rows().length, 1);
+  });
+}
+
+test("the illness hold is coverage's too, runs out with an undated illness, and fails closed", () => {
+  base();
+  const ill = repo.addContextEvent({ kind: "life_event", title: "Head cold", start_date: day(-1) });
+  assertFailsClosed(["context_events"]);
+  assertHeld("illness");
+  repo.updateContextEvent(ill.id, { start_date: day(-5) });
+  assert.equal(readPlanCoverage().hold, "illness", "its last day");
+  repo.updateContextEvent(ill.id, { start_date: day(-6) });
+  assert.equal(readPlanCoverage().hold, null, "the day after, by itself");
+});
+
+test("an announced step does not land into an illness, and is made afresh once it passes", () => {
+  base({ leadMode: "announce_first" });
+  const announced = settleVolumeStep({ act: true });
+  assert.equal(volumeStepStillFits(repo.getProposal(announced.proposal_id).parsed), "fits");
+  const ill = repo.addContextEvent({ kind: "life_event", title: "Head cold", start_date: today() });
+  assert.equal(volumeStepStillFits(repo.getProposal(announced.proposal_id).parsed), "held");
+  assert.equal(settleVolumeStep({ act: true }).hold, "illness");
+  assert.deepEqual(applyDueAnnouncedDecisions(day(1)).applied, []);
+  assert.equal(benchSets(), 3, "nothing landed");
+  assert.equal(openRows().length, 0, "withdrawn quietly, not a question and not a no");
+  assert.equal(settleVolumeStep({ act: true }).status, "held");
+  repo.resolveContextEvent(ill.id);
+  const again = settleVolumeStep({ act: true });
+  assert.equal(again.status, "routed", JSON.stringify(again));
+  assert.deepEqual(applyDueAnnouncedDecisions(day(1)).applied, [again.decision_id]);
+  assert.equal(benchSets(), 4, "one set, once");
+});
+
 test("deload-due holds it: a deload that is earned is never met with more volume", () => {
   // Eight straight weekly sessions of loaded chest work, no light week among them: the
   // loaded-weeks evidence calls for a deload.

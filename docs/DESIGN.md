@@ -257,7 +257,7 @@ bottom:
   under it `frame.sub` (the other, said once), else `frame.line` on an older read; and a block
   ribbon of one step per block week, behind filled, this week ringed in dawn, with "Race · Apr 5"
   at its end ONLY when `frame.block.ends_at_race` (a race 26 weeks out never ends a six-week block).
-- **Since you started** (`.proof-band`, `proof-band-client.ts`): at most three measured changes,
+- **Since you started** (`.proof-band`, `proof-band-client.ts`): two measured changes,
   each a three-column hairline row — stone dot and the measure's name (its "since" under it), a
   small inline SVG from the server's `series` (a measured line with an end dot, a working load as
   steps, weekly volume as columns with the last in the deep hue; drawn to scale within its own
@@ -279,16 +279,20 @@ bottom:
   **link note** (`.hwk-linknote`): a dawn left rule, a mono kicker naming the two seats ("Fuel and
   Strength, together"), the text, and "Talk it through", which prefills chat with `link.ask`
   (`state.chatPrefill`, never sent for the athlete).
-- **This week's shape** (`.wkshape`, `week-strip-client.ts` variant "shape": seven real buttons,
-  each a stone-coloured bar whose height is the server's relative dose `load.height` — strength
-  below endurance on a day with both; done solid and ticked, a key session still ahead hollow in
-  its deep hue, planned work a past day missed a quiet outline, rest a low stub, today outlined in
-  dawn — labelled "Thu, Oct 8: Pull · Threshold intervals, 5 mi. Big day load", never a number; the
-  column's tag names the lift, or on a run-only day the run, in that day's own stone; a tap PEEKS
-  the day through `CairnDrill` into the fold under the shape). The masthead carries the totals in
-  mono ("1 of 5 lifting days · 16.6 mi planned"); the summary sentence prints only on an older read
-  without `sub` (the server folds it into `sub`); "Day by day" folds the days as the day view's
-  row variant. There is no "Still open": the hollow columns already mark the open key sessions.
+- **This week and next** (`.hwk-week` × `.wkshape`, `week-strip-client.ts` variant "shape": seven real
+  buttons a week, each a stone-coloured bar whose height is the server's relative dose `load.height` —
+  strength below endurance on a day with both; done solid and ticked, everything planned a solid
+  1.5 px hollow outline in its deep hue, a session of their own a low endurance stub, planned work a
+  past day missed a quiet outline, rest a low stub, today outlined in dawn — labelled "Thu, Oct 8:
+  Pull · Threshold intervals, 5 mi. Big day load", never a number; the column's tag names the lift,
+  or on a run-only day the run, in that day's own stone; a tap in either row PEEKS the day through
+  `CairnDrill` into the one fold under both, which holds that kind of day's room while its words
+  load, `data-hwk-room`). The first row's caption carries the totals ("1 of 5 lifting days · 16.6 mi
+  planned"), the second its range and stage word. A trip or dated event is a band (`.wkshape-span`,
+  `--muted` on `--surface2`) over its own columns, square where it runs on past the week, its name
+  in it or, when it is too short, beside it; the columns' labels name it too. "Day by day" folds both
+  weeks as the day view's row variant; "Plan something ›" (`.hwk-plan`) opens the sheet of
+  `.plansheet` rows. With one week the section is "This week's shape", totals on the masthead.
 - **Your road** (`.hjour`, `journey-trail-client.ts`, GET `/api/week` `journey`; directly under the
   hero when there is a journey to draw, last on the page as "Ahead" when there is not): the trail to scale
   in time from where this stretch began (the earliest start a live goal names, at most a year back),
@@ -313,14 +317,9 @@ bottom:
   phone's when the page has not been measured): a label is as wide as its longer line, two on one
   side never overlap, nor sit on "Today" or the start's date, and a label with no room on either
   side is left off rather than squeezed. A label is the mark's tap target, at least 44 px tall; a
-  dot's or a stone's own tap area reaches 44 px too. Month ticks keep ~40 px apart. "Behind you"
-  lists the stones' own sentences, newest first, each a stone in its area's hue, so the list and the
-  trail never disagree; under them, behind a hairline, a short summary of the ground covered: one
-  muted line of how long the road has been walked ("Five and a half months since Jun 6", else "So
-  far") and the cumulative lines (`journey.behind`: "29.4 lb down since Jun 6", "Race estimate 4 min
-  faster…") running on one wrapping row, each after a small dot in its hue (a race's own line gives
-  way to its stone). With no stones the cumulative lines are the list, under how long it has been
-  walked; with nothing moved and no named start there is no "Behind you" at all, never filler. Under it "Every mark ahead"
+  dot's or a stone's own tap area reaches 44 px too. Month ticks keep ~40 px apart. What lies behind
+  is the "Behind you" segment's to list; a trip ahead is a neutral mark (`.is-trip`).
+  Under it "Every mark ahead"
   folds the marks as milestone rows (`.msrow`, five shown and "+N more ›" to the Season) when there
   are two or more (its summary a 44 px target), and "All of the season ›". The walked part draws in ONCE on a cold paint, the
   steps, stones (each once the line has reached it) and marks settle onto it, first light comes up and today rings once; nothing loops. An
@@ -625,6 +624,12 @@ solid ink `.finish-btn`. The log row asks only for what the movement takes (`ite
 RIR (or time); **mobility** reps or time, never an RIR. A bodyweight or mobility row keeps its load
 box hidden behind a dashed `.ex-addload` pill ("+ Add load"); a planned or prefilled load, an assist
 included, shows it. A one-sided drill reads "/ side" on its dose and its last-time line.
+A finished lift folds to one line (`.ex-folded` + the `button.ex-fold` row: tick, name, its sets in
+words); a skipped one closes the list the same way with its Undo. The fold is a view, owned by
+`today-session-fold-client.ts`: the card and its log row stay in the DOM. Everything finished folds on
+opening; live, a lift folds when a set lands on another one, and only when the page can be held still
+under the finger. The first set in (`.sess-begun`) hides the primer, the day chips and the header's
+prose, and an open goes to the lift in progress once.
 Tab bar `.tabbar` / `.tab` / `.tab.active`: surface blur bar, muted icons, ink label + dawn icon when active, with a
 small dot indicator; desktop ≥960px → left sidebar with the brand block leading. Five buttons, one
 per HOME, in this order: Today (calendar-check), Train (trend line), Horizon (a half-sun rising over

@@ -107,7 +107,7 @@ function strengthJourneyCardHtml(value: unknown): string {
     <h2>${escHtml(journey.tracked?.exercise || objective.exercise)}</h2>
     ${journey.tracked ? `<div class="sjourney-trend">Carries your ${escHtml(journey.tracked.from)} goal · swapped in ${sjourneyWhenHtml(String(journey.tracked.since))}</div>` : ""}<div class="sjourney-route"><span>${escHtml(currentText)}${currentWhen}</span><i aria-hidden="true">→</i><span>${escHtml(targetText)}</span></div>
     <div class="sjourney-trend">${escHtml(trendText)}</div>
-    ${checkpoint}${supportHtml}${projection}
+    ${checkpoint}${supportHtml}${projection}${completed ? "" : CairnStrengthGoalDrop.buttonHtml(objective.id)}
   </section>`;
 }
 
@@ -231,12 +231,13 @@ async function loadStrengthJourney(deps: ClientProgressProgramControllerDeps, fr
   if (!slot) return;
   slot.innerHTML = html;
   wireStrengthAnchors(slot, deps);
-  wireStrengthSuggestion(slot, deps);
 }
 
 // Tapping another anchor expands it in place — no refetch, no route change; the
-// list is already in hand.
+// list is already in hand. The open card's own taps are wired with it.
 function wireStrengthAnchors(slot: Element, deps: ClientProgressProgramControllerDeps): void {
+  wireStrengthSuggestion(slot, deps);
+  CairnStrengthGoalDrop.wire(slot, deps, () => loadStrengthJourney(deps, true));
   slot.querySelectorAll<HTMLElement>("[data-sjanchor]").forEach((row) =>
     row.addEventListener("click", () => {
       const exercise = row.dataset.sjanchor || "";
@@ -244,7 +245,6 @@ function wireStrengthAnchors(slot: Element, deps: ClientProgressProgramControlle
       strengthAnchorOpen = exercise;
       slot.innerHTML = strengthAnchorsHtml(strengthAnchorJourneys, strengthAnchorOpen);
       wireStrengthAnchors(slot, deps);
-      wireStrengthSuggestion(slot, deps);
     })
   );
 }

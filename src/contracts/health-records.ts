@@ -366,6 +366,8 @@ export interface ClientDexaMetricDelta {
 export interface ClientDexaScanSummary {
   id: number;
   date: string | null;
+  /** The local day the scan was read, when known. */
+  processedOn?: string;
   label: string;
 }
 
@@ -385,6 +387,8 @@ export interface ClientHealthResultArrival {
   id: number;
   kind: string;
   date: string | null;
+  /** The local day the record was read; a surface folds a result older than a week. */
+  processedOn?: string | null;
   title: string;
   summary: string;
   imaging: boolean;

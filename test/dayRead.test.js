@@ -2787,7 +2787,7 @@ test("a quiet stretch with an injury never prescribes what the work-around just 
 // the third quiet day the Brief dropped the illness entirely and argued "a gentle walk
 // today would do more for you than another full stop".
 test("an illness keeps its guidance through the quiet-streak escalation", () => {
-  repo.addContextEvent({ kind: "illness", title: "Head cold", detail: "Chesty cough", start_date: localDaysAgo(6) });
+  repo.addContextEvent({ kind: "illness", title: "Head cold", detail: "Chesty cough", start_date: localDaysAgo(4) });
   const reads = liveConsecutiveDays(4, { has_data: false, recovery: {} }).map((entry) => entry.read);
 
   for (const read of reads) {
@@ -3914,4 +3914,20 @@ test("the calendar-dose vocabulary is registered and holds the reading grammar",
     assert.doesNotMatch(why, /\d/, "no number in the athlete's sentence");
   }
   for (const lead of DAY_READ_LEAD_VARIANTS["stated_lift_dosed:lead"]) holdsTheConstitution(lead, "stated_lift_dosed");
+});
+
+// A plan day's purpose is a sentence of its own ("Incline press leads."): joining it to
+// "is on today" printed "Incline press leads is on today."
+test("a focus that is already a sentence is printed as its own sentence", () => {
+  for (const focus of ["Incline press leads.", "Incline press leads", "Rows lead, curls follow", "Keep it light."]) {
+    for (let day = 1; day <= 14; day++) {
+      const date = `2026-12-${String(day).padStart(2, "0")}`;
+      for (const signals of [{}, { push_bias: true }, { training_drive_push: true }]) {
+        const headline = dayReadHeadline({ kind: "train", focus, signals }, date);
+        const own = `${focus.replace(/\.$/, "")}. `;
+        assert.ok(headline.startsWith(own), `${headline} opens with the focus as its own sentence`);
+        assert.equal(violatesReadingGrammar(headline), null, headline);
+      }
+    }
+  }
 });

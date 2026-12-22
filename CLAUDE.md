@@ -407,8 +407,9 @@ optionally `===CAIRN_ACTIONS===` + `{"actions":[…]}`. Everything before the re
   one; a Garmin-owned day (`cairn_sets_authoritative === false`) stays inbound-only. A shell
   Cairn creates carries Cairn's OWN calorie estimate, so `garmin_daily_metrics.active_calories` /
   `total_calories` are stored NET of Cairn's shells (`cairn_shell_kcal`,
-  `src/repo/garmin-shell-energy.ts`) — our estimate must never reach Cairn's TDEE. See
-  `docs/GARMIN.md`.
+  `src/repo/garmin-shell-energy.ts`) — our estimate must never reach Cairn's TDEE. A failed
+  write's retries, and "never create a second shell", are `nextGarminExportRetry`
+  (`src/repo/garmin-export-retry.ts`). See `docs/GARMIN.md`.
 - **Autoregulation feedback** (`sessions.soreness`/`performance`/`joint_pain`) and subjective
   `checkins` are optional signals that INFORM coach selection — they never override progressive
   overload, never auto-change the plan, and their absence never forces a rest read. **A completed

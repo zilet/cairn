@@ -38,6 +38,8 @@
 //   - the volume step's open change on the lift, or one it landed this calendar week (one
 //     server-owned structural change per lift per week, whichever came first:
 //     repo/lift-structural-change.ts);
+//   - an active illness, for a lever that asks for more (the higher rep range, a harder rung):
+//     a rung back and a like-for-like rotation still land;
 //   - a load-limiting constraint note on the lift;
 //   - a prescription written inside the settle window (prescription-authorship.ts): a
 //     person's or a redraw's number is theirs, and the ladder waits on any fresh one;
@@ -51,6 +53,7 @@
 // ============================================================================
 import { mondayOf } from "../../lib/dates.js";
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
+import { illnessActiveOn } from "../../repo/context-effect.js";
 import { resolveExerciseName } from "../../repo/exercise-canon.js";
 import { getExercise } from "../../repo/exercises.js";
 import { otherStructuralChangeOnLift, STRUCTURAL_CHANGE_AGENTS } from "../../repo/lift-structural-change.js";
@@ -107,6 +110,8 @@ export type UnitPlateauBlock =
   | "engine_moving"
   // A lighter week is drafted, coming or running: a bodyweight rung waits it out.
   | "recovery_week"
+  // An illness is active: a lever that asks for MORE (a higher rep range, a harder rung) waits.
+  | "illness"
   // The lift sits on more than one plan day: a change lands on one slot, so it is fenced.
   | "multi_day"
   | "timed"
@@ -408,6 +413,7 @@ function rungStepStillFits(change: any, date: string, ownId: number | null): Uni
   if (!step || step.direction !== change.ladder || step.to?.name !== String(change.to_lift ?? "")) return "gone";
   if (step.code === "on_plan" || step.code === "declined") return "gone";
   if (step.code !== "step" || recoveryWeekComing(date)) return "held";
+  if (step.direction === "up" && illnessActiveOn(date)) return "held";
   return otherStructuralChangeOnLift([step.lift, String(change.to_lift)], date, {
     self: STRUCTURAL_CHANGE_AGENTS.unit_plateau,
     before: ownId ?? Number.MAX_SAFE_INTEGER,
@@ -511,6 +517,7 @@ function rungBlock(
   if (rung.lever === "rep_scheme") {
     const code = repSchemeLiftBlock(lift);
     if (code) return code;
+    if (illnessActiveOn(date)) return "illness";
   }
   if (hasConstraint(lift)) return "constraint_note";
   if (touches(lift.exercise, lift.muscle_group)) return "protected";
@@ -611,7 +618,7 @@ export function unitPlateauChangeStillFits(
     if (touches(lift.exercise, lift.muscle_group)) return "held";
     if (hasConstraint(lift)) return "held";
     if (slotAuthorship(planItemStamp(lift.plan_item_id), null, date).fresh) return "held";
-    if (lever === "rep_scheme" && repSchemeLiftBlock(lift)) return "held";
+    if (lever === "rep_scheme" && (repSchemeLiftBlock(lift) || illnessActiveOn(date))) return "held";
     const liftsTouched = [lift.exercise, ...(lever === "variation" ? [String(step.to_lift ?? "")] : [])];
     if (
       otherStructuralChangeOnLift(liftsTouched, date, {
@@ -741,9 +748,13 @@ function runPass(date: string, act: boolean, dry: boolean): UnitPlateauOutcome {
       ? "open_draft"
       : recoveryWeekComing(date)
         ? "recovery_week"
-        : otherStructuralChangeOnLift([step.lift, step.to.name], date, { self: STRUCTURAL_CHANGE_AGENTS.unit_plateau })
-          ? "volume_step_this_week"
-          : null;
+        : step.direction === "up" && illnessActiveOn(date)
+          ? "illness"
+          : otherStructuralChangeOnLift([step.lift, step.to.name], date, {
+                self: STRUCTURAL_CHANGE_AGENTS.unit_plateau,
+              })
+            ? "volume_step_this_week"
+            : null;
     if (block) {
       blocked.push({ unit_key: step.unit_key, lever: "variation", code: block });
       continue;

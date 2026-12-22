@@ -106,6 +106,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/day-detail-controller.ts", output: "public/js/day-detail-controller.js" },
   { source: "src/client/day-record-client.ts", output: "public/js/day-record-client.js" },
   { source: "src/client/drill-controller.ts", output: "public/js/drill-controller.js" },
+  { source: "src/client/plan-ahead-client.ts", output: "public/js/plan-ahead-client.js" },
   { source: "src/client/milestone-row-model.ts", output: "public/js/milestone-row-model.js" },
   { source: "src/client/milestone-row-client.ts", output: "public/js/milestone-row-client.js" },
   { source: "src/client/goal-row-model.ts", output: "public/js/goal-row-model.js" },
@@ -163,6 +164,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/today-session-set-reaction-client.ts", output: "public/js/today-session-set-reaction-client.js" },
   { source: "src/client/session-set-ledger.ts", output: "public/js/session-set-ledger.js" },
   { source: "src/client/today-session-stopwatch.ts", output: "public/js/today-session-stopwatch.js" },
+  { source: "src/client/today-session-fold-client.ts", output: "public/js/today-session-fold-client.js" },
   { source: "src/client/today-session-progress-client.ts", output: "public/js/today-session-progress-client.js" },
   { source: "src/client/today-session-set-actions.ts", output: "public/js/today-session-set-actions.js" },
   { source: "src/client/today-session-controller.ts", output: "public/js/today-session-controller.js" },
@@ -243,6 +245,7 @@ export const CLIENT_OUTPUTS = [
   { source: "src/client/program-week-client.ts", output: "public/js/program-week-client.js" },
   { source: "src/client/program-week-controller.ts", output: "public/js/program-week-controller.js" },
   { source: "src/client/progress-exercise-suggestions-client.ts", output: "public/js/progress-exercise-suggestions-client.js" },
+  { source: "src/client/strength-goal-drop-client.ts", output: "public/js/strength-goal-drop-client.js" },
   { source: "src/client/progress-program-controller.ts", output: "public/js/progress-program-controller.js" },
   { source: "src/client/journey-progress-client.ts", output: "public/js/journey-progress-client.js" },
   { source: "src/client/journey-timeline-client.ts", output: "public/js/journey-timeline-client.js" },
@@ -626,6 +629,7 @@ export const BUNDLES = [
       "public/js/today-session-set-reaction-client.js",
       "public/js/session-set-ledger.js",
       "public/js/today-session-stopwatch.js",
+      "public/js/today-session-fold-client.js",
       "public/js/today-session-progress-client.js",
       "public/js/today-session-set-actions.js",
       "public/js/today-session-controller.js",
@@ -911,6 +915,7 @@ export const BUNDLES = [
       "public/js/program-week-client.js",
       "public/js/program-week-controller.js",
       "public/js/progress-exercise-suggestions-client.js",
+      "public/js/strength-goal-drop-client.js",
       "public/js/progress-program-controller.js",
       "public/js/train-focus-card-client.js",
       "public/js/progress-overview-client.js",
@@ -1138,7 +1143,7 @@ export const BUNDLES = [
   },
   {
     output: "public/js/bundle-12-calendar.js",
-    label: "The calendar (a day's page and peek; the drill controller)",
+    label: "The calendar (a day's page and peek; the drill controller; the Plan something sheet)",
     // LAZY: any day that is not today, read-only (v2 wave 7, "Today is Home"), at its
     // home-free page /app/day/<date>. The opener (day-open-client, eager in bundle-02)
     // injects this on the first open. It carries the ONE drill controller (CairnDrill) and
@@ -1147,7 +1152,12 @@ export const BUNDLES = [
     // through it. The strip's own chips are the glance bundle.
     lazy: "calendar",
     views: ["day"],
-    inputs: ["public/js/day-detail-controller.js", "public/js/day-record-client.js", "public/js/drill-controller.js"],
+    inputs: [
+      "public/js/day-detail-controller.js",
+      "public/js/day-record-client.js",
+      "public/js/drill-controller.js",
+      "public/js/plan-ahead-client.js",
+    ],
   },
   {
     output: "public/js/bundle-13-meals.js",

@@ -195,12 +195,12 @@
     "public/js/bundle-12-calendar.js": {
       "lazy": "calendar",
       "measured": {
-        "raw": 20590,
-        "brotli": 5498
+        "raw": 24246,
+        "brotli": 6570
       },
       "budget": {
-        "raw": 23552,
-        "brotli": 8192
+        "raw": 26624,
+        "brotli": 9216
       }
     },
     "public/js/bundle-13-meals.js": {
@@ -261,12 +261,12 @@
     "public/js/bundle-25-health-arrival.js": {
       "lazy": "health-arrival",
       "measured": {
-        "raw": 12954,
-        "brotli": 3560
+        "raw": 17029,
+        "brotli": 4743
       },
       "budget": {
-        "raw": 15360,
-        "brotli": 6144
+        "raw": 19456,
+        "brotli": 7168
       }
     },
     "public/js/bundle-26-changes.js": {

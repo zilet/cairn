@@ -372,6 +372,35 @@ export function isGenericActivityType(type: unknown): boolean {
   return /^(?:|other|activity|workout|exercise|cardio)$/.test(String(type ?? "").trim().toLowerCase());
 }
 
+/**
+ * The plain noun a sentence uses for an outing of a family ("the skiing is done"). A family
+ * that holds more than one sport names each by its own word. One not listed has no noun of its own.
+ */
+const FAMILY_NOUNS: Readonly<Partial<Record<LoadFamily, string | ReadonlyArray<readonly [RegExp, string]>>>> = {
+  run: "run",
+  ride: "ride",
+  swim: "swim",
+  row: "row",
+  walk: [
+    [HIKE_WORD, "hike"],
+    [WALK_WORD, "walk"],
+  ],
+  ski: "skiing",
+  paddle: "paddling",
+  snow: [
+    [/\bsnowboard/, "snowboarding"],
+    [/\bsnowshoe/, "snowshoeing"],
+    [/\bsled/, "sledding"],
+    [/\b(?:skat|inline)/, "skating"],
+  ],
+};
+export function loadFamilyNoun(type: unknown): string | null {
+  const nouns = FAMILY_NOUNS[activityLoadFamily(type).family];
+  if (!nouns || typeof nouns === "string") return nouns ?? null;
+  const text = loadFamilyText(type);
+  return nouns.find(([word]) => word.test(text))?.[1] ?? null;
+}
+
 /** The type key as words, Garmin's version suffixes (`_v2`) dropped. */
 function loadFamilyText(input: unknown): string {
   return normalizeSportText(input).replace(/\bv\d+\b/g, " ").replace(/\s+/g, " ").trim();
