@@ -261,7 +261,13 @@ test("an illness holds the higher rep range, new or announced, and it comes by i
   base({ leadMode: "announce_first" });
   const announced = settleUnitPlateau({ act: true });
   assert.equal(announced.status, "routed", JSON.stringify(announced));
-  const ill = repo.addContextEvent({ kind: "life_event", title: "Head cold", start_date: today() });
+  // A stated end past the boundary the change was announced for (left open, it is over by then).
+  const ill = repo.addContextEvent({
+    kind: "life_event",
+    title: "Head cold",
+    start_date: today(),
+    end_date: day(8),
+  });
   assert.equal(unitPlateauChangeStillFits(repo.getProposal(announced.proposal_id).parsed), "held");
   assert.deepEqual(applyDueAnnouncedDecisions(day(7)).applied, []);
   assert.equal(item("Rope Pushdown").rep_low, 10, "nothing landed");

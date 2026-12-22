@@ -843,9 +843,9 @@ test("the illness hold is coverage's too, runs out with an undated illness, and 
   const ill = repo.addContextEvent({ kind: "life_event", title: "Head cold", start_date: day(-1) });
   assertFailsClosed(["context_events"]);
   assertHeld("illness");
-  repo.updateContextEvent(ill.id, { start_date: day(-14) });
+  repo.updateContextEvent(ill.id, { start_date: day(-5) });
   assert.equal(readPlanCoverage().hold, "illness", "its last day");
-  repo.updateContextEvent(ill.id, { start_date: day(-15) });
+  repo.updateContextEvent(ill.id, { start_date: day(-6) });
   assert.equal(readPlanCoverage().hold, null, "the day after, by itself");
 });
 

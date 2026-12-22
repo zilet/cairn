@@ -7,7 +7,7 @@
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { profileSex } from "./body-fat-estimate.js";
 import { db } from "../db.js";
-import { illnessActiveOn } from "./context-effect.js";
+import { illnessTailOn } from "./context-effect.js";
 import { listContextEvents } from "./health.js";
 import { measuredRmrAssessment } from "./metabolism.js";
 import { getProfile, KCAL_PER_LB, projectGoalPace } from "./profile.js";
@@ -692,7 +692,7 @@ function profileSeedAnchor(profile: any): PriorAnchor | null {
 
 // True when an active/upcoming context_event makes intake + weight unreliable
 // right now: any trip overlapping today, or an illness of theirs
-// (illnessActiveOn). Used to lower expenditure confidence (never to scold).
+// (illnessTailOn). Used to lower expenditure confidence (never to scold).
 function expenditureDisruptedNow(): boolean {
   const today = localDateISO();
   const events = listContextEvents({ activeOnly: true }) as any[];
@@ -705,5 +705,5 @@ function expenditureDisruptedNow(): boolean {
     if (!startedByNow || !notEnded) continue;
     if (e?.kind === "trip") return true;
   }
-  return illnessActiveOn(today);
+  return illnessTailOn(today);
 }

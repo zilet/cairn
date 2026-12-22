@@ -35,16 +35,23 @@ const LATE_NIGHT_RE = /\b(late night|late-night|stayed? up late|up late|concert|
 const STRESS_RE = /\b(stress(ed|ful)?|burn(ed|t)? ?out|overwhelmed|anxious|anxiety|deadline|crunch|hard week|brutal week|rough week|tough week|work(ing)? late|poor sleep|bad sleep|short sleep|barely slept|couldn'?t sleep|no sleep|restless|insomnia)\b/i;
 // Illness — the ONE word list every read of a context event shares, with the everyday words an athlete uses ("under the weather", "run down",
 // "sore throat", "congested"). Word-bounded so e.g. "bug" in "debug" never matches.
-const ILLNESS_RE = /\b(ill|illness|sick|sickness|flu|fever(?:ish)?|cold|covid|infection|food ?poison(?:ing)?|stomach|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough(?:ing)?|congest(ed|ion)|sinus|migraine|nause(?:a|ous))\b/i;
+const ILLNESS_WORD = String.raw`(?:ill|illness|sick|sickness|flu|fever(?:ish)?|cold|covid|infection|food ?poison(?:ing)?|stomach(?: (?:bug|flu|virus|infection))?|gastro|bug|virus|norovirus|strep|bronchitis|pneumonia|tonsillitis|vomit(?:ing|ed)?|throwing up|threw up|diarrho?ea|unwell|under the weather|run[- ]?down|sore throat|cough(?:ing)?|congest(?:ed|ion)|sinus|migraine|nause(?:a|ous))`;
+const ILLNESS_RE = new RegExp(String.raw`\b${ILLNESS_WORD}\b`, "i");
 // An illness word is not always their illness. Three readings are set aside before ILLNESS_RE
 // is asked (readsAsOwnIllness); anything still unclear stays an illness, the protective side.
 //
-// 1. The weather, the water, a tattoo: the word names something else. A time word after
+// 1. The weather, the water, a tattoo, a vaccine, slang: the word names something else. A time word after
 //    "cold" is weather too, unless it counts the days of one ("cold day 3", "bad cold week").
 const NOT_ILLNESS_SENSE = new RegExp(
   [
-    String.raw`\bcold[- ]+(?:plung\w*|water|showers?|baths?|dips?|tubs?|exposure|therapy|immersion|swim\w*|weather|climates?|temps?|temperatures?|snaps?|fronts?|spells?|air|winds?|rain|snow|winters?|mountains?|lakes?|sea|ocean|rivers?|places?|conditions|brews?|outside|outdoors|out there|up there|there)\b`,
-    String.raw`(?<!\b(?:bad|head|chest|nasty|common|heavy|awful|terrible)[- ])\bcold[- ]+(?:ski|days?|nights?|mornings?|weeks?|weekends?|runs?|rides?|hikes?|camping)\b(?!\s*\d)`,
+    String.raw`\bcold[- ]+(?:plung\w*|water|showers?|baths?|dips?|tubs?|exposure|therapy|immersion|swim\w*|weather|climates?|temps?|temperatures?|snaps?|fronts?|spells?|air|winds?|rain|snow|winters?|mountains?|lakes?|sea|ocean|rivers?|places?|conditions|brews?|storage|calls?|feet|outside|outdoors|out there|up there|there)\b`,
+    String.raw`(?<!\b(?:bad|head|chest|nasty|common|heavy|awful|terrible)[- ])\bcold[- ]+(?:ski|days?|nights?|mornings?|weeks?|weekends?|runs?|rides?|hikes?|camping|marathons?|races?|half|start)\b(?!\s*\d)`,
+    String.raw`\b(?:in|into) the cold\b`,
+    String.raw`\b(?:flu|covid)(?:[- ]19)?(?:(?: and| &|,|/) ?(?:flu|covid)(?:[- ]19)?)?[- ](?:shots?|jabs?|boosters?|vaccin\w*)\b`,
+    String.raw`\bill[- ](?:fitting|fitted|advised|timed|prepared|equipped|suited|conceived|defined)\b`,
+    String.raw`\bbug[- ]?(?:fix\w*|hunt\w*|bash\w*|reports?|triage|backlog|bites?|spray)\b`,
+    String.raw`\bfever (?:pitch|dream)\b`,
+    String.raw`(?<!\b(?:home|got|off|out|am|was|feeling|called|in|been|being|still) )\bsick (?:new )?(?:skis|boards?|snowboards?|bikes?|shoes|boots|gear|powder|lines|jumps|trails?|views?|beats|tricks?)\b`,
     String.raw`\bcold (?:and|&) (?:snowy?|wet|windy|rainy?|dark|icy|dry)\b`,
     String.raw`\b(?:snowy|wet|windy|rainy|dark|icy|freezing)(?: and|,)? cold\b`,
     String.raw`\bstomach[- ]+(?:tattoos?|piercings?|exercises?|workouts?|vacuums?|fat)\b`,
@@ -61,10 +68,9 @@ const COLD_THEY_HAVE_RE =
 //    said OF ("kid is sick", "wife has the flu", "home with a sick kid"). "The whole family"
 //    is not somebody else, and a sentence that brings the athlete in keeps the word.
 const OTHER_ONE = String.raw`(?:(?:step|grand)?(?:kids?|child(?:ren)?|sons?|daughters?|mothers?|fathers?|parents?|ma|pa)|bab(?:y|ies)|toddlers?|newborn|infant|boys?|girls?|wife|husband|partner|spouse|fianc[eé]e?|girlfriend|boyfriend|mom|mum|dad|brothers?|sisters?|siblings?|twins?|nana|aunt|uncle|cousins?|niece|nephew|in-laws?|friends?|buddy|(?:room|flat|house|team)mates?|neighbou?rs?|nanny|babysitter|co-?workers?|colleagues?|boss|clients?|coach|teacher|dogs?|cats?|pupp(?:y|ies)|kittens?|pets?|horses?)`;
-const ILLNESS_WORD = String.raw`(?:ill|illness|sick|sickness|flu|fever(?:ish)?|cold|covid|infection|food ?poison(?:ing)?|stomach(?: (?:bug|flu|virus|infection))?|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough(?:ing)?|congest(?:ed|ion)|sinus|migraine|nause(?:a|ous))`;
-const LINK_WORD = String.raw`(?:is|are|was|were|has|have|had|got|gets|getting|been|being|still|both|also|home|out|off|down|in bed|with|who|caught|coming|feeling|running|tested|positive|for|a|an|the|this|really|very|pretty|quite|so|bad|nasty|high|mild|slight|head|chest)`;
+const LINK_WORD = String.raw`(?:is|are|was|were|has|have|had|got|gets|getting|been|being|still|both|also|home|out|off|down|all|in bed|in|hospital|the er|with|who|caught|coming|feeling|running|tested|positive|for|a|an|the|this|really|very|pretty|quite|so|bad|nasty|high|mild|slight|head|chest)`;
 const OTHERS_ILLNESS_RE = new RegExp(
-  String.raw`(?<!\b(?:visit(?:ing|ed)|seeing|saw|from|after|at|with)(?: (?:my|our|the|a|an|his|her))? )\b${OTHER_ONE}(?:['’]s?)?(?: (?:and|&)(?: my| our| the)? ${OTHER_ONE})*(?: ${LINK_WORD}){0,6} ${ILLNESS_WORD}\b(?:(?:,| with| and)(?: (?:a|an|the|bad|high))* (?:flu|fever|cold|covid|virus|infection|cough|sore throat|stomach bug)\b)*|\b(?:sick|ill|unwell) (?:little |old )?${OTHER_ONE}\b`,
+  String.raw`(?<!\b(?:visit(?:ing|ed)|seeing|saw|from|after|at|with)(?: (?:my|our|the|a|an|his|her))? )\b${OTHER_ONE}(?:['’]s?)?(?: (?:and|&)(?: my| our| the)? ${OTHER_ONE})*(?: ${LINK_WORD}){0,6} ${ILLNESS_WORD}\b(?:(?:,| with| and)(?: (?:a|an|the|bad|high))* (?:flu|fever|cold|covid|virus|infection|cough|sore throat|stomach bug|strep|vomiting|diarrho?ea|pneumonia|bronchitis|norovirus|tonsillitis)\b)*|\b(?:sick|ill|unwell) (?:little |old )?${OTHER_ONE}\b`,
   "gi"
 );
 const ATHLETE_TOO_RE =
@@ -92,6 +98,9 @@ export interface ActiveContextItem {
   reduce_load: boolean;
   fueling_disrupted: boolean;
   decays_on: string | null;          // YYYY-MM-DD the effect fades on (inclusive end), or null = open-ended
+  // The last day it eases load, when it eases any (null = open-ended): an illness's training
+  // side ends well before its lab and fuelling tail (decays_on) does.
+  load_until: string | null;
   reason: string;                    // one plain-words line — never a score
   // Set only on an event that is NOT filed as an injury and eases load for its injury words
   // alone ("Tweaked my knee"): a constraint, and never an illness.
@@ -190,6 +199,10 @@ export function contextEventIsRestTrade(ev: any): boolean {
   return !!meta && typeof meta === "object" && (meta as any)[REST_TRADE_META_KEY] === true;
 }
 
+const INJURY_REASON = "an active injury is worth easing or working around";
+const ILLNESS_REASON = "an illness is worth easing load for, and it can lift inflammation and disrupt eating";
+const ILLNESS_TAIL_REASON = "a recent illness can still lift inflammation and disrupt eating";
+
 // Classify one event into its effect flags + a decay horizon. Returns null when
 // nothing matches (a plain family commitment, an injury with no inflammation word,
 // etc.) so a non-matching event stays silent.
@@ -216,7 +229,7 @@ function classifyEvent(ev: any): ActiveContextItem | null {
     !ev?.resolved && !ev?.likely_resolved && ev?.constraint_level !== "soft_recheck" && !ev?.needs_recheck;
   if ((isInjuryKind || INJURY_RE.test(text)) && injuryProtective) {
     reduce_load = true;
-    reasons.push("an active injury is worth easing or working around");
+    reasons.push(INJURY_REASON);
   }
   if (LATE_NIGHT_RE.test(text)) {
     expect_worse_sleep = true;
@@ -232,7 +245,7 @@ function classifyEvent(ev: any): ActiveContextItem | null {
     reduce_load = true;
     transient_inflammation = true;
     fueling_disrupted = true;
-    reasons.push("an illness is worth easing load for, and it can lift inflammation and disrupt eating");
+    reasons.push(ILLNESS_REASON);
   }
   if (isTripKind || TRAVEL_RE.test(text)) {
     fueling_disrupted = true;
@@ -269,6 +282,13 @@ function classifyEvent(ev: any): ActiveContextItem | null {
     const told = stampLocalDay(ev?.created_at);
     if (told) decays_on = addDaysISO(told, DECAY_TRANSIENT_INFLAMMATION_DAYS);
   }
+  // The training side: a stated end wins; a filed injury eases for its whole window; anything
+  // else left open for DECAY_ILLNESS_DAYS.
+  let load_until = reduce_load ? decays_on : null;
+  if (reduce_load && !end && !isInjuryKind) {
+    const from = start ?? (illness ? stampLocalDay(ev?.created_at) || null : null);
+    if (from) load_until = addDaysISO(from, DECAY_ILLNESS_DAYS);
+  }
 
   return {
     title: String(ev?.title ?? "").trim() || "Recent event",
@@ -278,6 +298,7 @@ function classifyEvent(ev: any): ActiveContextItem | null {
     reduce_load,
     fueling_disrupted,
     decays_on,
+    load_until,
     reason: reasons.join("; "),
     ...(reduce_load && !illness && !isInjuryKind ? { injury_words_only: true as const } : {}),
   };
@@ -298,6 +319,19 @@ function withinWindow(ev: any, item: ActiveContextItem, date: string): boolean {
   }
   if (item.decays_on && item.decays_on < date) return false; // faded
   return true;
+}
+
+// The item as it stands on `date`: past `load_until` only its other effects are left, in words
+// that no longer ask for an easier day. Null when easing load was all it did.
+function itemOn(item: ActiveContextItem, date: string): ActiveContextItem | null {
+  if (!item.reduce_load || !item.load_until || item.load_until >= date) return item;
+  if (!item.expect_worse_sleep && !item.transient_inflammation && !item.fueling_disrupted) return null;
+  const reason = item.reason
+    .split("; ")
+    .filter((line) => line !== INJURY_REASON)
+    .map((line) => (line === ILLNESS_REASON ? ILLNESS_TAIL_REASON : line))
+    .join("; ");
+  return { ...item, reduce_load: false, reason };
 }
 
 // The headline read: the active context effect as of `date` (local today by
@@ -331,9 +365,9 @@ export function activeContextEffect(date?: string, events?: any[]): ContextEffec
       });
     }
     const item = classifyEvent(ev);
-    if (!item) continue;
-    if (!withinWindow(ev, item, d)) continue;
-    active.push(item);
+    if (!item || !withinWindow(ev, item, d)) continue;
+    const today = itemOn(item, d);
+    if (today) active.push(today);
   }
 
   const eff: ContextEffect = {
@@ -353,7 +387,7 @@ export function activeContextEffect(date?: string, events?: any[]): ContextEffec
 const itemIsIllness = (item: ActiveContextItem): boolean =>
   item.kind !== "injury" && item.reduce_load && !item.injury_words_only;
 
-/** Is one of these events (already the ones active on `date`) an illness still in its window? */
+/** Is one of these events (already the ones active on `date`) an illness still easing load? */
 export function illnessAmong(date: string, events: any[]): boolean {
   return activeContextEffect(date, events).active.some(itemIsIllness);
 }
@@ -379,17 +413,24 @@ function illnessWindows(): { ev: any; item: ActiveContextItem }[] {
   );
 }
 
+function illnessOn(date: string, last: (item: ActiveContextItem) => string | null): boolean {
+  return illnessWindows().some(({ ev, item }) => {
+    if (ev.resolved_at && String(ev.resolved_at).slice(0, 10) <= date) return false;
+    const until = last(item);
+    return withinWindow(ev, item, date) && (!until || until >= date);
+  });
+}
+
 /**
- * Was an illness active on `date`, today or any past day? The Brief's one window
- * (withinWindow: a stated end, else the fade), and a close ends it from its day on while the
+ * Was an illness easing load on `date`, today or any past day? The Brief's one end: a stated
+ * end, else DECAY_ILLNESS_DAYS from its start, and a close ends it from its day on while the
  * days before stay ill. It holds the server's own added work and floors a run; a read that
  * fails THROWS, so a caller deciding whether to add work fails closed.
  */
-export function illnessActiveOn(date: string): boolean {
-  return illnessWindows().some(
-    ({ ev, item }) => withinWindow(ev, item, date) && !(ev.resolved_at && String(ev.resolved_at).slice(0, 10) <= date)
-  );
-}
+export const illnessActiveOn = (date: string): boolean => illnessOn(date, (item) => item.load_until);
+
+/** The longer tail the labs and the fuelling reads keep: appetite and the scale settle later. */
+export const illnessTailOn = (date: string): boolean => illnessOn(date, (item) => item.decays_on);
 
 // True when an acute inflammation marker drawn on `readingDate` falls inside an
 // active transient-inflammation window — so the connected brain can read that

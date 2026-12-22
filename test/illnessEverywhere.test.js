@@ -195,10 +195,12 @@ test("an illness left open ends on one day for the Brief, the decision and the r
     seed();
     for (const [day, ill] of [
       [0, true],
-      [13, true],
-      [14, true],
+      [4, true],
+      [5, true],
+      [6, false],
+      [13, false],
+      [14, false],
       [15, false],
-      [60, false],
     ])
       assert.deepEqual(says(addDaysISO(START, day)), ALL(ill), `${seed.name}, day ${day}`);
   }

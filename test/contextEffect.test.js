@@ -196,6 +196,21 @@ const NOT_ILL = [
   "Friend got covid",
   "Dog is sick",
   "Coworker out with the flu",
+  "Mom in hospital with infection",
+  "Coworkers all out sick, covering shifts",
+  "Kid throwing up",
+  "Daughter has strep",
+  "Skiing in the cold",
+  "Running a cold marathon",
+  "Flu shot",
+  "Covid booster",
+  "Covid-19 vaccine",
+  "Flu and covid jabs",
+  "Ill-fitting ski boots",
+  "Bug fixing sprint",
+  "Cold storage move",
+  "Fever pitch match",
+  "Sick new skis arrived",
   "Partner tested positive for covid",
   "Stomach tattoo",
   "Tweaked my knee",
@@ -222,6 +237,23 @@ const ILL = [
   "Weekend with friends got sick",
   "Nauseous and shaky",
   "Kid gave me the flu",
+  "Kids gave me their cold",
+  "Whole family has the flu",
+  "Caught a cold on the ski trip",
+  "Caught a cold skiing in the cold",
+  "Flu shot knocked me out, feverish",
+  "Sick after the covid booster",
+  "Strep",
+  "Strep throat",
+  "Bronchitis",
+  "Pneumonia",
+  "Norovirus",
+  "Tonsillitis",
+  "Vomiting all night",
+  "Throwing up since midnight",
+  "Diarrhea",
+  "Diarrhoea and cramps",
+  "Off sick, bike in the shop",
   "The kid's cold spread to me",
   "Kid is sick, me too",
   "Kid is sick and I caught it",
@@ -278,10 +310,36 @@ test("a tweak told as a life event still eases load, as a health constraint and 
   assert.deepEqual(signalFields(ev({ title: "Tweaked my knee, and the flu", start_date: ago(1) })), ["illness"]);
 });
 
-test("an illness with no dates runs out fourteen days after it was told", () => {
+test("an illness with no dates runs its own windows from the day it was told", () => {
   const told = (daysAgo, over = {}) => ev({ title: "Flu", created_at: `${ago(daysAgo)} 12:00:00`, ...over });
-  assert.equal(activeContextEffect(TODAY, [told(14)]).reduce_load, true, "its last day");
+  assert.equal(activeContextEffect(TODAY, [told(5)]).reduce_load, true, "its last day of easing");
+  assert.equal(activeContextEffect(TODAY, [told(6)]).reduce_load, false);
+  assert.equal(activeContextEffect(TODAY, [told(14)]).transient_inflammation, true);
   assert.equal(activeContextEffect(TODAY, [told(15)]).any, false);
   assert.equal(activeContextEffect(TODAY, [told(15, { end_date: ago(0) })]).reduce_load, true, "their end date wins");
   assert.equal(activeContextEffect(TODAY, [told(40, { title: "Knee", kind: "injury" })]).reduce_load, true);
+});
+
+test("an illness left open stops easing load after five days; the labs and fuelling hear it for fourteen", () => {
+  const at = (days, over = {}) => activeContextEffect(TODAY, [ev({ title: "Flu", start_date: ago(days), ...over })]);
+  for (const [days, load, tail] of [
+    [4, true, true],
+    [5, true, true],
+    [6, false, true],
+    [13, false, true],
+    [14, false, true],
+    [15, false, false],
+  ]) {
+    const eff = at(days);
+    assert.deepEqual(
+      [eff.reduce_load, eff.transient_inflammation, eff.fueling_disrupted],
+      [load, tail, tail],
+      `day ${days}`
+    );
+    if (tail) assert.equal(/easing load/.test(eff.active[0].reason), load, `the words follow, day ${days}`);
+  }
+  // Their own end date is the end of both, later or earlier than either window.
+  const late = at(10, { end_date: TODAY });
+  assert.deepEqual([late.reduce_load, late.transient_inflammation], [true, true]);
+  assert.equal(at(3, { end_date: ago(1) }).any, false);
 });
