@@ -7899,23 +7899,56 @@ Someone with nothing on record gets exactly the ordinary numbers (`care` is abse
 | Protein, first match wins | What is in force |
 |---|---|
 | A clinician's number, said or in a visit note | that number; a limit is a ceiling under which less is fine |
-| A number they stated themselves | that number, higher or lower, on write and on read; where a row below or an off deficit decides too, only a lower one |
-| Dialysis; kidney disease under 18 or with no weight on file | no Cairn number: the care team sets it |
-| A kidney disease diagnosis, or eGFR under 60 on readings at least 90 days apart | the usual number held at 1.3 g/kg; never raised, never sent below 0.8 g/kg |
+| A number they stated themselves | that number, higher or lower, on write and on read (`protein_stated` must say so, a source of `user` does not); where a row below or an off deficit decides too, only a lower one |
+| Dialysis; diagnosed kidney disease under 18 or with no weight on file | no Cairn number: the care team sets it |
+| A kidney disease diagnosis, any stage | the usual number held at 1.3 g/kg, their own higher one too; never raised, never sent below 0.8 g/kg |
+| No diagnosis, but two eGFR under 60 at least 90 days apart, neither stale (`marker-validity.ts`) | Cairn's number held at 1.3 g/kg; their own higher one stands with one note, and confirming (cystatin C) is suggested |
 | Nothing above | Cairn's own number ("Cairn's own protein number", below) |
 
 A raised urine albumin (ACR) holds Cairn's own increases until it is repeated; one low eGFR changes nothing.
-Both are mentioned once. **The deficit is off** for pregnancy, breastfeeding, an eating disorder (now or
-before), under 18, and a BMI or goal BMI under 18.5: food rests at maintenance and `effectiveGoalMode`
-reads `maintain`. An eating disorder goes further, `no_numbers`, until they say they are fine with food
+Both are mentioned once. **The deficit is off** for pregnancy, six weeks after any pregnancy ends,
+breastfeeding, dialysis, an eating disorder (now or before), under 18, and a BMI or goal BMI under 18.5: food
+rests at maintenance and `effectiveGoalMode` reads `maintain`. A cut that stood before a pregnancy stays paused
+until they ask for it or set a new goal. Pregnancy and breastfeeding add the energy they cost to maintenance.
+A clinician's calorie number is used exactly, in every state, except that one under 1,200 is never set from words
+(`careTeamPlan`): they follow it with their care team and Cairn shows no number of its own beside it. Their own number under maintenance is lifted in
+pregnancy, under 18, underweight and in the six weeks after a birth or a loss (they are told the day theirs starts, `ownCutStarts`); while breastfeeding an established, gentle one stands down to a floor. An eating disorder goes further, `no_numbers`, until they say they are fine with food
 numbers. `FOOD_CARE_EVIDENCE` holds every number with its source; `basis: "caution"` marks Cairn's own choices.
 Surfaces that only choose words ask `deficitOff()`; the training caches carry it through `registerTrainingSignature`.
 
 - **Learning** (`food-care-words.ts` reads, `food-care-learn.ts` files): chat, the welcome, about me, and food,
-  check-in and session notes. The reader acts only on a whole clause it knows, first person and current; every
-  other sentence is nothing (`test/foodCareWordsAdversarial.test.js`). It writes `profile.allergies`,
-  `profile.age`, and one dated live `memory` row per topic (`source: "food_care"`), which consolidation never
-  rewords. The newest statement wins, so a correction in words works; a pregnancy also ends by its dates.
+  check-in and session notes. The reader takes a whole clause it knows, first person and current; where that
+  says nothing about a topic, `food-care-phrases.ts` looks for narrow phrases anywhere in a sentence
+  (`test/foodCareSentences.test.js`, `test/foodCareWordsAdversarial.test.js`). It writes `profile.allergies`,
+  `profile.age`, and one dated live `memory` row per topic (`source: "food_care"`), which no model can edit,
+  supersede, merge or delete (`holdsFoodCare`, `src/repo/memory.ts`). Only their own words about themselves
+  (`own`) end or loosen anything; the newest wins, and a pregnancy also ends by its dates.
+- **The second net**: English patterns miss sentences, so the chat and welcome models may raise a protective flag
+  (`flag_food_care`, `food_care_flags`), and the about-me and note passes three of them (`raiseCareFlags`).
+  `raiseCareFlag` keeps it only when their message says it plainly, asks when it may mean it, and only ever adds.
+  They are told once and can say it is not right.
+- **"Did I read that right?"** (`food-care-ask.ts`): a clear statement acts at once; anything consequential that
+  is unclear is asked, and nothing changes until they answer. That is a flag their words do not carry, a
+  clinician's number not said as an order (`ORDER`) or low for them, an ending with no date, and an age under 18
+  against an adult one on file, and a pregnancy they only wonder about (`mayBePregnant`). One question a reply,
+  and the reply asks nothing else (`withoutOwnQuestions`): a no is remembered and no answer lapses after 14 days. A yes counts only right after
+  the question and alone: one that goes on to something else ("yes, do the meal plan") leaves it open and it is put
+  once more. While one about
+  pregnancy, an eating disorder or an age is open (`cutHold`), no new cut starts and no loss is praised; numbers
+  in force stay. To cover more wording, prefer the question over a new pattern.
+- **What loosens is confirmed once** (`loosens`, `food-care-learn.ts`), however plainly it was said: a clinician's
+  protein limit raised or passed the kidney ceiling, their calorie number lowered, either lifted, a kidney diagnosis or
+  dialysis that is over, an allergy that is gone. What tightens acts at once. Saying it again after the question is a
+  yes. A nutritionist's number never takes the place of a doctor's over kidneys. Every change of a clinician's number
+  is told, its end too.
+- **Endings carry a date**: only one within 42 days starts the six-week hold. A correction is not an ending.
+- **Where the condition is named**: in chat about food and in the meal prompts only (`context-projection.ts`);
+  other prompts get a line without it, training prompts nothing. `me:goal` and `me:memory` stay off the phone's disk.
+  The day read is on that disk, so it names none of it: `namesACondition` turns back a model's sentence that does
+  (`test/dayReadPrivacy.test.js`), and its prompt leaves out the memory rows and about-me sentences that would.
+- **Allergens** (`allergen-foods.ts`): the EU 14 and US 9 groups with the dishes that hide them and the names that
+  only sound like them (coconut milk, corn tortilla). A dish that only `may` hold it (a bagel and sesame) is no
+  idea of Cairn's, and a plan keeps the meal and names a safe version (`withSafeVersions`).
 - **A `nutrition_targets` row with source `user` is no proof they chose its protein.** `statedOwnProtein` is the
   one check, and takes the origin when one exists. `nutrition_targets.protein_origin` records it from v138 on.
 - **Telling** (`food-care-voice.ts`): one line, once, appended by the server to the chat or welcome reply; each

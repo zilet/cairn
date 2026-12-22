@@ -2,6 +2,7 @@ import { db } from "../db.js";
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { median, plausibleRir } from "../lib/numbers.js";
 import { emitBrainEvent } from "../brainEvents.js";
+import { deficitOff } from "./food-care.js";
 import { learnFoodCare } from "./food-care-learn.js";
 import { detectStrengthCalibration } from "./calibration.js";
 import { reconcileDailySessionSafe } from "./daily-reconciliation.js";
@@ -2709,7 +2710,8 @@ export function weekWins(date?: string) {
     trained_days_7: trainedDays7(end),
     week_sets: Number(ws.week_sets ?? 0),
     volume_filled: weekVolumeFilled(start, end),
-    pace: composePace(ws),
+    // With a calorie deficit off, a weight going down is not a win of the week.
+    pace: deficitOff() ? { status: null, label: null } : composePace(ws),
   };
 }
 

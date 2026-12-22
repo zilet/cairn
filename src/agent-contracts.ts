@@ -1281,6 +1281,19 @@ export function isMemoryConsolidationResult(value: unknown): boolean {
   return [p.merges, p.supersedes, p.promotions].every((list) => list == null || Array.isArray(list));
 }
 
+// What a pass over their own words may raise about food (raiseCareFlags, food-care-learn.ts):
+// it only ever adds protection, and is asked about when it is not plain.
+export const FOOD_CARE_FLAGS_FIELD =
+  `"food_care_flags": [ { "flag": "pregnant|eating_disorder|under_18", "age": <under_18 only: their age|null> } ] (only what the text says is true of THEM; almost always [])`;
+const FOOD_CARE_FLAGS_SCHEMA: JsonSchema = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: true,
+    properties: { flag: { type: "string" }, age: { type: ["integer", "null"] } },
+  },
+};
+
 export const ABOUT_ME_GROWTH_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: true,
@@ -1288,6 +1301,7 @@ export const ABOUT_ME_GROWTH_SCHEMA: JsonSchema = {
   properties: {
     about_me: { type: "string" },
     changed: { type: "boolean" },
+    food_care_flags: FOOD_CARE_FLAGS_SCHEMA,
   },
 };
 
@@ -1355,6 +1369,19 @@ export const ONBOARD_SCHEMA: JsonSchema = {
         target: { type: ["string", "null"] },
         weekly_km: { type: ["number", "null"] },
         weekly_sessions: { type: ["integer", "null"] },
+      },
+    },
+    // Protections the patterns may have missed (raiseCareFlag, food-care-learn.ts).
+    food_care_flags: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: true,
+        properties: {
+          flag: { type: "string" },
+          foods: { type: ["array", "null"], items: { type: "string" } },
+          age: { type: ["integer", "null"] },
+        },
       },
     },
     // The first-run welcome's own fields (buildOnboardPrompt(text, { welcome: true })).
@@ -1649,6 +1676,7 @@ export const ACTIVITY_ENRICH_SCHEMA: JsonSchema = {
       },
     },
     memory: ENRICH_MEMORY_SCHEMA,
+    food_care_flags: FOOD_CARE_FLAGS_SCHEMA,
   },
 };
 
@@ -1665,6 +1693,7 @@ export const FOOD_ENRICH_SCHEMA: JsonSchema = {
       properties: { ...FOOD_ESTIMATE_PROPERTIES },
     },
     memory: ENRICH_MEMORY_SCHEMA,
+    food_care_flags: FOOD_CARE_FLAGS_SCHEMA,
   },
 };
 

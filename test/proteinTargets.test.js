@@ -197,11 +197,11 @@ test("a step they turn down in review counts as a no too", () => {
 test("'do what you recommend', said to a reply about protein, hands the number back", () => {
   advised(176);
   const yes = "ok do what you recommend";
-  learnFoodCare("Keep my protein at 170.");
+  learnFoodCare("Keep my protein at 170.", { own: "chat" });
   assert.equal(goal().care.protein.target_g, 170);
-  learnFoodCare(yes, { reply_to: "Your next run is easy." });
+  learnFoodCare(yes, { own: "chat", reply_to: "Your next run is easy." });
   assert.equal(goal().care?.protein.target_g, 170, "about something else");
-  learnFoodCare(yes, { reply_to: "170 g of protein is a bit more than you need." });
+  learnFoodCare(yes, { own: "chat", reply_to: "170 g of protein is a bit more than you need." });
   assert.equal(goal().care, undefined);
   assert.match(proteinPathRule(goal()), /handed the number back to Cairn/);
   for (const context of ["lean", "full"])
@@ -216,7 +216,7 @@ test("'do what you recommend', said to a reply about protein, hands the number b
 test("a step that waited while they stated a number never lands", () => {
   advised(176);
   routeProteinStep(readProteinStep());
-  learnFoodCare("Keep my protein at 170.");
+  learnFoodCare("Keep my protein at 170.", { own: "chat" });
   applyDueAnnouncedDecisions(localDaysAgo(-1));
   assert.equal(goal().effective_target.protein_g, 170);
   assert.equal(goal().care.protein.source, "own");
@@ -227,7 +227,7 @@ test("a number they stated stands, higher or lower, through every check-in", asy
   for (const g of [120, 220]) {
     db.exec("DELETE FROM memory; DELETE FROM nutrition_targets");
     advised(176);
-    learnFoodCare(`I want to keep my protein at ${g} g a day.`);
+    learnFoodCare(`I want to keep my protein at ${g} g a day.`, { own: "chat" });
     for (let week = 0; week < 3; week++) {
       await checkIn();
       aWeekPasses();
@@ -317,11 +317,13 @@ test("about-me words that only describe the target choose nothing; the same word
   const own = () => foodCareFacts().own_protein?.g_per_day ?? null;
   repo.setProfile({ about_me: "My daily protein target is 160 g." });
   assert.equal(own(), null);
+  learnFoodCare("My daily protein target is 160 g.", { own: "about_me", description: "by_them" });
+  assert.equal(own(), null, "typed into the profile form");
   repo.setProfile({ about_me: "Keep my protein at 165 g a day." }, { about_me_by: "agent" });
   assert.equal(own(), null, "an agent wrote it");
-  learnFoodCare("My protein target is 176 g a day");
+  learnFoodCare("My protein target is 176 g a day", { own: "chat" });
   assert.equal(own(), null, "Cairn's own number, repeated");
-  learnFoodCare("My protein target is 160 g a day");
+  learnFoodCare("My protein target is 160 g a day", { own: "chat" });
   assert.equal(own(), 160);
 });
 

@@ -1,3 +1,4 @@
+import { learnFoodCare } from "../repo/food-care-learn.js";
 import { Router } from "express";
 import {
   deleteBloodPressureReading,
@@ -78,7 +79,15 @@ personRouter.put("/profile", (req, res) => {
       /* best-effort */
     }
   }
-  res.json(setProfile(body));
+  const before = getProfile() as any;
+  const saved = setProfile(body);
+  // Typed into their own profile, so here their words may also end or loosen something.
+  const learned = (["about_me", "notes"] as const).flatMap((field) =>
+    typeof body[field] === "string" && body[field] !== (before?.[field] ?? "")
+      ? learnFoodCare(body[field], { previous: before?.[field], own: "about_me", description: "by_them" })
+      : []
+  );
+  res.json(learned.length ? getProfile() : saved);
 });
 personRouter.get("/goal", (_req, res) => res.json(computeGoalCheck()));
 // Read the athlete-owned ordered priorities, endurance role, and optional

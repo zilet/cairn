@@ -165,7 +165,9 @@ nutritionRouter.post("/nutrition/checkin", async (req, res, next) => {
 // worse than one they were told was refused. Stating a number also SUPERSEDES any
 // automated change still waiting for a food-day boundary (`userSetNutritionTarget`) —
 // the athlete outranks the machine, so nothing lands on top of their choice tomorrow.
-// Body: { target_kcal, protein_g?, carbs_g?, fat_g?, note? }. Returns the saved row.
+// Body: { target_kcal, protein_g?, carbs_g?, fat_g?, note?, protein_stated? }. `protein_stated: true`
+// marks a protein number the person typed themselves; without it a low one is not kept as their
+// choice. Returns the saved row.
 nutritionRouter.post("/nutrition/target", (req, res) => {
   const b = req.body ?? {};
   const kcal = Number(b.target_kcal);
@@ -181,6 +183,7 @@ nutritionRouter.post("/nutrition/target", (req, res) => {
       carbs_g: b.carbs_g,
       fat_g: b.fat_g,
       note: b.note,
+      protein_stated: b.protein_stated === true,
     });
     if (!saved) return res.status(400).json({ error: "target could not be saved" });
     res.json(saved);

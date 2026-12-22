@@ -83,10 +83,10 @@ function swrStamp(key: string): string {
 }
 
 // Health-sensitive surfaces stay in the MEMORY tier only, never written to disk.
-// Lab markers, recovery and the Stand health tools (records / learned / directives) are the
-// most personal data here: they paint instantly within a session, from _swrMem alone.
+// Lab markers, recovery, the Stand health tools (records / learned / directives), the goal check and
+// memory (they can name a pregnancy) paint instantly within a session, from _swrMem alone.
 function _swrMemOnly(key: string): boolean {
-  return /^(markers:|recovery:|health:|progress:intake(?:$|:))/.test(key || "");
+  return /^(markers:|recovery:|health:|me:goal$|me:memory$|progress:intake(?:$|:))/.test(key || "");
 }
 
 function _swrLsGet(key: string): ClientSwrEntry<unknown> | null {
@@ -101,9 +101,9 @@ function _swrLsGet(key: string): ClientSwrEntry<unknown> | null {
 }
 
 function _swrLsSet(key: string, entry: ClientSwrEntry<unknown>): void {
-  if (_swrMemOnly(key)) return; // health data never lands on disk
   try {
-    localStorage.setItem(SWR_NS + key, JSON.stringify(entry));
+    if (_swrMemOnly(key)) localStorage.removeItem(SWR_NS + key); // never on disk; an older version's copy goes
+    else localStorage.setItem(SWR_NS + key, JSON.stringify(entry));
   } catch {}
 }
 

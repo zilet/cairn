@@ -14,8 +14,19 @@ import { BODYFAT_TOLERANCE_PCT, GOAL_DIRECTED_PHASE_KINDS, WEIGHT_TOLERANCE_LB }
 import { canonicalBodyweightSeries, recentIdenticalWeighIn, resolvedCurrentBodyweight } from "./bodyweight.js";
 import { classifyRecompositionStage } from "./recomposition-stage.js";
 import { bodyFatEstimate, type BodyFatSourceKind, profileSex } from "./body-fat-estimate.js";
-import { learnFoodCare } from "./food-care-learn.js";
-import { deficitCare, deficitGuard, deficitOff, foodCareFacts, heldProtein, resolveFoodCare } from "./food-care.js";
+import { goalChosen, learnFoodCare, markAgeStated } from "./food-care-learn.js";
+import {
+  ageNow,
+  deficitGuard,
+  deficitOff,
+  FOOD_CARE_EVIDENCE,
+  foodCareFacts,
+  type FoodCare,
+  heldKcal,
+  heldProtein,
+  resolveFoodCare,
+} from "./food-care.js";
+import { cutHold } from "./food-care-ask.js";
 import { mergeTrainingIntent } from "./training-intent.js";
 import { proteinHeadingLine, proteinToday } from "./protein-target.js";
 import { normalizeLocationText } from "./location-context.js";
@@ -311,7 +322,10 @@ export function setProfile(p: any, opts: { about_me_by?: "person" | "agent" } = 
     "start_weight_lb",
     "start_date",
   ]);
-  // New words about themselves, never the ones already on file (food-care-learn.ts).
+  if (merged.age != null && Number(merged.age) < 18 && Number(merged.age) !== Number(cur.age)) markAgeStated(merged.age);
+  if (goalChanges.some((field) => ["goal_weight_lb", "goal_date", "goal_mode"].includes(field))) goalChosen();
+  // New words about themselves, never the ones already on file (food-care-learn.ts). Not marked as
+  // their own: a model rewrites these fields too, so here they can only add protection.
   for (const field of ["about_me", "notes"] as const) {
     if (p[field] !== undefined && merged[field] !== (cur[field] ?? null))
       learnFoodCare(merged[field], {
@@ -1766,26 +1780,42 @@ export function computeGoalCheck(prof?: any, opts: GoalCheckOpts = {}): ReturnTy
   return computeGoalCheckRead(prof, opts);
 }
 
+interface CareKcal {
+  /** The lowest daily number that is not a cut for them. */
+  rest_kcal: number | null;
+  /** The lowest a gentle cut of their own may go, while one counts; and the one in force. */
+  own_floor_kcal: number | null;
+  own_kcal: number | null;
+}
+
+const careOf = (
+  { protein, deficit, kcal, extra_kcal, repeat }: FoodCare,
+  own: CareKcal = { rest_kcal: null, own_floor_kcal: null, own_kcal: null }
+) => ({ protein, deficit, kcal, extra_kcal, repeat, ...own });
+
 function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   const storedProfile = prof ?? getProfile();
   const currentWeight = resolvedCurrentBodyweight(storedProfile);
-  const p = currentWeight ? { ...storedProfile, weight_lb: currentWeight.weight_lb } : storedProfile;
-  // An eating disorder on record: no food numbers here at all, not even a request for a weight.
   const facts = foodCareFacts();
+  const p = currentWeight ? { ...storedProfile, weight_lb: currentWeight.weight_lb } : storedProfile;
+  if (p && facts.years_since_age) p.age = ageNow(facts, p.age);
+  // An eating disorder on record: no food numbers here at all, not even a request for a weight.
   const early = resolveFoodCare(facts, p ?? {}, 0);
   if (early.deficit.no_numbers) {
     return {
       ok: false,
-      message: "Cairn isn't setting food numbers. Meals can be logged in words, with nothing to hit.",
+      message: early.deficit.reasons.includes("care_team_plan")
+        ? "Follow your care team's calorie plan. Cairn isn't setting a number beside it."
+        : "Cairn isn't setting food numbers. Meals can be logged in words, with nothing to hit.",
       no_numbers: true,
-      care: { protein: early.protein, deficit: early.deficit, repeat: early.repeat },
+      care: careOf(early),
     };
   }
   if (!p || !p.weight_lb || !p.height_cm || !p.age) {
     return {
       ok: false,
       message: "Profile incomplete (need age, height, weight).",
-      ...(early.active ? { care: { protein: early.protein, deficit: early.deficit, repeat: early.repeat } } : {}),
+      ...(early.active ? { care: careOf(early) } : {}),
     };
   }
   const kg = p.weight_lb / LB_PER_KG;
@@ -1840,7 +1870,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
 
   const mode = effectiveGoalMode(p);
   // What their health and words change: the protein in force, and whether a deficit is off.
-  const guarded = deficitCare(facts, p).off;
+  const guarded = early.deficit.off;
   const lbsToLose = p.goal_weight_lb != null && !guarded ? Math.max(0, p.weight_lb - p.goal_weight_lb) : 0;
 
   // lean-safe loss: early cuts can run near ~0.5-1% BW/week, but the ceiling
@@ -1865,7 +1895,15 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     mode,
     facts,
     body_fat: bodyFat,
+    measured: expenditure?.fusion?.outcome_weight ?? 0,
   });
+  // While a question about them is open nothing goes under the calories already in force.
+  const asking = guarded ? null : cutHold();
+  // What rests at maintenance rests at what pregnancy or breastfeeding needs too.
+  const needs = tdee + care.extra_kcal;
+  const rest = Math.max(KCAL_ABSOLUTE_FLOOR, Math.round(needs));
+  // A nutritionist's number, or one retold in a note, does not go under that.
+  if (care.kcal?.nutritionist && guarded && care.kcal.bound !== "minimum" && care.kcal.kcal < rest) care.kcal = null;
 
   const proteinG = care.protein.target_g;
   // "with ~150 g protein", "with up to ~120 g protein" under a limit, or nothing at all.
@@ -1888,7 +1926,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     recommended = {
       weekly_rate_lb: 0,
       daily_deficit_kcal: 0,
-      target_intake_kcal: Math.max(KCAL_ABSOLUTE_FLOOR, tdee),
+      target_intake_kcal: rest,
       weeks_to_goal: 0,
       protein_g: proteinG,
     };
@@ -1900,7 +1938,7 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     // enough to bias muscle over fat. NEVER a dirty bulk; lab quality (e.g. ApoB)
     // still gates WHAT the surplus is made of via the connected brain.
     const gainRate = leanGainRate(p.weight_lb);
-    const dailySurplus = Math.round((gainRate * KCAL_PER_LB) / 7);
+    const dailySurplus = Math.max(care.extra_kcal, Math.round((gainRate * KCAL_PER_LB) / 7));
     recommended = {
       weekly_rate_lb: gainRate,
       daily_deficit_kcal: -dailySurplus, // negative = a surplus (field name kept for back-compat)
@@ -1947,6 +1985,40 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     }
   }
 
+  // No new cut before they have answered: the pace waits, the number in force stays.
+  const holdKcal = asking && !care.kcal ? Math.min(rest, Math.max(KCAL_ABSOLUTE_FLOOR, asking.kcal ?? rest)) : 0;
+  if (recommended.target_intake_kcal < holdKcal) {
+    const under = Math.max(0, Math.round(needs - holdKcal));
+    const rate = +((under * 7) / KCAL_PER_LB).toFixed(2);
+    recommended = {
+      ...recommended,
+      target_intake_kcal: holdKcal,
+      daily_deficit_kcal: under,
+      weekly_rate_lb: rate,
+      weeks_to_goal: rate > 0 && lbsToLose > 0 ? Math.ceil(lbsToLose / rate) : 0,
+    };
+    requested = null;
+    message = `Food stays at ~${holdKcal} kcal${proteinWords(" with ")} for now.`;
+  }
+
+  // Their clinician's calorie number stands exactly, under the usual floor too.
+  if (care.kcal) {
+    const held = heldKcal(care.kcal, recommended.target_intake_kcal);
+    if (held !== recommended.target_intake_kcal) {
+      const under = Math.round(needs - held);
+      const rate = mode === "lose" ? +Math.max(0, (under * 7) / KCAL_PER_LB).toFixed(2) : recommended.weekly_rate_lb;
+      recommended = {
+        ...recommended,
+        target_intake_kcal: held,
+        daily_deficit_kcal: under,
+        weekly_rate_lb: rate,
+        weeks_to_goal: mode === "lose" && rate > 0 && lbsToLose > 0 ? Math.ceil(lbsToLose / rate) : 0,
+      };
+    }
+    requested = null;
+    message = `Your care team's number: ${care.kcal.bound === "limit" ? "up to " : care.kcal.bound === "minimum" ? "at least " : ""}${care.kcal.kcal} kcal a day${proteinWords(" with ")}.`;
+  }
+
   // ---- goal-pace projection (from the ACTUAL weigh-in trend, not the plan) ----
   // The static math above asks "what rate would HIT the date"; this projects
   // where the CURRENT measured trend actually lands. Plain language + a date —
@@ -1966,12 +2038,27 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   } catch {
     accepted = null;
   }
-  const restKcal = guarded ? Math.max(KCAL_ABSOLUTE_FLOOR, Math.round(tdee)) : KCAL_ABSOLUTE_FLOOR;
-  const lifted = guarded && accepted?.target_kcal != null && Math.round(accepted.target_kcal) < restKcal;
+  const restKcal = guarded ? rest : Math.max(KCAL_ABSOLUTE_FLOOR, holdKcal);
+  // A gentle cut of their own, saved since: held to a floor, not lifted to maintenance.
+  const ownFloor =
+    care.deficit.own_cut_from != null
+      ? Math.min(
+          rest,
+          Math.max(care.deficit.own_cut_floor_kcal ?? KCAL_ABSOLUTE_FLOOR, rest - FOOD_CARE_EVIDENCE.own_cut_at_most_kcal.value)
+        )
+      : null;
+  const theirCut =
+    ownFloor != null && accepted?.source === "user" && String(accepted.effective_date) >= String(care.deficit.own_cut_from);
+  const inForceKcal = (kcal: number) =>
+    heldKcal(care.kcal, Math.max(theirCut ? Number(ownFloor) : restKcal, Math.round(kcal)));
+  const lifted =
+    (guarded || care.kcal != null) &&
+    accepted?.target_kcal != null &&
+    inForceKcal(accepted.target_kcal) !== Math.round(accepted.target_kcal);
   const effective_target =
     accepted && accepted.target_kcal != null && !accepted.review_due
       ? {
-          target_kcal: Math.max(restKcal, Math.round(accepted.target_kcal)),
+          target_kcal: inForceKcal(accepted.target_kcal),
           protein_g: proteinPath ? proteinG : heldProtein(care.protein, accepted.protein_g),
           // A lifted calorie number no longer adds up with the split it was saved with.
           carbs_g: accepted.carbs_g != null && !lifted ? Math.round(accepted.carbs_g) : null,
@@ -1982,7 +2069,8 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
           freshness: accepted.freshness ?? "fresh",
           review_due: !!accepted.review_due,
           divergence_from_formula_kcal: Math.round(
-            Math.max(restKcal, Number(accepted.target_kcal)) - Number(recommended.target_intake_kcal)
+            (guarded || care.kcal ? inForceKcal(accepted.target_kcal) : Math.max(restKcal, Number(accepted.target_kcal))) -
+              Number(recommended.target_intake_kcal)
           ),
         }
       : {
@@ -2061,7 +2149,13 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
     accepted_target: accepted,
     effective_target,
     // Present only when something about this person changes the numbers above (food-care.ts).
-    care: care.active ? { protein: care.protein, deficit: care.deficit, repeat: care.repeat } : undefined,
+    care: care.active
+      ? careOf(care, {
+          rest_kcal: rest,
+          own_floor_kcal: ownFloor,
+          own_kcal: theirCut && !care.kcal && effective_target.target_kcal < rest ? effective_target.target_kcal : null,
+        })
+      : undefined,
     // Present only when protein is Cairn's own number: today's, and where it is heading.
     protein: proteinPath ? { ...proteinPath, line: proteinHeadingLine(proteinPath) } : undefined,
     // Additive (older consumers ignore): the measured-trend forecast.

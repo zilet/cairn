@@ -4,7 +4,7 @@
 
 import { db } from "../db.js";
 import { athleteAllergies, athleteDietaryDeclarations } from "./nutrition.js";
-import { assertMealAllergenSafe, assertMealDietarySafe } from "./nutrition-safety.js";
+import { assertMealAllergenSafe, assertMealDietarySafe, mayBreakDiet, mayHoldAllergen } from "./nutrition-safety.js";
 import { getSettings } from "./settings.js";
 
 const SOMEONE_ELSE =
@@ -77,7 +77,7 @@ export function namesDisliked(texts: readonly unknown[], disliked: readonly stri
     if (said.some((text) => text.includes(` ${food} `))) return true;
     if (!FISH_WORDS.test(food)) return false;
     try {
-      assertMealAllergenSafe({ name: texts.join(", ") }, food === "seafood" ? "fish, shellfish" : food, "");
+      assertMealAllergenSafe({ name: texts.join(", ") }, food, "", { byName: true });
       return false;
     } catch {
       return true;
@@ -124,6 +124,7 @@ export function foodIdeaGuard(): (texts: readonly unknown[]) => boolean {
     try {
       const meal = { name: texts.filter(Boolean).join(", "), items: "" };
       assertMealAllergenSafe(meal, allergies, "idea");
+      if (mayHoldAllergen(texts, allergies) || mayBreakDiet(texts, diets)) return false;
       assertMealDietarySafe(meal, diets, "idea");
     } catch {
       return false;

@@ -1,4 +1,4 @@
-import { foodCareRule, proteinPathRule } from "../repo/food-care-voice.js";
+import { aboutFood, foodCareRule, proteinPathRule } from "../repo/food-care-voice.js";
 import { foodSwapRule } from "../repo/food-taste.js";
 import { captureMemories } from "../repo/meal-context.js";
 // Conversational chat prompts + the prose-first reply contract (sentinels,
@@ -14,6 +14,7 @@ import {
   type ChatAction,
   type ChatActionType,
 } from "../chatActions.js";
+import { FOOD_CARE_FLAGS_FIELD } from "../agent-contracts.js";
 import { getCoachContext } from "../repo/coach.js";
 import { datedWeek, type DatedWeek } from "../domain/training/dated-week.js";
 import { listMemory, memoryPainHistory, memoryPromptContent } from "../repo/memory.js";
@@ -732,7 +733,7 @@ ${convo || "(new conversation)"}
 USER'S MESSAGE: ${message}
 
 DATA:
-${localizeStampsJson(promptData(data, lean ? "chat_core" : "chat"))}`;
+${localizeStampsJson(promptData(data, lean ? "chat_core" : "chat", { aboutFood: aboutFood(message) }))}`;
   if (!lean) {
     // The "full" context: the original single layout, lane and state blocks inline.
     return {
@@ -908,7 +909,8 @@ ${renderJsonContract(CONSOLIDATION_SCHEMA, { note: "Include all three keys; use 
 
 const ABOUT_ME_SCHEMA = `{
   "about_me": "<the rewritten person-model, a few short paragraphs of plain prose>",
-  "changed": <true|false>
+  "changed": <true|false>,
+  ${FOOD_CARE_FLAGS_FIELD}
 }`;
 
 // Grow profile.about_me into a coherent person-model from typed memory + family +

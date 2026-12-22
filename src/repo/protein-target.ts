@@ -88,6 +88,8 @@ export interface ProteinTodayInput {
   facts: FoodCareFacts;
   body_fat: { measured: boolean; low: number; high: number; body_fat_pct: number } | null;
   date?: string;
+  /** How far maintenance is measured rather than estimated, 0 to 1 (food-care.ts extra energy). */
+  measured?: number;
 }
 
 interface TargetRow {
@@ -190,7 +192,7 @@ export function proteinToday(i: ProteinTodayInput): ProteinToday {
     facts.dialysis ||
     facts.kidney_labs === "persistent" ||
     deficitCare(facts, p).off;
-  if (theirs) return { care: resolveFoodCare(facts, p, formula), path: null };
+  if (theirs) return { care: resolveFoodCare(facts, p, formula, i.measured), path: null };
 
   const state = proteinState();
   const rec = recommendProtein(proteinInput({ ...i, date }));
@@ -211,7 +213,7 @@ export function proteinToday(i: ProteinTodayInput): ProteinToday {
     : (finite(state.in_force_g) ?? legacy ?? heading);
   const inForce = Math.round(Math.min(held, limit ?? held));
   // Their own number is compared with, and explained beside, what Cairn would suggest.
-  const own = resolveFoodCare(facts, p, heading);
+  const own = resolveFoodCare(facts, p, heading, i.measured);
   if (own.protein.source !== "usual") return { care: own, path: null };
 
   const before = targets.findIndex((t) => t.protein_g !== targets[0].protein_g);
@@ -220,7 +222,7 @@ export function proteinToday(i: ProteinTodayInput): ProteinToday {
   const recent = landed ? daysBetweenISO(date, landed.date) : null;
   const why = kept ? (state.why ?? null) : proteinWhy({ ...rec, grams: heading }, inForce, i.mode);
   return {
-    care: resolveFoodCare(facts, p, inForce),
+    care: resolveFoodCare(facts, p, inForce, i.measured),
     path: {
       in_force_g: inForce,
       heading_g: heading,

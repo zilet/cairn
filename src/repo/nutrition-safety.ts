@@ -1,4 +1,13 @@
 import {
+  ALLERGEN_GROUPS,
+  FISH_DISHES,
+  FISH_KINDS,
+  FOOD_ALSO,
+  NUT_DISHES,
+  NUT_KINDS,
+  NUT_MIXES,
+} from "./allergen-foods.js";
+import {
   canonicalHardDietKeys,
   hardDietFreeRemainder,
   type HardDietKey,
@@ -223,12 +232,17 @@ export function nutritionFloorsFor(goal?: any): {
   kcalFloor: number;
   proteinFloor: number | null;
   proteinCeiling: number | null;
+  kcalCeiling: number | null;
 } {
   const care = goal?.care?.protein && goal.care.protein.source !== "usual" ? goal.care.protein : null;
   const recommendedKcal = Number(goal?.ok ? goal.recommended?.target_intake_kcal : Number.NaN);
   const recommendedProtein = Number(goal?.ok ? goal.recommended?.protein_g : Number.NaN);
+  const kcalFloor = Math.max(ABSOLUTE_KCAL_FLOOR, Number.isFinite(recommendedKcal) ? Math.round(recommendedKcal) : 0);
+  // Their clinician's calorie number stands exactly, under the absolute floor too.
+  const given = goal?.care?.kcal && goal.care.kcal.bound !== "minimum" ? Number(goal.care.kcal.kcal) : null;
   return {
-    kcalFloor: Math.max(ABSOLUTE_KCAL_FLOOR, Number.isFinite(recommendedKcal) ? Math.round(recommendedKcal) : 0),
+    kcalFloor: given != null ? Math.min(kcalFloor, given) : kcalFloor,
+    kcalCeiling: given,
     proteinFloor: care
       ? care.floor_g
       : Number.isFinite(recommendedProtein) && recommendedProtein > 0
@@ -243,11 +257,14 @@ export function clampNutritionFloors<T extends Record<string, any>>(
   keys: { kcal: string; protein: string },
   goal?: any,
   // `automatic`: Cairn is the one writing. It may not raise the protein in force while a
-  // reading waits to be repeated (food-care.ts `hold_increases`).
-  opts: { automatic?: boolean } = {}
+  // reading waits to be repeated (food-care.ts `hold_increases`). `own`: the person is, and a
+  // gentle cut of theirs has its own floor where one counts.
+  opts: { automatic?: boolean; own?: boolean } = {}
 ): T {
   const out: Record<string, any> = { ...value };
-  const { kcalFloor, proteinFloor, proteinCeiling: ceiling } = nutritionFloorsFor(goal);
+  const { kcalFloor: usualFloor, kcalCeiling, proteinFloor, proteinCeiling: ceiling } = nutritionFloorsFor(goal);
+  const kcalFloor =
+    opts.own && goal?.care?.own_floor_kcal != null && kcalCeiling == null ? Number(goal.care.own_floor_kcal) : usualFloor;
   const inForce = Number(goal?.effective_target?.protein_g);
   const held = opts.automatic && goal?.care?.protein?.hold_increases && inForce > 0 ? inForce : null;
   const proteinCeiling = held != null ? Math.min(held, ceiling ?? held) : ceiling;
@@ -255,6 +272,7 @@ export function clampNutritionFloors<T extends Record<string, any>>(
   const rawKcal = out[keys.kcal];
   const kcal = Number(rawKcal);
   if (rawKcal != null && rawKcal !== "" && Number.isFinite(kcal) && kcal < kcalFloor) out[keys.kcal] = kcalFloor;
+  if (rawKcal != null && rawKcal !== "" && kcalCeiling != null && kcal > kcalCeiling) out[keys.kcal] = kcalCeiling;
 
   const rawProtein = out[keys.protein];
   const protein = Number(rawProtein);
@@ -274,7 +292,7 @@ export function clampNutritionFloors<T extends Record<string, any>>(
   return out as T;
 }
 
-type AllergenRule = { label: string; ingredients: string[] };
+type AllergenRule = { label: string; ingredients: string[]; hidden?: string[]; may?: string[]; free?: string; safe?: RegExp };
 
 export interface DietaryDeclarations {
   restrictions?: unknown;
@@ -289,81 +307,27 @@ type DietRule = {
   key: string;
   label: string;
   excluded: string[];
+  /** Dishes that usually break it, left out of ideas only. */
+  may?: string[];
   warning?: string;
 };
-
-const ALLERGEN_GROUPS: Array<AllergenRule & { declarations: string[] }> = [
-  {
-    label: "peanut",
-    declarations: ["peanut", "peanuts"],
-    ingredients: ["peanut", "peanuts", "groundnut", "groundnuts"],
-  },
-  {
-    label: "tree nuts",
-    declarations: ["tree nut", "tree nuts", "nut", "nuts"],
-    ingredients: [
-      "almond",
-      "almonds",
-      "cashew",
-      "cashews",
-      "walnut",
-      "walnuts",
-      "pecan",
-      "pecans",
-      "pistachio",
-      "pistachios",
-      "hazelnut",
-      "hazelnuts",
-      "macadamia",
-      "brazil nut",
-      "brazil nuts",
-    ],
-  },
-  {
-    label: "shellfish",
-    declarations: ["shellfish", "crustacean", "crustaceans"],
-    ingredients: ["shrimp", "prawn", "prawns", "crab", "lobster", "crayfish", "crawfish"],
-  },
-  {
-    label: "fish",
-    declarations: ["fish"],
-    ingredients: [
-      "fish",
-      "salmon",
-      "tuna",
-      "cod",
-      "sardine",
-      "sardines",
-      "mackerel",
-      "anchovy",
-      "anchovies",
-      "trout",
-      "tilapia",
-      "halibut",
-    ],
-  },
-  {
-    label: "milk/dairy",
-    declarations: ["milk", "dairy", "lactose"],
-    ingredients: ["milk", "cream", "butter", "cheese", "yogurt", "yoghurt", "whey", "casein", "ghee", "lactose"],
-  },
-  { label: "egg", declarations: ["egg", "eggs"], ingredients: ["egg", "eggs", "albumen", "mayonnaise", "mayo"] },
-  {
-    label: "wheat/gluten",
-    declarations: ["wheat", "gluten"],
-    ingredients: ["wheat", "gluten", "barley", "rye", "seitan"],
-  },
-  { label: "soy", declarations: ["soy", "soya"], ingredients: ["soy", "soya", "tofu", "tempeh", "edamame", "miso"] },
-  { label: "sesame", declarations: ["sesame"], ingredients: ["sesame", "tahini"] },
-];
 
 function normalize(value: unknown): string {
   return String(value ?? "")
     .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }
+
+/** `normalize`, with a bar where a comma or a stop was, so a safe phrase never runs past it. */
+const normalizeParts = (text: unknown): string =>
+  String(text ?? "")
+    .split(/[,;:.()/&+\n]+/)
+    .map(normalize)
+    .filter(Boolean)
+    .join(" | ");
 
 function hasPhrase(text: unknown, phrase: string): boolean {
   const haystack = ` ${normalize(text)} `;
@@ -442,6 +406,15 @@ const DAIRY_AND_EGGS = [
   "cheese",
   "yogurt",
   "yoghurt",
+  "skyr",
+  "quark",
+  "kefir",
+  "labneh",
+  "paneer",
+  "feta",
+  "mozzarella",
+  "parmesan",
+  "ricotta",
   "whey",
   "casein",
   "ghee",
@@ -459,6 +432,7 @@ const DIET_RULES: DietRule[] = [
     key: "vegan",
     label: "vegan",
     excluded: [...MEAT_AND_POULTRY, ...FISH_AND_SEAFOOD, ...DAIRY_AND_EGGS, "honey"],
+    may: ["protein shake", "protein shakes", "protein bar", "protein bars", "fresh pasta"],
   },
   {
     key: "vegetarian",
@@ -601,6 +575,22 @@ export function assertPlanDietarySafe(parsed: any, declared: DietaryDeclarations
   return dietWarningsFor(declared, rules);
 }
 
+const NOT_WHEAT = new Set(
+  "barley, rye, malt, malted, beer, ale, lager, stout, oat, oats, oatmeal, porridge, overnight oats, granola, muesli".split(", ")
+);
+
+const NOT_DAIRY =
+  /\b(peanut|nut|almond|cashew|hazelnut|walnut|coconut|soya?|oat|rice|cocoa|shea|apple) (?:butter|milk|cream|yogh?urt|cheese)\b/gi;
+
+const TREE_NUTS_MAY = ALLERGEN_GROUPS.find((group) => group.label === "tree nuts")?.may;
+const nutKind = (food: string): string | undefined => NUT_KINDS.find((kind) => kind === food || `${food} nut` === kind || food === `${kind} nut`);
+const alsoNamed = (food: string): string[] => FOOD_ALSO[food] ?? (nutKind(food) ? [nutKind(food) as string] : []);
+function hidesIn(food: string): string[] {
+  const nut = nutKind(food);
+  if (nut) return [...NUT_MIXES, "nuts", ...(NUT_DISHES[nut] ?? [])];
+  return FISH_KINDS.includes(food) ? ["fish", "sushi", "sashimi", "ceviche", ...(FISH_DISHES[food] ?? [])] : [];
+}
+
 function rulesFor(declared: unknown): AllergenRule[] {
   const raw = String(declared ?? "");
   const text = normalize(raw);
@@ -609,12 +599,33 @@ function rulesFor(declared: unknown): AllergenRule[] {
   const known = new Set<string>();
   for (const group of ALLERGEN_GROUPS) {
     let positive = false;
+    // An allergy to peanut butter or coconut milk is not one to dairy.
+    const named = group.label === "milk/dairy" ? raw.replace(NOT_DAIRY, "$1") : raw;
     for (const term of group.declarations) {
-      const occurrences = phraseOccurrences(raw, term);
+      const occurrences = phraseOccurrences(named, term);
       if (occurrences.length) known.add(normalize(term));
-      if (occurrences.some((index) => !allergenMentionIsNegated(raw, index))) positive = true;
+      if (occurrences.some((index) => !allergenMentionIsNegated(named, index))) positive = true;
     }
-    if (positive) rules.push({ label: group.label, ingredients: group.ingredients });
+    // "Nuts" with nothing more said covers peanuts too; "tree nuts" does not.
+    if (group.label === "peanut" && !positive)
+      positive = phraseOccurrences(raw, "nuts")
+        .concat(phraseOccurrences(raw, "nut"))
+        .some((index) => {
+          const before = normalize(raw).slice(0, index).trimEnd();
+          return !/(?:tree|pine|brazil|cashew|macadamia)$/.test(before) && !allergenMentionIsNegated(raw, index);
+        });
+    if (positive) {
+      const gluten = group.label !== "wheat/gluten" || /\b(?:gluten|celiac|coeliac)\b/.test(text);
+      rules.push({
+        label: group.label,
+        // Wheat alone is not gluten: oats, barley, rye and beer stay in.
+        ingredients: gluten ? group.foods : group.foods.filter((food) => !NOT_WHEAT.has(food)),
+        hidden: gluten ? group.hidden : group.hidden.filter((food) => !NOT_WHEAT.has(food)),
+        may: group.may,
+        free: group.free,
+        safe: group.safe,
+      });
+    }
   }
   // Preserve uncommon food allergies without pretending to interpret arbitrary
   // prose: short list clauses (for example "kiwi") become exact exclusions.
@@ -634,9 +645,9 @@ function rulesFor(declared: unknown): AllergenRule[] {
     if (ALLERGEN_GROUPS.some((group) => group.declarations.some((declaration) => hasPhrase(term, declaration))))
       continue;
     // "Strawberries" on file has to catch "strawberry yogurt", and the other way round.
-    const one = term.endsWith("ies") ? `${term.slice(0, -3)}y` : term.replace(/(?<=[a-z]{3})(?<!s)s$/, "");
+    const one = term.endsWith("ies") ? `${term.slice(0, -3)}y` : term.replace(/(?<=o)es$/, "").replace(/(?<=[a-z]{3})(?<!s)s$/, "");
     const many = one.endsWith("y") ? `${one.slice(0, -1)}ies` : `${one}s`;
-    rules.push({ label: term, ingredients: [...new Set([term, one, many])] });
+    rules.push({ label: term, ingredients: [...new Set([term, one, many, ...alsoNamed(one)])], hidden: hidesIn(one), ...(nutKind(one) ? { may: TREE_NUTS_MAY, free: `${nutKind(one)}` } : {}) });
   }
   return rules;
 }
@@ -649,10 +660,14 @@ export function canonicalAllergyKeys(declared: unknown): string[] {
   return [...new Set(rulesFor(declared).map((rule) => normalize(rule.label)).filter(Boolean))].sort();
 }
 
-function assertTextsSafe(texts: unknown[], location: string, rules: AllergenRule[]): void {
+function assertTextsSafe(texts: unknown[], location: string, rules: AllergenRule[], byName = false): void {
   for (const rule of rules) {
-    for (const text of texts) {
-      const found = rule.ingredients.find((ingredient) => hasPhrase(text, ingredient));
+    const foods = byName ? rule.ingredients : [...rule.ingredients, ...(rule.hidden ?? [])];
+    for (const said of texts) {
+      const plain = rule.safe ? normalizeParts(said).replace(rule.safe, " | ") : said;
+      // "Bagel (sesame-free)" says it is not there (withSafeVersions).
+      const text = rule.free ? normalizeParts(plain).replace(new RegExp(`\\b${rule.free} free\\b`, "g"), " | ") : plain;
+      const found = foods.find((ingredient) => hasPhrase(text, ingredient));
       if (found) throw new Error(`${location} rejected: contains declared allergen ${rule.label} (${found})`);
     }
   }
@@ -669,11 +684,69 @@ function assertRecipeSafe(recipe: any, location: string, rules: AllergenRule[]):
   );
 }
 
-export function assertMealAllergenSafe(meal: any, declared: unknown, location: string): void {
+export function assertMealAllergenSafe(
+  meal: any,
+  declared: unknown,
+  location: string,
+  // `byName`: only foods that say it, for a dislike; an allergy also covers what it hides in.
+  opts: { byName?: boolean } = {}
+): void {
   const rules = rulesFor(declared);
   if (!rules.length) return;
-  assertTextsSafe([meal?.name, meal?.items], location, rules);
+  assertTextsSafe([meal?.name, meal?.items], location, rules, opts.byName);
   if (meal?.recipe) assertRecipeSafe(meal.recipe, `${location} recipe`, rules);
+}
+
+/** Dishes in these words that may hold something they are allergic to, each with its safe version. */
+function mayHold(texts: readonly unknown[], rules: readonly AllergenRule[]): { dish: string; free: string }[] {
+  const out: { dish: string; free: string }[] = [];
+  for (const rule of rules) {
+    if (!rule.free || !rule.may) continue;
+    const said = normalizeParts(texts.filter(Boolean).map((t) => (typeof t === "string" ? t : JSON.stringify(t))).join(" | "));
+    if (new RegExp(`\\b${rule.free} free\\b`).test(said)) continue;
+    const text = rule.safe ? said.replace(rule.safe, " | ") : said;
+    // The longest name wins: "granola bar", not "granola".
+    const dish = rule.may.filter((food) => hasPhrase(text, food)).sort((a, b) => b.length - a.length)[0];
+    if (dish) out.push({ dish, free: rule.free });
+  }
+  return out;
+}
+
+/** "Protein shake" is whey unless it says otherwise: not an idea for a vegan. */
+export const mayBreakDiet = (texts: readonly unknown[], declared: DietaryDeclarations): boolean =>
+  dietRulesFor(declared).some((rule) =>
+    rule.may?.some((food) => texts.some((text) => dietIngredientAppears(normalize(text).replace(/\b(?:pea|soya?|plant|hemp|rice) protein\b/g, "vegan protein"), food)))
+  );
+
+/** For Cairn's own ideas: nothing that holds it, and nothing that may. */
+export const mayHoldAllergen = (texts: readonly unknown[], declared: unknown): boolean =>
+  mayHold(texts, rulesFor(declared)).length > 0;
+
+/** A plan whose bagel may carry sesame says "sesame-free bagel" instead of being refused. */
+export function withSafeVersions<T>(parsed: T, declared: unknown): T {
+  const rules = rulesFor(declared).filter((rule) => rule.may);
+  const days = (parsed as any)?.days;
+  if (!rules.length || !Array.isArray(days)) return parsed;
+  return {
+    ...parsed,
+    days: days.map((day: any) =>
+      !Array.isArray(day?.meals)
+        ? day
+        : {
+            ...day,
+            meals: day.meals.map((meal: any) => {
+              const found = meal ? mayHold([meal.name, meal.items], rules) : [];
+              if (!found.length) return meal;
+              const free = new Map<string, string[]>();
+              for (const { dish, free: name } of found) free.set(dish, [...(free.get(dish) ?? []), `${name}-free`]);
+              const note = [...free].map(([dish, names]) => `${names.join(", ")} ${dish}`).join("; ");
+              return Array.isArray(meal.items)
+                ? { ...meal, items: [...meal.items, `Use: ${note}`] }
+                : { ...meal, items: [String(meal.items ?? "").trim(), `(use ${note})`].filter(Boolean).join(" ") };
+            }),
+          }
+    ),
+  };
 }
 
 export function assertRecipeAllergenSafe(recipe: any, declared: unknown, location: string): void {

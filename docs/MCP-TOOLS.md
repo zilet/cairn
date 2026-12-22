@@ -330,7 +330,7 @@ is set, `/mcp` requires the token (`Authorization: Bearer …`).
 | `update_insight` | Mark an insight seen/dismissed and/or record thumbs feedback (up\|down) by id. On feedback:'up' the insight text is also written to memory so the relationship learns which connections land. A dismissal is weaker than a thumbs-down: it records repetition-gated evidence against that insight's intent, so similar connections resurface less often, but it does not mark the pattern wrong. |
 | `update_installed_agent_clis` | Update only coaching CLIs already installed by this Cairn instance. Missing providers remain uninstalled. |
 | `update_meal_plan_days` | Replace a meal plan's days array (manual meal reorder/edit). Preserves every other parsed key (daily_kcal, shopping, notes). |
-| `update_memory` | Edit an existing memory note's content/kind/confidence by id. Use when a remembered fact CHANGED and should be corrected in place. |
+| `update_memory` | Edit an existing memory note's content/kind/confidence by id. Use when a remembered fact CHANGED and should be corrected in place. A note that holds food targets back (pregnancy, kidneys, an eating disorder) stays as it is: the athlete changes it in the app or in chat. |
 | `update_session_notes` | Edit a session's notes after the fact (history correction). |
 | `update_set` | Edit one logged set by id (history correction): any subset of weight (lb), reps, rir, note, duration_sec (timed work). Only provided fields change. Corrections are stored exactly as given; unlike log_set, no assist-sign normalization is applied, so pass a negative weight explicitly for assisted work. |
 | `update_supplement` | Edit one understood supplement (dose, frequency, note), or set active=false to mark it stopped (kept for history). |

@@ -380,6 +380,7 @@ const NON_PLAN_WRITE_ACTIONS: ReadonlySet<ChatActionType> = new Set<ChatActionTy
   "log_measurement",
   "log_checkin",
   "log_mobility_check",
+  "flag_food_care",
   "log_health",
   "add_memory",
   "update_memory",
@@ -1129,13 +1130,32 @@ export function reconcileNutritionTargetReply(
     return replyClaimsNutritionTargetSet(reply) ? line : appendReceipt(reply, line);
   }
   const requested = Number(result.requested_kcal);
-  const protein = Number(result.protein_g);
+  const inForce = Number(result.in_force_kcal) > 0 ? Number(result.in_force_kcal) : landedKcal;
+  const protein = Number(result.in_force_protein_g ?? result.protein_g);
   const proteinBit = Number.isFinite(protein) && protein > 0 ? ` with ${Math.round(protein)} g protein` : "";
+  const why = result.held_for_question
+    ? "I have one question open with you first, so it stays at"
+    : result.held_at_maintenance
+      ? "food rests at maintenance for now, so it stays at"
+      : "the lean-safe floor for your goal holds it at";
+  const starts = result.own_cut_starts ? ` A number of your own under that can start from ${result.own_cut_starts}.` : "";
   const raised =
-    Number.isFinite(requested) && landedKcal > requested
-      ? ` You asked for ${kcalWords(requested)}; ${result.held_at_maintenance ? "food rests at maintenance for now, so it stays at" : "the lean-safe floor for your goal holds it at"} ${kcalWords(landedKcal)}.`
+    Number.isFinite(requested) && inForce > requested
+      ? ` You asked for ${kcalWords(requested)}; ${why} ${kcalWords(inForce)}.${starts}`
       : "";
-  return appendReceipt(reply, `Your daily target is now ${kcalWords(landedKcal)}${proteinBit}, from today.${raised}`);
+  // The number asked for is never left standing in the reply beside another that landed.
+  const asked = Math.round(Number(result.requested_protein_g));
+  const held = result.protein_held === true && asked > 0;
+  const claim = new RegExp(`(?<!\\d)${asked} ?(?:g|grams)\\b`, "i");
+  const said = held
+    ? reply
+        .split("\n")
+        .map((line) => line.split(/(?<=[.!?])\s+/).filter((sentence) => !claim.test(sentence)).join(" "))
+        .join("\n")
+        .trim()
+    : reply;
+  const proteinHeld = held && Number.isFinite(protein) ? ` Protein stays at ${Math.round(protein)} g, not ${asked} g.` : "";
+  return appendReceipt(said, `Your daily target is now ${kcalWords(inForce)}${proteinBit}, from today.${raised}${proteinHeld}`);
 }
 
 export function reconcileStrengthObjectiveReply(

@@ -37,6 +37,7 @@ import { addMemory } from "./repo/memory.js";
 import { recordArtUsage } from "./repo/art-ledger.js";
 import { foodNoteEditedByPerson, getFoodNote, setFoodNoteEnrichStatus, updateFoodNoteParsed } from "./repo/nutrition.js";
 import { deriveDirectives } from "./repo/propagation.js";
+import { raiseCareFlags } from "./repo/food-care-learn.js";
 import { getRecentSessions, getSessionDetail, importGarminActivitySets } from "./repo/sessions.js";
 import type { GarminSetImportInput } from "./repo/sessions.js";
 import { executionProfileForTask, getAgentConfig, getGeminiApiKey, getSettings, pickAgentOrderForTask } from "./repo/settings.js";
@@ -1052,6 +1053,7 @@ async function processJob(job: Job): Promise<void> {
     markStatus(job, "done");
     return;
   }
+  if (job.kind === "food" || job.kind === "activity") raiseCareFlags(parsed.food_care_flags, jobRawText(job));
   const appliedFields = job.kind === "health" ? healthApply?.status === "applied" : applyStructured(job, parsed.structured);
   const ccdaBackfill =
     job.kind === "health" && ccdaExtraction ? applyCcdaHealthBackfill(job.id, ccdaExtraction) : null;

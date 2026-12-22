@@ -28,7 +28,7 @@ export function registerMemoryLearningTools(server: McpToolRegistrar) {
 
   server.tool(
     "update_memory",
-    "Edit an existing memory note's content/kind/confidence by id. Use when a remembered fact CHANGED and should be corrected in place.",
+    "Edit an existing memory note's content/kind/confidence by id. Use when a remembered fact CHANGED and should be corrected in place. A note that holds food targets back (pregnancy, kidneys, an eating disorder) stays as it is: the athlete changes it in the app or in chat.",
     {
       id: z.number().int().describe("the memory row's id, from list_memory"),
       content: z.string().optional().describe("replacement text; omit to leave unchanged"),

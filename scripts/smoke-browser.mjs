@@ -305,6 +305,17 @@ async function apiJson(base, pathName, opts = {}) {
   return body;
 }
 
+// The screen shows a change before the server has it: ask until it does, or time out.
+async function apiJsonUntil(base, pathName, holds) {
+  const deadline = Date.now() + NAV_TIMEOUT_MS;
+  let body = await apiJson(base, pathName);
+  while (!holds(body) && Date.now() < deadline) {
+    await sleep(POLL_MS);
+    body = await apiJson(base, pathName);
+  }
+  return body;
+}
+
 async function assertGlobals(cdp) {
   const globalsJson = JSON.stringify(requiredGlobals);
   const result = await evaluate(cdp, `(() => {
@@ -1178,7 +1189,9 @@ async function smokeFamilyCrud(cdp, base) {
       return { ok: Boolean(line && line.textContent.trim() === note), text: line ? line.textContent.trim() : null };
     })()`);
 
-    const afterEdit = await apiJson(base, "/family");
+    const afterEdit = await apiJsonUntil(base, "/family", (rows) =>
+      rows.some((m) => m.name === addedName && m.notes === editedNote)
+    );
     const editedMember = Array.isArray(afterEdit) ? afterEdit.find((m) => m.name === addedName) : null;
     ok(Boolean(editedMember) && editedMember.notes === editedNote, "API reflects the edited family member's note", JSON.stringify(editedMember));
 
@@ -1200,7 +1213,7 @@ async function smokeFamilyCrud(cdp, base) {
       return { ok: !names.includes(name) && seeded.every((n) => names.includes(n)), names };
     })()`);
 
-    const afterDelete = await apiJson(base, "/family");
+    const afterDelete = await apiJsonUntil(base, "/family", (rows) => !rows.some((m) => m.name === addedName));
     ok(
       Array.isArray(afterDelete) && !afterDelete.some((m) => m.name === addedName),
       "API confirms the family member was deleted",

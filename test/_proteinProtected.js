@@ -29,7 +29,7 @@ const WOMAN = {
 const say =
   (...lines) =>
   () =>
-    lines.forEach((line) => learnFoodCare(line));
+    lines.forEach((line) => learnFoodCare(line, { own: "chat" }));
 const egfr = (value, days) => seedHealthDoc(localDaysAgo(days), [{ name: "eGFR", value, unit: "mL/min/1.73m2" }]);
 
 export const PROTECTED = [
@@ -41,7 +41,7 @@ export const PROTECTED = [
   {
     name: "own lower number set",
     body: MAN,
-    given: () => userSetNutritionTarget({ target_kcal: 2300, protein_g: 130 }),
+    given: () => userSetNutritionTarget({ target_kcal: 2300, protein_g: 130, protein_stated: true }),
   },
   {
     name: "own number, then a clinician",

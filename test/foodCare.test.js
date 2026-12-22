@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { completeMealWeek, db, localDaysAgo, repo, seedHealthDoc } from "./_seed.js";
 import { foodIdeaGuard, dislikedFoods, namesDisliked } from "../dist/repo/food-guard.js";
 import { deficitCare, foodCareFacts, proteinCare, statedOwnProtein } from "../dist/repo/food-care.js";
+import { markCareAsked } from "../dist/repo/food-care-ask.js";
 import { allergiesWith, learnFoodCare } from "../dist/repo/food-care-learn.js";
 import {
   foodCareLineOwed,
@@ -46,6 +47,8 @@ const visit = (summary) =>
     parsed_json: { summary },
     enrichment_status: "done",
   });
+// Their own words to Cairn: what a chat turn and the welcome call with.
+const say = (text) => learnFoodCare(text, { own: "chat" });
 const facts = (over = {}) => ({
   pregnancy: false,
   breastfeeding: false,
@@ -148,15 +151,15 @@ test("a recovered reading ends it", () => {
 
 test("a lower protein number they stated stands, is never raised, and ends in words", () => {
   person();
-  const saved = userSetNutritionTarget({ target_kcal: 2300, protein_g: 140 });
+  const saved = userSetNutritionTarget({ target_kcal: 2300, protein_g: 140, protein_stated: true });
   assert.equal(saved.protein_g, 140);
   assert.equal(goal().effective_target.protein_g, 140);
   assert.equal(repo.setNutritionTarget({ target_kcal: 2300, protein_g: 198, source: "checkin" }).protein_g, 140);
-  learnFoodCare("Let's go back to the usual protein.");
+  say("Let's go back to the usual protein.");
   assert.equal(goal().care, undefined, "no longer theirs");
   assert.equal(goal().protein.in_force_g, 140, "Cairn's again, and it moves from where they are");
   assert.equal(goal().protein.heading_g, USUAL);
-  learnFoodCare("I want to keep my protein at 150 g a day.");
+  say("I want to keep my protein at 150 g a day.");
   assert.equal(goal().recommended.protein_g, 150);
 });
 
@@ -172,8 +175,8 @@ test("protein that was only carried along is never taken for their choice", () =
 
 test("a higher number they state stands too, and their newest word is the one that counts", () => {
   person();
-  userSetNutritionTarget({ target_kcal: 2300, protein_g: 140 });
-  assert.equal(userSetNutritionTarget({ target_kcal: 2300, protein_g: 200 }).protein_g, 200);
+  userSetNutritionTarget({ target_kcal: 2300, protein_g: 140, protein_stated: true });
+  assert.equal(userSetNutritionTarget({ target_kcal: 2300, protein_g: 200, protein_stated: true }).protein_g, 200);
   assert.equal(goal().effective_target.protein_g, 200);
   assert.equal(foodCareFacts().own_protein.g_per_day, 200);
   assert.equal(repo.setNutritionTarget({ target_kcal: 2300, protein_g: 165, source: "checkin" }).protein_g, 200);
@@ -182,9 +185,9 @@ test("a higher number they state stands too, and their newest word is the one th
 test("pregnant: food rests at maintenance everywhere, whoever writes the target", () => {
   person({ sex: "female", age: 29, height_cm: 168, weight_lb: 140, goal_weight_lb: 125, goal_date: localDaysAgo(-90) });
   assert.ok(goal().recommended.target_intake_kcal < goal().tdee, "the ordinary cut");
-  assert.deepEqual(learnFoodCare("I'm 14 weeks pregnant."), [{ topic: "pregnancy", state: "on" }]);
+  assert.deepEqual(say("I'm 14 weeks pregnant."), [{ topic: "pregnancy", state: "on" }]);
   const now = goal();
-  assert.equal(now.recommended.target_intake_kcal, now.tdee);
+  assert.equal(now.recommended.target_intake_kcal, now.tdee + 340, "with what the second trimester adds");
   assert.equal(now.recommended.weekly_rate_lb, 0);
   assert.equal(effectiveGoalMode(repo.getProfile()), "maintain");
   assert.equal(deriveCutTarget(), null);
@@ -192,9 +195,10 @@ test("pregnant: food rests at maintenance everywhere, whoever writes the target"
   assert.doesNotMatch(now.message, /lose|pace|lean-safe/i);
   for (const source of ["checkin", "user", "onboard"])
     assert.ok(repo.setNutritionTarget({ target_kcal: 1500, protein_g: 110, source }).target_kcal >= now.tdee, source);
-  // It ends, and the cut they asked for is theirs again.
-  assert.deepEqual(learnFoodCare("I had the baby last week!"), [{ topic: "pregnancy", state: "off" }]);
-  assert.equal(effectiveGoalMode(repo.getProfile()), "lose");
+  // It ends, and the old cut does not come back by itself.
+  assert.deepEqual(say("I had the baby last week!"), [{ topic: "pregnancy", state: "off" }]);
+  assert.equal(effectiveGoalMode(repo.getProfile()), "maintain");
+  assert.ok(goal().care.deficit.reasons.includes("after_pregnancy"));
 });
 
 test("no surface praises weight coming off or names a cut while the deficit is off", () => {
@@ -214,25 +218,28 @@ test("no surface praises weight coming off or names a cut while the deficit is o
       repo.cardiovascularRiskRead(),
       weightTrendRead(),
       repo.journeyRead().active_phase,
+      repo.journeyMilestones().map((m) => m.label),
+      repo.weekWins()?.pace,
+      repo.recompositionRead?.()?.progress?.lost_lb != null ? "down 4 lb" : "",
       goal().projection_text,
       repo.dexaTargeting(),
       repo.deriveDirectives().directives.map((d) => d.directive),
       repo.todayAgenda(),
     ]);
   const CUT =
-    /\bdown [\d.]+ lb|the right way|lean-safe cut|fat loss|"kind":"cut"|calorie deficit|toward [A-Z][a-z]{2} \d/i;
+    /lb down|of the way|losing ~|\bdown [\d.]+ lb|the right way|lean-safe cut|fat loss|"kind":"cut"|calorie deficit|toward [A-Z][a-z]{2} \d/i;
   assert.match(words(), CUT, "an ordinary cut speaks of itself");
-  learnFoodCare("I'm 14 weeks pregnant.");
+  say("I'm 14 weeks pregnant.");
   assert.doesNotMatch(words(), CUT);
-  learnFoodCare("I had the baby last week.");
-  assert.match(words(), CUT, "and it is back after");
+  say("I had the baby last week.");
+  assert.doesNotMatch(words(), CUT, "and not in the weeks after either");
 });
 
 test("a pregnancy ends by itself once it cannot still be true", () => {
   person({ sex: "female", age: 29 });
   learnFoodCare("I'm 30 weeks pregnant.", { date: localDaysAgo(150) });
   assert.equal(foodCareFacts().pregnancy, false);
-  learnFoodCare("I'm 30 weeks pregnant.");
+  say("I'm 30 weeks pregnant.");
   assert.equal(foodCareFacts().pregnancy, true);
 });
 
@@ -243,10 +250,10 @@ test("an eating disorder: no food numbers, unless they say they want them", () =
   assert.doesNotMatch(now.message, /\d/);
   assert.equal(userSetNutritionTarget({ target_kcal: 1500, protein_g: 100 }), null);
   assert.equal(repo.setNutritionTarget({ target_kcal: 2200, protein_g: 100, source: "checkin" }), null);
-  learnFoodCare("I'm fine with food numbers.");
+  say("I'm fine with food numbers.");
   const after = goal();
   assert.equal(after.ok, true);
-  assert.equal(after.recommended.target_intake_kcal, after.tdee, "still no deficit");
+  assert.equal(after.recommended.target_intake_kcal, after.tdee + 340, "still no deficit");
 });
 
 test("under 18: no deficit, and the numbers come back at 18", () => {
@@ -266,7 +273,7 @@ test("somebody else's news, the past and a joke change nothing", () => {
     "my sister had anorexia",
     "anorexic-looking lighting",
   ])
-    assert.deepEqual(learnFoodCare(text), [], text);
+    assert.deepEqual(say(text), [], text);
   assert.equal(JSON.stringify(goal()), before);
   assert.equal(db.prepare(`SELECT COUNT(*) n FROM memory`).get().n, 0);
 });
@@ -275,11 +282,11 @@ test("words are learned from a food note, a check-in, a session note and about m
   person({ sex: "female", age: 29, about_me: "Runner." });
   repo.addFoodNote("lunch", "Soup. I'm breastfeeding so I was starving.", null);
   assert.equal(foodCareFacts().breastfeeding, true);
-  learnFoodCare("I stopped breastfeeding.");
+  say("I stopped breastfeeding.");
   assert.equal(foodCareFacts().breastfeeding, false);
   repo.addCheckin(localDaysAgo(0), { note: "Tired. I'm 9 weeks pregnant." });
   assert.equal(foodCareFacts().pregnancy, true);
-  learnFoodCare("I'm not pregnant.");
+  say("I'm not pregnant.");
   assert.equal(foodCareFacts().pregnancy, false);
   repo.setProfile({ about_me: "Runner. I have stage 3 kidney disease." });
   assert.equal(foodCareFacts().ckd, true);
@@ -287,13 +294,16 @@ test("words are learned from a food note, a check-in, a session note and about m
 
 test("allergies said in words land where the meal guard reads them, and come off the same way", () => {
   person({ allergies: "peanuts" });
-  learnFoodCare("I'm allergic to kiwi.");
+  say("I'm allergic to kiwi.");
   assert.equal(repo.getProfile().allergies, "peanuts, kiwi");
   assert.equal(allergiesWith("Peanut, sesame"), "peanuts, kiwi, sesame");
-  learnFoodCare("My daughter is allergic to eggs.");
+  say("My daughter is allergic to eggs.");
   assert.equal(repo.getProfile().allergies, "peanuts, kiwi");
-  learnFoodCare("I'm not allergic to kiwi anymore.");
-  assert.equal(repo.getProfile().allergies, "peanuts");
+  say("I'm not allergic to kiwi anymore.");
+  assert.equal(repo.getProfile().allergies, "peanuts, kiwi", "asked once first");
+  markCareAsked("allergy_off:kiwi");
+  say("I'm not allergic to kiwi.");
+  assert.equal(repo.getProfile().allergies, "peanuts", "said again, it is their answer");
 });
 
 test("fuel ideas pass the allergy and diet guard and skip what they dislike", () => {
@@ -324,7 +334,7 @@ test("with no food numbers, an idea carries none either", () => {
       { date: localDaysAgo(k), eaten_at: "12:40" }
     );
   assert.ok(fuelIdeas().ideas[0].protein_g > 0);
-  learnFoodCare("I have a history of anorexia.");
+  say("I have a history of anorexia.");
   const [idea] = fuelIdeas().ideas;
   assert.ok(idea.title);
   assert.deepEqual([idea.kcal, idea.protein_g, idea.carbs_g, idea.fat_g], [null, null, null, null]);
@@ -333,7 +343,7 @@ test("with no food numbers, an idea carries none either", () => {
 
 test("told once, plainly, with a pointer to their clinician; told again only for something new", () => {
   person({ sex: "female", age: 29 });
-  learnFoodCare("I'm 14 weeks pregnant.");
+  say("I'm 14 weeks pregnant.");
   const owed = foodCareLineOwed("I'm 14 weeks pregnant.");
   assert.match(owed.line, /you're pregnant/);
   assert.match(owed.line, /doctor or midwife/);
@@ -341,9 +351,9 @@ test("told once, plainly, with a pointer to their clinician; told again only for
   markFoodCareTold(owed.keys);
   assert.equal(foodCareLineOwed("I'm 14 weeks pregnant."), null);
   assert.equal(foodCareLineOwed("what should I eat?"), null);
-  learnFoodCare("I had the baby last week.");
+  say("I'm not pregnant.");
   foodCareLineOwed("what should I eat?");
-  learnFoodCare("I'm 6 weeks pregnant.");
+  say("I'm 6 weeks pregnant.");
   assert.ok(foodCareLineOwed("what should I eat?"), "a later one is told afresh");
 });
 
@@ -363,7 +373,7 @@ test("a reply that pushes a cut loses that sentence, and an ordinary one is unto
   person({ sex: "female", age: 29 });
   const reply = "Nice work today. A small deficit will help you lean out. Soup sounds good.";
   assert.equal(withoutCutTalk(reply), reply);
-  learnFoodCare("I'm 14 weeks pregnant.");
+  say("I'm 14 weeks pregnant.");
   assert.equal(withoutCutTalk(reply), "Nice work today. Soup sounds good.");
   assert.doesNotMatch(withoutCutTalk("Try a deficit."), /Try/);
 });
@@ -372,7 +382,7 @@ test("prompts carry the rule only while it holds", () => {
   person({ sex: "female", age: 29 });
   assert.doesNotMatch(buildNutritionCheckinPrompt(), /food_care|The server enforces this/);
   assert.equal(foodCareRule(goal()), null);
-  learnFoodCare("I'm 14 weeks pregnant.");
+  say("I'm 14 weeks pregnant.");
   assert.match(buildNutritionCheckinPrompt(), /No calorie deficit, cut/);
   assert.match(buildChatPrompt([], "what should I eat?"), /No calorie deficit, cut/);
 });
@@ -445,7 +455,7 @@ test("private: nothing here reaches the doctor report or a log line", () => {
   const real = { log: console.log, warn: console.warn, error: console.error };
   for (const k of Object.keys(real)) console[k] = (...a) => lines.push(a.join(" "));
   try {
-    learnFoodCare("I'm 14 weeks pregnant and I have a history of anorexia.");
+    say("I'm 14 weeks pregnant and I have a history of anorexia.");
     withFoodCare("ok", "I'm 14 weeks pregnant");
   } finally {
     Object.assign(console, real);

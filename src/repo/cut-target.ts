@@ -754,7 +754,7 @@ export function deriveCutTarget(
   opts: { expenditure?: ReturnType<typeof estimateExpenditure> | null } = {}
 ): CutTargetDerivation | null {
   // No deficit is derived while one is off for this person (food-care.ts).
-  if (deficitGuard(null, asOf).off) return null;
+  if (deficitGuard(null, asOf).off || foodCareFacts(asOf).clinician_kcal) return null;
   return cutTargetDecision(cutTargetState(asOf, opts));
 }
 

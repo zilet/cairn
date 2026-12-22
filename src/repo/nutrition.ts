@@ -3,7 +3,8 @@ import { db, todayISO } from "../db.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import { emitBrainEvent as queueBrainEvent } from "../brainEvents.js";
 import { emitEnrichTransition } from "../enrichBus.js";
-import { foodCareFacts } from "./food-care.js";
+import { foodCareFacts, heldKcal } from "./food-care.js";
+import { cutHold } from "./food-care-ask.js";
 import { learnFoodCare } from "./food-care-learn.js";
 import type { ProteinOrigin } from "./protein-origin.js";
 import { recordDecision } from "./brain-decisions.js";
@@ -23,6 +24,7 @@ import {
   canonicalAllergyKeys,
   clampNutritionFloors,
   MEAL_PLAN_FIBER_FLOOR_G,
+  withSafeVersions,
 } from "./nutrition-safety.js";
 import { getSettings } from "./settings.js";
 import {
@@ -446,7 +448,10 @@ export function setNutritionTarget(
   // Food numbers themselves may do harm here (food-care.ts): none is saved, whoever asks.
   if (goal?.no_numbers) return null;
   const automatic = !["user", "undo"].includes(String(input.source ?? ""));
-  const safeInput = clampNutritionFloors(input, { kcal: "target_kcal", protein: "protein_g" }, goal, { automatic });
+  const safeInput = clampNutritionFloors(input, { kcal: "target_kcal", protein: "protein_g" }, goal, {
+    automatic,
+    own: input.source === "user",
+  });
   // A deficit is off and maintenance is not known yet: Cairn has no calorie number to stand on.
   if (automatic && goal && !goal.ok && goal.care?.deficit.off) safeInput.target_kcal = null;
   // A proposal already crossed the personalized/safety boundary at creation.
@@ -457,8 +462,9 @@ export function setNutritionTarget(
     const reviewed = Number(input.target_kcal);
     if (Number.isFinite(reviewed)) {
       // While a deficit is off, maintenance is part of the boundary, not volatile math.
-      const rest = goal?.care?.deficit.off ? Number(goal.recommended?.target_intake_kcal) || 0 : 0;
-      safeInput.target_kcal = Math.max(1500, rest, Math.round(reviewed));
+      // So it is while a question about them is open (food-care-ask.ts).
+      const rest = goal?.care?.deficit.off || cutHold() ? Number(goal?.recommended?.target_intake_kcal) || 0 : 0;
+      safeInput.target_kcal = heldKcal(goal?.care?.kcal, Math.max(1500, rest, Math.round(reviewed)));
     }
   }
   if (opts.proteinStep != null && goal?.protein) safeInput.protein_g = opts.proteinStep;
@@ -1066,13 +1072,16 @@ export function validateMealPlanForPersistence(
   const liveDayFloor = Number.isFinite(Number(opts.day_floor_kcal))
     ? Number(opts.day_floor_kcal)
     : mealPlanDayFloor();
-  const floored = normalizeMealPlanFiber(
+  const floored = withSafeVersions(
+    normalizeMealPlanFiber(
     parsed && typeof parsed === "object"
       ? projectMealPlanDayEnergy(
           clampNutritionFloors(parsed, { kcal: "daily_kcal", protein: "daily_protein_g" }, floorGoal),
           { floor: liveDayFloor, today: localDateISO() }
         )
       : parsed
+    ),
+    athleteAllergies()
   );
   const headline = Number(floored?.daily_kcal);
   if (

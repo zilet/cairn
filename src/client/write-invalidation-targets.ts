@@ -88,6 +88,8 @@ type WriteInvalidationTargetsApi = {
     set_training_drive: t(DAY, GOAL, PLAN),
     // The fuel line, the Intake target card and the goal pace all read the active target.
     set_nutrition_target: t(DAY, FOOD, GOAL),
+    // Pregnancy, an allergy, kidneys: the food target, the goal and the meals all read it.
+    flag_food_care: t(DAY, FOOD, GOAL, HEALTH),
     set_activity_effort: t(DAY, TRAINING, ["@endurance", "recovery:"]),
     flag_training_structure: t(DAY, PLAN),
     // A revert puts back whatever the decision changed: it can be any of the above.

@@ -66,3 +66,17 @@ export function violatesReadingGrammar(text: unknown): string | null {
   for (const { rule, pattern } of DAY_READ_GRAMMAR_RULES) if (pattern.test(sentence)) return rule;
   return null;
 }
+
+// The day read is kept on the phone, on disk, and shown on an open screen, so it never names a
+// pregnancy, a birth or a loss, an eating disorder, a kidney condition or that somebody is under
+// 18. Easing the day says enough. "Nursing a sore calf" and "lighter than you're expecting" pass.
+const CONDITIONS = [
+  /\b(?:pregnan\w*|trimester|miscarr\w*|stillb\w*|post-?\s?partum|breast-?\s?feed\w*|breast ?milk|lactat\w*|eating disorders?|disordered eating|anorexi\w*|bulimi\w*|kidneys?|renal|ckd|dialysis|egfr)\b/i,
+  /\b(?:bab(?:y|ies)|newborn|midwife|(?:the|giving|gave|your|a|since) birth|(?:your|baby|the) bump(?! in))\b/i,
+  /\bnursing\b(?! (?:an?|the|your|that|this|any|along)\b(?! (?:\w+ )?(?:son|daughter|child|infant|little one)))/i,
+  /(?<!\bthan (?:you're |you are |you were |we're )?)\bexpecting\b(?=\s*(?:[.,;:!?)]|$)| (?:and|so|twins|again|in|this|your (?:first|second|third|child|son|daughter)|a (?:boy|girl|child|son|daughter))\b)/i,
+  /\b(?:your|the|recent|such a|a) loss\b(?! (?:of|in)\b)/i,
+  /\bed (?:history|recovery|past|relapse)\b|\b(?:history|recovery) (?:of|with|from) (?:an |your )?ed\b/i,
+  /\bunder 18\b|\b(?:you're|you are|being|turning|only|just|aged?) (?:still |only |just )?1[0-7](?=\s*(?:[.,;!?)](?!\d)|$)|[- ](?:and|so|years?|yo)\b)/i,
+];
+export const namesACondition = (text: unknown): boolean => CONDITIONS.some((pattern) => pattern.test(String(text ?? "")));

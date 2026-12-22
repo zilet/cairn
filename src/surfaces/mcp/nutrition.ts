@@ -76,11 +76,15 @@ export function registerNutritionTools(server: McpToolRegistrar) {
     {
       target_kcal: z.number().describe(`daily calorie target, ${USER_TARGET_MIN_KCAL}-${USER_TARGET_MAX_KCAL}`),
       protein_g: z.number().optional(),
+      protein_stated: z
+        .boolean()
+        .optional()
+        .describe("true only when the athlete said this protein number themselves; then it stands as their own"),
       carbs_g: z.number().optional(),
       fat_g: z.number().optional(),
       note: z.string().optional().describe("why, in the athlete's own words"),
     },
-    async ({ target_kcal, protein_g, carbs_g, fat_g, note }) => {
+    async ({ target_kcal, protein_g, protein_stated, carbs_g, fat_g, note }) => {
       if (!Number.isFinite(target_kcal) || target_kcal < USER_TARGET_MIN_KCAL || target_kcal > USER_TARGET_MAX_KCAL) {
         return asText({
           error: `target_kcal must be a number between ${USER_TARGET_MIN_KCAL} and ${USER_TARGET_MAX_KCAL}`,
@@ -88,7 +92,7 @@ export function registerNutritionTools(server: McpToolRegistrar) {
       }
       try {
         return asText(
-          userSetNutritionTarget({ target_kcal, protein_g, carbs_g, fat_g, note }) ?? {
+          userSetNutritionTarget({ target_kcal, protein_g, protein_stated, carbs_g, fat_g, note }) ?? {
             error: "target could not be saved",
           }
         );

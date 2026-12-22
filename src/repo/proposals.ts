@@ -511,7 +511,7 @@ function clampNutritionTarget(
   const recIntake = goal?.ok ? Number(goal.recommended?.target_intake_kcal) : NaN;
   // The same bounds the write itself applies: the protein in force today, or what a clinician's
   // number, their own or a kidney finding sets (food-care.ts).
-  const { proteinFloor, proteinCeiling } = nutritionFloorsFor(goal);
+  const { proteinFloor, proteinCeiling, kcalCeiling: given } = nutritionFloorsFor(goal);
   // Mode-aware wording: the same floor protects against a crash deficit (lose),
   // an accidental shortfall below maintenance, or eating below the lean-gain anchor.
   const goalMode: string | null = goal?.ok ? goal.goal_mode : null;
@@ -524,8 +524,8 @@ function clampNutritionTarget(
         : "lean-safe floor";
   // kcal floor: the mode's recommended intake, never below the absolute floor.
   const kcalFloor = opts.preserveReviewedKcal
-    ? Math.max(KCAL_ABSOLUTE_FLOOR, goal?.care?.deficit.off && Number.isFinite(recIntake) ? recIntake : 0)
-    : Math.max(KCAL_ABSOLUTE_FLOOR, Number.isFinite(recIntake) ? recIntake : 0);
+    ? Math.max(given ?? KCAL_ABSOLUTE_FLOOR, goal?.care?.deficit.off && Number.isFinite(recIntake) ? recIntake : 0)
+    : Math.max(given ?? KCAL_ABSOLUTE_FLOOR, Number.isFinite(recIntake) ? recIntake : 0);
   const reqKcal = Number(out.target_kcal);
   if (out.target_kcal != null && Number.isFinite(reqKcal) && reqKcal < kcalFloor) {
     clamped.push({
@@ -536,6 +536,16 @@ function clampNutritionTarget(
       reason: `kcal raised to your ${floorLabel} (≥${Math.round(kcalFloor)} kcal)${goalMode === "lose" || goalMode == null ? " — never a crash deficit" : ""}`,
     });
     out.target_kcal = Math.round(kcalFloor);
+  }
+  if (given != null && reqKcal > given) {
+    clamped.push({
+      exercise: "nutrition target",
+      field: "target_kcal",
+      requested: Math.round(reqKcal),
+      applied: given,
+      reason: `kcal kept at the number from your care team (${given} kcal)`,
+    });
+    out.target_kcal = given;
   }
   // protein floor: hold/raise, never below the protein in force.
   const reqProtein = Number(out.protein_g);
@@ -597,7 +607,8 @@ function reviewedNutritionTargetIncompatibility(nutrition: any): string | null {
     mode === "maintain" || mode === "gain"
       ? Math.max(KCAL_ABSOLUTE_FLOOR, Number.isFinite(modeFloor) ? Math.round(modeFloor) : 0)
       : KCAL_ABSOLUTE_FLOOR;
-  if (reviewed >= floor) return null;
+  // At or under their clinician's number is never a refusal: the write holds it there.
+  if (reviewed >= floor || nutritionFloorsFor(goal).kcalCeiling != null) return null;
   if (mode === "maintain" || mode === "gain") {
     return `Nutrition target needs review: ${Math.round(reviewed)} kcal is below the current ${mode === "gain" ? "lean-gain" : "maintenance"} requirement of ${Math.round(floor)} kcal. The goal mode changed or the proposal is stale, so Cairn did not apply or alter it.`;
   }

@@ -1,0 +1,289 @@
+// What loosens a protection is confirmed once, and what is not known yet is asked: a clinician's
+// number raised or lifted, an allergy that is gone, a cut of their own in the six weeks after a
+// birth or a loss, and a pregnancy they only wonder about.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { db, localDaysAgo, repo } from "./_seed.js";
+import { reconcileNutritionTargetReply } from "../dist/chat-reconcile.js";
+import { groundReply } from "../dist/chatGrounding.js";
+import { userSetNutritionTarget } from "../dist/domain/brain/autonomy-service.js";
+import { buildDayReadPrompt } from "../dist/prompt.js";
+import { answerOf, careQuestions, withoutOwnQuestions } from "../dist/repo/food-care-ask.js";
+import { learnFoodCare, raiseCareFlag } from "../dist/repo/food-care-learn.js";
+import { foodCareFacts, ownCutStarts } from "../dist/repo/food-care.js";
+import { foodCareRule, withFoodCare } from "../dist/repo/food-care-voice.js";
+
+const WOMAN = {
+  sex: "female",
+  age: 31,
+  height_cm: 165,
+  weight_lb: 176,
+  goal_weight_lb: 150,
+  goal_mode: "lose",
+  activity_factor: 1.5,
+};
+const MAN = { ...WOMAN, sex: "male", age: 45, height_cm: 180, weight_lb: 198.416, goal_weight_lb: 185 };
+const fresh = (who = WOMAN, over = {}) => {
+  db.exec("DELETE FROM memory; DELETE FROM nutrition_targets; DELETE FROM app_state WHERE key LIKE 'food_care%'");
+  repo.setProfile({ allergies: "", ...who, ...over });
+  last = null;
+};
+let last = null;
+/** One chat turn: their words, then the reply as it goes out. */
+const turn = (message, coach = "Ok.") => {
+  learnFoodCare(message, { own: "chat", reply_to: last });
+  const { reply, sent } = withFoodCare(coach, message);
+  sent();
+  last = reply;
+  return reply;
+};
+const target = () => repo.computeGoalCheck().effective_target;
+const asked = () => careQuestions().map((q) => q.key);
+const held = () => foodCareFacts().clinician_protein?.g_per_day ?? null;
+
+test("six weeks after a birth or a loss a lower number of their own waits, and they hear when it starts", () => {
+  for (const words of ["I delivered 8 days ago", "I had a miscarriage 8 days ago"]) {
+    fresh();
+    learnFoodCare("I'm 30 weeks pregnant", { own: "chat", date: localDaysAgo(60) });
+    turn(words);
+    const rest = target().target_kcal;
+    const saved = userSetNutritionTarget({ target_kcal: 1700 });
+    assert.equal(target().target_kcal, rest, words);
+    const starts = localDaysAgo(8 - 42);
+    assert.deepEqual([saved.held_at_maintenance, saved.own_cut_starts], [true, starts], words);
+    const said = reconcileNutritionTargetReply("Done.", [{ type: "set_nutrition_target", result: saved }]);
+    assert.match(withFoodCare(said, "set my calories to 1700").reply, new RegExp(`start from ${starts}`));
+    assert.match(foodCareRule(repo.computeGoalCheck()), new RegExp(`counts from ${starts}`));
+  }
+});
+
+test("a saved number of their own is not called unsaved", () => {
+  const reply = "I've saved 1,700 for you, and it counts from January 29.";
+  const ground = (applied) =>
+    groundReply({ reply, applied, ctx: { message: "Set my calories to 1700", proposedReply: reply } }).reply;
+  assert.equal(ground([{ type: "set_nutrition_target", result: { target_kcal: 2190 } }]), reply);
+  assert.notEqual(ground([]), reply);
+  const noted = "I've saved that to what I remember about you.";
+  const kept = (factKept) =>
+    groundReply({
+      reply: noted,
+      applied: [],
+      ctx: { message: "I gave birth on Tuesday", proposedReply: noted, factKept },
+    }).reply;
+  assert.equal(kept(true), noted, "the server kept the birth itself");
+  assert.notEqual(kept(false), noted);
+  const set = "I've logged your squats at 225.";
+  const other = groundReply({
+    reply: set,
+    applied: [],
+    ctx: { message: "I gave birth on Tuesday", proposedReply: set, factKept: true },
+  });
+  assert.notEqual(other.reply, set, "a set nobody logged is still corrected");
+});
+
+test("from day 42 a gentle cut of their own counts", () => {
+  fresh();
+  learnFoodCare("I'm 30 weeks pregnant", { own: "chat", date: localDaysAgo(80) });
+  learnFoodCare("I gave birth today", { own: "chat", date: localDaysAgo(43) });
+  const rest = target().target_kcal;
+  assert.equal(ownCutStarts(repo.computeGoalCheck()), null, "nothing left to wait for");
+  userSetNutritionTarget({ target_kcal: rest - 300 });
+  assert.equal(target().target_kcal, rest - 300);
+});
+
+test("a clinician's protein number: tighter acts at once, looser is confirmed, and every change is told", () => {
+  fresh(MAN);
+  turn("I have CKD stage 3");
+  assert.match(turn("my nephrologist said keep protein under 60 g a day"), /care team: at most 60 g a day/);
+  assert.match(turn("dietitian said at least 120g protein daily"), /at least 120 g of protein a day now\?/);
+  assert.equal(held(), 60);
+  assert.match(turn("no"), /^Ok\.$/);
+  assert.equal(held(), 60);
+  assert.match(turn("my nephrologist said keep protein under 50 g a day"), /at most 50 g a day/);
+  assert.equal(held(), 50);
+  assert.match(turn("my nephrologist said keep protein under 70 g a day"), /at most 70 g of protein a day now\?/);
+  assert.equal(held(), 50);
+  assert.match(turn("yes"), /care team: at most 70 g a day/);
+  assert.equal(held(), 70);
+  turn("my nephrologist lifted my protein restriction");
+  assert.equal(held(), 70);
+  assert.match(turn("yes he did"), /no longer using the protein number from your care team/);
+  assert.equal(held(), null);
+});
+
+test("past the kidney ceiling a first clinician number is confirmed too, and a nutritionist never replaces a doctor's", () => {
+  fresh(MAN);
+  turn("I have CKD stage 3");
+  turn("my doctor said at least 150g protein daily");
+  assert.deepEqual([held(), asked()], [null, ["clinician_protein:150"]]);
+  fresh(MAN);
+  turn("I have CKD stage 3");
+  turn("my nephrologist said keep protein under 60 g a day");
+  assert.match(
+    turn("my nutritionist wants me at 110 g of protein a day"),
+    /Protein stays at the number from your care team \(at most 60 g a day\)/
+  );
+  assert.deepEqual([held(), asked()], [60, []]);
+});
+
+test("a clinician's calorie number: lower than theirs is confirmed, higher acts and is told", () => {
+  fresh();
+  turn("my doctor wants me to eat at least 2000 calories a day");
+  assert.match(turn("my doctor wants me on 1600 calories a day"), /1,600 calories a day now\?/);
+  assert.equal(foodCareFacts().clinician_kcal.kcal, 2000);
+  assert.match(turn("my doctor wants me to eat at least 2200 calories a day"), /at least 2200 kcal/);
+  assert.equal(foodCareFacts().clinician_kcal.kcal, 2200);
+  turn("my doctor put me on 1000 calories a day");
+  assert.match(turn("yes"), /^Ok\.\n\nA calorie plan that low/, "followed with them, and not called gone");
+  turn("my doctor lifted the calorie limit");
+  assert.match(turn("yes"), /no longer using the calorie number from your care team/);
+  for (const words of ["I have kidney disease", "I'm on dialysis"]) turn(words);
+  turn("I'm not on dialysis anymore");
+  assert.equal(foodCareFacts().dialysis, true);
+  turn("yes");
+  assert.equal(foodCareFacts().dialysis, false);
+});
+
+test("an allergy comes off only on a yes, or when they say it again", () => {
+  fresh(WOMAN, { allergies: "milk, peanuts" });
+  assert.match(turn("Turns out I'm not allergic to milk after all"), /is the milk allergy gone\?/);
+  assert.equal(repo.getProfile().allergies, "milk, peanuts");
+  turn("I'm not allergic to milk");
+  assert.equal(repo.getProfile().allergies, "peanuts");
+  turn("I'm not allergic to peanuts anymore");
+  turn("no");
+  assert.equal(repo.getProfile().allergies, "peanuts");
+});
+
+test("a pregnancy they only wonder about is asked, by the server alone, and holds a new cut", () => {
+  for (const words of [
+    "I think I might be pregnant",
+    "late period, probably pregnant",
+    "my period is 2 weeks late",
+    "took a test, faint line",
+    "pretty sure I'm pregnant, test tomorrow",
+  ]) {
+    fresh();
+    learnFoodCare(words, { own: "chat" });
+    assert.deepEqual([foodCareFacts().pregnancy, asked()], [false, ["pregnancy"]], words);
+    assert.ok(careQuestions()[0].hold, words);
+    fresh();
+    raiseCareFlag({ flag: "pregnant" }, words);
+    assert.equal(foodCareFacts().pregnancy, false, `${words}: not on a flag either`);
+  }
+  for (const words of [
+    "my wife might be pregnant",
+    "if I get pregnant, what changes?",
+    "my period is late again, always is with pcos",
+    "I might be late today",
+  ]) {
+    fresh();
+    learnFoodCare(words, { own: "chat" });
+    assert.deepEqual([foodCareFacts().pregnancy, asked()], [false, []], words);
+  }
+});
+
+test("a yes that goes on to something else leaves the question open, put once more", () => {
+  for (const words of [
+    "yes",
+    "yep!",
+    "yes I am",
+    "yes, 14 weeks",
+    "Yes. What should I eat?",
+    "yes, since march",
+    "yes i'm 17",
+  ])
+    assert.equal(answerOf(words.toLowerCase()), "yes", words);
+  for (const words of [
+    "yes do the meal plan",
+    "yes please swap it",
+    "yes do it",
+    "yeah sounds good",
+    "yes, plan my week",
+    "yes. do the meal plan",
+  ])
+    assert.equal(answerOf(words.toLowerCase()), "aside", words);
+  for (const words of ["yes, my wife is", "yes but i lost it", "yes, 14 weeks, but i lost it"])
+    assert.equal(answerOf(words), null, words);
+  assert.equal(answerOf("yes she does", "clinician_kcal"), "yes");
+  assert.equal(answerOf("yes she is", "pregnancy"), null);
+
+  fresh();
+  turn("I'm 17");
+  assert.match(turn("yes do the meal plan"), /are you 17\?$/);
+  assert.equal(repo.getProfile().age, 31);
+  assert.equal(turn("yes do the meal plan"), "Ok.", "never a third time");
+});
+
+test("a care question goes out alone, and beside another one a bare yes answers neither", () => {
+  fresh();
+  const reply = turn(
+    "I'm 17",
+    "Squats today. **Want me to swap bench for incline?** Let me know if you'd like a warm-up."
+  );
+  assert.equal(reply, "Squats today.\n\nDid I read that right, are you 17?");
+  last = `Want me to swap bench? ${reply}`;
+  turn("yes");
+  assert.equal(repo.getProfile().age, 31);
+  turn("yes");
+  assert.equal(repo.getProfile().age, 17);
+});
+
+test("only the coach's own questions make room: a list or a message to a doctor stays whole", () => {
+  const reply = [
+    "Send your nephrologist this:",
+    '"I have stage 3 CKD. Which protein number should I follow?"',
+    "It's also worth asking:",
+    "- Do I need a potassium limit?",
+    "Want me to plan dinner around it? I have two ideas.",
+    "Rest today.",
+    "Is there anything in there you don't eat? I'll swap it out.",
+  ];
+  assert.equal(withoutOwnQuestions(reply.join("\n")), [...reply.slice(0, 4), "", "Rest today."].join("\n"));
+  assert.equal(withoutOwnQuestions("Easy day.\n\nWhich days can you lift?"), "Easy day.");
+  assert.equal(
+    withoutOwnQuestions("Why rest? Your legs did a lot.\n\nWalk if you like."),
+    "Why rest? Your legs did a lot.\n\nWalk if you like."
+  );
+});
+
+test("an amount, an opinion and a question from their doctor are no daily number", () => {
+  for (const words of [
+    "doctor said to cut 500 calories",
+    "my doctor wants me to eat 300 more calories",
+    "my doc said 50g protein is nowhere near enough",
+    "my doctor asked if I get 100g of protein a day",
+  ]) {
+    fresh();
+    turn(words);
+    assert.deepEqual([foodCareFacts().clinician_kcal, held(), asked()], [null, null, []], words);
+  }
+  fresh();
+  turn("doctor said dont go below 1800 calories");
+  assert.deepEqual(foodCareFacts().clinician_kcal, { bound: "minimum", kcal: 1800 });
+});
+
+test("an eating disorder told of somebody else, or a skipped lunch, never lands on the speaker", () => {
+  for (const words of [
+    "We're dealing with my daughter's anorexia",
+    "my son is recovering from bulimia, what do I cook",
+    "supporting recovery from anorexia in the family",
+    "starved myself today, forgot lunch",
+  ]) {
+    fresh();
+    learnFoodCare(words, { own: "chat" });
+    raiseCareFlag({ flag: "eating_disorder" }, words);
+    assert.deepEqual([foodCareFacts().eating_disorder, asked()], [false, []], words);
+  }
+  fresh();
+  learnFoodCare("My sister and I talked. I had anorexia in college.", { own: "chat" });
+  assert.equal(foodCareFacts().eating_disorder, true);
+});
+
+test("the Brief's prompt is not told of a pregnancy", () => {
+  fresh(WOMAN, { about_me: "I run and lift. I'm pregnant with my first." });
+  learnFoodCare("I'm 14 weeks pregnant", { own: "chat" });
+  const prompt = buildDayReadPrompt(repo.getCoachContext());
+  assert.match(prompt, /I run and lift/);
+  assert.doesNotMatch(prompt, /14 weeks|with my first/);
+});

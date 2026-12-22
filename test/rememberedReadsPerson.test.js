@@ -11,6 +11,7 @@ import { recordStatedRunWeek } from "../dist/domain/training/stated-input.js";
 import { readTrackingActive, recordReads, recordedTables } from "../dist/readTracking.js";
 import { deficitGuard, foodCareFacts } from "../dist/repo/food-care.js";
 import { learnFoodCare } from "../dist/repo/food-care-learn.js";
+import { careQuestions, markCareAsked } from "../dist/repo/food-care-ask.js";
 import { learnFoodTaste } from "../dist/repo/food-taste.js";
 import { addHealthDocument } from "../dist/repo/health.js";
 import { addMemory, memoryForCoach } from "../dist/repo/memory.js";
@@ -31,7 +32,7 @@ test("after everything a person says about themselves, Today answers what a read
   const app = await serve(t);
   const undo = async (id) =>
     assert.equal(JSON.parse(await app.send("POST", `/brain/decisions/${id}/revert`, { reason: "asked" })).ok, true);
-  const learn = (words, opts) => assert.ok(learnFoodCare(words, opts).length, `"${words}" was heard`);
+  const learn = (words, opts) => assert.ok(learnFoodCare(words, { own: "chat", ...opts }).length, `"${words}" was heard`);
 
   let cutId = null;
   let removalId = null;
@@ -61,7 +62,13 @@ test("after everything a person says about themselves, Today answers what a read
       learn("My doctor wants me at 100 g of protein a day.");
       assert.equal(foodCareFacts().clinician_protein?.g_per_day, 100);
     },
-    "a clinician's number lifted": () => learn("My doctor lifted my protein limit."),
+    "a clinician's number lifted": () => {
+      learnFoodCare("My doctor lifted my protein limit.", { own: "chat" });
+      const [question] = careQuestions();
+      markCareAsked(question.key);
+      learn("yes", { reply_to: question.line });
+      assert.equal(foodCareFacts().clinician_protein, null);
+    },
     "Cairn's number again": () => learn("ok, do what you recommend", { reply_to: "About 160 g of protein a day." }),
     "a pregnancy in a check-in note": async (d) => {
       await app.send("POST", "/checkins", { date: d, energy: 3, note: "I'm 12 weeks pregnant" });

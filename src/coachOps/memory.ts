@@ -18,7 +18,7 @@ import {
 import { planWeeklyRead, storeWeeklyRead, weeklyReadGuardTexts } from "../repo/weekly-read-repeat.js";
 import type { WeeklyReadPlan } from "../repo/weekly-read-repeat.js";
 import { FOOD_CARE_SOURCE } from "../repo/food-care.js";
-import { learnFoodCare } from "../repo/food-care-learn.js";
+import { learnFoodCare, raiseCareFlag, raiseCareFlags } from "../repo/food-care-learn.js";
 import { foodCareRule } from "../repo/food-care-voice.js";
 import { addMemory, listMemory, supersedeMemory, updateMemory } from "../repo/memory.js";
 import {
@@ -639,6 +639,8 @@ function applyStatedLifting(p: any, applied: OnboardApplied, raw: string): void 
 // wiped by an extraction that carried nothing. Without `raw`, a stored one always stands.
 export function applyOnboardParsed(p: any, applied: OnboardApplied, opts: { raw?: string } = {}): void {
   if (!p || typeof p !== "object") return;
+  // What the patterns missed in their words (food-care-learn.ts); it can only add protection.
+  if (opts.raw && Array.isArray(p.food_care_flags)) for (const flag of p.food_care_flags.slice(0, 6)) raiseCareFlag(flag ?? {}, opts.raw);
   if (typeof p.about_me === "string" && p.about_me.trim()) {
     try {
       setProfile({ about_me: p.about_me.trim().slice(0, 8000) }, { about_me_by: "agent" });
@@ -840,7 +842,7 @@ export async function onboardFromText(
     return { ok: true as const, source: "empty", applied };
   }
 
-  learnFoodCare(raw);
+  learnFoodCare(raw, { own: "about_me" });
   applyOnboardBase(raw, applied);
 
   let source: "agent" | "deterministic" = "deterministic";
@@ -1004,6 +1006,8 @@ export async function growAboutMe(agent: string | undefined) {
   const { agent: chosen, result, tried } = run;
   const p: any = result.parsed;
   const text = p && typeof p === "object" ? String(p.about_me ?? "").trim() : "";
+  // An agent may have written part of that text, so nothing here is kept without asking them.
+  raiseCareFlags(p?.food_care_flags, String((getProfile() || {}).about_me ?? ""), { ask: true });
   if (!p || typeof p !== "object" || p.changed === false || !text) {
     return { ok: true as const, changed: false, agent: chosen, tried };
   }

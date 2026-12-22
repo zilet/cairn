@@ -10,6 +10,7 @@
     log_food: "fuel",
     update_food_note: "fuel",
     set_nutrition_target: "fuel",
+    flag_food_care: "fuel",
     log_set: "strength",
     plan_update: "strength",
     plan_restructure: "strength",

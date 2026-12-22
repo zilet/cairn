@@ -725,7 +725,7 @@ export async function welcomeCoach(
 
   // What they said about pregnancy, their kidneys, an allergy or a protein number holds from the
   // first reply on (food-care-learn.ts).
-  learnFoodCare(raw);
+  learnFoodCare(raw, { own: "about_me" });
   let run: Awaited<ReturnType<typeof runChosen>>;
   try {
     run = await runChosen(agent, buildOnboardPrompt(raw, { welcome: true, care: foodCareRule(computeGoalCheck()) }), {
