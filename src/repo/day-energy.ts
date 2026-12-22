@@ -58,6 +58,7 @@ import { flexibleTrainingAgenda, weekRunClosures } from "./flexible-training-age
 import type { FlexibleRunKind, RunClosure } from "./flexible-training-agenda.js";
 import { recentEnduranceImpacts, strengthLegLoad } from "./hybrid-load.js";
 import type { EnduranceImpact } from "./hybrid-load.js";
+import { kcalGiven } from "./food-care.js";
 import { ABSOLUTE_KCAL_FLOOR } from "./nutrition-safety.js";
 import { isoDow } from "./profile.js";
 import { getProgramState } from "./program-state.js";
@@ -566,6 +567,8 @@ function flatDay(date: string, average: number): DayEnergy {
 /** The shape of the week holding `date`, or null when it cannot be shaped. */
 function weekShapeOf(date: string, today: string, average: number): WeekShape | null {
   try {
+    // A calorie number their clinician gave is every day's number.
+    if (kcalGiven()) return null;
     const week = mondayOf(date);
     // Memoized per request: requestMemo serves an entry only while no row has been written
     // since, so a session or activity logged in between is always read.

@@ -6,6 +6,7 @@ import { daysBetweenISO, localDateISO } from "./shared.js";
 import { resolvedCurrentBodyweight } from "./bodyweight.js";
 import { strengthDeclineIsMeaningful, wholePersonTrajectory, type WholePersonTrajectory } from "./whole-person-trajectory.js";
 import { currentUnderfuelingRead } from "./underfueling-snapshot.js";
+import { deficitOff } from "./food-care.js";
 import { type CutTargetDerivation, deriveCutTarget } from "./cut-target.js";
 import type { UnderfuelingRead } from "./underfueling.js";
 import {
@@ -147,6 +148,8 @@ export function recompositionRead(
         ? 0
         : null;
   const remaining = remainingToGoalLb(current, goal);
+  // What came off is not something to count while a calorie deficit is off.
+  const lossSaid = !deficitOff(today);
   const total = start != null && goal != null && start > goal ? start - goal : null;
   const progress = total != null && lost != null ? Math.max(0, Math.min(1, lost / total)) : null;
   const stage = classifyRecompositionStage({
@@ -345,8 +348,8 @@ export function recompositionRead(
       start_weight_lb: start,
       current_weight_lb: current,
       goal_weight_lb: goal,
-      lost_lb: lost,
-      remaining_lb: remaining,
+      lost_lb: lossSaid ? lost : null,
+      remaining_lb: lossSaid ? remaining : null,
       progress_fraction: progress == null ? null : round2(progress),
       robust_trend_lb_wk: trend == null ? null : round2(trend),
       target_rate: targetRate,

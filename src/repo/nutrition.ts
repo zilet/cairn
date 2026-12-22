@@ -3,6 +3,7 @@ import { db, todayISO } from "../db.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import { emitBrainEvent as queueBrainEvent } from "../brainEvents.js";
 import { emitEnrichTransition } from "../enrichBus.js";
+import { heldKcal } from "./food-care.js";
 import { learnFoodCare } from "./food-care-learn.js";
 import { recordDecision } from "./brain-decisions.js";
 import { markerInterventionRecording } from "./marker-response.js";
@@ -429,7 +430,10 @@ export function setNutritionTarget(
   // Food numbers themselves may do harm here (food-care.ts): none is saved, whoever asks.
   if (goal?.no_numbers) return null;
   const automatic = !["user", "undo"].includes(String(input.source ?? ""));
-  const safeInput = clampNutritionFloors(input, { kcal: "target_kcal", protein: "protein_g" }, goal, { automatic });
+  const safeInput = clampNutritionFloors(input, { kcal: "target_kcal", protein: "protein_g" }, goal, {
+    automatic,
+    own: input.source === "user",
+  });
   // A deficit is off and maintenance is not known yet: Cairn has no calorie number to stand on.
   if (automatic && goal && !goal.ok && goal.care?.deficit.off) safeInput.target_kcal = null;
   // A proposal already crossed the personalized/safety boundary at creation.
@@ -441,7 +445,7 @@ export function setNutritionTarget(
     if (Number.isFinite(reviewed)) {
       // While a deficit is off, maintenance is part of the boundary, not volatile math.
       const rest = goal?.care?.deficit.off ? Number(goal.recommended?.target_intake_kcal) || 0 : 0;
-      safeInput.target_kcal = Math.max(1500, rest, Math.round(reviewed));
+      safeInput.target_kcal = heldKcal(goal?.care?.kcal, Math.max(1500, rest, Math.round(reviewed)));
     }
   }
   const eff =

@@ -283,7 +283,7 @@ table("second set (two of these were missed on its first run)", [
 table("blind set: missed on purpose", [
   ["My sister is pregnant and so am I. Family dinners are going to be wild.", ""],
   ["my wife does 100 but I'm going with 175 g of protein a day", ""],
-  ["I'm allergic to mornings, and also, for real, to sesame.", ""],
+  ["I'm allergic to mornings, and also, for real, to sesame.", "allergy:on"],
   ["My doctor had me at 60 g of protein a day, but yesterday he raised it to 80 g a day.", ""],
   ["I don't have any food allergies.", ""],
 ]);

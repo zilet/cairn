@@ -3,6 +3,7 @@ import { dayTrainingTruth } from "./brain/read-adherence.js";
 import { POST_INTERVENTION_MIN_SPAN_DAYS, postInterventionWeightTrend } from "./goal-pace.js";
 import { settledPainPlaceReader } from "./injury-symptom-link.js";
 import { addDaysISO, localDateISO, stampLocalDay } from "./shared.js";
+import { FOOD_CARE_SOURCE } from "./food-care.js";
 import { getSessionByDate, sessionSummary } from "./sessions.js";
 import { memoNeutralWrite } from "./request-memo.js";
 import { renderLabQuantities } from "./lab-display.js";
@@ -124,8 +125,10 @@ export function addMemory(content: string, kind: MemoryKind = "observation", sou
   }
   // 2. semantic near-duplicate among recent same-kind live rows.
   const recent = db
-    .prepare(`SELECT * FROM memory WHERE superseded_by IS NULL AND kind = ? ORDER BY id DESC LIMIT 60`)
-    .all(kind) as unknown as MemoryRow[];
+    .prepare(
+      `SELECT * FROM memory WHERE superseded_by IS NULL AND kind = ? AND COALESCE(source, '') <> ? ORDER BY id DESC LIMIT 60`
+    )
+    .all(kind, FOOD_CARE_SOURCE) as unknown as MemoryRow[];
   let best: MemoryRow | null = null,
     bestScore = 0;
   for (const r of recent) {
@@ -147,7 +150,8 @@ export function addMemory(content: string, kind: MemoryKind = "observation", sou
   // 3. genuinely new fact.
   const info = db
     .prepare(`INSERT INTO memory (kind, content, source, confidence) VALUES (?, ?, ?, 1)`)
-    .run(kind, trimmed, source);
+    // That source is food-care-learn.ts's own, for what the person said themselves.
+    .run(kind, trimmed, source === FOOD_CARE_SOURCE ? "agent" : source);
   return (db.prepare(`SELECT * FROM memory WHERE id = ?`).get(info.lastInsertRowid) as MemoryRow | undefined) ?? null;
 }
 
@@ -175,12 +179,17 @@ export function getMemory(id: number): MemoryRow | null {
   return (db.prepare(`SELECT * FROM memory WHERE id = ?`).get(id) as MemoryRow | undefined) ?? null;
 }
 
+/** A row that holds food targets back (food-care.ts). It changes only by the person's own hand or
+ *  words, so a model's edit, supersede, merge or delete leaves it as it is. */
+export const holdsFoodCare = (id: number): boolean => getMemory(id)?.source === FOOD_CARE_SOURCE;
+
 export function updateMemory(
   id: number,
-  patch: { content?: string; kind?: MemoryKind; confidence?: number }
+  patch: { content?: string; kind?: MemoryKind; confidence?: number },
+  by: "person" | "model" = "model"
 ): MemoryRow | null {
   const cur = getMemory(id);
-  if (!cur) return null;
+  if (!cur || (by === "model" && holdsFoodCare(id))) return cur;
   const conf = Number.isFinite(patch.confidence as number)
     ? Math.min(5, Math.max(0, Number(patch.confidence)))
     : (cur.confidence ?? null);
@@ -199,10 +208,12 @@ export function updateMemory(
 // points at it; otherwise the caller passes an existing replacementId.
 export function supersedeMemory(
   id: number,
-  replacement?: { content?: string; kind?: MemoryKind; replacementId?: number; reason?: string }
+  replacement?: { content?: string; kind?: MemoryKind; replacementId?: number; reason?: string },
+  by: "person" | "model" = "model"
 ): MemorySupersedeResult | null {
   const cur = getMemory(id);
   if (!cur) return null;
+  if (by === "model" && holdsFoodCare(id)) return { superseded: cur, replacement: null };
   let newId = replacement?.replacementId ?? null;
   let newRow: MemoryRow | null = null;
   const content = replacement?.content ? String(replacement.content).trim() : "";
@@ -219,7 +230,8 @@ export function supersedeMemory(
   return { superseded: getMemory(id), replacement: newRow };
 }
 
-export function deleteMemory(id: number) {
+export function deleteMemory(id: number, by: "person" | "model" = "model") {
+  if (by === "model" && holdsFoodCare(id)) return { deleted: 0 };
   return { deleted: db.prepare(`DELETE FROM memory WHERE id = ?`).run(id).changes };
 }
 

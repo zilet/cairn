@@ -40,7 +40,7 @@ import { db } from "../db.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { measuredLeanEnd, proteinForDay } from "./protein-reference.js";
 import { doesNotLift } from "./training-intent.js";
-import { deficitGuard, foodCare, heldProtein } from "./food-care.js";
+import { deficitGuard, foodCare, foodCareFacts, heldProtein } from "./food-care.js";
 import { currentBodyFatEstimate, effectiveGoalMode, getProfile, KCAL_PER_LB, leannessAwareLossRates, protectiveBodyFatPct } from "./profile.js";
 import { getAttentionSchedule } from "./attention.js";
 import { activeBlockContext } from "./program-blocks.js";
@@ -756,7 +756,7 @@ export function deriveCutTarget(
   opts: { expenditure?: ReturnType<typeof estimateExpenditure> | null } = {}
 ): CutTargetDerivation | null {
   // No deficit is derived while one is off for this person (food-care.ts).
-  if (deficitGuard(null, asOf).off) return null;
+  if (deficitGuard(null, asOf).off || foodCareFacts(asOf).clinician_kcal) return null;
   return cutTargetDecision(cutTargetState(asOf, opts));
 }
 

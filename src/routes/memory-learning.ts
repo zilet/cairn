@@ -30,7 +30,7 @@ memoryLearningRouter.put("/memory/:id", (req, res) => {
     content: b.content,
     kind: b.kind,
     confidence: b.confidence,
-  });
+  }, "person");
   if (!updated) return res.status(404).json({ error: "not found" });
   res.json(updated);
 });
@@ -44,12 +44,12 @@ memoryLearningRouter.post("/memory/:id/supersede", (req, res) => {
     kind: b.kind,
     replacementId: b.replacement_id,
     reason: b.reason,
-  });
+  }, "person");
   if (!r) return res.status(404).json({ error: "not found" });
   res.json(r);
 });
 
-memoryLearningRouter.delete("/memory/:id", (req, res) => res.json(deleteMemory(Number(req.params.id))));
+memoryLearningRouter.delete("/memory/:id", (req, res) => res.json(deleteMemory(Number(req.params.id), "person")));
 
 // Quiet memory consolidation: merge near-duplicates, supersede contradictions,
 // promote recurring observations. Marks, never hard-deletes. On demand here; also

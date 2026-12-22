@@ -306,8 +306,10 @@ export function journeyMilestones(today = localDateISO()): JourneyMilestone[] {
   const startBf = phaseStartBodyFat(p, phase, today);
   const targetBf = Number(p.goal_bodyfat_pct ?? phase?.target_bodyfat_pct);
   const out: JourneyMilestone[] = [];
+  // While a calorie deficit is off, weight coming off is nothing to mark.
+  const lossIsAWin = !deficitOff();
 
-  if (Number.isFinite(startWeight) && Number.isFinite(currentWeight) && currentWeight < startWeight) {
+  if (lossIsAWin && Number.isFinite(startWeight) && Number.isFinite(currentWeight) && currentWeight < startWeight) {
     const lost = Math.round((startWeight - currentWeight) * 10) / 10;
     const fiveLb = Math.floor(lost / 5) * 5;
     if (fiveLb >= 5) {
@@ -327,6 +329,7 @@ export function journeyMilestones(today = localDateISO()): JourneyMilestone[] {
   }
 
   if (
+    lossIsAWin &&
     Number.isFinite(startWeight) &&
     Number.isFinite(currentWeight) &&
     Number.isFinite(goalWeight) &&
@@ -366,7 +369,7 @@ export function journeyMilestones(today = localDateISO()): JourneyMilestone[] {
 
   // A body-fat milestone claims a result: it needs a measured level (a scan or a tape),
   // never the height/weight fallback alone.
-  if (bodyFat?.measured && Number.isFinite(startBf) && bodyFat.body_fat_pct < startBf) {
+  if (lossIsAWin && bodyFat?.measured && Number.isFinite(startBf) && bodyFat.body_fat_pct < startBf) {
     const band = [35, 30, 25, 20, 15].find((x) => startBf > x && bodyFat.body_fat_pct <= x);
     if (band != null) {
       addMilestone(out, {
@@ -382,7 +385,7 @@ export function journeyMilestones(today = localDateISO()): JourneyMilestone[] {
     }
   }
 
-  if (bodyFat?.measured && Number.isFinite(targetBf) && targetBf > 0 && bodyFat.body_fat_pct <= targetBf + 0.3) {
+  if (lossIsAWin && bodyFat?.measured && Number.isFinite(targetBf) && targetBf > 0 && bodyFat.body_fat_pct <= targetBf + 0.3) {
     addMilestone(out, {
       id: "bodyfat-goal-reached",
       kind: "bodyfat_goal",
