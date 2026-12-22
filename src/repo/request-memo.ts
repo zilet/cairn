@@ -101,8 +101,8 @@ const OUTLIVES_WRITES: ReadonlySet<string> = new Set([
   "whole_person_trajectory", "current_underfueling", "expenditure", "goal_check", "what_works_for_you_raw",
   "completed_intake_range", "day_energy_week", "canonical_bodyweight_series",
   // The ledger, the labs, the person.
-  "brain_decision", "list_brain_decisions", "marker_alias", "marker_history", "prioritize_markers",
-  "nutrition_relevant_directives", "health_focus", "cardiovascular_risk", "profile", "settings",
+  "brain_decision", "list_brain_decisions", "seat_opinions", "marker_alias", "marker_history", "prioritize_markers",
+  "nutrition_relevant_directives", "health_focus", "food_care_facts", "steady_rungs_only", "cardiovascular_risk", "profile", "settings",
 ]);
 
 function outlivesWrites(key: string): boolean {

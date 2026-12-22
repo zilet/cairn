@@ -48,7 +48,7 @@ export function keepsToSteadyRungs(person: { age_band: AgeBand } & SteadinessFla
 
 export function steadyRungsOnly(date: string = localDateISO()): boolean {
   return requestMemo(
-    `steadyRungsOnly|${date}`,
+    `steady_rungs_only:${date}`,
     () => keepsToSteadyRungs({ age_band: ageBand((getProfile() as any)?.age), ...steadinessFlags(date) }),
     (steady) => steady
   );
