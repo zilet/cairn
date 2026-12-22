@@ -2154,7 +2154,7 @@ export function planningSignalState(input: {
     : [];
   const activeInjuries = activeLoadContexts.filter((item: any) => String(item?.kind ?? "") === "injury");
   const activeIllnesses = activeLoadContexts.filter(
-    (item: any) => String(item?.kind ?? "") !== "injury" && item?.reduce_load === true
+    (item: any) => String(item?.kind ?? "") !== "injury" && item?.reduce_load === true && !item?.injury_words_only
   );
   const injurySummary = activeInjuries[0]
     ? [activeInjuries[0]?.title, activeInjuries[0]?.reason].filter(Boolean).join(": ")
@@ -2197,12 +2197,9 @@ export function planningSignalState(input: {
         { voice: { key: "illness", subject: illnessTitle }, safety_override: true, max_age_days: 0 }
       )
     );
-  // A FLOOR, not a live path. `activeContextEffect` derives `reduce_load` as
-  // `active.some((a) => a.reduce_load)` over items whose own `reduce_load` is a required
-  // boolean, so whenever this flag is true at least one item lands in `activeInjuries`
-  // (kind injury) or `activeIllnesses` (everything else that reduces load) above — both
-  // live callers pass that snapshot, so this never fires for them. It stays because the
-  // `context` input is untyped: a caller that supplies the coarse flag without an
+  // Live for a tweak told as a life event (`injury_words_only`): it eases load, and it is
+  // neither a filed injury nor an illness. It is also the floor for the untyped `context`
+  // input: a caller that supplies the coarse flag without an
   // itemized `active` list must still put a load-reducing health constraint into the
   // health dimension rather than silently drop it.
   if (context?.reduce_load && !activeInjuries.length && !activeIllnesses.length)

@@ -1,4 +1,4 @@
-import { addDaysISO, localDateISO } from "./shared.js";
+import { addDaysISO, localDateISO, stampLocalDay } from "./shared.js";
 import { listContextEvents } from "./health.js";
 
 // ============================================================================
@@ -34,7 +34,46 @@ const STRESS_RE = /\b(stress(ed|ful)?|burn(ed|t)? ?out|overwhelmed|anxious|anxie
 // Illness — a generalization of the intelligence.ts expenditureDisruptedNow regex,
 // broadened with the everyday words an athlete uses ("under the weather", "run down",
 // "sore throat", "congested"). Word-bounded so e.g. "bug" in "debug" never matches.
-const ILLNESS_RE = /\b(ill|illness|sick|sickness|flu|fever|cold|covid|infection|food ?poison|stomach|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough|congest(ed|ion)|sinus|migraine)\b/i;
+const ILLNESS_RE = /\b(ill|illness|sick|sickness|flu|fever|cold|covid|infection|food ?poison(?:ing)?|stomach|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough|congest(ed|ion)|sinus|migraine)\b/i;
+// An illness word is not always their illness. Three readings are set aside before ILLNESS_RE
+// is asked (readsAsOwnIllness); anything still unclear stays an illness, the protective side.
+//
+// 1. The weather, the water, a tattoo: the word names something else. A time word after
+//    "cold" is weather too, unless it counts the days of one ("cold day 3", "bad cold week").
+const NOT_ILLNESS_SENSE = new RegExp(
+  [
+    String.raw`\bcold[- ]+(?:plung\w*|water|showers?|baths?|dips?|tubs?|exposure|therapy|immersion|swim\w*|weather|climates?|temps?|temperatures?|snaps?|fronts?|spells?|air|winds?|rain|snow|winters?|mountains?|lakes?|sea|ocean|rivers?|places?|conditions|brews?|outside|outdoors|out there|up there|there)\b`,
+    String.raw`(?<!\b(?:bad|head|chest|nasty|common|heavy|awful|terrible)[- ])\bcold[- ]+(?:ski|days?|nights?|mornings?|weeks?|weekends?|runs?|rides?|hikes?|camping)\b(?!\s*\d)`,
+    String.raw`\bcold (?:and|&) (?:snowy?|wet|windy|rainy?|dark|icy|dry)\b`,
+    String.raw`\b(?:snowy|wet|windy|rainy|dark|icy|freezing)(?: and|,)? cold\b`,
+    String.raw`\bstomach[- ]+(?:tattoos?|piercings?|exercises?|workouts?|vacuums?|fat)\b`,
+  ].join("|"),
+  "gi"
+);
+// 2. On a trip a bare "cold" is the weather; only a cold somebody HAS counts.
+const TRIP_BARE_COLD_RE =
+  /(?<!\b(?:a|my|bad|head|chest|nasty|common|heavy|awful|terrible|mild|slight|light|(?:have|had|got|caught|catching|fighting)(?: the| this)?)[- ])\bcold\b/gi;
+// 3. Somebody else's: a named relative, friend, coworker or pet is what the illness word is
+//    said OF ("kid is sick", "wife has the flu", "home with a sick kid"). "The whole family"
+//    is not somebody else, and a sentence that brings the athlete in keeps the word.
+const OTHER_ONE = String.raw`(?:(?:step|grand)?(?:kids?|child(?:ren)?|sons?|daughters?|mothers?|fathers?|parents?|ma|pa)|bab(?:y|ies)|toddlers?|newborn|infant|boys?|girls?|wife|husband|partner|spouse|fianc[eé]e?|girlfriend|boyfriend|mom|mum|dad|brothers?|sisters?|siblings?|twins?|nana|aunt|uncle|cousins?|niece|nephew|in-laws?|friends?|buddy|(?:room|flat|house|team)mates?|neighbou?rs?|nanny|babysitter|co-?workers?|colleagues?|boss|clients?|coach|teacher|dogs?|cats?|pupp(?:y|ies)|kittens?|pets?|horses?)`;
+const ILLNESS_WORD = String.raw`(?:ill|illness|sick|sickness|flu|fever|cold|covid|infection|food ?poison(?:ing)?|stomach(?: (?:bug|flu|virus|infection))?|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough|congest(?:ed|ion)|sinus|migraine)`;
+const LINK_WORD = String.raw`(?:is|are|was|were|has|have|had|got|gets|getting|been|being|still|both|also|home|out|off|down|in bed|with|who|caught|coming|feeling|running|tested|positive|for|a|an|the|this|really|very|pretty|quite|so|bad|nasty|high|mild|slight|head|chest)`;
+const OTHERS_ILLNESS_RE = new RegExp(
+  String.raw`(?<!\b(?:visit(?:ing|ed)|seeing|saw|from|after|at)(?: (?:my|our|the|a|an|his|her))? )\b${OTHER_ONE}(?:['’]s?)?(?: (?:and|&)(?: my| our| the)? ${OTHER_ONE})*(?: ${LINK_WORD}){0,6} ${ILLNESS_WORD}\b(?:(?:,| with| and)(?: (?:a|an|the|bad|high))* (?:flu|fever|cold|covid|virus|infection|cough|sore throat|stomach bug)\b)*|\b(?:sick|ill|unwell) (?:little |old )?${OTHER_ONE}\b`,
+  "gi"
+);
+const ATHLETE_TOO_RE =
+  /\bme (?:too|also|as well|next|now)\b|\b(?:and|then|now|next|gave|giving|passed|infected|spread|got|hit)(?: (?:it|this))?(?: to)? me\b|\band i\b|\bi(?: have|['’]ve)? (?:also|too|caught|got|feel (?!fine|ok|good|great))|\bi(?: am|['’]m) (?:also|sick|ill|next|down|unwell|too)\b|\bi have (?:it|the|a)\b|\bwe(?: are|['’]re| have)? (?:all|both|caught|got|sick)\b|\b(?:all|both) of us\b|\bmyself\b|\bsame here\b|\bso (?:am|do) i\b/i;
+
+function readsAsOwnIllness(text: string, kind: string): boolean {
+  if (/^(?:illness|sick)$/i.test(kind.trim())) return true;
+  let own = text.replace(NOT_ILLNESS_SENSE, " ; ");
+  if (kind === "trip") own = own.replace(TRIP_BARE_COLD_RE, " ; ");
+  if (!ILLNESS_RE.test(own)) return false;
+  return ATHLETE_TOO_RE.test(own) || ILLNESS_RE.test(own.replace(OTHERS_ILLNESS_RE, " ; "));
+}
+
 // Travel / a trip → fueling is disrupted (restaurants, schedule, no scale).
 const TRAVEL_RE = /\b(travel(l)?(ing|ed)?|trip|flight|flying|abroad|vacation|holiday|away|on the road|hotel|conference|business trip)\b/i;
 const INJURY_RE = /\b(injur|strain(ed)?|sprain(ed)?|tweak(ed)?|pulled a|pulled my|tendin|tendon|fracture|broken|torn|niggle|hobbl|blister)\b/i;
@@ -49,6 +88,9 @@ export interface ActiveContextItem {
   fueling_disrupted: boolean;
   decays_on: string | null;          // YYYY-MM-DD the effect fades on (inclusive end), or null = open-ended
   reason: string;                    // one plain-words line — never a score
+  // Set only on an event that is NOT filed as an injury and eases load for its injury words
+  // alone ("Tweaked my knee"): a constraint, and never an illness.
+  injury_words_only?: true;
 }
 
 // An injury past its expected window but not yet confirmed healed — worth ONE gentle
@@ -85,14 +127,15 @@ function eventText(ev: any): string {
 /**
  * Does this context event read as an ILLNESS, whatever kind it was filed under?
  *
- * The same word-bounded question `classifyEvent` asks below, exported because callers
+ * Their OWN illness, never the weather's "cold" or a sick child's (readsAsOwnIllness).
+ * The same question `classifyEvent` asks below, exported because callers
  * outside this file need the answer on its own — a look-ahead has to know that "Flu
  * starts tomorrow", filed as a life_event, is a clinical shape and not a commitment.
  * Filing is a UI affordance; this is the judgement.
  */
 export function contextEventReadsAsIllness(ev: any): boolean {
   const text = eventText(ev);
-  return !!text && ILLNESS_RE.test(text);
+  return !!text && readsAsOwnIllness(text, String(ev?.kind ?? ""));
 }
 
 // A blood draw / lab visit — a MEASUREMENT-SENSITIVE commitment, which is neither an
@@ -179,7 +222,8 @@ function classifyEvent(ev: any): ActiveContextItem | null {
     expect_worse_sleep = true;
     reasons.push("a stressful stretch usually means thinner sleep");
   }
-  if (ILLNESS_RE.test(text)) {
+  const illness = readsAsOwnIllness(text, String(ev?.kind ?? ""));
+  if (illness) {
     reduce_load = true;
     transient_inflammation = true;
     fueling_disrupted = true;
@@ -214,7 +258,12 @@ function classifyEvent(ev: any): ActiveContextItem | null {
     decays_on = days > 0 ? addDaysISO(start, days) : null;
   }
   // No start AND no end → open-ended (decays_on null); an active-only fetch already
-  // bounds it to "not yet ended", so it simply rides until archived.
+  // bounds it to "not yet ended", so it simply rides until archived. An illness never does:
+  // undated, it runs the same window from the day it was told.
+  if (!start && !end && illness && !isInjuryKind) {
+    const told = stampLocalDay(ev?.created_at);
+    if (told) decays_on = addDaysISO(told, DECAY_TRANSIENT_INFLAMMATION_DAYS);
+  }
 
   return {
     title: String(ev?.title ?? "").trim() || "Recent event",
@@ -225,6 +274,7 @@ function classifyEvent(ev: any): ActiveContextItem | null {
     fueling_disrupted,
     decays_on,
     reason: reasons.join("; "),
+    ...(reduce_load && !illness && !isInjuryKind ? { injury_words_only: true as const } : {}),
   };
 }
 
@@ -295,7 +345,9 @@ export function activeContextEffect(date?: string, events?: any[]): ContextEffec
  */
 export function illnessActiveOn(date: string): boolean {
   const events = listContextEvents({ activeOnly: true, on: date }) as any[];
-  return activeContextEffect(date, events).active.some((item) => item.kind !== "injury" && item.reduce_load);
+  return activeContextEffect(date, events).active.some(
+    (item) => item.kind !== "injury" && item.reduce_load && !item.injury_words_only
+  );
 }
 
 // True when an acute inflammation marker drawn on `readingDate` falls inside an

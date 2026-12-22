@@ -4,8 +4,12 @@
 // transient-inflammation marker window, and the silent path for a non-matching event.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { db, repo } from "./_seed.js";
+import { planningSignalState } from "../dist/repo/signal-state.js";
 import {
   activeContextEffect,
+  contextEventReadsAsIllness,
+  illnessActiveOn,
   markerInTransientWindow,
   isAcuteMarker,
 } from "../dist/repo/context-effect.js";
@@ -168,4 +172,105 @@ test("isAcuteMarker: acute reactants true, chronic/structural markers false", ()
 test("archived events are ignored even if passed in", () => {
   const eff = activeContextEffect(TODAY, [ev({ title: "Concert", start_date: ago(1), archived: 1 })]);
   assert.equal(eff.any, false);
+});
+
+// ---- what an illness is, and whose ----
+
+const NOT_ILL = [
+  "Cold plunge challenge",
+  "Cold weather ski week",
+  "Cold showers every morning",
+  "Camping, very cold outside",
+  { kind: "trip", title: "Ski trip, cold mountains" },
+  { kind: "trip", title: "Oslo", detail: "A cold week, pack layers" },
+  { kind: "trip", title: "Escaping the cold" },
+  "Kid is sick",
+  "My kids are sick",
+  "Home with a sick kid",
+  "Daughter home with a fever",
+  "Kid is sick with flu and fever",
+  "My son's stomach bug",
+  "Kid is sick, I am fine",
+  "Wife has the flu",
+  "Mom has a bad cold",
+  "Friend got covid",
+  "Dog is sick",
+  "Coworker out with the flu",
+  "Partner tested positive for covid",
+  "Stomach tattoo",
+  "Tweaked my knee",
+  "Blister",
+];
+const ILL = [
+  "Cold",
+  "Bad cold",
+  "Bad cold, day 2",
+  "Cold day 3",
+  "Bad cold week",
+  "Head cold on the trip",
+  "Got sick skiing",
+  "Flu",
+  "Fever",
+  "Stomach bug",
+  "Upset stomach",
+  "Food poisoning",
+  "Kid gave me the flu",
+  "The kid's cold spread to me",
+  "Kid is sick, me too",
+  "Kid is sick and I caught it",
+  "Wife has the flu, we both have it",
+  "My wife and I are sick",
+  "Caught a cold from my daughter",
+  "Got sick after visiting mom",
+  "Flu, kid brought it home",
+  "Whole family sick, me too",
+  "Whole family sick",
+  "Cold plunge, then the flu",
+  { kind: "trip", title: "Oslo", detail: "Caught a cold on the flight" },
+  { kind: "trip", title: "Ski trip with a head cold" },
+  { kind: "illness", title: "Kid is sick" },
+  { kind: "illness", title: "Resting" },
+  { kind: "tag", title: "sick" },
+];
+const asEvent = (entry) => ev({ start_date: ago(1), ...(typeof entry === "string" ? { title: entry } : entry) });
+
+test("someone else's illness, the weather and a cold plunge are not an illness of theirs", () => {
+  const wrong = NOT_ILL.filter((entry) => {
+    const event = asEvent(entry);
+    return contextEventReadsAsIllness(event) || signalFields(event).includes("illness");
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test("their own illness still reads as one, and an unclear one is protected", () => {
+  const missed = ILL.filter((entry) => {
+    const event = asEvent(entry);
+    return !contextEventReadsAsIllness(event) || !signalFields(event).includes("illness");
+  });
+  assert.deepEqual(missed, []);
+});
+
+function signalFields(event) {
+  const context = activeContextEffect(TODAY, [event]);
+  return planningSignalState({ date: TODAY, context }).dimensions.health_constraints.evidence.map((e) => e.field);
+}
+
+test("a tweak told as a life event still eases load, as a health constraint and never as an illness", () => {
+  for (const title of ["Tweaked my knee", "Blister"]) {
+    const event = ev({ title, start_date: ago(1) });
+    assert.equal(activeContextEffect(TODAY, [event]).reduce_load, true);
+    assert.deepEqual(signalFields(event), ["active_health_constraint"]);
+    db.prepare(`DELETE FROM context_events`).run();
+    repo.addContextEvent({ kind: "life_event", title, start_date: ago(1) });
+    assert.equal(illnessActiveOn(TODAY), false);
+  }
+  assert.deepEqual(signalFields(ev({ title: "Tweaked my knee, and the flu", start_date: ago(1) })), ["illness"]);
+});
+
+test("an illness with no dates runs out fourteen days after it was told", () => {
+  const told = (daysAgo, over = {}) => ev({ title: "Flu", created_at: `${ago(daysAgo)} 12:00:00`, ...over });
+  assert.equal(activeContextEffect(TODAY, [told(14)]).reduce_load, true, "its last day");
+  assert.equal(activeContextEffect(TODAY, [told(15)]).any, false);
+  assert.equal(activeContextEffect(TODAY, [told(15, { end_date: ago(0) })]).reduce_load, true, "their end date wins");
+  assert.equal(activeContextEffect(TODAY, [told(40, { title: "Knee", kind: "injury" })]).reduce_load, true);
 });
