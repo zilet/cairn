@@ -470,6 +470,13 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
       // An end with no date of its own keeps its rest, and is not asked about again.
       if (says === "over" && (ago == null ? end != null : ago <= AFTER_PREGNANCY_DAYS))
         return endedOn(question, ago ?? 0, question.yes.loss === true || end?.loss === true, date);
+      // "We lost her two months ago": over, with nothing left to rest from.
+      if (says !== "stands" && end?.loss && question.no) {
+        closeCareQuestions((q) => q.key === question.key, true, date);
+        if (!learnOne(question.no, date, true, true)) return [];
+        settledAs = { topic: "pregnancy", mistake: false, loss: true };
+        return [{ topic: "pregnancy", state: "off" }];
+      }
       if (says === "stands" && question.no) answer = "aside";
     } else if (!saidNo && lostLately != null) return endedOn(question, lostLately, true, date);
     else if (!saidNo && !ending) {

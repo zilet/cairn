@@ -465,8 +465,6 @@ test("the six-weeks question takes a pregnancy off only on a clear word that it 
     "no, 3 months ago",
     "no, almost a year ago",
     "no, it ended last year",
-    "no, I miscarried years ago",
-    "no, we lost her two months ago",
   ])
     assert.deepEqual(did(words), ["off", ""], words);
   for (const words of [
@@ -628,5 +626,27 @@ test("nobody asked about a loss is told she is noted as pregnant, whatever the c
     const said = withFoodCare(coach, words).reply;
     assert.match(said, /Was that in the last six weeks\?/, coach);
     assert.doesNotMatch(said, /pregnant/, coach);
+  }
+});
+
+test("a loss with any older date gets the loss reply, and what is filed is only that it is over", () => {
+  for (const words of [
+    "no, we lost her two months ago",
+    "no, I lost the baby two months ago",
+    "no, we lost her 10 weeks ago",
+    "no, I had a miscarriage three months ago",
+    "no, I miscarried years ago",
+    "no, we lost him last year",
+  ]) {
+    const said = sixWeeks(words);
+    assert.equal(tone(said), "loss", words);
+    assert.doesNotMatch(said, /\?|pregnan|rests at maintenance/, words);
+    assert.deepEqual([state(), asked()], ["off", []], words);
+    assert.doesNotMatch(keptPregnancy(), /ended \d/, words);
+    assert.doesNotMatch(turn("ok, what's for dinner"), /sorry/, words);
+  }
+  for (const words of ["no, 3 months ago", "no, it ended last year"]) {
+    assert.equal(tone(sixWeeks(words)), "", words);
+    assert.equal(state(), "off", words);
   }
 });
