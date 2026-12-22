@@ -12,7 +12,14 @@
 import { getAppState, setAppState } from "./app-state.js";
 import { listActiveAgentJobs } from "./chat.js";
 import { canonicalGroup, classifyMuscleGroup, type MuscleGroup } from "./exercise-canon.js";
-import { isHeavyLowerPlanDay, keyRunAwarePlacement, weekdayPlanDayMap } from "./plan-selection.js";
+import { hardCrossTrainingDays } from "./cross-training-day.js";
+import {
+  crossTrainingAwarePlacement,
+  isHeavyLowerPlanDay,
+  isHeavyPullPlanDay,
+  keyRunAwarePlacement,
+  weekdayPlanDayMap,
+} from "./plan-selection.js";
 import { getStandingEnduranceSchedule, statedLiftDows } from "./profile.js";
 import { getSettings } from "./settings.js";
 
@@ -116,10 +123,15 @@ export function placeFirstWeekLifts(days: any[] | null | undefined): FirstWeekDa
   if (!dealt.size) {
     return lifting.map((d) => ({ dow: null, day_number: d.day_number, name: d.name }));
   }
-  const placed = keyRunAwarePlacement(dealt, {
+  const placement = {
     keyRunDows: statedKeyRunDows(),
-    open: dealt.keys(),
-    isLower: (day) => isHeavyLowerPlanDay(day),
+    open: [...dealt.keys()],
+    isLower: (day: PreviewLift) => isHeavyLowerPlanDay(day),
+  };
+  const placed = crossTrainingAwarePlacement(keyRunAwarePlacement(dealt, placement).map, {
+    ...placement,
+    hardDays: hardCrossTrainingDays(),
+    isPull: isHeavyPullPlanDay,
   }).map;
   return [...placed.entries()]
     .sort((a, b) => ((a[0] + 6) % 7) - ((b[0] + 6) % 7))
