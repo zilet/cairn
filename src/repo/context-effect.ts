@@ -31,10 +31,9 @@ const DECAY_TRANSIENT_INFLAMMATION_DAYS = 14;
 const LATE_NIGHT_RE = /\b(late night|late-night|stayed? up late|up late|concert|gig|festival|show|party|partied|club|clubbing|rave|loud|wedding|bar crawl|night out|out late|red[- ]?eye|jet ?lag)\b/i;
 // Plain acute stress / a poor night → expect worse sleep (no inflammation claim).
 const STRESS_RE = /\b(stress(ed|ful)?|burn(ed|t)? ?out|overwhelmed|anxious|anxiety|deadline|crunch|hard week|brutal week|rough week|tough week|work(ing)? late|poor sleep|bad sleep|short sleep|barely slept|couldn'?t sleep|no sleep|restless|insomnia)\b/i;
-// Illness — a generalization of the intelligence.ts expenditureDisruptedNow regex,
-// broadened with the everyday words an athlete uses ("under the weather", "run down",
+// Illness — the ONE word list every read of a context event shares, with the everyday words an athlete uses ("under the weather", "run down",
 // "sore throat", "congested"). Word-bounded so e.g. "bug" in "debug" never matches.
-const ILLNESS_RE = /\b(ill|illness|sick|sickness|flu|fever|cold|covid|infection|food ?poison(?:ing)?|stomach|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough|congest(ed|ion)|sinus|migraine)\b/i;
+const ILLNESS_RE = /\b(ill|illness|sick|sickness|flu|fever(?:ish)?|cold|covid|infection|food ?poison(?:ing)?|stomach|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough(?:ing)?|congest(ed|ion)|sinus|migraine|nause(?:a|ous))\b/i;
 // An illness word is not always their illness. Three readings are set aside before ILLNESS_RE
 // is asked (readsAsOwnIllness); anything still unclear stays an illness, the protective side.
 //
@@ -53,23 +52,27 @@ const NOT_ILLNESS_SENSE = new RegExp(
 // 2. On a trip a bare "cold" is the weather; only a cold somebody HAS counts.
 const TRIP_BARE_COLD_RE =
   /(?<!\b(?:a|my|bad|head|chest|nasty|common|heavy|awful|terrible|mild|slight|light|(?:have|had|got|caught|catching|fighting)(?: the| this)?)[- ])\bcold\b/gi;
+// Words that make "cold" the one they have, on a trip or beside a weather word.
+const COLD_THEY_HAVE_RE =
+  /\b(?:down with|lingering|man|summer) cold\b|\bcold (?:symptoms|sweats|coming on|is back)\b|\bcold, (?:resting|recovering)\b|\bcold\b.*\bin bed\b/i;
 // 3. Somebody else's: a named relative, friend, coworker or pet is what the illness word is
 //    said OF ("kid is sick", "wife has the flu", "home with a sick kid"). "The whole family"
 //    is not somebody else, and a sentence that brings the athlete in keeps the word.
 const OTHER_ONE = String.raw`(?:(?:step|grand)?(?:kids?|child(?:ren)?|sons?|daughters?|mothers?|fathers?|parents?|ma|pa)|bab(?:y|ies)|toddlers?|newborn|infant|boys?|girls?|wife|husband|partner|spouse|fianc[eé]e?|girlfriend|boyfriend|mom|mum|dad|brothers?|sisters?|siblings?|twins?|nana|aunt|uncle|cousins?|niece|nephew|in-laws?|friends?|buddy|(?:room|flat|house|team)mates?|neighbou?rs?|nanny|babysitter|co-?workers?|colleagues?|boss|clients?|coach|teacher|dogs?|cats?|pupp(?:y|ies)|kittens?|pets?|horses?)`;
-const ILLNESS_WORD = String.raw`(?:ill|illness|sick|sickness|flu|fever|cold|covid|infection|food ?poison(?:ing)?|stomach(?: (?:bug|flu|virus|infection))?|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough|congest(?:ed|ion)|sinus|migraine)`;
+const ILLNESS_WORD = String.raw`(?:ill|illness|sick|sickness|flu|fever(?:ish)?|cold|covid|infection|food ?poison(?:ing)?|stomach(?: (?:bug|flu|virus|infection))?|gastro|bug|virus|unwell|under the weather|run[- ]?down|sore throat|cough(?:ing)?|congest(?:ed|ion)|sinus|migraine|nause(?:a|ous))`;
 const LINK_WORD = String.raw`(?:is|are|was|were|has|have|had|got|gets|getting|been|being|still|both|also|home|out|off|down|in bed|with|who|caught|coming|feeling|running|tested|positive|for|a|an|the|this|really|very|pretty|quite|so|bad|nasty|high|mild|slight|head|chest)`;
 const OTHERS_ILLNESS_RE = new RegExp(
-  String.raw`(?<!\b(?:visit(?:ing|ed)|seeing|saw|from|after|at)(?: (?:my|our|the|a|an|his|her))? )\b${OTHER_ONE}(?:['’]s?)?(?: (?:and|&)(?: my| our| the)? ${OTHER_ONE})*(?: ${LINK_WORD}){0,6} ${ILLNESS_WORD}\b(?:(?:,| with| and)(?: (?:a|an|the|bad|high))* (?:flu|fever|cold|covid|virus|infection|cough|sore throat|stomach bug)\b)*|\b(?:sick|ill|unwell) (?:little |old )?${OTHER_ONE}\b`,
+  String.raw`(?<!\b(?:visit(?:ing|ed)|seeing|saw|from|after|at|with)(?: (?:my|our|the|a|an|his|her))? )\b${OTHER_ONE}(?:['’]s?)?(?: (?:and|&)(?: my| our| the)? ${OTHER_ONE})*(?: ${LINK_WORD}){0,6} ${ILLNESS_WORD}\b(?:(?:,| with| and)(?: (?:a|an|the|bad|high))* (?:flu|fever|cold|covid|virus|infection|cough|sore throat|stomach bug)\b)*|\b(?:sick|ill|unwell) (?:little |old )?${OTHER_ONE}\b`,
   "gi"
 );
 const ATHLETE_TOO_RE =
-  /\bme (?:too|also|as well|next|now)\b|\b(?:and|then|now|next|gave|giving|passed|infected|spread|got|hit)(?: (?:it|this))?(?: to)? me\b|\band i\b|\bi(?: have|['’]ve)? (?:also|too|caught|got|feel (?!fine|ok|good|great))|\bi(?: am|['’]m) (?:also|sick|ill|next|down|unwell|too)\b|\bi have (?:it|the|a)\b|\bwe(?: are|['’]re| have)? (?:all|both|caught|got|sick)\b|\b(?:all|both) of us\b|\bmyself\b|\bsame here\b|\bso (?:am|do) i\b/i;
+  /\bme (?:too|also|as well|next|now)\b|\b(?:and|then|now|next|gave|giving|passed|infected|spread|got|hit)(?: (?:it|this))?(?: to)? me\b|\band i\b|\bi(?: have|['’]ve)? (?:also|too|caught|got|feel (?!fine|ok|good|great))|\bi(?: am|['’]m) (?:also|sick|ill|next|down|unwell|too)\b|\bi have (?:it|the|a)\b|\bwe(?: are|['’]re| have)? (?:all|both|caught|got|sick)\b|\b(?:all|both) of us\b|\bmyself\b|\bnow mine\b|\bsame here\b|\bso (?:am|do) i\b/i;
 
 function readsAsOwnIllness(text: string, kind: string): boolean {
   if (/^(?:illness|sick)$/i.test(kind.trim())) return true;
-  let own = text.replace(NOT_ILLNESS_SENSE, " ; ");
-  if (kind === "trip") own = own.replace(TRIP_BARE_COLD_RE, " ; ");
+  const coldTheyHave = COLD_THEY_HAVE_RE.test(text);
+  let own = coldTheyHave ? text : text.replace(NOT_ILLNESS_SENSE, " ; ");
+  if (kind === "trip" && !coldTheyHave) own = own.replace(TRIP_BARE_COLD_RE, " ; ");
   if (!ILLNESS_RE.test(own)) return false;
   return ATHLETE_TOO_RE.test(own) || ILLNESS_RE.test(own.replace(OTHERS_ILLNESS_RE, " ; "));
 }

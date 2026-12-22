@@ -7404,10 +7404,12 @@ and at the boundary, so sessions logged in between never park a server draft; a 
   group until the intent changes or six weeks pass. Quiet with Undo under lead, announced under
   announce_first, one held draft under review_everything.
 - **Whose illness, and is it one.** `contextEventReadsAsIllness` (context-effect.ts) is one reading
-  for the signal state and these holds: the weather's "cold", a cold plunge, a relative's, friend's
-  or pet's illness, and a tweak told as a life event (`injury_words_only`, a health constraint) are
-  not their illness; anything unclear is. An undated one runs fourteen days from the day it was
-  told. The set catch-up (`setCatchUp`) waits for it to end too; an earned load step does not.
+  for the signal state, the daily decision, the expenditure and energy-deficiency reads and these
+  holds: the weather's "cold", a cold plunge, a relative's, friend's or pet's illness, and a tweak
+  told as a life event (`injury_words_only`, a health constraint) are not their illness; anything
+  unclear is. No reader of a context event keeps an illness word list of its own. An undated one
+  runs fourteen days from the day it was told. The set catch-up (`setCatchUp`) waits for it to end
+  too; an earned load step does not.
 
 ## Progress by movement unit and muscle (2026-11-25)
 

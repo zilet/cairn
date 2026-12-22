@@ -925,8 +925,15 @@ test("the illness arm needs real, multi-day, separated resting-HR excursions", (
   assert.equal(met.verdict, "met");
   assert.match(met.summary, /2 separate resting-HR spike episode/);
 
-  // Two logged illness windows say the same thing without a wearable at all.
+  // Somebody else's illness and a cold plunge are not two of theirs.
   db.prepare(`DELETE FROM daily_metrics`).run();
+  const notTheirs = { "Kid is sick": -40, "Wife has the flu": -25, "Cold plunge challenge": -10 };
+  for (const [title, delta] of Object.entries(notTheirs))
+    repo.addContextEvent({ kind: "life_event", title, start_date: day(delta) });
+  assert.equal(arm().verdict, "absent", "nothing logged reads as their illness");
+  resetTables("context_events");
+
+  // Two logged illness windows say the same thing without a wearable at all.
   for (const [delta, title] of [[-40, "Head cold"], [-10, "Flu, off training"]]) {
     db.prepare(`INSERT INTO context_events (kind, title, detail, start_date) VALUES ('life_event', ?, '', ?)`).run(
       title,

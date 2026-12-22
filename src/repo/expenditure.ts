@@ -7,6 +7,7 @@
 import { keptRead, type KeptRead } from "./kept-read.js";
 import { profileSex } from "./body-fat-estimate.js";
 import { db } from "../db.js";
+import { contextEventReadsAsIllness } from "./context-effect.js";
 import { listContextEvents } from "./health.js";
 import { measuredRmrAssessment } from "./metabolism.js";
 import { getProfile, KCAL_PER_LB, projectGoalPace } from "./profile.js";
@@ -695,8 +696,6 @@ function profileSeedAnchor(profile: any): PriorAnchor | null {
 function expenditureDisruptedNow(): boolean {
   const today = localDateISO();
   const events = listContextEvents({ activeOnly: true }) as any[];
-  const ILLNESS =
-    /\b(ill|illness|sick|sickness|flu|fever|cold|covid|infection|food ?poison|stomach|gastro|bug|virus|unwell)\b/i;
   for (const e of events) {
     const start = e?.start_date ? String(e.start_date) : null;
     const end = e?.end_date ? String(e.end_date) : null;
@@ -705,10 +704,7 @@ function expenditureDisruptedNow(): boolean {
     const notEnded = !end || end >= today;
     if (!startedByNow || !notEnded) continue;
     if (e?.kind === "trip") return true;
-    if (e?.kind === "life_event") {
-      const txt = `${e?.title ?? ""} ${e?.detail ?? ""} ${e?.meta?.impact ?? ""}`;
-      if (ILLNESS.test(txt)) return true;
-    }
+    if (e?.kind === "life_event" && contextEventReadsAsIllness(e)) return true;
   }
   return false;
 }

@@ -170,6 +170,12 @@ test("an illness life_event also suppresses confidence", () => {
   assert.equal(repo.estimateExpenditure(21).confidence, "medium");
   repo.addContextEvent({ kind: "life_event", title: "Down with the flu", start_date: localDaysAgo(1), end_date: null });
   assert.equal(repo.estimateExpenditure(21).confidence, "low");
+  // A child's illness or a cold plunge says nothing about their own intake or scale.
+  for (const title of ["Kid is sick", "Cold plunge challenge"]) {
+    db.prepare("DELETE FROM context_events").run();
+    repo.addContextEvent({ kind: "life_event", title, start_date: localDaysAgo(1), end_date: null });
+    assert.equal(repo.estimateExpenditure(21).confidence, "medium", title);
+  }
 });
 
 test("days with no food logged are absent, never counted as a zero-kcal crash diet", () => {

@@ -54,6 +54,7 @@
 
 import { db } from "../db.js";
 import { createHash } from "node:crypto";
+import { contextEventReadsAsIllness } from "./context-effect.js";
 import { capProtectiveRaise, type CutTdeeBasis, cutReaffirmation, deriveCutTarget } from "./cut-target.js";
 import { estimateExpenditure } from "./expenditure.js";
 import { collapseByDateLatestNonNull } from "./checkin-days.js";
@@ -454,17 +455,15 @@ function illnessArm(asOf: string): EnergyDeficiencyArm {
 
   let illnessWindows = 0;
   let contextReadable = true;
-  const ILLNESS_RE =
-    /\b(ill|illness|sick|sickness|flu|fever|cold|covid|infection|virus|unwell|under the weather|sore throat|cough|congest(ed|ion)|sinus)\b/i;
   try {
     const since = addDaysISO(asOf, -59) ?? asOf;
     const rows = db
       .prepare(
-        `SELECT title, detail, start_date FROM context_events
+        `SELECT kind, title, detail, meta_json, start_date FROM context_events
           WHERE COALESCE(archived, 0) = 0 AND COALESCE(start_date, '') BETWEEN ? AND ? LIMIT 200`
       )
       .all(since, asOf) as any[];
-    illnessWindows = rows.filter((row) => ILLNESS_RE.test(`${row.title ?? ""} ${row.detail ?? ""}`)).length;
+    illnessWindows = rows.filter(contextEventReadsAsIllness).length;
   } catch {
     contextReadable = false;
   }
