@@ -216,11 +216,10 @@ const ALL_KEYS = [
 //                      safety reads, tiny), typical_training_hour.
 //   today            — day_read (compacted: what the Brief said, not its signals blob),
 //                      signal_state + coaching_focus, acute_gates, day_intake,
-//                      recent_activities (activity ids), the last two sessions, active
-//                      directives (compacted — they must still shape advice). The week's
-//                      runs ride as the RECENT RUNS & CARDIO prose block above DATA
-//                      (renderRecentCardio reads the full context), so `recent_cardio`
-//                      is not repeated inside DATA.
+//                      the last two sessions, active directives (compacted — they must
+//                      still shape advice). What a block above DATA says in prose is not
+//                      repeated inside it (CHAT_CORE_RENDERED_KEYS): the runs and every
+//                      other recent activity, with their ids, are RECENT RUNS & CARDIO.
 //   this week        — dated_week, plan (compacted: every day's lifts and targets, the
 //                      names a plan_update uses), strength/endurance schedules, run_plan
 //                      (compacted kinds per day), the agenda (compacted intents + today's
@@ -251,7 +250,6 @@ const CHAT_CORE_KEYS = [
   "coaching_focus",
   "acute_gates",
   "day_intake",
-  "recent_activities",
   "recent_sessions",
   "directives",
   "dated_week",
@@ -277,8 +275,8 @@ const CHAT_CORE_KEYS = [
  * the chat site has to be either kept in the core or given a read here.
  */
 export const CHAT_CORE_MOVED_KEYS: Readonly<Partial<Record<PromptContextKey, CoachReadToolName>>> = Object.freeze({
-  // Printed whole above DATA as RECENT RUNS & CARDIO; older runs are read_training_window.
   recent_cardio: "read_training_window",
+  recent_activities: "read_training_window", // and read_activity_detail for one
   training_signals: "read_strength_progress",
   progression: "read_strength_progress",
   program_block: "read_strength_progress",
@@ -315,6 +313,17 @@ export const CHAT_CORE_MOVED_KEYS: Readonly<Partial<Record<PromptContextKey, Coa
   recovery: "read_recovery_window",
   garmin: "read_recovery_window",
 });
+
+/**
+ * The moved keys whose facts stand above DATA as prose in the same prompt (shared.ts and
+ * chat-blocks.ts), so no read is needed for what the key said; the map names where the same
+ * subject goes deeper. test/chatLeanDiet.test.js holds each block to its key: every date,
+ * number and sentence the JSON had is in the lines.
+ */
+export const CHAT_CORE_RENDERED_KEYS: readonly PromptContextKey[] = Object.freeze([
+  "recent_cardio",
+  "recent_activities",
+] as const);
 
 /**
  * Keys the core keeps only IN PART, and the read that has the rest. Asserted with the
@@ -1585,10 +1594,6 @@ function compactChatDirectives(directives: unknown): unknown {
     });
 }
 
-// The activity rows chat names by id (set_activity_effort) and reads as a log; storage
-// bookkeeping (external ids, enrichment status, write stamps) goes.
-const CHAT_ACTIVITY_FIELDS = ["id", "date", "type", "raw_text", "duration_min", "distance_km", "pace", "rpe", "notes"] as const;
-
 // Which muscle groups are still recovering, and from what. The gate's own load ratio is
 // its arithmetic; the band is its answer.
 const CHAT_ACUTE_GATE_FIELDS = ["group", "band", "saturated", "deep", "last_date", "days_ago", "source", "activity", "detail"] as const;
@@ -1745,8 +1750,6 @@ function compactChatCore(key: string, value: unknown): unknown {
       return compactChatDecisions(value);
     case "directives":
       return compactChatDirectives(value);
-    case "recent_activities":
-      return Array.isArray(value) ? value.map((row) => pickFields(row, CHAT_ACTIVITY_FIELDS)) : value;
     case "memory":
       return Array.isArray(value) ? value.map((row) => pickFields(row, CHAT_MEMORY_FIELDS)) : value;
     case "acute_gates":

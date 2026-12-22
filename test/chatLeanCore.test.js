@@ -13,6 +13,7 @@ import { buildChatPrompt } from "../dist/prompt.js";
 import {
   CHAT_CORE_MOVED_KEYS,
   CHAT_CORE_PARTIAL_KEYS,
+  CHAT_CORE_RENDERED_KEYS,
   PROMPT_CONTEXT_SITES,
 } from "../dist/prompt/context-projection.js";
 import { COACH_READ_TOOL_NAMES } from "../dist/brain/read-tools.js";
@@ -40,7 +41,6 @@ const CORE_REQUIRED = [
   "signal_state",
   "coaching_focus",
   "day_intake",
-  "recent_activities",
   "recent_sessions",
   "plan",
   "dated_week",
@@ -192,7 +192,9 @@ test("every key the core drops maps to a catalog read that returns it", () => {
     return results.get(tool);
   };
   // Printed whole above DATA rather than returned by key: the run block's own lines.
-  const RENDERED = new Set(["recent_cardio"]);
+  // test/chatLeanDiet.test.js holds each block to what its key said.
+  const RENDERED = new Set(CHAT_CORE_RENDERED_KEYS);
+  for (const key of RENDERED) assert.ok(Object.hasOwn(CHAT_CORE_MOVED_KEYS, key), `${key} is out of DATA`);
   for (const [key, tool] of Object.entries(CHAT_CORE_MOVED_KEYS)) {
     if (RENDERED.has(key) || !Object.hasOwn(ctx, key)) continue;
     assert.ok(readCarries(run(tool), key), `${tool} carries ${key}`);

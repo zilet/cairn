@@ -1653,10 +1653,11 @@ export function renderRunZones(ctx: PartialCoachContext): string {
 // and heart rate "aren't visible in my data" while the row sat in DATA. `focus`
 // picks the binding guidance: chat answers questions about a run; the weekly read
 // reads the week's running as a whole. "" when the context carries no read.
-export function renderRecentCardio(ctx: PartialCoachContext, focus: "chat" | "weekly"): string {
+// `more` is chat's own extra rows (chat-blocks.ts renderOtherActivities), under the week's.
+export function renderRecentCardio(ctx: PartialCoachContext, focus: "chat" | "weekly", more = ""): string {
   const read = ctx?.recent_cardio as any;
   if (!read || !Array.isArray(read.rows)) return "";
-  const rows = renderRecentCardioRows(read, focus);
+  const rows = renderRecentCardioRows(read, focus, more);
   const pointer = renderWeekTrainingLoadPointer(ctx);
   const energy = focus === "chat" ? renderTodayEnergy(ctx, String(read.as_of ?? "")) : "";
   return rows ? `${rows}${energy}${pointer}` : pointer ? `\n${energy}${pointer}` : energy;
@@ -1683,11 +1684,11 @@ function renderTodayEnergy(ctx: PartialCoachContext, today: string): string {
   return `TODAY'S ENERGY (their watch's running total so far today, an estimate that keeps climbing until midnight): ${parts.filter(Boolean).join(" · ")}. When they ask what they burned today, answer from this line and each effort's own "watch estimate" above; never say the figure is missing or hasn't synced. It is the watch's estimate, not a measurement — say so once, and never turn it into extra food they have "earned".\n`;
 }
 
-function renderRecentCardioRows(read: any, focus: "chat" | "weekly"): string {
+function renderRecentCardioRows(read: any, focus: "chat" | "weekly", more = ""): string {
   const days = Number(read.window_days) || 7;
   if (!read.rows.length) {
     return focus === "chat"
-      ? `\nRECENT RUNS & CARDIO (last ${days} days): nothing logged or synced. If they ask about a run, say plainly that none is on the record yet — a watch sync can lag — and take their description as the account.\n`
+      ? `\nRECENT RUNS & CARDIO (last ${days} days): nothing logged or synced. If they ask about a run, say plainly that none is on the record yet — a watch sync can lag — and take their description as the account.\n${more}`
       : "";
   }
   const lines = read.rows.map((r: any) => {
@@ -1706,7 +1707,7 @@ function renderRecentCardioRows(read: any, focus: "chat" | "weekly"): string {
     if (r.telemetry) facts.push(r.telemetry);
     return `- ${when} — ${what}: ${facts.join(" · ") || "no metrics recorded"}`;
   });
-  const head = `\nRECENT RUNS & CARDIO (last ${days} days, newest first; what they logged or their watch synced; distance and pace in ${read.units === "mi" ? "miles" : "km"}):\n${lines.join("\n")}\n`;
+  const head = `\nRECENT RUNS & CARDIO (last ${days} days, newest first; what they logged or their watch synced; distance and pace in ${read.units === "mi" ? "miles" : "km"}):\n${lines.join("\n")}\n${more}`;
   if (focus === "weekly") {
     return `${head}- This is the week's running as it happened. Speak to it in plain words; their stated effort outranks the watch, and their own HR model's read is context — never Garmin's training-effect label. An interval day's average heart rate includes its recoveries; its shape says what the work was.\n`;
   }

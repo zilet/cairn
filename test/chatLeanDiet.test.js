@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIFTS, chatBytes, db, repo, seedRealShapedChat } from "./_chatRealShape.js";
 import { buildChatPromptParts } from "../dist/prompt/chat.js";
+import { resetCoachContextMemo } from "../dist/repo/coach.js";
 import { executeCoachReadTool } from "../dist/brain/read-tool-runtime.js";
 import { normalizeCoachReadToolRequest } from "../dist/brain/read-tools.js";
 import { chatNativeReadContract } from "../dist/chat-reads.js";
@@ -104,4 +105,69 @@ test("a short reason is left alone", () => {
   db.prepare("UPDATE brain_decisions SET rationale = 'Two clean weeks in a row.' WHERE status = 'pending'").run();
   const row = coachPrompt().data.recent_decisions.find((decision) => decision.status === "pending");
   assert.equal(row.rationale, "Two clean weeks in a row.");
+});
+
+// Garmin's own grading of an effort ("load 88 · effect 2.9") is the one part of a row the
+// lines leave out on purpose: it is never a verdict on a run.
+const withoutGrades = (notes) =>
+  String(notes ?? "")
+    .split(" · ")
+    .filter((part) => part && !/^(?:load|effect) /.test(part));
+
+test("every recent activity is a line above DATA, with its id, its numbers and their words", () => {
+  const { today } = seedRealShapedChat();
+  const words =
+    `Their account of it, start to finish: ${"warm, slow, talking all the way and stopping for water twice. ".repeat(3)}`.trim();
+  db.prepare("UPDATE activities SET raw_text = ? WHERE date = ? AND source = 'garmin'").run(words, today);
+  db.prepare(
+    "UPDATE activities SET notes = notes || ' · New shoes, left heel rubbed.' WHERE raw_text LIKE 'Lane ride 1'"
+  ).run();
+  const rows = repo.getCoachContext().recent_activities;
+  assert.ok(rows.length >= 14);
+  assert.ok(rows.some((row) => row.shadow_of != null));
+  const { prefix, state, data } = coachPrompt();
+  assert.ok(!Object.hasOwn(data, "recent_activities"));
+  for (const row of rows) {
+    const lines = state.split("\n").filter((line) => new RegExp(`\\[activity_id ${row.id}[\\],]`).test(line));
+    assert.ok(lines.length > 0, `activity ${row.id} has a line`);
+    const text = lines.join("\n");
+    assert.ok(text.includes(row.date) && text.includes(row.type), text);
+    assert.ok(text.includes(row.raw_text.trim()), `${row.raw_text} in ${text}`);
+    const numbers = (text.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+    for (const field of ["duration_min", "distance_km", "rpe"])
+      if (row[field] != null) assert.ok(numbers.includes(row[field]), `${field} ${row[field]} in ${text}`);
+    if (row.pace) assert.ok(text.includes(row.pace), `${row.pace} in ${text}`);
+    for (const part of withoutGrades(row.notes)) assert.ok(text.includes(part), `${part} in ${text}`);
+    assert.doesNotMatch(text, /\b(?:load|effect) \d/);
+  }
+  const shadow = rows.find((row) => row.shadow_of != null);
+  assert.match(state, new RegExp(`activity_id ${shadow.id}, the same effort as ${shadow.shadow_of}`));
+  // The action that names one says where its id is.
+  assert.match(prefix, /"activity_id": <activity_id from the runs and cardio lines\|omit>/);
+  assert.doesNotMatch(prefix, /recent_activities/);
+  // The older weeks, and the same rows in full, are a read.
+  const events = read("read_training_window", { end_date: null, weeks: 2 }).events.filter(
+    (e) => e.event === "activity"
+  );
+  for (const row of rows) assert.equal(events.find((event) => event.id === row.id)?.title, row.raw_text.trim());
+});
+
+test("an athlete on miles reads the older rows in miles, and one with no week still sees them", () => {
+  seedRealShapedChat();
+  repo.setSettings({ run_units: "mi" });
+  resetCoachContextMemo();
+  const older = coachPrompt().state.split("OTHER RECENT ACTIVITIES")[1].split("\n- THIS IS THE RUN DATA")[0];
+  assert.match(older, /cycling "Lane ride 8"[^\n]* mi ·/);
+  assert.doesNotMatch(older, /\d km\b|\/km/);
+  db.exec("DELETE FROM activities WHERE date > date('now','-9 days')");
+  resetCoachContextMemo();
+  const { state } = coachPrompt();
+  assert.match(state, /last 7 days\): nothing logged or synced[^\n]*\nOTHER RECENT ACTIVITIES/);
+});
+
+test("the full context keeps its own wording", () => {
+  seedRealShapedChat();
+  const full = buildChatPromptParts([], "How did my week go?", undefined, { lane: "coach", context: "full" }).head;
+  assert.doesNotMatch(full, /OTHER RECENT ACTIVITIES/);
+  assert.match(full, /"recent_activities":\[/);
 });

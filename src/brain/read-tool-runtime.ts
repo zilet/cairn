@@ -454,7 +454,7 @@ function readTrainingWindow(
     .prepare(
       // The heart rate lives on the linked watch row, not the activity: without the join
       // a run read back from here carried its HR only inside a free-text notes string.
-      `SELECT a.id, a.date, a.type, a.duration_min, a.distance_km, a.pace, a.rpe, a.notes, a.source,
+      `SELECT a.id, a.date, a.type, a.raw_text, a.duration_min, a.distance_km, a.pace, a.rpe, a.notes, a.source,
               g.avg_hr, g.max_hr, g.structure_json, g.laps_json, g.gap_speed, g.ascent_m
        FROM activities a LEFT JOIN garmin_activities g ON g.activity_id = a.id
        WHERE a.date BETWEEN ? AND ? ORDER BY a.date DESC, a.id DESC LIMIT ?`
@@ -483,9 +483,10 @@ function readTrainingWindow(
             }
           : null,
     })),
-    ...activityRows.map(({ structure_json, laps_json, gap_speed, ascent_m, ...row }) => ({
+    ...activityRows.map(({ raw_text, structure_json, laps_json, gap_speed, ascent_m, ...row }) => ({
       event: "activity",
       ...row,
+      title: cappedText(raw_text), // the name, or what they wrote, as read_activity_detail has it
       notes: cappedText(row.notes),
       // The run's shape (intervals, walking, hills); read_activity_detail has every lap.
       shape: structureNote(structure_json, laps_json, units, {
