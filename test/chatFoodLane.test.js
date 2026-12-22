@@ -183,7 +183,13 @@ test("the chat route reads where the talk stands", () => {
   const layer = chatRouter.stack.find((entry) => entry.route?.path === "/" && entry.route.methods.post);
   const post = (message) => {
     let body = null;
-    const res = { status: () => res, json: (value) => ((body = value), res) };
+    const res = {
+      status: () => res,
+      json: (value) => {
+        body = value;
+        return res;
+      },
+    };
     layer.route.stack[0].handle({ body: { message } }, res);
     return repo.getChatTurn(body.turn.id).routing;
   };

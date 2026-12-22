@@ -4211,10 +4211,20 @@ narration, and must not be dropped.
 on the demo seed, `recent_sessions` alone ~38 KB) and stays as `settings.chat_context: "full"`. The
 default is `chat_core`: who the athlete is (PERSON, the goal's targets, a compacted journey, the
 endurance goal, supplements, the energy-deficiency watch, symptom links), today (what the Brief said —
-not its signals blob —, signal state, the conductor's lead, acute gates, today's food, the activity rows
-and the last two sessions whole, active directives), this week (dated_week, every plan day's lifts and
+not its signals blob —, the conductor's lead, acute gates, today's food, the last two sessions, active
+directives), this week (dated_week, every plan day's lifts and
 targets, the schedules, the run plan's kinds per day, the agenda, the week's load) and every id a chat
-action names (memory, food entries, activities, context events, decisions still pending or undoable).
+action names (memory, food entries, context events, decisions still pending or undoable; activity ids are
+in the runs and cardio lines).
+A session carries what was DONE (every set, rating, note and skip) and its card's title, focus and why;
+what was PRESCRIBED, and why a lift on it changed, is `read_today_session` for that date. A decision's
+rationale is cut to its first 300 characters, with an ellipsis; `read_decision_history` has all of it.
+**What a block above DATA says is not repeated inside it** (`CHAT_CORE_RENDERED_KEYS`): the planning state,
+what they respond to, the checked outcomes, the runs and every other recent activity are lines only. What
+only the JSON used to say is written into those lines for lean chat (`src/prompt/chat-blocks.ts`; the shared
+renderers and `"full"` keep their wording), and `test/chatLeanDiet.test.js` holds each block to its key on a
+real-sized invented week (`test/_chatRealShape.js`): every date, number and sentence, less Garmin's own load
+and effect numbers. Measure a cut there; the demo is a third of a real turn.
 Two safety reads stay inline too: `underfueling` (compacted to its verdict — `FUEL_CLAIM_RULE` permits the
 protective "eating under the target" claim only from `DATA.underfueling.state`) and `health_review`
 (its focus and watchlist actions, capped). A directive keeps `cited` (whether it has a citation; the
@@ -4224,7 +4234,7 @@ restructure that omits them for the same lift has them carried forward from the 
 Lean mode reads `CONTEXT_GUARDRAILS_LEAN` (`src/prompt/shared.ts`), derived from the one guardrail text
 so the rules cannot drift, which names the read for what is not inline (imaging, the lab records);
 `test/chatLeanCore.test.js` fails whenever the lean prompt's own words name a DATA key the lean core does
-not carry, unless the sentence names its read. ~29.6 KB on the demo seed. Compaction is structural and per
+not carry, unless the sentence names its read. Compaction is structural and per
 key (`compactChatCore`), like every other site's. Everything else is one coach read away, and `CHAT_CORE_MOVED_KEYS` names the read for every key
 the core drops (`CHAT_CORE_PARTIAL_KEYS` for the ones it keeps only in part); `test/chatLeanCore.test.js`
 holds the map whole and checks each read really returns its block, so a key added to the chat site has
@@ -4267,9 +4277,10 @@ until the relevant sites list it.
 
 **In DATA is not the same as seen.** Chat's DATA is one single-line JSON of several hundred KB, and a
 row inside it can go unfound: on 2026-09-29 the chat coach told the athlete his morning run's
-distance, pace and heart rate "aren't visible in my data" while the synced row sat in
+distance, pace and heart rate "aren't visible in my data" while the synced row sat in DATA's
 `recent_activities` — km-only, heart rate packed into a free-text `notes` string. So the facts a
-question is most likely to be ABOUT get a rendered prose block above DATA as well as a DATA key.
+question is most likely to be ABOUT get a rendered prose block above DATA (in lean chat, instead of a DATA
+key).
 Runs are `recent_cardio` (`src/repo/recent-cardio.ts`, in the `ENDURANCE` bundle): the last seven
 days, one row per effort — when (today / yesterday / weekday, watch start time), title,
 `activity_id`, distance and pace in the athlete's `run_units`, duration, avg/max HR off the linked
@@ -5167,6 +5178,8 @@ deep prompt (lean or `"full"`), at most `CHAT_HISTORY_MAX_CHARS` (9,000) charact
 - the current burst of talk (back to the first idle gap over 3 hours; the 16-hour hop is consent's alone)
   within 6,000 characters, 2,000 a message, newest first with no holes;
 - when the burst fits whole, up to eight more messages of talk from the last 36 hours, shortened.
+
+A hole in the middle says so where it is ("[3 messages not shown]").
 
 An exchange that only filed something leaves first (`chatReceiptOnly`: the capture lane saved it and neither
 side asked anything; its facts are in the logs), beyond the last four messages and the six newest in the
@@ -9063,6 +9076,19 @@ big steak I had and felt flat" is a training narrative, not a snack. The receipt
 (`isInstantFoodCaptureDecision`, `src/chat-intent.ts`) additionally refuses any narrative and any message
 placed in time ("today", "in the afternoon", "2 hours after"). `test/chatNarrativeRouting.test.js` is the
 decision matrix (lane, instant, effort per message); extend it with every misroute.
+
+**Food said plainly goes to the capture lane** (reason `food_statement`; about 21 KB a turn, against a coach
+turn's 118). "greek yogurt with honey", "without the cheese" and a photo captioned "this is dinner" carry no
+log verb and used to take the whole coach prompt. `readsAsFoodStatement`, `readsAsEntryAmendment` and
+`readsAsMealCaption` accept a message only when EVERY word is one their vocabulary knows; an unknown word (and
+so any other language) is a doubt, and a doubt is the coach's. They also need to know where the talk stands,
+`chatTalkState` (`src/chat-routing-runtime.ts`): a question in the coach's last message (12 hours) or a talk
+under way (60 minutes) keeps the message with the coach, and a change to an entry counts only straight after
+its receipt. Only the chat route passes `talk`; `groundReply` and the food recovery classify as before. The
+reason is not one the receipt-only lane takes, so an agent always reads these, and it can still hand the turn
+to the coach. Going the other way, food beside a symptom, a condition or a medicine (`namesBodyOrCare`) is
+never a capture turn, and neither is a bare "make it two" while the coach waits for an answer.
+`test/chatFoodLane.test.js` pins the table and that a routed change lands on the right entry.
 
 **Outside-world turns run on the web.** A chat turn about the outside world runs with web search on, on an agent that can. `chatMessageWantsCurrentResearch` (`src/chatRouting.ts`) is the deterministic layer, shared by the adaptive router (`current_research`) and the single-profile path. It catches an explicit ask to search, and a dated real-world question (an event asked about as a discovery or at a place; a gym, pool, class, camp or clinic only under an explicit "find / are there any / where can I … near <place>"; registration, prices or hours beside a place, a time or an event; weather, forecast or news only in a question about the world). Precision beats recall, because a false positive drops the athlete's own data reads and puts a coaching question on the web leash: it never fires on a noun the athlete owns ("my race", "my latest run"), a noun pointed at as known ("during the race", "at the hotel gym"), or a statement about their own day ("the weather was brutal on my run, legs felt dead"). What it misses, the model escalates: an ordinary coach or deep prompt offers `{"web_search":{"query","why"}}` (bare JSON, no reply marker), always honoured. A reply's content escalates (`outsideWorldReplyNeedsWeb`) only when it says it answered from memory ("I can't browse", "I don't have live access", "as of my knowledge"), or when the athlete's MESSAGE was an outside-world one and the reply states unsourced dated specifics; lines naming the athlete's own races (the live race goal and `completed_races`, passed in by `chatTurnOwnRaces`) never count, so a coaching reply about their own goal race is never thrown away. Either re-runs the turn exactly once as a web turn. A web turn orders `web_access` agents first (`chatWebProviderOrder`) and runs them with `tools:"web"` (see "Tool policy"). Its prompt leads with today's date, the athlete's area and the sourcing rules (`renderChatWebBlock`), and it drops the coach_read contract (`chatWebTurnReadNote`). A non-web agent reached only after every web agent failed says plainly it couldn't search. The leash is `chatWebTurnTimeoutMs` (at least 240 s); the escalated re-run gets what is left of it, with a 120 s floor. A turn whose only research signal is a pasted link stays off the web: Cairn fetched the page. `groundReply`'s outside-world pass appends one calm caveat line to a reply that states dated outside-world specifics with no plausible source link, under the same gate (a web turn, an outside-world message, or a from-memory disclaimer) and the same own-race exclusion. The web block and the escalation offer both tell the model that a search query names only the outside-world thing, the place and the time, never the athlete's name, health, labs, body data or injuries (`CHAT_WEB_QUERY_PRIVACY_LINE`).
 
