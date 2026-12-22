@@ -84,11 +84,12 @@ function swrStamp(key: string): string {
 
 // Health-sensitive surfaces stay in the MEMORY tier only, never written to disk.
 // Lab markers, recovery (HRV / RHR / sleep / body-battery), and the Stand health
-// tools (records / learned / directives) are the most personal data the app holds;
+// tools (records / learned / directives), the goal check (it can name a pregnancy or an
+// eating disorder) and the coach's memory are the most personal data the app holds;
 // they still paint instantly WITHIN a session from _swrMem, they just don't persist
 // to localStorage across a cold start (where everything else does).
 function _swrMemOnly(key: string): boolean {
-  return /^(markers:|recovery:|health:|progress:intake(?:$|:))/.test(key || "");
+  return /^(markers:|recovery:|health:|me:goal$|me:memory$|progress:intake(?:$|:))/.test(key || "");
 }
 
 function _swrLsGet(key: string): ClientSwrEntry<unknown> | null {
@@ -103,9 +104,10 @@ function _swrLsGet(key: string): ClientSwrEntry<unknown> | null {
 }
 
 function _swrLsSet(key: string, entry: ClientSwrEntry<unknown>): void {
-  if (_swrMemOnly(key)) return; // health data never lands on disk
   try {
-    localStorage.setItem(SWR_NS + key, JSON.stringify(entry));
+    // Health data never lands on disk; a copy an older version kept goes with the first read.
+    if (_swrMemOnly(key)) localStorage.removeItem(SWR_NS + key);
+    else localStorage.setItem(SWR_NS + key, JSON.stringify(entry));
   } catch {}
 }
 

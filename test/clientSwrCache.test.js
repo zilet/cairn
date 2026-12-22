@@ -148,13 +148,17 @@ test("SWR cache keeps health-bearing and intake-progress payloads memory-only", 
   await loaded.context.cachedApi("/markers/priority", { key: "markers:priority" });
   await loaded.context.cachedApi("/recovery?days=14", { key: "recovery:14" });
   await loaded.context.cachedApi("/nutrition/progress?days=35", { key: "progress:intake" });
+  loaded.storage.setItem("cairn.swr.v2.me:goal", '{"data":{"care":1},"ts":1}'); // an older version's copy
+  await loaded.context.cachedApi("/goal", { key: "me:goal" });
+  await loaded.context.cachedApi("/memory", { key: "me:memory" });
 
   assert.deepEqual(loaded.context.peekCached("markers:priority").data, { ok: true });
   assert.deepEqual(loaded.context.peekCached("recovery:14").data, { ok: true });
   assert.deepEqual(loaded.context.peekCached("progress:intake").data, { ok: true });
   assert.equal(loaded.storage.has("cairn.swr.v2.markers:priority"), false);
   assert.equal(loaded.storage.has("cairn.swr.v2.recovery:14"), false);
-  assert.equal(loaded.storage.has("cairn.swr.v2.progress:intake"), false);
+  for (const key of ["progress:intake", "me:goal", "me:memory"])
+    assert.equal(loaded.storage.has(`cairn.swr.v2.${key}`), false);
 });
 
 test("SWR invalidation removes exact and prefix cache entries", async () => {
