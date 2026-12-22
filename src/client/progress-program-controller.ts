@@ -709,11 +709,10 @@ async function tidyExerciseNames(btn: Element, deps: ClientProgressProgramContro
   const suggested = Array.isArray(row.suggested) ? (row.suggested as ExerciseMergeSuggestion[]) : [];
   const renames = Array.isArray(row.rename_suggested) ? (row.rename_suggested as ExerciseRenameSuggestion[]) : [];
   const suggestSlot = deps.view.querySelector("#progMergeSuggestSlot");
-  if (suggestSlot) {
-    suggestSlot.innerHTML = suggested.length || renames.length ? mergeSuggestionsInnerHtml(suggested, renames) : "";
-    if (suggested.length) wireMergeSuggestions(suggestSlot, suggested, deps);
-    if (renames.length) wireRenameSuggestions(suggestSlot, renames, deps);
-  }
+  if (suggestSlot) suggestSlot.innerHTML = "";
+  if (suggestSlot && (suggested.length || renames.length))
+    await Promise.resolve(withBundle("tidy-suggestions", () => showExerciseSuggestions(suggestSlot, suggested, renames, deps)))
+      .catch(() => deps.toast("Couldn't show the suggestions — check your connection"));
 
   if (tidied || merged || groupsFixed) {
     deps.invalidate("progress:program");

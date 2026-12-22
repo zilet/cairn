@@ -129,6 +129,7 @@ function loadProgramController() {
     // card's "relative by default, exact on hover" contract is asserted, not a clock.
     relAge: (iso) => `about ${iso === "2026-07-07" ? "3 weeks" : "2 weeks"} ago`,
     absDate: (iso) => `absolute:${iso}`,
+    withBundle: (_name, run) => run(),
     wireGuides() {
       /* tap-through wiring — no-op in the controller unit test */
     },

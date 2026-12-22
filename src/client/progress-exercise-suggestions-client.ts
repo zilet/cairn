@@ -1,7 +1,7 @@
 // @ts-check
 // One-tap rename and merge cards after "Tidy exercise names". The tidy request
 // itself stays on the Program controller; this is the suggestion markup and its
-// taps. Loaded before progress-program-controller, in the same lazy Train bundle.
+// taps. Its own lazy bundle: the Program controller loads it when there is one to show.
 
 // A merge the agent found plausible but wasn't confident/structurally-related
 // enough to auto-apply (see shouldAutoApplyMerge server-side) — surfaced instead
@@ -142,6 +142,18 @@ function wireMergeSuggestions(
   });
 }
 
+/** Both kinds of card in the Tidy slot, wired. */
+function showExerciseSuggestions(
+  slot: Element,
+  merges: ExerciseMergeSuggestion[],
+  renames: ExerciseRenameSuggestion[],
+  deps: ClientProgressProgramControllerDeps
+): void {
+  slot.innerHTML = mergeSuggestionsInnerHtml(merges, renames);
+  if (merges.length) wireMergeSuggestions(slot, merges, deps);
+  if (renames.length) wireRenameSuggestions(slot, renames, deps);
+}
+
 const CAIRN_PROGRESS_EXERCISE_SUGGESTIONS = {
   mergeSuggestionsInnerHtml,
   wireMergeSuggestions,
@@ -149,6 +161,7 @@ const CAIRN_PROGRESS_EXERCISE_SUGGESTIONS = {
 };
 
 Object.assign(globalThis, {
+  showExerciseSuggestions,
   CairnProgressExerciseSuggestions: CAIRN_PROGRESS_EXERCISE_SUGGESTIONS,
   mergeSuggestionsInnerHtml,
   wireMergeSuggestions,

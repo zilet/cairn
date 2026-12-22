@@ -159,7 +159,10 @@ function paintOneRm(name: string, data: unknown): void {
   const unit = rawUnit === "lb" ? CairnFmt.units().weight : rawUnit;
   const load = (n: number) => rawUnit === "lb" ? CairnFmt.est(n) : n + " " + unit;
   // The one read of where the lift stands, in the server's words; no sum of the points here.
-  const words = (row.strength as import("../contracts/client-api.js").ClientLiftStrength | null | undefined)?.words;
+  const read = row.strength as import("../contracts/client-api.js").ClientLiftStrength | null | undefined;
+  const words = read?.words;
+  // A best that IS the current number would only say the headline again.
+  const repeats = !!read?.best && !!read.now && read.best.variant_key === read.variant_key && CairnFmt.est(read.best.est) === CairnFmt.est(read.now.est);
   const leftOut = (p: ProgressRecord) => p.counts === false ? ONE_RM_LEFT_OUT[String(p.excluded)] || "not counted" : "";
   const pts = rows.filter(p => p.best1rm != null && Number(p.best1rm) > 0).map((p) => ({
     date: CairnProgressData.string(p.date),
@@ -180,7 +183,7 @@ function paintOneRm(name: string, data: unknown): void {
     };
   });
   if (heroWrap) {
-    heroWrap.innerHTML = progressHero("Estimated 1RM", [], words ? { line: words.now, fact: words.direction, meta: words.best } : null);
+    heroWrap.innerHTML = progressHero("Estimated 1RM", [], words ? { line: words.now, fact: words.direction, meta: repeats ? "" : words.best } : null);
   }
   const count = pts.length || mappedRows.length;
   const span = mappedRows.length ? `${count} session${count === 1 ? "" : "s"}.` : "";

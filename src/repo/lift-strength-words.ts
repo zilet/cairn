@@ -17,6 +17,8 @@ export interface StrengthWords {
   now: string;
   best: string;
   direction: string;
+  /** The direction in one line of a Train tile on a phone: the same meaning, never clipped. */
+  short: string;
 }
 
 const MONTHS = [
@@ -116,13 +118,37 @@ function directionWords(read: LiftStrength, date: string): string {
   return pick(UNKNOWN[read.why ?? "too_few"] ?? UNKNOWN.too_few, read.why ?? "too_few");
 }
 
+/** What one line of a tile holds on a 390px phone. */
+const TILE_FIT = 26;
+const SHORT: Record<string, string> = {
+  recovery_week: "A lighter week is running",
+  layoff: "Not trained lately",
+  variant_changed: "A new way, settling",
+  away_equipment: "Lately on other equipment",
+  off_plan: "Not on your week now",
+  deliberately_light: "Kept light lately",
+  too_few: "A few more sessions",
+};
+
+// Only the old-best and the reason phrasings ever run past a line; the rest are said as they are.
+function shortDirection(read: LiftStrength, date: string, long: string): string {
+  if (long.length <= TILE_FIT) return long;
+  const old = read.direction === "rising" && read.scale === "load" ? regaining(read, date) : null;
+  if (!old) return SHORT[read.why ?? "too_few"] ?? SHORT.too_few;
+  if (old.back) return "Back at your best";
+  const named = `Back toward ${monthWords(old.date, date)} best`;
+  return named.length <= TILE_FIT ? named : "Back toward your best";
+}
+
 /** A lift's now, best and direction as a person reads them, in their own unit. */
 export function strengthWords(read: LiftStrength, date: string): StrengthWords {
   const units = athleteUnits().weight;
+  const direction = directionWords(read, date);
   return {
     now: nowWords(read, date, units),
     best: bestWords(read, date, units),
-    direction: directionWords(read, date),
+    direction,
+    short: shortDirection(read, date, direction),
   };
 }
 

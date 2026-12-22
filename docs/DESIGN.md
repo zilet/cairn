@@ -366,12 +366,14 @@ there: the terrain is Horizon's, the ladder its table.
 ### The big lifts (Train's top)
 
 `.twk-big` of `.bl-t` tiles (`train-big-lifts-client.ts`, `styles/train/program.css`): the big
-compound lifts above the week, two across (an odd last tile takes the row), one row from 600px.
-Each tile is one button that opens the lift's sheet: short name, the estimate in the display face
-(`CairnFmt.est`, the nearest 5 lb / 2.5 kg), the server's direction words, the best only when it
-says something the numeral does not, and the goal. A shaky estimate wears `~` and a muted numeral,
-an off-plan lift is muted and says so: words or a mark beside the colour, never colour alone. No
-arrows, percentiles or grades; fewer than two lifts draws nothing.
+compound lifts between "Next · today" and the week, two across (an odd last tile takes the row),
+one row from 600px, every tile the same height. Each tile is one button that opens the lift's sheet:
+short name, the estimate in the display face (`CairnFmt.est`, the nearest 5 lb / 2.5 kg), and at
+most two lines. Line one is the direction in the server's `words.short` (one line on a phone); line
+two the goal, else a best that says something and fits (for reps, what they are counted at). A shaky
+estimate wears `~` and a muted numeral, an off-plan lift is muted and says so: words or a mark beside
+the colour, never colour alone. No arrows, percentiles or grades; fewer than two lifts draws nothing.
+Nothing is reserved while it loads.
 
 **One strength number.** Every surface prints the server's `liftStrength()` read through
 `CairnFmt.est`; no client computes its own estimate. On Lift trends a session the number does not

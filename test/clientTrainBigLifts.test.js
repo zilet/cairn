@@ -9,20 +9,13 @@ import vm from "node:vm";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-function load({ units = "lb", stored = {} } = {}) {
-  const store = new Map(Object.entries(stored));
-  const context = {
-    localStorage: {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k),
-    },
-  };
+function load({ units = "lb" } = {}) {
+  const context = {};
   context.window = context;
   for (const file of ["html-utils.js", "ui-format.js", "train-big-lifts-client.js"])
     vm.runInNewContext(readFileSync(join(root, "public/js", file), "utf8"), context);
   context.CairnFmt.set({ weight_units: units });
-  return { big: context.CairnTrainBigLifts, store };
+  return { big: context.CairnTrainBigLifts };
 }
 
 function lift(exercise, over = {}) {
@@ -39,7 +32,7 @@ function lift(exercise, over = {}) {
       variant_key,
       now: current,
       best: best ?? null,
-      words: { now: "About 300 lb.", best: "", direction: "Moving up over six weeks", ...words },
+      words: { now: "About 300 lb.", best: "", direction: "Moving up over six weeks", short: words?.direction ?? "Moving up over six weeks", ...words },
     },
   };
 }
@@ -90,6 +83,9 @@ test("the best shows only when it is clearly above now or was done another way",
   const words = { best: "Best: 365 lb, March." };
   const best = (est, variant_key = "squat|") => ({ est, variant_key, date: "2026-03-01" });
   assert.doesNotMatch(one({ words, best: best(310) }), /Best:/);
+  // The goal takes the second line; a best too long for one line stays in the sheet.
+  assert.doesNotMatch(one({ words, best: best(365), goal: { target: 315 } }), /Best:/);
+  assert.doesNotMatch(one({ words: { best: "Best: 365 lb, March (paused reps)." }, best: best(365) }), /Best:/);
   assert.match(one({ words, best: best(365) }), /Best: 365 lb, March\./);
   assert.match(one({ words, best: best(305, "squat|box") }), /Best:/);
 });
@@ -119,10 +115,17 @@ test("away and a lighter week say the server's words", () => {
 
 test("bodyweight lifts show reps, never pounds; help is named in their unit", () => {
   const reps = (weight) => ({ now: 12, weight, date: "2026-12-01" });
-  assert.match(text(one({ reps: reps(0) })), /\|12\|reps at bodyweight\|/);
+  assert.match(text(one({ reps: reps(0) })), /\|12\|reps\|[^|]*\|at bodyweight\|/);
   assert.doesNotMatch(one({ reps: reps(0) }), /300|>lb</);
-  assert.match(text(one({ reps: reps(-30) })), /\|12\|reps with 30 lb of help\|/);
-  assert.match(one({ reps: reps(-30) }, { units: "kg" }), /reps with 13\.5 kg of help/);
+  assert.match(text(one({ reps: reps(-30) })), /\|12\|reps\|[^|]*\|with 30 lb of help\|/);
+  assert.match(one({ reps: reps(-30) }, { units: "kg" }), /with 13\.5 kg of help/);
+});
+
+test("the tile says the short direction, and never more than two lines", () => {
+  const words = { direction: "On the way back to your June best", short: "Back toward June best" };
+  const tile = one({ words, goal: { target: 315 } });
+  assert.match(text(tile), /\|Back Squat\|300\|lb\|Back toward June best\|Goal 315\|/);
+  assert.equal(tile.match(/class="bl-l"/g).length, 2);
 });
 
 test("every server string is escaped", () => {
@@ -131,34 +134,17 @@ test("every server string is escaped", () => {
   assert.match(html, /data-lift="Press &quot;&lt;x&gt;&quot;"/);
 });
 
-// A slot as the week paints it.
-function slot() {
-  const el = {
-    innerHTML: "",
-    hidden: false,
-    classes: new Set(["is-wait"]),
-    classList: { toggle: (name, on) => (on ? el.classes.add(name) : el.classes.delete(name)) },
-    toggleAttribute: (_name, on) => (el.hidden = on),
-  };
-  return { el, root: { querySelector: () => el } };
-}
-
-test("the height is held from the last visit while loading, and not at all for someone with no tiles", () => {
-  const fresh = load();
-  assert.match(fresh.big.slot(), /data-twk-big hidden><\/div>/);
-  const { el, root } = slot();
-  fresh.big.paint(root, { big_lifts: [lift("Back Squat"), second] });
+test("nothing is reserved: the block is hidden until a read with tiles lands, and again when it has none", () => {
+  const { big } = load();
+  const el = { innerHTML: "", hidden: true, toggleAttribute: (_name, on) => (el.hidden = on) };
+  const root = { querySelector: () => el };
+  big.paint(root, { big_lifts: [lift("Back Squat"), second] });
   assert.equal(el.hidden, false);
-  assert.equal(el.classes.has("is-wait"), false);
   assert.equal(tiles(el.innerHTML).length, 2);
-
-  const again = load({ stored: Object.fromEntries(fresh.store) });
-  assert.match(again.big.slot(), /class="twk-big is-wait"[^>]*data-twk-big>/);
-  assert.equal(tiles(again.big.slot()).length, 2);
-
-  again.big.paint(root, { big_lifts: [] });
+  big.paint(root, { big_lifts: [] });
   assert.equal(el.hidden, true);
-  assert.match(load({ stored: Object.fromEntries(again.store) }).big.slot(), /hidden><\/div>/);
+  big.paint(root, {});
+  assert.equal(el.hidden, true);
 });
 
 test("the sheet a tile opens is reachable from the lazy bundle: the shell exports its opener", () => {

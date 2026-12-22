@@ -909,7 +909,6 @@ export const BUNDLES = [
       "public/js/program-week-model.js",
       "public/js/program-week-client.js",
       "public/js/program-week-controller.js",
-      "public/js/progress-exercise-suggestions-client.js",
       "public/js/strength-goal-drop-client.js",
       "public/js/progress-program-controller.js",
       "public/js/train-focus-card-client.js",
@@ -1311,6 +1310,15 @@ export const BUNDLES = [
     lazy: "energy",
     views: ["progress:energy"],
     inputs: ["public/js/progress-energy-client.js", "public/js/progress-energy-surface-client.js"],
+  },
+  {
+    output: "public/js/bundle-30-tidy-suggestions.js",
+    label: "Tidy exercise names: the cards to answer",
+    // LAZY: the rename and merge cards the Program view's Tidy button can return.
+    lazy: "tidy-suggestions",
+    views: [],
+    routeless: true,
+    inputs: ["public/js/progress-exercise-suggestions-client.js"],
   },
 ];
 

@@ -35,9 +35,11 @@ function progressLineChartDomain(values: number[], goal: number | null | undefin
   const allValues = goal != null ? [...values, Number(goal)] : values;
   let min = Math.min(...allValues);
   let max = Math.max(...allValues);
+  // One value, or a flat run: a tenth each way, so it does not read as a climb or a drop.
   if (max === min) {
-    max += 1;
-    min -= 1;
+    const pad = Math.max(1, Math.abs(max) * 0.1);
+    max += pad;
+    min -= pad;
   }
   const spread = max - min;
   min -= spread * 0.14;

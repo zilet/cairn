@@ -546,3 +546,14 @@ test("a lighter week of a new variant and far-from-the-limit work holds the lift
     assert.notEqual(nextPrescription(name, null, { day_number: 1 }).action, "deload", name);
   }
 });
+
+test("the tile's short direction is the direction when it fits a line, and never longer than one", () => {
+  const today = isoDaysAgo(0);
+  const base = { exercise: "Back Squat", scale: "load", variant_key: "squat|", now: null, best: null, points: [] };
+  for (const why of ["recovery_week", "layoff", "variant_changed", "away_equipment", "off_plan", "deliberately_light", "too_few"])
+    for (const exercise of ["Back Squat", "Bench Press", "Deadlift", "Row"]) {
+      const said = strengthWords({ ...base, exercise, why, direction: null }, today);
+      assert.ok(said.short.length > 0 && said.short.length <= 26, said.short);
+      if (said.direction.length <= 26) assert.equal(said.short, said.direction);
+    }
+});

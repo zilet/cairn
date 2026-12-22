@@ -2853,7 +2853,7 @@ export interface ClientLiftStrength {
   exposures_28d: number;
   last_trained: ISODateString | string | null;
   in_plan: boolean;
-  words: { now: string; best: string; direction: string };
+  words: { now: string; best: string; direction: string; short: string };
 }
 
 /** How a lift goal is going, over twelve weeks where there are twelve. */

@@ -66,6 +66,8 @@ type CairnLazyBundleName = ClientLazyBundleName;
     "add-exercise": "/js/bundle-28-add-exercise.js",
     // Train's Energy read: what fills that one view (progress-screen.ts renderEnergy).
     "energy": "/js/bundle-29-energy.js",
+    // What Tidy found and will not do unasked (progress-program-controller.ts).
+    "tidy-suggestions": "/js/bundle-30-tidy-suggestions.js",
   };
 
   // A lazy bundle's OWN stylesheet (scripts/build-styles.mjs LAZY_STYLE_SHEETS): the last
@@ -118,11 +120,12 @@ type CairnLazyBundleName = ClientLazyBundleName;
     "change-receipt": [],
     "add-exercise": [],
     "energy": ["train"],
+    "tidy-suggestions": [],
   };
 
   // Warm order after first paint: the homes a tap away first, Settings last.
   // Today's own lower half leads: it is the home every open lands on.
-  const PREFETCH_ORDER: readonly CairnLazyBundleName[] = ["today-ahead", "fuel", "session-ideate", "add-exercise", "exercise-detail", "train", "energy", "ask", "changes", "horizon", "calendar", "health-arrival", "me-health", "meals", "settings", "agent-login", "welcome"];
+  const PREFETCH_ORDER: readonly CairnLazyBundleName[] = ["today-ahead", "fuel", "session-ideate", "add-exercise", "exercise-detail", "train", "energy", "ask", "changes", "horizon", "calendar", "health-arrival", "me-health", "meals", "settings", "agent-login", "welcome", "tidy-suggestions"];
 
   const inflight = new Map<CairnLazyBundleName, Promise<void>>();
   const executed = new Set<CairnLazyBundleName>();

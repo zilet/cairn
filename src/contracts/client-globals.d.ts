@@ -1645,7 +1645,6 @@ declare global {
     peek(): BigLiftsRead | null;
     load(into: { big: BigLiftsRead | null }, landed: () => unknown): Promise<void>;
     html(lifts: import("./client-api.js").ClientBigLift[] | null | undefined): string;
-    slot(): string;
     paint(root: ParentNode, read: BigLiftsRead): void;
   };
   declare const CairnTrainWeekFrame: {
@@ -2005,6 +2004,12 @@ declare global {
   declare function scheduledMealPlan(plan: unknown): Record<string, unknown> | null;
   declare function mealBoundaryLabel(value: unknown): string;
   declare function mealPlanUpcomingHtml(plan: unknown, current?: unknown): string;
+  declare function showExerciseSuggestions(
+    slot: Element,
+    merges: ExerciseMergeSuggestion[],
+    renames: ExerciseRenameSuggestion[],
+    deps: ClientProgressProgramControllerDeps
+  ): void;
   declare function mergeSuggestionsInnerHtml(
     pairs: ExerciseMergeSuggestion[],
     renames?: ExerciseRenameSuggestion[]
@@ -2605,7 +2610,7 @@ declare global {
   declare function primeArtManifest(): Promise<void>;
   declare function jobReconnect(opts?: { reuseWithinMs?: number }): Promise<void>;
   /** Names of the bundles index.html does NOT load eagerly (see build-client's BUNDLES). */
-  declare type ClientLazyBundleName = "add-exercise" | "energy" | "changes" | "change-receipt" | "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
+  declare type ClientLazyBundleName = "tidy-suggestions" | "add-exercise" | "energy" | "changes" | "change-receipt" | "me-health" | "train" | "horizon" | "ask" | "settings" | "glance" | "day-view" | "calendar" | "journey" | "body" | "meals" | "fuel" | "today-ahead" | "welcome" | "agent-login" | "auth" | "session-ideate" | "exercise-detail" | "health-arrival";
   /** Inject a lazily-loaded app-shell bundle (and its dependencies) once; resolves after they have executed. */
   declare function ensureBundle(name: ClientLazyBundleName): Promise<void>;
   declare function bundleLoaded(name: ClientLazyBundleName): boolean;
