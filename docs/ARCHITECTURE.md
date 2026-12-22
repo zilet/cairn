@@ -4372,6 +4372,11 @@ state. Both classes judge only sentences about TODAY's session of the athlete: "
 set" and "your wife's session is ready" are not today-session claims, and "I've built tomorrow's session"
 is a `plan` claim held to a landed plan change. `read_today_session` is the coach read of what Today will serve.
 An UNDATED `plan_update` the athlete scoped to today now ends today (`until`), like a dated one.
+A place in the coach's list ("swap the third one") is scoped to today the same way when the list is today's
+(`listsTodaysLifts`, `src/chat-listed-swap.ts`: what heads it, else what today holds), unless their own words
+make it last. It lands as their request and the reply asks one question, whether to make it permanent. A plain
+yes is acted on by the server (`saysKeepIt` → `keepPlanAdaptationsOf`): the restore is called off, whatever
+the model did with the yes.
 "Only for today" over a plan change that stays (no row has `until`, or it is queued for a later day) is
 corrected by `groundReply` (`planChangeStays`); a change that does end today leaves the sentence alone.
 

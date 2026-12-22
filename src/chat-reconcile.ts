@@ -5,6 +5,7 @@
 // false claim. The refusal VARIANT sets they rotate through live here too.
 //
 // chatTurns.ts re-exports every public name below, so existing importers are unchanged.
+import { CHANGE_KEPT_VARIANTS, PERMANENT_QUESTION_VARIANTS, asksToKeep } from "./chat-listed-swap.js";
 import * as repo from "./repo.js";
 import type { ChatActionType, MisfiledCaptureNote } from "./chatActions.js";
 import {
@@ -645,14 +646,22 @@ export function reconcileChatPlanReply(
   /** The server kept something they said about themselves: "I've changed your record" is about that. */
   factKept = false
 ): string {
-  const out = reconcilePlanReplyCore(reply, message, applied, drafts, explicitPlanEdit, factKept);
   const plans = applied.filter((entry) => entry.type === "plan_update").map((entry) => recordOrNull(entry.result) ?? {});
+  // A question of the server's own is the one a "yes" answers, so the reply asks nothing beside it.
+  const asks = plans.some((result) => result.asks_permanent === true) && !asksToKeep(reply);
+  const own = asks ? withoutOwnQuestions(reply) : reply;
+  const out = reconcilePlanReplyCore(own, message, applied, drafts, explicitPlanEdit, factKept);
   const receipts = [
     ...datedPlanChangeReceipts(applied),
     ...todaySessionReceipts(applied),
     ...plans.filter((result) => result.persisted === true).flatMap((result) => repo.sameLiftSwapLines(result.applied)),
+    ...(plans.some((result) => result.kept === true)
+      ? [pickDayVariant(CHANGE_KEPT_VARIANTS, localDateISO(), "chat-listed-swap-kept")]
+      : []),
   ].filter((line) => !out.includes(line));
-  return receipts.length ? appendReceipt(out, receipts.join(" ")) : out;
+  const told = receipts.length ? appendReceipt(out, receipts.join(" ")) : out;
+  if (!asks) return told;
+  return appendReceipt(told, pickDayVariant(PERMANENT_QUESTION_VARIANTS, localDateISO(), "chat-listed-swap-keep"));
 }
 
 // ── today's session (today_session / start_session) ──────────────────────────

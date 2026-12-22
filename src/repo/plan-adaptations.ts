@@ -564,6 +564,18 @@ export function supersedePlanAdaptationsForRequest(proposalId: number, changes: 
   return count;
 }
 
+/**
+ * They want one scoped change kept: its rows end here and nothing comes back. The change's
+ * own Undo still puts the old lift back. Returns how many were kept.
+ */
+export function keepPlanAdaptationsOf(proposalId: number): number {
+  const rows = db
+    .prepare(`SELECT id FROM plan_adaptations WHERE proposal_id = ? AND status = 'active'`)
+    .all(Number(proposalId)) as Array<{ id: number }>;
+  for (const row of rows) resolve(row.id, "superseded", "you asked to keep this change, so it stays");
+  return rows.length;
+}
+
 /** Whether a proposal's apply recorded adaptations (its Undo then owns their rows). */
 export function proposalHasPlanAdaptations(proposalId: number): boolean {
   if (!(Number(proposalId) > 0)) return false;

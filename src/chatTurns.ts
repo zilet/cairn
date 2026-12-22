@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { keepPlanAdaptationsOf } from "./repo/plan-adaptations.js";
+import { listsTodaysLifts, saysKeepIt } from "./chat-listed-swap.js";
 import { reconcileStrengthGoalChangeReply, strengthGoalChange } from "./chatStrengthGoal.js";
 import {
   strengthGoalDropInContext,
@@ -1055,6 +1057,8 @@ interface PriorCoachMessage {
   drafted: boolean;
   /** This message put an older offer to them again (its meta.restates), so a plain yes takes it up. */
   restated?: boolean;
+  /** The proposal behind a today-only change this message asked about keeping. */
+  asksPermanent?: number;
 }
 
 function readCoachMessage(row: any): PriorCoachMessage {
@@ -1071,6 +1075,10 @@ function readCoachMessage(row: any): PriorCoachMessage {
           Number(recordOrNull(recordOrNull(entry)?.result)?.proposal_id) > 0
       ),
   };
+  for (const entry of applied) {
+    const result = recordOrNull(recordOrNull(entry)?.result);
+    if (result?.asks_permanent === true && Number(result.proposal_id) > 0) read.asksPermanent = Number(result.proposal_id);
+  }
   const restates = Number(meta?.restates);
   const original = Number.isSafeInteger(restates) && restates > 0 && restates < Number(row.id) ? (repo.getChatMessage(restates) as any) : null;
   if (!original) return read;
@@ -1224,15 +1232,44 @@ const PLAN_NAMED_OTHER_DAY_RE =
 // Does this instruction belong to today and nowhere else? The ONE reading both the
 // day-scoping of the changes below and the autonomy hand-off use, so a sentence can
 // never be re-aimed at a day it was not read as naming.
+/** The lifts Today holds: its own card when there is one, else the plan day it carries. */
+function todaysLiftNames(): string[] {
+  try {
+    const today = localDateISO();
+    const card = (repo.getActiveDailySession(today) as any)?.items;
+    const items = Array.isArray(card) && card.length ? card : (repo.getPlanDay(Number(repo.selectedPlanDayForDate(today)?.day_number)) as any)?.items;
+    return (Array.isArray(items) ? items : []).map((item: any) => String(item?.exercise ?? "")).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** A plan change that landed and is over when today is. */
+function endsToday(result: unknown): boolean {
+  const { persisted, applied, added } = (recordOrNull(result) ?? {}) as Record<string, unknown>;
+  const rows = [...(Array.isArray(applied) ? applied : []), ...(Array.isArray(added) ? added : [])] as any[];
+  const moved = rows.filter((row) => row?.unchanged !== "same_lift");
+  return persisted === true && moved.length > 0 && moved.every((row) => row?.until === localDateISO());
+}
+
 function planUpdateTargetsToday(message: string | null | undefined, explicit: boolean): boolean {
   const text = String(message ?? "").trim();
   if (!explicit || !PLAN_TODAY_SCOPE_RE.test(text)) return false;
   return !PLAN_NAMED_OTHER_DAY_RE.test(text);
 }
 
-function todayPlanUpdateChanges(message: string | null | undefined, changes: unknown[], explicit: boolean): unknown[] {
+function todayPlanUpdateChanges(message: string | null | undefined, changes: unknown[], todayScoped: boolean, listed = false): unknown[] {
   const text = String(message ?? "").trim();
-  if (!planUpdateTargetsToday(text, explicit)) return changes;
+  if (!todayScoped) return changes;
+  // Off a list, only their own "from now on" makes it stay: the model's flag is a guess.
+  if (listed && !PLAN_LASTING_WORDS_RE.test(text)) {
+    changes = changes.map((change) => {
+      const row = recordOrNull(change);
+      if (row?.lasting !== true) return change;
+      const { lasting: _guess, ...rest } = row;
+      return rest;
+    });
+  }
   const rows = changes.filter(
     (change): change is Record<string, unknown> => !!change && typeof change === "object" && !Array.isArray(change)
   );
@@ -3661,7 +3698,7 @@ export interface ChatActionGateInputs {
   imagePath?: string | null;
   userMessageId?: number | null;
   // Test seam: the coach's immediately preceding message (see applyChatActions).
-  priorAssistant?: { message?: string | null; drafted?: boolean };
+  priorAssistant?: { message?: string | null; drafted?: boolean; asksPermanent?: number };
 }
 
 export interface ChatActionGates {
@@ -3916,7 +3953,7 @@ export function applyChatActions(
     // Test seam: the coach's immediately preceding message and whether that turn
     // drafted a plan, for the go-ahead carry-forward. Omitted in the real flow, where
     // both are read from the live chat log (priorAssistantContext).
-    priorAssistant?: { message?: string | null; drafted?: boolean };
+    priorAssistant?: { message?: string | null; drafted?: boolean; asksPermanent?: number };
     // Test seam: how a structure request's build job is handed to the agent-job
     // runner. Omitted in the real flow, where it is enqueueAgentJob.
     enqueueJob?: (id: number) => void;
@@ -3983,7 +4020,11 @@ export function applyChatActions(
   // An edit to the list of today's lifts is today's too, though only the list said the day.
   const planUpdateTodayScoped =
     planUpdateTargetsToday(message, explicitPlanEdit) ||
-    (listedLiftEdit && !PLAN_NAMED_OTHER_DAY_RE.test(String(message ?? "")) && planUpdateTargetsToday(listed(), true));
+    (listedLiftEdit && !PLAN_NAMED_OTHER_DAY_RE.test(String(message ?? "")) && listsTodaysLifts(String(listed() ?? ""), todaysLiftNames));
+  // "Want me to make it permanent?" is the server's question, so a yes is acted on here,
+  // whatever the model made of it. Its own plan_update beside the yes is the same thing twice.
+  const keeps = saysKeepIt(message) ? ((ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId)).asksPermanent ?? null) : null;
+  const keptChange = keeps != null && keepPlanAdaptationsOf(keeps) > 0;
   const inheritedClinical = inheritedClinicalLineage({
     turnId: ctx.turnId,
     userMessageId: ctx.userMessageId,
@@ -4010,6 +4051,9 @@ export function applyChatActions(
   if (aboutEquipment?.result) {
     const { result } = aboutEquipment;
     applied.push(result.ok ? { type: "set_equipment", result } : { type: "set_equipment", error: result.error });
+  }
+  if (keptChange) {
+    applied.push({ type: "plan_update", result: { ok: true, applied: true, persisted: true, committed: true, verified: true, kept: true, proposal_id: keeps } });
   }
   const dropGoal = strengthGoalChange("drop", gates.strengthGoalDrop);
   const restoreGoal = strengthGoalChange("restore", gates.strengthGoalRestore);
@@ -4721,6 +4765,7 @@ export function applyChatActions(
           break;
         }
         case "plan_update":
+          if (keptChange) break;
           // Text-only food turns still cannot trigger plan edits. An attached
           // image action is allowed to reach autonomy only because the server
           // classifies that attachment as clinical and guarantees a review hold.
@@ -4797,7 +4842,7 @@ export function applyChatActions(
             const result = applyBackgroundPlanUpdate(
               ctx.agent,
               a.summary,
-              todayPlanUpdateChanges(message, dated.changes, explicitPlanEdit),
+              todayPlanUpdateChanges(message, dated.changes, planUpdateTodayScoped, listedLiftEdit),
               explicitPlanEdit,
               clinicalProvenance,
               // A change dated to another day is not today's, whatever the sentence said.
@@ -4808,7 +4853,11 @@ export function applyChatActions(
               type: a.type,
               result:
                 result && typeof result === "object" && !Array.isArray(result)
-                  ? { ...(result as Record<string, unknown>), ...dateResolution }
+                  ? {
+                      ...(result as Record<string, unknown>),
+                      ...dateResolution,
+                      ...(listedLiftEdit && endsToday(result) ? { asks_permanent: true } : {}),
+                    }
                   : result,
             });
           }
