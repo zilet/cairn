@@ -489,6 +489,8 @@ function liftWatch(
     const note = constraints.get(e.name.toLowerCase());
     if (note) out.push({ kind: "constraint", exercise: e.name, text: `${e.name}: ${note}` });
   }
+  // A recovery week eases these lifts: neither last week's best nor a new prescription is its business.
+  if (safe(() => activeRecoveryWeek(date), null)) return out;
   // A best set in the last seven days on one of the day's lifts: build on it, don't chase it.
   // Two at most, the anchor's first: a wall of bests stops being something to look at.
   const anchorName = exercises.find((e) => e.anchor)?.name.toLowerCase() ?? null;

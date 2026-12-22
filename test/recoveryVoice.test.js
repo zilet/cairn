@@ -1,5 +1,6 @@
 // What a lift says while a recovery week eases it (repo/recovery-voice.ts), and the one
 // dose and one name every surface gives that week.
+import { ASKS, ASKS_UNSEEN, LIMITS, LIMITS_UNSEEN } from "./_recoveryNotes.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo } from "./_seed.js";
@@ -247,7 +248,11 @@ test("an instruction to do more goes; cues, setup, pain and the athlete's own wo
     ["Elbows at 45 degrees. Add 5 lb once every set hits 15.", "Elbows at 45 degrees."],
     ["3 s eccentric, add 5 lb when all sets hit 12", "3 s eccentric."],
     ["Seat on 4, add weight each week.", "Seat on 4."],
-    ["Use the 45 lb bar, feet on the box.", "Feet on the box."],
+    ["Use the 45 lb bar, feet on the box.", "Use the 45 lb bar, feet on the box."],
+    ["Left side first. 2 sets only on the right until the stitches heal.", "Left side first. 2 sets only on the right until the stitches heal."],
+    ["Add 5 lb each week. No more than 40 lb - hernia.", "No more than 40 lb - hernia."],
+    ["Add load, 40 lb at most.", "40 lb at most."],
+    ["Eased for today, no more than 40 lb.", "Eased for today, no more than 40 lb."],
     ["Stop if sharp pain, otherwise add 5 lb.", "Stop if sharp pain."],
     ["If no pain, add 5 lb.", null],
     ["Try for one more rep than last time.", null],
@@ -261,6 +266,32 @@ test("an instruction to do more goes; cues, setup, pain and the athlete's own wo
   const swap = { exercise: "Machine Row", substitution_for: "Barbell Row", note: null, brain_change_reason: "Easier on the back this week. Add 5 lb when it feels light." };
   assert.equal(recoveryEasedItem(swap).brain_change_reason, "Easier on the back this week.");
   assert.match(swap.brain_change_reason, /Add 5 lb/, "the stored words are untouched");
+});
+
+test("a limit, a medical word or a clinician's cap always survives; an ask for more never does", () => {
+  for (const note of [...LIMITS, ...LIMITS_UNSEEN]) {
+    assert.equal(recoveryItemNote(note), note);
+    assert.equal(recoveryItemNote(`${note} Add 5 lb each week.`), note, "with an ask after it");
+  }
+  for (const note of [...ASKS, ...ASKS_UNSEEN]) assert.equal(recoveryItemNote(note), null, note);
+  assert.ok(LIMITS.length + LIMITS_UNSEEN.length + ASKS.length + ASKS_UNSEEN.length >= 100);
+});
+
+test("an engine sentence's open slot never takes a limit away with it", () => {
+  for (const phrase of authoredPhrases()) {
+    const kept = String(recoveryItemNote(`No more than 40 lb - hernia. ${phrase} Stop at 8 reps max.`));
+    assert.match(kept, /^No more than 40 lb - hernia\. .*Stop at 8 reps max\.$/, phrase);
+  }
+});
+
+test("on a recovery-eased day the day page never says to build on last week's best", () => {
+  pushDayToday();
+  repo.logSetByName({ date: addDaysISO(today, -20), exercise: "Overhead Press", weight: 60, reps: 6 });
+  repo.logSetByName({ date: addDaysISO(today, -3), exercise: "Overhead Press", weight: 70, reps: 8 });
+  const kinds = () => dayDetail(today).watch.map((w) => w.kind);
+  assert.ok(kinds().includes("recent_best"), "an ordinary week says it");
+  recoveryRunning();
+  assert.deepEqual(kinds().filter((kind) => ["recent_best", "untested", "progression"].includes(kind)), []);
 });
 
 test("the stored note is untouched, and every plan day rides the preview at the eased dose", () => {

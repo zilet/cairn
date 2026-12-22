@@ -3,7 +3,7 @@
 
 type ClientApiResponse<Path extends string> = import("../contracts/client.js").ClientApiResponse<Path>;
 
-type ClientSwrEntry<T> = { data: T; ts: number };
+type ClientSwrEntry<T> = { data: T; ts: number; disk?: boolean };
 type ClientSwrPeek<T> = { data: T; fresh: boolean };
 type ClientSwrUpgradeMeta = { changed: boolean };
 type ClientCachedApiOptions<T> = {
@@ -115,7 +115,7 @@ function peekCached<T = unknown>(key: string, freshFor = 60000): ClientSwrPeek<T
   let entry = _swrMem.get(key);
   if (!entry) {
     entry = _swrLsGet(key) || undefined;
-    if (entry) _swrMem.set(key, entry);
+    if (entry) _swrMem.set(key, { ...entry, disk: true }); // an earlier page load's: painted, never "read just now"
   }
   if (!entry) return null;
   const age = Date.now() - (entry.ts || 0);
@@ -202,7 +202,7 @@ function cachedApi<Path extends string>(
   const { key, freshFor = 60000, serveFreshFor = 3000, onUpgrade, project } = options;
   const k = key || path;
   const prior = peekCached<ClientApiResponse<Path>>(k, Math.min(freshFor, serveFreshFor));
-  if (prior && prior.fresh) return Promise.resolve(prior.data);
+  if (prior && prior.fresh && !_swrMem.get(k)?.disk) return Promise.resolve(prior.data);
   const revisionAtStart = _swrRevision(k);
   const prefixAtStart = _swrPrefixStamp(k);
   return api(path)

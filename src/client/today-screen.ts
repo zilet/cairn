@@ -1357,6 +1357,9 @@ async function renderSession(opts: any = {}): Promise<void> {
   let prep: any;
   try {
     todayData = await todayDataLoader.load(opts, todayDeps().dataLoad());
+    CairnSessionSnapshot.followReads(paintSeq, enteredDate, todayData.revalidations, peekCached, () => {
+      if (todayState.tab === "session" && todayState.logDate === enteredDate) return CairnSessionEntry.gate(todayView, ".sess-dest", renderSession)({ soft: true });
+    });
     // Nothing opened yet: the card Start would open, never the raw plan (session-preview-card-client.ts).
     todayData.session = await CairnSessionPreviewCard.draw(todayData.session, todayData.isToday);
     prep = await todayPlanSessionPreparation.preparePlanSession(todayDeps().planSession(todayData.session as any, todayData.isToday, todayData));

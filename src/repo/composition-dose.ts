@@ -1,4 +1,5 @@
 import { finite } from "../lib/numbers.js";
+import { ownDosePhrases } from "./recovery-voice.js";
 import { isPrepPlanItem } from "../domain/training/plan-item-order.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import type { DailyDecisionCandidate, DailyDecisionEnvelope } from "./daily-decision.js";
@@ -80,6 +81,8 @@ export const DOSE_FILL_NOTES: readonly [(group: string) => string, ...Array<(gro
   () => "Your week has been light on this area, so it gets one more set today.",
   () => "One more set here rounds out what this muscle gets this week.",
 ];
+
+ownDosePhrases(DOSE_FILL_NOTES);
 
 export function doseFillNote(group: string, date: string, exercise: string): string {
   const pick = pickDayVariant(DOSE_FILL_NOTES, date, `composition:dose:${normalizedExerciseKey(exercise)}`);

@@ -169,19 +169,19 @@ type TodaySessionSurfaceOptions = ClientTodaySessionSurfaceOptions;
             item?: { depends_on?: unknown };
           }>;
         };
-        if (!knownSessionId) {
-          const prerequisite = runtime.outboxSessionPrerequisite?.(actionDate);
-          if (prerequisite && prerequisite.status !== "none") {
-            finishBtn.disabled = false;
-            deps.toast(
-              prerequisite?.status === "blocked" && prerequisite.reason === "other_tab"
-                ? "This session is being prepared in another tab or view — refresh before finishing."
-                : "Session isn’t reconciled yet — your note is saved",
-            );
-            return;
-          }
+        const prerequisite = knownSessionId ? null : runtime.outboxSessionPrerequisite?.(actionDate);
+        if (prerequisite?.status === "blocked") {
+          finishBtn.disabled = false;
+          deps.toast(
+            prerequisite.reason === "other_tab"
+              ? "This session is being prepared in another tab or view — refresh before finishing."
+              : "Session isn’t reconciled yet — your note is saved",
+          );
+          return;
         }
-        const sessionId = knownSessionId || await recoverSessionPathId(deps, actionDate, actionTab);
+        // Its session is still in this device's queue: the finish waits there too, by day (outbox-replay.ts).
+        const waiting = prerequisite?.status === "ready" ? CairnOutboxReplay.WAITING_SESSION : null;
+        const sessionId = knownSessionId || waiting || await recoverSessionPathId(deps, actionDate, actionTab);
         if (!sessionId) {
           if (surfaceStillCurrent(deps, actionDate, actionTab)) {
             finishBtn.disabled = false;
@@ -221,11 +221,11 @@ type TodaySessionSurfaceOptions = ClientTodaySessionSurfaceOptions;
             path: finishPath,
             body: { notes },
             identity: { sessionId },
-          }, (idempotencyKey) => {
+          }, async (idempotencyKey) => {
             if (finishController && typeof setTimeout === "function") {
               finishTimer = setTimeout(() => finishController?.abort(), FINISH_TIMEOUT_MS);
             }
-            return deps.api(finishPath, {
+            return deps.api(waiting ? await CairnOutboxReplay.replayPath({ path: finishPath, session_date: actionDate }) : finishPath, {
               ...finishOpts,
               headers: { ...finishHeaders, "X-Idempotency-Key": idempotencyKey },
             });
@@ -238,7 +238,7 @@ type TodaySessionSurfaceOptions = ClientTodaySessionSurfaceOptions;
           if (!surfaceStillCurrent(deps, actionDate, actionTab)) return;
           finishBtn.disabled = false;
           if (mutation.status === "queued") {
-            deps.toast(mutation.item?.depends_on
+            deps.toast(mutation.item?.depends_on && globalThis.navigator?.onLine !== false
               ? "Finish saved — reconciling this session"
               : "Finish saved — will sync when you're back online");
           } else if (mutation.status === "blocked") {
@@ -256,7 +256,7 @@ type TodaySessionSurfaceOptions = ClientTodaySessionSurfaceOptions;
         }
         const result = CairnTodaySessionSetModel.responseRecord(mutation.value);
         const responseDateMatches = result.date == null || String(result.date) === actionDate;
-        const responseIdMatches = String(result.id ?? "") === decodeURIComponent(sessionId);
+        const responseIdMatches = !!waiting || String(result.id ?? "") === decodeURIComponent(sessionId);
         if (!result || result.error || result.ok === false || !responseDateMatches || !responseIdMatches) {
           if (surfaceStillCurrent(deps, actionDate, actionTab)) {
             finishBtn.disabled = false;

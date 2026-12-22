@@ -7041,9 +7041,10 @@ and the look-ahead for today, so the Brief, Train and the Session screen print t
 What an eased lift SAYS is `src/repo/recovery-voice.ts`: a recovery week retires that lift's
 progression note, the session says why once, and an adaptation that has ended is cleaned out of the
 words at read time (`adaptationWordsAreOver`), with Undo named only where it still exists. The
-progression engine's phrases are recognised by the sets that author them (`progression-voice.ts`); an
-agent's or the athlete's own note loses only the clauses that ask for more, and the stored note is
-never changed. For the same days nothing else asks for more: the week read calls no eased lift or long
+engine's phrases are recognised by the sets that author them (`progression-voice.ts`, and the sets a
+module hands to `ownDosePhrases`); an agent's or the athlete's own note loses only what asks for more.
+A sentence that limits, or that carries a medical word, stays whole, numbers included, and the stored
+note is never changed. For the same days nothing else asks for more: the week read calls no eased lift or long
 run a hard day (a race or a standing quality run still is one), and the program adjustments, the
 conductor, the test week and the race build's lifting line wait until the week ends.
 
@@ -7053,8 +7054,13 @@ lays the preview over the plan day as the composition Start would open, so the d
 line and the silence about steps are the same on Today, Train and Session. The preview rides in
 `/today?surface=session` while nothing is open, and the last one is kept for an open with no signal.
 The first real action prepares that card ahead of itself: a set, skip or finish through the outbox
-(`runSessionMutation` awaits `prepareFirst`, so the prepare and the set share one queue and one order),
-an added lift through `prepareNow`. Logged or finished work and past dates are never overlaid; a
+(`runSessionMutation` awaits `prepareFirst`, so the prepare and the set share one queue and one order;
+an added lift through `prepareNow`; one prepare at a time). A device that cannot keep the prepare opens
+the session directly; with no signal either, the write is refused in words and never sent without its
+card. A finish tapped before the session has a server id waits by day and finds the id on replay
+(`replayPath`). A warm Session open repaints once if the reads behind it bring another device's sets
+(`followReads`). `scripts/smoke-session.mjs` plays all of this in Chrome (`SMOKE_SESSION_WEEKS=both`
+for every scenario in a recovery and an ordinary week). Logged or finished work and past dates are never overlaid; a
 picked day is only in a recovery week, from the preview's `eased_days`, so a pick made offline opens
 at that week's dose.
 

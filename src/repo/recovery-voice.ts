@@ -23,13 +23,9 @@ export function recoverySessionLine(date: string): string {
   return pickDayVariant(RECOVERY_SESSION_LINES, date, "recovery_voice:session");
 }
 
-// A cue about the movement always survives, whatever number it names ("stop at pain
-// 3/10", "3 s down, pause at the bottom").
-const MOVEMENT_CUE =
-  /\b(?:pain|sharp|hurts?|stop if|brace|straps?|injur\w*|physio|doctor|tempo|eccentric|pause|slow(?:ly)?|breath\w*|exhale|inhale)\b/i;
-
-// Words about a dose, a step or a hold: true of the prescription the overlay replaced.
-const DOSE_TALK = new RegExp(
+// The composition's own stock phrases, older wordings included, that no authored set below
+// still holds: true of the prescription the overlay replaced.
+const STOCK_DOSE_LINE = new RegExp(
   [
     "recovery overlay",
     "eased for today",
@@ -41,79 +37,121 @@ const DOSE_TALK = new RegExp(
     "leave a little more in the tank",
     "keep the effort honest",
     "this one is set a little easier",
-    "\\b(?:step(?:ped|ping)?|bump|progress\\w*|overload|deload\\w*|reset\\w*|earned|capped|climb\\w*|catch up|owned|to own|stretch it|solid hold|top set|heavier|baseline)\\b",
-    "\\b(?:reduce|cut|add|drop|raise|increase|lower|move|build|go|take)\\b[^.]*\\d",
-    "\\bfrom -?\\d[^.]*\\bto -?\\d",
-    "\\d\\s*(?:lbs?|kgs?|s|sec|seconds|reps?|sets?)\\b",
-    "\\d\\s*[x×]\\s*\\d",
-    "new weight",
+    "\\b(?:step up is earned|stretch it by|solid hold|(?:you )?owned \\d)\\b",
   ].join("|"),
   "i"
 );
 
-// An instruction to do more. It outranks a movement cue in the same sentence ("3 s down,
-// add 5 lb each week"), unless the sentence says not to ("don't add load while it hurts").
+// An instruction to do more: a verb that raises a load, a count or an effort. The only thing,
+// besides the engine's own sentences, that takes words off a note.
+const LOAD = "(?:load|weight|lbs?|kgs?|kilos?|pounds?|plates?)";
+const COUNT = "(?:reps?|sets?)";
 const ASKS_FOR_MORE = new RegExp(
   [
-    "\\badd(?:ing)?\\s+(?:(?:a|an|the|one|two|some|more|small|extra|another|clean|little|\\d+(?:\\.\\d+)?)\\s+)*(?:load|weight|lbs?|kgs?|reps?|sets?|s|sec(?:ond)?s?|steps?|plates?)\\b",
-    "\\b(?:one|an|another|extra|more|\\d+)\\s+(?:more|extra|clean|additional)\\s+(?:reps?|sets?)\\b",
-    "\\b(?:another|extra|more)\\s+(?:reps?|sets?|load|weight)\\b",
-    "\\b(?:increase|bump|up)\\s+the\\s+(?:load|weight|reps?|sets?)\\b",
-    "\\b(?:load|weight|reps?|sets?)\\s+(?:goes|go|moves?|steps?|climbs?|comes?)\\s+up\\b",
-    "\\b(?:step|go|move|bump|nudge)\\s+(?:it\\s+up|(?:the\\s+)?(?:load|weight)\\s+up|up\\s+(?:to\\s+(?:the\\s+next|\\d)|in\\s+(?:load|weight)|the\\s+(?:load|weight)|(?:a|one)\\s+(?:rep|step|plate|size)|\\d))",
-    "\\b(?:heavier|top set|chase|to failure|top of the (?:rep )?range|personal best|new best|overload)\\b",
-    "\\bbeat\\s+(?:last|your)\\b",
-    "\\bpush\\s+(?:for|past|hard(?:er)?|the\\s+(?:load|weight|last|top|pace))\\b",
+    `\\badd(?:ing)?\\s+(?:(?:a|an|the|one|two|some|more|small|extra|another|clean|little|\\d+(?:\\.\\d+)?)\\s+)*(?:${LOAD}|${COUNT}|s|sec(?:ond)?s?|steps?)\\b`,
+    `\\b(?:one|two|an|another|extra|more|\\d+)\\s+(?:more|extra|clean|additional)\\s+${COUNT}\\b`,
+    `\\b(?:another|extra|more)\\s+(?:${COUNT}|${LOAD})\\b`,
+    `\\d\\s*(?:lbs?|kgs?)\\s+more\\b`,
+    `\\b(?:increase|bump|raise|up)\\s+(?:the|it)\\b(?:\\s+(?:${LOAD}|${COUNT}))?`,
+    `\\b(?:${LOAD}|${COUNT})\\s+(?:goes|go|moves?|steps?|climbs?|comes?)\\s+up\\b`,
+    `\\b(?:step|go|move|bump|nudge)\\s+(?:it\\s+up|(?:the\\s+)?(?:load|weight)\\s+up|up\\s+(?:to\\s+(?:the\\s+next|\\d)|in\\s+(?:load|weight)|the\\s+(?:load|weight)|(?:a|one)\\s+(?:rep|step|plate|size)|\\d))`,
+    `\\b(?:go|take|get|aim|reach|jump|move|build|progress|work|try|push|hit)\\b[^.;,]*?\\d+(?:\\.\\d+)?\\s*(?:${LOAD}|${COUNT})\\b`,
+    `\\baim\\s+for\\s+\\d+`,
+    `\\bput\\b[^.;,]*\\d\\s*${LOAD}\\s+on\\b`,
+    `\\bsee\\s+if\\s+you\\s+can\\b`,
+    `\\bnext\\s+(?:step|weight|load|jump)\\s+is\\b`,
+    `\\bready\\s+for\\s+(?:the\\s+)?(?:\\d|more|next)`,
+    `\\bdouble\\s+the\\s+(?:last|first|top)?\\s*(?:set|load|weight)\\b`,
+    `\\b(?:extend|stretch|lengthen)\\b[^.;,]*\\d+\\s*(?:s|sec(?:ond)?s?)\\b`,
+    `\\b(?:reduce|less|drop|cut|lower)\\b[^.;,]*\\bassist(?:ance)?\\b`,
+    `\\bearned\\b`,
+    `\\bnew weight\\b`,
+    `\\bheavy\\s+(?:single|double|triple|set)\\b`,
+    `\\b(?:heavier|harder|top set|chase|to failure|all[- ]out|top of the (?:rep )?range|personal best|new best|overload|load up|nothing in the tank|PR)\\b`,
+    `\\bbeat\\s+(?:last|your)\\b`,
+    `\\bpush\\s+(?:for|past|hard(?:er)?|the\\s+(?:load|weight|last|top|pace))\\b`,
   ].join("|"),
   "gi"
 );
 // Said just before the ask, in the same clause: "never add load", "without adding weight".
-const SAYS_NOT_TO = /(?:\b(?:don['’]?t|do not|never|not|avoid|skip)(?:\s+[\w'’]+){0,3}|\b(?:no|without))\s*$/i;
+const SAYS_NOT_TO =
+  /(?:\b(?:don['’]?t|do not|never|not|avoid|skip|hold off)(?:\s+[\w'’]+){0,3}|\b(?:no|nothing|without))\s*$/i;
+
+const CLAUSE_END = /[,;:]|\s[—–-]\s/;
 
 function asksForMore(text: string): boolean {
-  return [...text.matchAll(ASKS_FOR_MORE)].some((ask) => {
-    const clause = text.slice(0, ask.index).split(/[,;:]|\s[—–-]\s/).pop() ?? "";
-    return !SAYS_NOT_TO.test(clause);
-  });
+  return [...text.matchAll(ASKS_FOR_MORE)].some(
+    (ask) => !SAYS_NOT_TO.test(text.slice(0, ask.index).split(CLAUSE_END).pop() ?? "")
+  );
 }
+
+// A ceiling or a condition of health. Never the dose's business: it stays, numbers and all.
+const LIMITS = new RegExp(
+  [
+    "\\b(?:no|not|nothing|never|don['’]?t|avoid)\\b[^.;,]*\\b(?:more|over|above|past|beyond|heavier|higher|lower|deeper|longer|than)\\b",
+    "\\b(?:at most|at the most|or less|limit(?:ed)?|ceiling|cap(?:ped)? (?:at|of|it at)|tops)\\b",
+    "\\d[^.;,]*\\bmax(?:imum)?\\b|\\bmax(?:imum)?(?: of)?\\s+\\d",
+    "\\b(?:stay|keep|kept|stop)\\b[^.;,]*\\b(?:under|below|at|to)\\s+\\d",
+    "\\bonly\\b(?!\\s+\\w+\\s+(?:more|to go))",
+    "\\buntil\\b[^.;]*\\b(?:heal\\w*|settl\\w*|clear\\w*|follow-?up|scan|better|calm\\w*|gone|sign\\w*|back)\\b",
+  ].join("|"),
+  "i"
+);
+const MEDICAL =
+  /\b(?:surg\w*|post-?op\w*|doctor|dr|gp|physio\w*|pt|therapist|chiro\w*|cardiolog\w*|ortho\w*|clinic\w*|nurse|medic\w*|cleared|clears|hernia\w*|stitch\w*|sutures?|fractur\w*|broken|tear|torn|sprain\w*|strain(?:ed)?|tend[io]n\w*|rotator cuff|disc|sciatica|arthrit\w*|scoliosis|pregnan\w*|blood pressure|asthma|heart|dizz\w*|faint\w*|mri|x-?ray|diagnos\w*|injur\w*|sore|hurts? (?:my|the|his|her))\b/i;
+
+const staysWhole = (text: string): boolean => MEDICAL.test(text) || LIMITS.test(text);
 
 // The progression engine's own sentences, recognised by the sets that author them
 // (progression-voice.ts), never by their look: every phrasing, with its numbers and names
 // left open. The pain and sore-joint sets stay out: those words are about the body.
+type DosePhrase = string | ((...args: string[]) => string);
 let authored: RegExp[] | null = null;
-function progressionPhrases(): RegExp[] {
+const composedSets: ReadonlyArray<DosePhrase>[] = [];
+/** A module that writes dose sentences onto a card's note says which they are. */
+export function ownDosePhrases(...sets: ReadonlyArray<DosePhrase>[]): void {
+  composedSets.push(...sets);
+  authored = null;
+}
+function enginePhrases(): RegExp[] {
   if (authored) return authored;
   const slot = "\u0001";
   const texts = Object.entries(progressionVoice)
     .filter(([name, set]) => Array.isArray(set) && !/^(?:PAIN|JOINT)_/.test(name))
-    .flatMap(([, set]) => set as unknown as ReadonlyArray<string | ((...args: string[]) => string)>)
+    .flatMap(([, set]) => set as unknown as ReadonlyArray<DosePhrase>)
+    .concat(...composedSets)
     .map((phrase) => (typeof phrase === "function" ? phrase(...Array(phrase.length).fill(slot)) : phrase));
   // An open slot never runs past its own sentence (a decimal point is not an end).
-  const open = "(?:[^.!?]|\\.(?=\\d)){1,60}?";
+  const open = "((?:[^.!?]|\\.(?=\\d)){1,60}?)";
+  const literal = (part: string) =>
+    part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\.(?!\d)/g, "\\.(?!\\d)");
   authored = [...new Set(texts)]
     .filter((text) => text.replace(/[^a-z]/gi, "").length >= 12)
     .sort((a, b) => b.length - a.length)
-    .map((text) => new RegExp(text.split(slot).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(open), "gi"));
+    .map((text) => new RegExp(text.split(slot).map(literal).join(open), "gi"));
   return authored;
 }
 
-// Where the body or the machine sits: true at any dose.
-const SETUP_CUE = /\b(?:seat|pin|feet|foot|heels?|toes|grip|elbows?|stance|handles?|leg first|chin)\b/i;
-const DOSE_NUMBER = /\d\s*(?:lbs?|kgs?|reps?|sets?|[x×]\s*\d)/i;
-
-// What a sentence about the replaced dose still says about the movement: its clauses with a
-// cue or a plain position, never a condition or a count left hanging.
-const DANGLING = /^(?:if|when|once|until|after|as|and|but|so|then|or)\b|\b(?:sets?|reps?|rir|range|hits?|sessions?|weeks?|load|weight)\b/i;
-function cuesBesideTheDose(sentence: string): string | null {
+// What a sentence that asks for more also says: the clauses that ask for nothing, a cue, a
+// position or a ceiling, never a condition or a count left hanging from the ask.
+const MOVEMENT_CUE =
+  /\b(?:pain|sharp|hurts?|stop if|brace|straps?|tempo|eccentric|pause|slow(?:ly)?|breath\w*|exhale|inhale|seat|pin|feet|foot|heels?|toes|grip|elbows?|stance|handles?|leg first|chin)\b/i;
+const DANGLING = /^(?:if|when|once|after|as|and|but|so|then|or)\b/i;
+function besideTheAsk(sentence: string): string | null {
   const kept = sentence
     .replace(/[.!?;]+$/, "")
     .split(/[,;]\s+|\s+[—–-]\s+/)
     .map((clause) => clause.trim())
     .filter((clause) => clause && !DANGLING.test(clause) && !asksForMore(clause))
-    .filter((clause) => MOVEMENT_CUE.test(clause) || (SETUP_CUE.test(clause) && !DOSE_NUMBER.test(clause)));
+    .filter((clause) => MOVEMENT_CUE.test(clause) || LIMITS.test(clause));
   if (!kept.length) return null;
   const text = kept.join(", ");
   return `${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
+/** Is the ask itself bounded ("add no more than 5 lb")? Then it is a limit and stays. */
+function boundedAsk(sentence: string): boolean {
+  return sentence.split(/[,;]\s+|\s+[—–-]\s+/).some((clause) => asksForMore(clause) && LIMITS.test(clause));
 }
 
 function sentences(text: string): string[] {
@@ -124,7 +162,11 @@ function sentences(text: string): string[] {
     .filter((part) => /[a-z0-9]/i.test(part));
 }
 
-/** The movement's own cues out of a stored note, without the words about the dose recovery replaced. */
+/**
+ * A stored note while recovery eases its lift. A sentence goes only when the engine wrote it
+ * about the replaced dose or it asks for more; everything else, a limit or a medical word
+ * above all, stays as written, numbers included.
+ */
 export function recoveryItemNote(note: unknown): string | null {
   let text = String(note ?? "")
     // The clause older composed cards carry, whole: its second half names no dose.
@@ -132,11 +174,17 @@ export function recoveryItemNote(note: unknown): string | null {
     .replace(/\s+/g, " ")
     .trim();
   if (!text) return null;
-  for (const phrase of progressionPhrases()) text = text.replace(phrase, " ");
+  // A phrase whose open slot would take a limit or a medical word with it is not the engine's.
+  for (const phrase of enginePhrases())
+    text = text.replace(phrase, (whole, ...rest) =>
+      rest.some((slot) => typeof slot === "string" && slot !== text && staysWhole(slot)) ? whole : " "
+    );
   const kept = sentences(text).flatMap((part) => {
     if (!/[a-z]{2}/i.test(part)) return [];
-    const whole = !asksForMore(part) && (MOVEMENT_CUE.test(part) || !DOSE_TALK.test(part));
-    return whole ? [part] : (cuesBesideTheDose(part) ?? []);
+    if (MEDICAL.test(part)) return [part];
+    if (STOCK_DOSE_LINE.test(part) && !LIMITS.test(part)) return [];
+    if (!asksForMore(part) || boundedAsk(part)) return [part];
+    return besideTheAsk(part) ?? [];
   });
   return kept.join(" ").replace(/;$/, ".") || null;
 }
@@ -163,7 +211,7 @@ export function withoutUndoWords(text: unknown): string | null {
 
 /** A swap's own reason without any sentence that asks for more. */
 function withoutTheAsk(text: unknown): string | null {
-  const kept = sentences(String(text ?? "").replace(/\s+/g, " ").trim()).filter((part) => !asksForMore(part));
+  const kept = sentences(String(text ?? "").replace(/\s+/g, " ").trim()).filter((part) => MEDICAL.test(part) || !asksForMore(part) || boundedAsk(part));
   return kept.join(" ") || null;
 }
 
