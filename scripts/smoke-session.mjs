@@ -2,6 +2,7 @@
 // day recomposed meanwhile, double taps, two devices, a repaint mid-typing, and an open
 // that must leave no trace. Workflows for scripts/smoke-browser.mjs; `h` is its toolbox.
 import { spawnSync } from "node:child_process";
+import net from "node:net";
 import path from "node:path";
 import { root } from "./smoke-server.mjs";
 
@@ -47,13 +48,43 @@ const PAGE = `(() => {
   return true;
 })()`;
 
+/**
+ * The phone's own way to the server, which can be cut. DevTools' "offline" belongs to a
+ * document: a page being replaced is let back online for a moment and sends what it holds.
+ */
+async function openLink(serverBase) {
+  const { hostname, port } = new URL(serverBase);
+  const sockets = new Set();
+  let cut = false;
+  const gate = net.createServer((phone) => {
+    if (cut) return phone.destroy();
+    const server = net.connect(Number(port), hostname);
+    for (const [socket, other] of [[phone, server], [server, phone]]) {
+      sockets.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => (sockets.delete(socket), other.destroy()));
+      socket.pipe(other);
+    }
+  });
+  await new Promise((resolve, reject) => gate.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const drop = () => sockets.forEach((socket) => socket.destroy());
+  return {
+    base: `http://127.0.0.1:${gate.address().port}`,
+    cut: (on) => ((cut = on), on && drop()),
+    close: () => (gate.close(), drop()),
+  };
+}
+
 export function sessionWorkflows(h) {
   const { ok, sleep, evaluate, waitForCondition, navigateAndHydrate, apiJson, apiJsonUntil, collectFailures } = h;
   const date = localToday();
 
   const wait = (cdp, label, expr, ms) => waitForCondition(cdp, label, `(() => { const v = (${expr}); return { ok: v === true, v, shown: window.__sess?.shown(), queue: window.__sess?.queue(), said: window.__sess?.toasts() }; })()`, ms);
-  const offline = (cdp, on) =>
-    cdp.command("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  const offline = async (cdp, link, on) => {
+    if (!on) link.cut(false);
+    await cdp.command("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    if (on) link.cut(true);
+  };
 
   /** Today is a lifting day of a known plan; `recovery` runs a recovery week over it. */
   async function ready(server, recovery) {
@@ -92,12 +123,13 @@ export function sessionWorkflows(h) {
 
   /** a / b: a whole session with no signal, the page reloaded in the middle of it. */
   async function offlineSession(cdp, server, { recovery, recompose }) {
-    const { base } = server;
+    const { base, link } = server; // `base` is the server itself, `link.base` the phone's way to it
     const preview = await ready(server, recovery);
-    await open(cdp, base);
+    await open(cdp, link.base);
     const [one, two, three] = await evaluate(cdp, "window.__sess.lifts()");
     ok(!!three, "the card has three rep lifts", q([one, two, three]));
-    await offline(cdp, true);
+    await wait(cdp, "the app is kept on the phone", "!!navigator.serviceWorker.controller"); // else a reload has nothing to open
+    await offline(cdp, link, true);
     await evaluate(cdp, `window.__sess.log(${q(one)}, 41, 7)`);
     await wait(cdp, "the first set stays on its card", `window.__sess.chips(${q(one)}) === 1`);
     await sleep(500); // the row re-arms after a tap
@@ -114,13 +146,13 @@ export function sessionWorkflows(h) {
     await wait(cdp, "the finish is held too", `window.__sess.queue().some((i) => i[0] === "finish")`);
     const before = await evaluate(cdp, "window.__sess.shown()");
 
-    await open(cdp, base);
+    await open(cdp, link.base);
     await wait(cdp, "a reload with no signal shows every set again", `[${q(one)}, ${q(two)}].map(window.__sess.chips).join() === "2,1"`);
     ok(await evaluate(cdp, `!window.__sess.card(${q(three)})`), "and the skipped lift stays skipped");
     ok((await read(base)).session == null, "nothing reached the server yet", q(before));
 
     if (recompose) await recompose(base);
-    await offline(cdp, false);
+    await offline(cdp, link, false);
     await wait(cdp, "the queue goes out by itself", "window.__sess.queue().length === 0");
     const { session, daily } = await read(base);
     ok(same(setsOf(session), [`${one} 41x6`, `${one} 41x7`, `${two} 42x9`, `${EXTRA} 43x5`].sort()), "exactly those sets, once each", q(setsOf(session)));
@@ -130,7 +162,7 @@ export function sessionWorkflows(h) {
     ok(same(lifted, dose(preview.items)), "the doses are the ones that were on the card", `${q(lifted)} vs ${q(dose(preview.items))}`);
     const recent = (await apiJson(base, "/sessions?limit=20")) || [];
     ok(!Array.isArray(recent) || recent.filter((s) => s.date === date).length <= 1, "one session today");
-    await open(cdp, base, "/app/today", "today");
+    await open(cdp, link.base, "/app/today", "today");
     ok((await evaluate(cdp, "window.CairnOutbox.reviewItems().length")) === 0, "nothing is left asking for attention");
   }
 
@@ -287,18 +319,20 @@ export function sessionWorkflows(h) {
     ok(same(setsOf(await count(2)), [`${one} 41x7`, `${two} 42x9`].sort()), "each set once on the server");
   }
 
+  const away = /ERR_(INTERNET_DISCONNECTED|EMPTY_RESPONSE|SOCKET_NOT_CONNECTED|CONNECTION_(RESET|CLOSED|REFUSED))/;
   // A request refused while the page is offline is the point of the test, not a failure.
   const guarded = (run, allow = /$^/) => async (cdp, base, extra) => {
-    const { failures, off } = collectFailures(cdp, base);
+    const link = allow === away ? await openLink(base) : null;
+    const { failures, off } = collectFailures(cdp, link?.base ?? base);
     try {
-      await run(cdp, extra.server, extra);
+      await run(cdp, { ...extra.server, link }, extra);
       const real = failures.filter((f) => !allow.test(f));
       ok(real.length === 0, "no browser runtime/load errors", real.join("\n"));
     } finally {
       off();
+      link?.close();
     }
   };
-  const away = /ERR_INTERNET_DISCONNECTED/;
   const scenarios = [
     ["offline", false, (cdp, server, x) => offlineSession(cdp, server, x), away],
     ["offline and recomposed", true, (cdp, server, x) => offlineSession(cdp, server, { ...x, recompose: recomposeDay }), away],
