@@ -984,7 +984,7 @@ function runWeekReceipt(
   // Only a turn that spoke of run days can have cleared them.
   if (!days.length && !said.has("days")) return "";
   if (!days.length) return "Your stated run days are cleared; the coach places your runs by its own spacing again.";
-  return `Saved as your standing run week: ${words(days)}. That holds every week until you change it, not just this one.${length ? ` ${length}` : ""}`;
+  return `Saved as your standing run week: ${runDayWords(days, { and: true, optional: repo.optionalRunDows(schedule) })}. That holds every week until you change it, not just this one.${length ? ` ${length}` : ""}`;
 }
 
 // The run counterpart to reconcileChatPlanReply: whatever the model said it would do,

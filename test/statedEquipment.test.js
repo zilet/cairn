@@ -9,6 +9,7 @@ import { revertDecision } from "../dist/domain/brain/autonomy-service.js";
 import { recordStatedEquipment } from "../dist/domain/training/stated-equipment.js";
 import { buildSessionPrompt } from "../dist/prompt/day.js";
 import { equipmentOn, getEquipmentProfile, setEquipmentProfile, standingEquipment } from "../dist/repo/equipment.js";
+import { parseEquipmentCapability } from "../dist/repo/equipment-capability.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 
 const TODAY = localDateISO();
@@ -155,4 +156,19 @@ test("time away told in the welcome is one event, not two", () => {
   assert.equal(repo.listContextEvents().length, 2);
   assert.equal(equipmentOn(TODAY).statement, "none");
   assert.equal(profile(), null);
+});
+
+test("a gym they no longer have is not read as a gym", () => {
+  for (const [text, statement] of [
+    ["the gym membership is gone", "unstated"],
+    ["I cancelled my gym membership", "unstated"],
+    ["my gym membership ran out", "unstated"],
+    ["quit the gym, just dumbbells at home now", "partial"],
+    ["I have a gym membership", "gym"],
+    ["left my old gym and joined a gym downtown", "gym"],
+  ])
+    assert.equal(parseEquipmentCapability(text).statement, statement, text);
+  const earlier = () => "got a bench and a barbell in the garage";
+  recordStatedEquipment({ message: "everything I've got now, the gym membership is gone", equipment: "", earlier });
+  assert.equal(profile(), "got a bench and a barbell in the garage");
 });

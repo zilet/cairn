@@ -927,13 +927,13 @@ function normalizeWeekMoves(input: unknown): EnduranceScheduleWeekMove[] {
  */
 export function runDayWords(
   days: ReadonlyArray<{ dow: number; kind: string }>,
-  opts?: { and?: boolean; quality?: string | null }
+  opts?: { and?: boolean; quality?: string | null; optional?: readonly number[] }
 ): string {
   const list = mondayFirst(days).map(
     (d) =>
       `${WEEKDAY_NAMES[d.dow] ?? "a day"} ${d.kind === "any" ? "run" : d.kind}${
         d.kind === "quality" && opts?.quality ? ` (${opts.quality})` : ""
-      }`
+      }${opts?.optional?.includes(d.dow) ? " (optional)" : ""}`
   );
   if (!opts?.and || list.length < 2) return list.join(", ");
   return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;

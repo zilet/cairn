@@ -74,6 +74,9 @@ const IMPLEMENT_WORDS: ReadonlyArray<readonly [SessionEquipment, RegExp]> = [
 
 const GYM_WORDS =
   /\b(full(?:y)? equipped|(?:full|commercial|regular|normal|big|proper|well[- ]equipped) gym|everything(?! (?:i|we)(?:'ve| have| own| got)\b(?! need))|globo|gym member(?:ship)?|(?:joined|joining|signed up (?:to|for|at)|have access to|back (?:at|in|to)) (?:a|the|my)(?: new| local)? gym)\b/;
+// A gym they had and have no more is not a gym they have.
+const LOST_GYM =
+  /\b(?:cancell?ed|quit|left|lost|ended|dropped|stopped (?:paying for|going to)|gave up|no longer (?:have|go to)|don'?t (?:have|go to)) (?:a|the|my|our)?\s?(?:\w+ )?gym(?: member(?:ship)?)?\b|\bgym(?: member(?:ship)?)?(?:'s| is| has| was| ran)? (?:gone|over|ended|expired|out|cancell?ed|been cancell?ed|closed (?:down|for good))\b/g;
 const NOTHING_WORDS =
   /\b(?:no|without|zero|don'?t have(?: any)?|do not have(?: any)?|haven'?t(?: got)?(?: any)?) (?:any )?(?:equipment|gear|kit|weights?|gym)\b|\bequipment[- ]?free\b|^(?:none|nothing)\b(?! (?:but|except|else))|^(?:no|n\/a)\.?$|\bnothing at all\b|\bnothing (?:here )?to (?:train|lift|work ?out) with\b/;
 const PORTABLE_WORDS = /\b(hotel|travel|travelling|traveling|minimal(?: equipment| setup)?)\b/;
@@ -115,7 +118,7 @@ export function parseEquipmentCapability(value: unknown): EquipmentCapability {
   const named = unique(wordsIn(said).filter((e) => !prohibited.includes(e)));
   const only = ONLY_WORDS.test(text);
 
-  if (!nothing && GYM_WORDS.test(said)) {
+  if (!nothing && GYM_WORDS.test(said.replace(LOST_GYM, " "))) {
     return {
       recognized: true,
       restricted: prohibited.length > 0,
