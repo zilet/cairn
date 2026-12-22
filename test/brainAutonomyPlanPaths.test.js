@@ -483,12 +483,12 @@ test("pre-pass budget use never hides a stale due proposal's freshness reason", 
   assert.equal(ended.context.boundary_outcome, "stale_snapshot");
   assert.deepEqual(ended.context.proposal_freshness.changed_components, ["plan"]);
   assert.equal(ended.context.apply_error, undefined, "the pre-pass budget reason must not hide freshness");
-  // The slot it edits moved more than one step, so it ends here with a receipt, not as a question.
+  // The slot is already past the load it asked for, so it ends here, not as a question.
   assert.equal(repo.getProposal(dueProposal.id).status, "superseded");
   const receipt = repo
     .listBrainDecisions({ status: "superseded", limit: 50 })
     .find((d) => d.context?.thaw_receipt === true && d.source_ref_key === String(dueProposal.id));
-  assert.equal(receipt.action.outcome, "superseded_week_changed");
+  assert.equal(receipt.action.outcome, "superseded_fulfilled");
   assert.equal(repo.getPlanDay(1).items[0].target_weight, 192.5, "the stale due proposal never mutates the plan");
 });
 

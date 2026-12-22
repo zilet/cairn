@@ -69,6 +69,9 @@ function changedPrescriptionKeys(
   return [...keys];
 }
 
+/** The lift of a `day|exercise` prescription key. */
+const liftOfKey = (key: string): string => key.slice(key.indexOf("|") + 1);
+
 // What a day's session is built from, per plan day: the items in order, each with every
 // field a composition reads. Name and focus are left out on purpose — a renamed day
 // hands the athlete the same work.
@@ -102,7 +105,6 @@ function changedItemDays(before: Map<number, string>, after: Map<number, string>
   }
   return [...days].sort((a, b) => a - b);
 }
-
 
 // The coverage settle rides AFTER the write commits (the write itself ran inside
 // withPersonAuthoredCoverage, which recorded any gap it made as the person's own) and
@@ -149,9 +151,15 @@ export function savePlanDayByPerson(
         // `by: "person"`: the athlete's own set count is a new prescription for them
         // (prescription-authorship.ts), so the catch-up never walks their cut back.
         const saved = savePlanDayChecked(day_number, name, focus, items, { ...checkedOpts, by: "person" });
-        releasePlanAnnotationsForPersonSave(changedPrescriptionKeys(before, planPrescriptionSnapshot()));
+        const rewritten = changedPrescriptionKeys(before, planPrescriptionSnapshot());
+        releasePlanAnnotationsForPersonSave(rewritten);
         const changed = changedItemDays(itemsBefore, dayItemSignatures());
-        if (changed.length) notePersonPlanEdit();
+        if (changed.length)
+          notePersonPlanEdit({
+            days: changed,
+            lifts: rewritten.map(liftOfKey),
+            structure: changed.some((day) => !itemsBefore.has(day)),
+          });
         return { result: saved, changed };
       }),
     date
@@ -180,7 +188,7 @@ export function replacePlanByPerson(
           retireUndoWhenFullyReleased: true,
         });
         const changed = changedItemDays(itemsBefore, dayItemSignatures());
-        if (changed.length) notePersonPlanEdit();
+        if (changed.length) notePersonPlanEdit({ structure: true });
         return { result: saved, changed };
       }),
     date
@@ -195,7 +203,7 @@ export function replacePlanByPerson(
 export function deletePlanDayByPerson(day_number: number, opts: { date?: string } = {}) {
   const date = opts.date ?? localDateISO();
   const { result, kept_by_person } = withPersonAuthoredCoverage(() => {
-    notePersonPlanEdit();
+    if (getPlanDay(day_number)) notePersonPlanEdit({ structure: true });
     return deletePlanDay(day_number);
   }, date);
   return { ...result, coverage: coverageAfterSave(date, kept_by_person) };
@@ -206,8 +214,9 @@ export function deletePlanDayByPerson(day_number: number, opts: { date?: string 
 export function applySwapByPerson(from: string, to: string, day: number | null, opts: { date?: string } = {}) {
   const date = opts.date ?? localDateISO();
   const { result, kept_by_person } = withPersonAuthoredCoverage(() => {
+    const itemsBefore = dayItemSignatures();
     const swapped = applySwapSmart(from, to, day);
-    if (swapped.ok) notePersonPlanEdit();
+    if (swapped.ok) notePersonPlanEdit({ days: changedItemDays(itemsBefore, dayItemSignatures()), lifts: [from, to] });
     return swapped;
   }, date);
   return result.ok ? { ...result, coverage: coverageAfterSave(date, kept_by_person) } : result;

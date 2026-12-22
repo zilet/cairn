@@ -6,6 +6,8 @@ import type { PremiseChange } from "../../repo/proposal-premise.js";
 /** The receipt's machine outcome per premise change; the feed words it from this. */
 export const PREMISE_OUTCOME: Record<PremiseChange, string> = {
   item: "superseded_week_changed",
+  fulfilled: "superseded_fulfilled",
+  missed: "superseded_missed_session",
   fact: "superseded_week_changed",
   person_edit: "superseded_person_edit",
   pain: "superseded_new_pain",
@@ -18,6 +20,16 @@ export const PREMISE_SET_ASIDE: Record<string, readonly string[]> = {
     "the week changed under it.",
     "your week has moved on since it was written.",
     "the week it was written for looks different now.",
+  ],
+  superseded_fulfilled: [
+    "your plan already does what it asked.",
+    "your plan got there on its own.",
+    "there is nothing left to change; your plan is already there.",
+  ],
+  superseded_missed_session: [
+    "your last session there came in under the plan.",
+    "the last time you trained it, the reps were not there yet.",
+    "the last session said to stay where you are for now.",
   ],
   superseded_person_edit: [
     "you changed your plan yourself since.",

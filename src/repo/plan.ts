@@ -1127,7 +1127,7 @@ export function updateTarget(
     ((target_weight !== undefined && target_weight !== cur.target_weight) ||
       (target_seconds !== undefined && target_seconds !== cur.target_seconds))
   )
-    notePersonPlanEdit();
+    notePersonPlanEdit({ days: [Number(dayNumber)], lifts: [ex.name] });
   if (info.changes && opts.bump_cache !== false) afterSqliteCommit(bumpTrainingDataVersion);
   if (info.changes && opts.invalidate_day_read !== false) invalidateDayRead();
   return {

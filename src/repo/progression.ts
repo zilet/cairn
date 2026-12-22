@@ -1432,6 +1432,33 @@ function failedHeavierAttempt(
   );
 }
 
+// Did this lift's latest exposure miss the load its slot asks for? The SAME test as the load
+// gate, asked for a draft that would add load or sets (proposal-premise.ts): anything he tried
+// above what he actually held to the rep floor and did not get. With no set at the floor at
+// all, every hard set was a miss. No reps logged, or no history, is no evidence.
+export function latestExposureMissed(name: string, repLow: number | null, onOrBefore: string): boolean {
+  const ids = progressionLineageIds(name);
+  if (!ids.length) return false;
+  const latest = db
+    .prepare(
+      `SELECT s.id AS id FROM logged_sets ls JOIN sessions s ON s.id = ls.session_id
+        WHERE ls.exercise_id IN (${ids.map(() => "?").join(",")}) AND ls.reps IS NOT NULL AND s.date <= ?
+        ORDER BY s.date DESC, s.id DESC LIMIT 1`
+    )
+    .get(...ids, onOrBefore) as { id: number } | undefined;
+  if (!latest) return false;
+  // Bodyweight reads as no load, so a bodyweight miss is still a miss.
+  const rows = liftSessionRepSets(name, latest.id).map((row) => ({ ...row, weight: row.weight ?? 0 }));
+  const held = rows.filter((row) => (row.reps as number) >= (repLow ?? 1)).map((row) => row.weight);
+  return failedHeavierAttempt(
+    rows,
+    held.length ? Math.max(...held) : Number.NEGATIVE_INFINITY,
+    repLow ?? undefined,
+    cardHeavierAsks(name, latest.id),
+    heavierAttemptContext(name, latest.id)
+  );
+}
+
 // Pure. One exposure, read against the card: no failed attempt above `load` (a heavier
 // set under the rep floor), worked AT `load` (the session's working load — working-load.ts
 // — for loaded work; no harder set reaching the floor for assisted work), the card's full

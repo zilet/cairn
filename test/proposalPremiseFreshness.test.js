@@ -9,9 +9,15 @@ import {
 } from "../dist/domain/brain/autonomy-service.js";
 import { brainChangesRead } from "../dist/domain/brain/changes-feed.js";
 import { PREMISE_SET_ASIDE } from "../dist/domain/brain/premise-words.js";
-import { replacePlanByPerson, savePlanDayByPerson } from "../dist/domain/training/plan-save-use-case.js";
+import {
+  deletePlanDayByPerson,
+  replacePlanByPerson,
+  savePlanDayByPerson,
+} from "../dist/domain/training/plan-save-use-case.js";
 import { violatesReadingGrammar } from "../dist/repo/day-read-grammar.js";
+import { buildProgramEvolutionPrompt } from "../dist/prompt.js";
 import { proposalPremise } from "../dist/repo/proposal-premise.js";
+import { askIsQuiet } from "../dist/repo/standing-asks.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 import { clockAt, MONTH_START, seedMonthPlan, slot, startClock, syncWatch, trainDay } from "./_premiseMonth.js";
 import { db, legacyDraft, repo } from "./_seed.js";
@@ -130,12 +136,12 @@ for (const [how, edit] of [
   [
     "one day",
     () => {
-      const day = repo.getPlanDay(2);
+      const day = repo.getPlanDay(1);
       savePlanDayByPerson(
-        2,
+        1,
         day.name,
         null,
-        day.items.map((i) => ({ ...i, sets: 2 }))
+        day.items.map((i) => (i.exercise === ROW ? { ...i, sets: 2 } : i))
       );
     },
   ],
@@ -157,6 +163,32 @@ for (const [how, edit] of [
     assert.equal(receipt(p).action.outcome, "superseded_person_edit");
   });
 
+test("their edit of another lift on another day stops nothing", () => {
+  begin();
+  const routed = announce(benchDraft({ rep_low: 5, rep_high: 8 }));
+  repo.updateTarget(2, "Back Squat", 175, undefined, { by: "person" });
+  assert.deepEqual(land(routed).applied, [routed.decision.id]);
+  assert.equal(slot(BENCH).rep_low, 5);
+});
+
+test("a day they added or deleted is an edit of the week, and stops everything drafted before it", () => {
+  begin();
+  const p = benchDraft();
+  deletePlanDayByPerson(2);
+  assert.equal(fresh(p).premise.change, "person_edit");
+});
+
+test("a rebuilt week is stopped by any edit of theirs", () => {
+  begin();
+  const p = repo.createProposal("stub", repo.AUTO_EVOLUTION_INSTRUCTION, "", {
+    summary: "A new split",
+    days: repo.getPlan().map(({ day_number, name, items }) => ({ day_number, name, items })),
+  });
+  assert.equal(fresh(p).status, "current");
+  repo.updateTarget(2, "Back Squat", 175, undefined, { by: "person" });
+  assert.equal(fresh(p).status, "changed");
+});
+
 test("saving the plan back unchanged is not an edit", () => {
   begin();
   const p = benchDraft();
@@ -165,11 +197,11 @@ test("saving the plan back unchanged is not an edit", () => {
   assert.equal(fresh(p).status, "current");
 });
 
-test("an unrelated edit of theirs leaves an ask waiting on them where it is", () => {
+test("their edit elsewhere on the same day leaves an ask waiting on them where it is", () => {
   begin("announce_first");
   const p = benchDraft({ rep_low: 5, rep_high: 8 });
   const held = ask(p);
-  repo.updateTarget(2, "Back Squat", 175, undefined, { by: "person" });
+  repo.updateTarget(1, ROW, 110, undefined, { by: "person" });
   clockAt(addDaysISO(MONTH_START, 1));
   adoptOrphanedDrafts();
   assert.deepEqual(
@@ -230,112 +262,192 @@ test("a pain somewhere else, and one already known when it was written, change n
   assert.equal(fresh(p).status, "current");
 });
 
-// ---------- one ordinary step under it ----------
+// ---------- a named load is never moved along ----------
 
-test("one engine step on the targeted lift is followed: same change, from the new load", () => {
-  begin();
-  // History that supports the load, so the apply clamp has something to stand on.
-  trainDay(1, addDaysISO(MONTH_START, -3));
-  const p = benchDraft();
-  const routed = announce(p);
-  engineSets(BENCH, 140);
-  assert.deepEqual(land(routed).applied, [routed.decision.id]);
-  assert.equal(slot(BENCH).target_weight, 145);
-  const stored = repo.getProposal(p.id).parsed;
-  assert.equal(stored.changes[0].target_weight, 145);
-  assert.equal(proposalPremise(stored).rebased, true);
-  assert.match(stored.summary, /from 140 to 145 lb/);
-  const decision = repo.getBrainDecision(routed.decision.id);
-  assert.equal(decision.context.rebased, true);
-  assert.match(decision.summary, /from 140 to 145 lb/);
-});
-
-test("a followed step never passes the apply clamp", () => {
-  begin();
-  trainDay(1, addDaysISO(MONTH_START, -3));
-  const p = benchDraft({ target_weight: 300 });
-  const routed = announce(p);
-  engineSets(BENCH, 140);
-  land(routed);
-  const direct = slot(BENCH).target_weight;
-  assert.ok(direct < 200, `clamped, not ${direct}`);
-});
-
-test("more than one step under it is a changed week", () => {
+test("an engine step to the load it asked for leaves nothing to do, and says nothing", () => {
   begin();
   const p = benchDraft();
   const routed = announce(p);
-  engineSets(BENCH, 155);
+  engineSets(BENCH, 140);
   assert.deepEqual(land(routed).applied, []);
-  assert.equal(slot(BENCH).target_weight, 155);
+  assert.equal(slot(BENCH).target_weight, 140, "raise to 140 never becomes raise to 145");
+  assert.equal(repo.getProposal(p.id).parsed.changes[0].target_weight, 140);
+  assert.equal(receipt(p).action.outcome, "superseded_fulfilled");
+  assert.equal(brainChangesRead().set_aside.length, 0);
+});
+
+test("an engine step short of the load it asked for is a changed slot", () => {
+  begin();
+  const p = benchDraft({ target_weight: 150 });
+  const routed = announce(p);
+  engineSets(BENCH, 140);
+  assert.deepEqual(land(routed).applied, []);
+  assert.equal(slot(BENCH).target_weight, 140);
   assert.equal(receipt(p).action.outcome, "superseded_week_changed");
 });
 
-test("an ask follows the step in place: same row, new numbers", () => {
+for (const producers of [
+  ["stub", "case_conference"],
+  ["case_conference", "stub"],
+])
+  test(`two producers on one lift never stack (${producers.join(" then ")})`, () => {
+    begin();
+    trainDay(1, addDaysISO(MONTH_START, -3));
+    const change = (target_weight) => ({ day_number: 1, exercise: BENCH, target_weight, reason: "Room above." });
+    const draft = (agent, load) => (agent === "stub" ? benchDraft({ target_weight: load }) : conference(change(load)));
+    const first = announce(draft(producers[0], 140));
+    const second = announce(draft(producers[1], 145));
+    assert.equal(second.kept_standing, true);
+    assert.equal(second.decision.id, first.decision.id);
+    land(first);
+    clockAt(addDaysISO(first.effective_date, 7), 7);
+    applyDueAnnouncedDecisions(addDaysISO(first.effective_date, 7));
+    assert.ok(slot(BENCH).target_weight <= 145, `ended at ${slot(BENCH).target_weight}`);
+    assert.equal(repo.listProposals(20).filter((p) => p.status === "applied").length, 1);
+  });
+
+test("two drafts already announced on one lift: the second finds its slot changed", () => {
+  begin();
+  trainDay(1, addDaysISO(MONTH_START, -3));
+  const a = benchDraft({ target_weight: 140 });
+  const b = benchDraft({ target_weight: 145 });
+  engineSets(BENCH, 140);
+  assert.equal(fresh(a).premise.change, "fulfilled");
+  assert.equal(fresh(b).premise.change, "item");
+});
+
+test("less assistance is more load, on both sides of bodyweight", () => {
+  begin();
+  const set = (load) => engineSets(BENCH, load);
+  set(-30);
+  const less = benchDraft({ target_weight: -20 });
+  set(-25);
+  assert.equal(fresh(less).premise.change, "item");
+  set(-20);
+  assert.equal(fresh(less).premise.change, "fulfilled");
+  set(null);
+  assert.equal(fresh(less).premise.change, "fulfilled", "bodyweight is past -20");
+  set(-30);
+  const more = benchDraft({ target_weight: -40 });
+  set(-25);
+  assert.equal(fresh(more).premise.change, "item", "the plan went the other way");
+});
+
+test("a change that names no load follows one engine step, and its words with it", () => {
   begin("announce_first");
-  const p = benchDraft();
+  const p = repo.createProposal("case_conference", "case conference: how is the week going?", "", {
+    summary: "Bench stays at 135 lb for longer sets",
+    rationale: "Room at 135 lb.",
+    changes: [{ day_number: 1, exercise: BENCH, target_weight: 135, rep_low: 8, rep_high: 12, reason: "At 135 lb." }],
+  });
   const held = ask(p);
   engineSets(BENCH, 140);
   adoptOrphanedDrafts();
   const [only, ...rest] = waiting();
-  assert.equal(rest.length, 0);
-  assert.equal(only.id, held.decision.id);
-  assert.match(only.summary, /from 140 to 145 lb/);
+  assert.deepEqual([rest.length, only.id], [0, held.decision.id]);
+  assert.match(only.summary, /at 140 lb/);
+  const stored = repo.getProposal(p.id).parsed;
+  assert.equal(stored.changes[0].target_weight, 140, "a load it only restated is the plan's own");
+  assert.equal(proposalPremise(stored).rebased, true);
+});
+
+// ---------- a missed session ----------
+
+const benchSets = (reps, date, weight = 135) => {
+  for (const r of reps) repo.logSetByName({ exercise: BENCH, weight, reps: r, date, day_number: 1 });
+};
+
+for (const [what, change] of [
+  ["a heavier load", { target_weight: 140 }],
+  ["another set", { sets: 4 }],
+])
+  test(`a missed session on the lift stops ${what}`, () => {
+    begin();
+    const p = benchDraft(change);
+    const routed = announce(p);
+    benchSets([4, 3, 2], MONTH_START);
+    assert.deepEqual(land(routed).applied, []);
+    assert.deepEqual([slot(BENCH).target_weight, slot(BENCH).sets], [135, 3]);
+    assert.equal(receipt(p).action.outcome, "superseded_missed_session");
+  });
+
+test("a missed session on another lift, or under a change that adds nothing, stops nothing", () => {
+  begin();
+  const raise = benchDraft();
+  const range = benchDraft({ rep_low: 5, rep_high: 8 });
+  for (const r of [3, 2]) repo.logSetByName({ exercise: ROW, weight: 115, reps: r, date: MONTH_START, day_number: 1 });
+  assert.equal(fresh(raise).status, "current");
+  benchSets([4, 3, 2], MONTH_START);
+  assert.equal(fresh(range).status, "current");
+  assert.equal(fresh(raise).premise.change, "missed");
 });
 
 // ---------- a named fact ----------
 
-/** Flip a fact as the draft recorded it: the draft was written when the week read otherwise. */
-function flipFact(id) {
-  const parsed = JSON.parse(
-    db.prepare(`SELECT parsed_json FROM plan_proposals WHERE id = ?`).get(Number(id)).parsed_json
-  );
-  parsed.proposal_truth.premise.facts[0].value = "true";
+/** The draft was written when the week read otherwise. */
+function writtenWhen(id, name, value) {
+  const row = db.prepare(`SELECT parsed_json FROM plan_proposals WHERE id = ?`).get(Number(id));
+  const parsed = JSON.parse(row.parsed_json);
+  parsed.proposal_truth.premise.facts.find((fact) => fact.name === name).value = value;
   db.prepare(`UPDATE plan_proposals SET parsed_json = ? WHERE id = ?`).run(JSON.stringify(parsed), Number(id));
 }
 
-test("a fact flips: read again once, then set aside with a line in the feed", () => {
-  begin();
-  const p = benchDraft();
-  const first = announce(p);
-  flipFact(p.id);
-  // Something is already logged that morning, so the fresh copy waits for the next boundary.
-  clockAt(first.effective_date, 6);
-  trainDay(2, first.effective_date);
-  assert.deepEqual(land(first).regenerated, [first.decision.id]);
-  const again = repo.listProposals(5).find((row) => row.status === "draft");
-  assert.ok(again && Number(again.id) !== Number(p.id), "written again against today's facts");
-  const second = repo.getBrainDecision(Number(again.autonomy.id));
-  flipFact(again.id);
-  clockAt(second.effective_date, 7);
-  const due = applyDueAnnouncedDecisions(second.effective_date);
-  assert.deepEqual([due.applied, due.regenerated], [[], []]);
-  assert.equal(repo.getProposal(again.id).status, "superseded");
-  assert.equal(receipt(again).context.review_reason_code, "premise_gone");
-  const lines = brainChangesRead().set_aside.map((row) => row.line);
-  const words = PREMISE_SET_ASIDE.superseded_week_changed;
-  assert.ok(
-    lines.some(
-      (line) => line.startsWith(`An older draft for ${BENCH} was set aside: `) && words.some((w) => line.endsWith(w))
-    ),
-    JSON.stringify(lines)
-  );
-});
+/** Eight loaded weeks in a row: a lighter week is due. */
+function loadedWeeks() {
+  for (let w = 8; w >= 1; w--)
+    for (let s = 0; s < 3; s++)
+      repo.logSetByName({
+        exercise: BENCH,
+        weight: 135,
+        reps: 10,
+        date: addDaysISO(MONTH_START, 2 - w * 7),
+        day_number: 1,
+      });
+}
 
-test("a waiting ask is weighed again once in place, and leaves on the second flip", () => {
+for (const mode of ["lead", "announce_first", "review_everything"])
+  test(`a lighter week falling due ends a waiting raise (${mode})`, () => {
+    begin(mode);
+    loadedWeeks();
+    const p = benchDraft();
+    const premise = proposalPremise(repo.getProposal(p.id).parsed);
+    assert.equal(premise.facts.find((f) => f.name === "mesocycle.deload_due").value, "true");
+    const routed = mode === "lead" ? announce(p) : ask(p);
+    writtenWhen(p.id, "mesocycle.deload_due", "false");
+    if (mode === "lead") assert.deepEqual(land(routed).applied, []);
+    else adoptOrphanedDrafts();
+    assert.equal(repo.getProposal(p.id).status, "superseded");
+    assert.equal(receipt(p).action.outcome, "superseded_week_changed");
+    const words = PREMISE_SET_ASIDE.superseded_week_changed;
+    assert.ok(brainChangesRead().set_aside.some(({ line }) => words.some((w) => line.endsWith(w))));
+  });
+
+test("a fact that eases is noted in place: same row, still standing", () => {
   begin("announce_first");
-  const p = benchDraft();
+  const p = conference({ day_number: 1, exercise: BENCH, target_weight: 140, reason: "Room." });
   const held = ask(p);
-  flipFact(p.id);
-  adoptOrphanedDrafts();
+  writtenWhen(p.id, "cut.pressure", "sliding");
+  for (let i = 0; i < 2; i++) adoptOrphanedDrafts();
   assert.deepEqual(
     waiting().map((d) => d.id),
     [held.decision.id]
   );
-  flipFact(p.id);
-  adoptOrphanedDrafts();
-  assert.equal(waiting().length, 0);
-  assert.ok(receipt(p));
+  const now = proposalPremise(repo.getProposal(p.id).parsed).facts.find((f) => f.name === "cut.pressure");
+  assert.equal(now.value, "none");
+});
+
+test("a fact nobody could read is never read as unchanged", () => {
+  begin();
+  const known = benchDraft();
+  db.exec("ALTER TABLE fueling_feedback RENAME TO fueling_feedback_away");
+  try {
+    const p = benchDraft();
+    assert.equal(proposalPremise(repo.getProposal(p.id).parsed), null, "no premise: the whole picture is its gate");
+    assert.equal(fresh(known).status, "unverified");
+  } finally {
+    db.exec("ALTER TABLE fueling_feedback_away RENAME TO fueling_feedback");
+  }
+  assert.equal(fresh(known).status, "current");
 });
 
 test("the feed's reasons are variant sets and pass the reading grammar", () => {
@@ -415,16 +527,224 @@ test("a copy that must be held harder is never folded into a quieter one", () =>
   assert.equal(repo.getProposal(quiet.id).status, "superseded", "the announced copy never lands past the floor");
 });
 
-test("a weekly evolution retires only an earlier one about the same lifts", () => {
+const changes = (summary, list, agent = "case_conference") =>
+  repo.createProposal(
+    agent,
+    agent === "stub" ? repo.AUTO_EVOLUTION_INSTRUCTION : "case conference: how is it going?",
+    "",
+    {
+      summary,
+      rationale: `${summary}, said by the team.`,
+      changes: list.map(([day_number, exercise, change]) => ({ day_number, exercise, reason: "Fresh.", ...change })),
+    }
+  );
+const longer = { rep_low: 8, rep_high: 12 };
+const lifts = (p) => repo.getProposal(p.id).parsed.changes.map((c) => c.exercise ?? c.swap.from);
+
+test("the same lift, kind and direction is one ask at any dose, and takes the newer numbers and words", () => {
   begin("announce_first");
-  const bench = benchDraft();
-  const row = repo.createProposal("stub", repo.AUTO_EVOLUTION_INSTRUCTION, "", { summary: "Row", changes: [rowRange] });
-  repo.supersedeAutoEvolutionDrafts(row.id);
-  assert.equal(repo.getProposal(bench.id).status, "draft");
-  const lighter = benchDraft({ target_weight: 125 });
-  repo.supersedeAutoEvolutionDrafts(lighter.id);
-  assert.equal(repo.getProposal(bench.id).status, "superseded");
-  assert.equal(repo.getProposal(row.id).status, "draft");
+  const first = changes("Bench to 140", [[1, BENCH, { target_weight: 140 }]]);
+  const held = ask(first);
+  clockAt(addDaysISO(MONTH_START, 1));
+  const routed = ask(changes("Bench to 150", [[1, BENCH, { target_weight: 150 }]], "stub"));
+  assert.equal(routed.decision.id, held.decision.id);
+  const stored = repo.getProposal(first.id).parsed;
+  assert.equal(stored.changes[0].target_weight, 150);
+  assert.equal(waiting()[0].summary, "Bench to 150");
+});
+
+test("overlapping bundles settle lift by lift, and each still reads as a sentence", () => {
+  begin("announce_first");
+  const first = changes("Longer sets for two", [
+    [1, BENCH, longer],
+    [1, ROW, longer],
+  ]);
+  ask(first);
+  clockAt(addDaysISO(MONTH_START, 1));
+  const second = changes("Row and pulldown", [
+    [1, ROW, { rep_low: 8, rep_high: 14 }],
+    [2, "Lat Pulldown", longer],
+  ]);
+  ask(second);
+  assert.deepEqual(lifts(first), [BENCH, ROW]);
+  assert.deepEqual(lifts(second), ["Lat Pulldown"]);
+  const [b, a] = waiting().sort((x, y) => y.id - x.id);
+  assert.equal(b.summary, "Move Lat Pulldown to 8 to 12 reps.");
+  assert.equal(a.summary, "Move Bench Press to 8 to 12 reps; move Barbell Row to 8 to 14 reps.");
+  for (const d of [a, b]) assert.equal(violatesReadingGrammar(`${d.summary} ${d.rationale}`), null);
+});
+
+test("a newer review takes only the change it disagrees with", () => {
+  begin("announce_first");
+  const first = changes("Two raises", [
+    [1, BENCH, { target_weight: 140 }],
+    [1, ROW, { target_weight: 120 }],
+  ]);
+  ask(first);
+  clockAt(addDaysISO(MONTH_START, 1));
+  const against = changes("Bench eases", [[1, BENCH, { target_weight: 125 }]]);
+  ask(against);
+  adoptOrphanedDrafts();
+  assert.deepEqual(lifts(first), [ROW]);
+  assert.equal(repo.getProposal(against.id).status, "draft");
+  assert.deepEqual(
+    waiting()
+      .map((d) => d.summary)
+      .sort(),
+    ["Bench eases", "Move Barbell Row to 120 lb."]
+  );
+});
+
+test("one dead change leaves the bundle; the rest stands", () => {
+  begin();
+  const p = changes("Two lifts", [
+    [1, BENCH, { target_weight: 140 }],
+    [2, "Lat Pulldown", longer],
+  ]);
+  const routed = announce(p);
+  engineSets(BENCH, 160);
+  assert.deepEqual(land(routed).applied, [routed.decision.id]);
+  assert.equal(slot(BENCH).target_weight, 160);
+  assert.equal(slot("Lat Pulldown").rep_high, 12);
+  assert.equal(repo.getBrainDecision(routed.decision.id).summary, "Move Lat Pulldown to 8 to 12 reps.");
+});
+
+test("the team may name an ask its draft stands in for; the server refuses a floor", () => {
+  begin("announce_first");
+  const plain = changes("Pulldown", [[2, "Lat Pulldown", longer]]);
+  ask(plain);
+  const floored = changes("Squat", [[2, "Back Squat", longer]]);
+  applyProposalWithAutonomy(Number(floored.id), { requested_tier: "ask", clamp_refused: true });
+  const newer = repo.createProposal("case_conference", "case conference: how is it going?", "", {
+    summary: "Bench instead",
+    replaces: [plain.id, floored.id],
+    changes: [{ day_number: 1, exercise: BENCH, ...longer, reason: "Fresh." }],
+  });
+  ask(newer);
+  assert.equal(repo.getProposal(plain.id).status, "superseded");
+  assert.equal(repo.getProposal(floored.id).status, "draft");
+  assert.equal(repo.getProposal(newer.id).status, "draft");
+});
+
+test("a safety ask is never taken apart by an ordinary review that disagrees", () => {
+  begin("announce_first");
+  const eases = changes("Bench eases", [[1, BENCH, { target_weight: 125 }]]);
+  applyProposalWithAutonomy(Number(eases.id), { requested_tier: "ask", clamp_refused: true });
+  clockAt(addDaysISO(MONTH_START, 1));
+  ask(changes("Bench climbs", [[1, BENCH, { target_weight: 140 }]]));
+  ask(changes("Bench eases more", [[1, BENCH, { target_weight: 120 }]]));
+  const stored = repo.getProposal(eases.id);
+  assert.equal(stored.status, "draft");
+  assert.equal(stored.parsed.changes[0].target_weight, 125);
+});
+
+test("no newer draft rewrites a clinician ask, or lets it land", () => {
+  begin();
+  const theirs = changes("Hold the bench until the medication change is reviewed", [
+    [1, BENCH, longer],
+    [2, "Lat Pulldown", { remove: true }],
+  ]);
+  assert.equal(applyProposalWithAutonomy(Number(theirs.id), { clinical: true }).tier, "clinician");
+  const before = repo.getProposal(theirs.id).parsed.summary;
+  clockAt(addDaysISO(MONTH_START, 1));
+  announce(
+    changes("Bench and pulldown", [
+      [1, BENCH, { rep_low: 8, rep_high: 14 }],
+      [2, "Lat Pulldown", longer],
+    ])
+  );
+  engineSets(BENCH, 160);
+  adoptOrphanedDrafts();
+  clockAt(addDaysISO(MONTH_START, 2));
+  adoptOrphanedDrafts();
+  const stored = repo.getProposal(theirs.id);
+  assert.equal(stored.parsed.summary, before);
+  assert.equal(stored.parsed.changes.length, 2);
+  assert.notEqual(stored.status, "applied");
+  // A newer ask on a floor too replaces it whole, as before, and keeps all of its own words.
+  const next = changes("Cap the pulldown and rest the squat", [
+    [2, "Lat Pulldown", { target_weight: 70 }],
+    [2, "Back Squat", { target_weight: 150 }],
+  ]);
+  applyProposalWithAutonomy(Number(next.id), { requested_tier: "ask", clamp_refused: true });
+  assert.equal(repo.getProposal(theirs.id).status, "superseded");
+  assert.equal(repo.getProposal(next.id).parsed.summary, "Cap the pulldown and rest the squat");
+});
+
+// ---------- a no, and no answer ----------
+
+const again = (days, change = longer, input = { requested_tier: "ask" }) => {
+  clockAt(addDaysISO(MONTH_START, days), 10);
+  const p = changes("Longer sets for the row", [[1, ROW, change]]);
+  return { p, routed: applyProposalWithAutonomy(Number(p.id), input) };
+};
+
+test("a no holds for three weeks at any dose, then the idea may come back", () => {
+  begin("announce_first");
+  const { p } = again(0);
+  repo.setProposalStatus(p.id, "discarded");
+  const soon = again(6, { rep_low: 8, rep_high: 14 });
+  assert.equal(soon.routed.declined_before, true);
+  assert.equal(repo.getProposal(soon.p.id).status, "superseded");
+  assert.equal(waiting().length, 0);
+  assert.deepEqual(repo.getCoachContext().standing_asks.declined, [
+    { on: MONTH_START, ask: "move Barbell Row to 8 to 12 reps" },
+  ]);
+  assert.equal(again(22).routed.declined_before, undefined);
+  assert.equal(waiting().length, 1);
+});
+
+test("a no never silences a safety ask", () => {
+  begin("announce_first");
+  repo.setProposalStatus(again(0).p.id, "discarded");
+  assert.equal(
+    again(1, longer, { requested_tier: "ask", clamp_refused: true }).routed.review_reason_code,
+    "safety_floor"
+  );
+});
+
+test("new pain in the area is news enough to raise a declined idea again", () => {
+  begin("announce_first");
+  repo.setProposalStatus(again(0).p.id, "discarded");
+  repo.reportTrainingSymptom({ area_text: "upper back", onset_on: localDateISO() });
+  assert.equal(again(1).routed.declined_before, undefined);
+});
+
+test("three times unanswered, an ask leaves Today and waits where it can still be found", () => {
+  begin("review_everything");
+  const { p } = again(0);
+  const onToday = () => JSON.stringify(repo.todayAgenda()).includes("draft-proposals");
+  for (let i = 1; i <= 2; i++) again(i * 4);
+  assert.equal(askIsQuiet(repo.getProposal(p.id).parsed), false);
+  assert.ok(onToday());
+  again(12);
+  assert.equal(askIsQuiet(repo.getProposal(p.id).parsed), true);
+  assert.ok(!onToday());
+  assert.equal(repo.awaitingBrainDecisions().filter((d) => /Row/i.test(d.summary)).length, 1);
+  clockAt(addDaysISO(MONTH_START, 40));
+  adoptOrphanedDrafts();
+  assert.equal(repo.getProposal(p.id).status, "draft", "it waits as long as its reasons hold");
+});
+
+test("a safety ask never goes quiet", () => {
+  begin("announce_first");
+  const { p } = again(0, longer, { requested_tier: "ask", clamp_refused: true });
+  for (let i = 1; i <= 4; i++) again(i * 3, longer, { requested_tier: "ask", clamp_refused: true });
+  assert.equal(askIsQuiet(repo.getProposal(p.id).parsed), false);
+});
+
+test("the prompts are shown what stands, briefly, and nothing when there is nothing", () => {
+  begin("announce_first");
+  assert.equal(repo.getCoachContext().standing_asks, null);
+  assert.doesNotMatch(buildProgramEvolutionPrompt("evolve"), /STANDING ASKS/);
+  const { p } = again(0);
+  const prompt = buildProgramEvolutionPrompt("evolve");
+  assert.match(prompt, /STANDING ASKS/);
+  const { waiting: list } = repo.getCoachContext().standing_asks;
+  assert.deepEqual(list, [
+    { id: p.id, since: MONTH_START, asks: ["move Barbell Row to 8 to 12 reps"], answer: "waiting" },
+  ]);
+  assert.ok(prompt.includes(`"standing_asks":${JSON.stringify({ waiting: list })}`));
 });
 
 // That it lands at its Monday with sessions logged in between: recoveryWeekChange.test.js.

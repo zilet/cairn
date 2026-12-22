@@ -21,7 +21,7 @@ import {
 import { latestBrainEvaluation } from "../../repo/brain-evaluations.js";
 import { getAppState, setAppState } from "../../repo/app-state.js";
 import { getProposal } from "../../repo/proposals.js";
-import { premiseSetAsideWords } from "./premise-words.js";
+import { PREMISE_OUTCOME, premiseSetAsideWords } from "./premise-words.js";
 import { planAdaptationTitle } from "../../repo/plan-adaptations.js";
 import { athleteLine } from "../../repo/brain/clinician-ask.js";
 import { plainInline } from "../../lib/plain-text.js";
@@ -966,6 +966,8 @@ function setAsideRead(decisions: BrainDecision[], floor: string, asOf: string): 
     try {
       const context = (decision.context ?? {}) as Record<string, unknown>;
       if (decision.status !== "superseded" || context.thaw_receipt !== true || decision.id == null) continue;
+      // The plan already does what it asked: nothing was taken away, so there is nothing to say.
+      if ((decision.action as any)?.outcome === PREMISE_OUTCOME.fulfilled) continue;
       const day = localDayOfStamp(decision.created_at);
       if (!day || day < floor || day > asOf) continue;
       // One line per draft: a later sweep that files a second receipt for it says nothing new.

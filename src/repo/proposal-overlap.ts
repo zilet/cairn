@@ -1,86 +1,63 @@
-// Do two training drafts say the same thing, or fight over the same lifts?
+// Do two training drafts ask the same thing of a lift, or disagree about it?
 //
-// A team that keeps reading the same person keeps having the same good idea. Written down again
-// it is a reaffirmation, not a new question; and a draft about other lifts replaces nothing.
-import { normalizedExerciseKey, resolveExerciseName } from "./exercise-canon.js";
-import { loadIncrement } from "./load-grid.js";
-import { proposalPremise, type PremiseItem, type PremiseValues } from "./proposal-premise.js";
+// A team that keeps reading the same person keeps having the same good idea, bundled with
+// different neighbours and with another dose. So drafts are compared change by change, per
+// lift, never draft against draft.
+import { getSettings } from "./settings.js";
+import { loadWords } from "./display-words.js";
+import { liftKey } from "./person-plan-edits.js";
+import { type PremiseItem, type PremiseValues, proposalPremise } from "./proposal-premise.js";
 
-const FIELDS = ["sets", "rep_low", "rep_high", "target_weight", "target_seconds"] as const;
-// How far two askings of one idea may differ and still be the same ask. A load must be less
-// than one increment of that lift away: a whole step apart is a different ask.
-const SAME_WITHIN: Record<Exclude<(typeof FIELDS)[number], "target_weight">, number> = {
-  sets: 0,
-  rep_low: 1,
-  rep_high: 2,
-  target_seconds: 10,
-};
-
-function liftKey(name: unknown): string {
-  const text = String(name ?? "").trim();
-  if (!text) return "";
-  try {
-    const id = resolveExerciseName(text).exercise_id;
-    if (id != null) return `#${id}`;
-  } catch {
-    // An unreadable catalog still leaves the name itself.
-  }
-  return normalizedExerciseKey(text) || text.toLowerCase();
+/** One change of a stored draft beside what the server read of its slot. */
+export interface AskedChange {
+  index: number;
+  change: any;
+  item: PremiseItem;
 }
 
-const num = (value: unknown): number | null =>
-  value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
-
-interface Ask {
-  key: string;
-  exercise: string;
-  before: PremiseValues | null;
-  after: Partial<Record<(typeof FIELDS)[number], number | null>>;
-}
-
-function asks(parsed: any): Ask[] | null {
-  const items = proposalPremise(parsed)?.items ?? null;
+/** The changes of a draft that carries its own premise; null for any other draft. */
+export function askedChanges(parsed: any): AskedChange[] | null {
+  const items = proposalPremise(parsed)?.items;
   if (!items || !Array.isArray(parsed?.changes) || Array.isArray(parsed?.days)) return null;
-  return parsed.changes.map((change: any, index: number) => {
-    const item: PremiseItem | undefined = items[index];
-    const exercise = String(change?.swap?.to ?? change?.exercise ?? "");
-    const removes = change?.remove === true || num(change?.sets) === 0;
-    const op = change?.swap ? `swap:${liftKey(change.swap.from)}` : removes ? "remove" : "set";
-    const after: Ask["after"] = {};
-    for (const field of FIELDS) {
-      const asked = num(change?.[field]);
-      // Restating what the slot already held asks for nothing.
-      if (!removes && asked != null && asked !== (item?.before?.[field] ?? null)) after[field] = asked;
-    }
-    return {
-      key: `${Number(change?.day_number)}:${op}:${liftKey(exercise)}`,
-      exercise,
-      before: item?.before ?? null,
-      after,
-    };
-  });
+  if (items.length !== parsed.changes.length) return null;
+  return parsed.changes.map((change: any, index: number) => ({ index, change, item: items[index] }));
 }
 
-/** The same lifts, the same kind of change, the same direction, less than a step apart. */
-export function sameTrainingAsk(a: any, b: any): boolean {
-  const left = asks(a);
-  const right = asks(b);
-  if (!left?.length || left.length !== right?.length) return false;
-  return left.every((one) => {
-    const matches = right.filter((other) => other.key === one.key);
-    if (matches.length !== 1) return false;
-    const other = matches[0];
-    return FIELDS.every((field) => {
-      const x = one.after[field];
-      const y = other.after[field];
-      if (x == null || y == null) return x == null && y == null;
-      const from = one.before?.[field] ?? 0;
-      if (Math.sign(x - from) !== Math.sign(y - (other.before?.[field] ?? 0))) return false;
-      const gap = Math.abs(x - y);
-      return field === "target_weight" ? gap < loadIncrement(one.exercise, null) : gap <= SAME_WITHIN[field];
-    });
-  });
+type Lever = "load" | "sets" | "reps" | "seconds";
+
+// Which way each lever is pushed: +1 harder or longer, -1 the other way. Reps read as the
+// middle of the range.
+function levers({ before, asks }: PremiseItem): Map<Lever, number> {
+  const out = new Map<Lever, number>();
+  const was = (field: keyof PremiseValues) => before?.[field] ?? 0;
+  const put = (lever: Lever, way: number) => way && out.set(lever, Math.sign(way));
+  if (asks.target_weight !== undefined) put("load", (asks.target_weight ?? 0) - was("target_weight"));
+  if (asks.sets != null) put("sets", asks.sets - was("sets"));
+  if (asks.target_seconds != null) put("seconds", asks.target_seconds - was("target_seconds"));
+  if (asks.rep_low != null || asks.rep_high != null)
+    put(
+      "reps",
+      (asks.rep_low ?? was("rep_low")) + (asks.rep_high ?? was("rep_high")) - was("rep_low") - was("rep_high")
+    );
+  return out;
 }
+
+/** The same lift, the same kind of change, the same direction, whatever the dose or the day. */
+export function sameAsk(a: AskedChange, b: AskedChange): boolean {
+  if (a.item.op !== b.item.op || liftKey(a.item.exercise) !== liftKey(b.item.exercise)) return false;
+  if (!a.item.before !== !b.item.before) return false;
+  if (a.item.op !== "set" || !a.item.before) return true;
+  const left = levers(a.item);
+  const right = levers(b.item);
+  // Neither asks for a number: the same note on the same lift.
+  if (!left.size && !right.size) return true;
+  const shared = [...left.keys()].filter((lever) => right.has(lever));
+  return shared.length > 0 && shared.every((lever) => left.get(lever) === right.get(lever));
+}
+
+export const sameSlot = (a: AskedChange, b: AskedChange): boolean =>
+  a.item.day_number === b.item.day_number &&
+  (liftKey(a.item.exercise) === liftKey(b.item.exercise) || (!!a.item.to && liftKey(a.item.to) === liftKey(b.item.to)));
 
 function lifts(parsed: any): Set<string> {
   const out = new Set<string>();
@@ -98,4 +75,53 @@ export function trainingAsksOverlap(a: any, b: any): boolean {
   // A payload that names nothing readable is never taken as "about something else".
   if (!left.size || !right.size) return true;
   return [...left].some((key) => right.has(key));
+}
+
+/**
+ * Does the newer draft replace the older one whole? Two bundles of changes that both carry a
+ * premise never do: they were settled change by change when the newer one was routed.
+ */
+export function replacesWhole(newer: any, older: any): boolean {
+  if (newer?.proposal_truth?.folded_into) return false;
+  if (askedChanges(newer) && askedChanges(older)) return false;
+  return trainingAsksOverlap(newer, older);
+}
+
+// ---------- words for what is left ----------
+
+const joined = (parts: string[]): string =>
+  parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+
+/** One change as a plain clause, from the numbers and nothing else. */
+export function askWords({ item, change }: AskedChange): string {
+  if (item.op === "swap") return `swap ${item.exercise} for ${item.to || "another lift"}`;
+  if (item.op === "remove") return `take ${item.exercise} out`;
+  if (!item.before) return `add ${item.exercise}`;
+  const { asks, before } = item;
+  const parts: string[] = [];
+  if (asks.target_weight !== undefined) parts.push(loadWords(asks.target_weight, getSettings().weight_units));
+  if (asks.rep_low != null || asks.rep_high != null) {
+    const low = asks.rep_low ?? before.rep_low;
+    const high = asks.rep_high ?? before.rep_high;
+    parts.push(low != null && high != null && low !== high ? `${low} to ${high} reps` : `${high ?? low} reps`);
+  }
+  if (asks.sets != null) parts.push(asks.sets === 1 ? "1 set" : `${asks.sets} sets`);
+  if (asks.target_seconds != null) parts.push(`${asks.target_seconds} seconds`);
+  if (!parts.length) return `keep ${item.exercise} where it is${change?.note ? ", with a note" : ""}`;
+  return `move ${item.exercise} to ${joined(parts)}`;
+}
+
+const sentence = (text: string): string => {
+  const line = text.trim();
+  if (!line) return "";
+  return `${line[0].toUpperCase()}${line.slice(1)}${/[.!?]$/.test(line) ? "" : "."}`;
+};
+
+/**
+ * A draft whose bundle changed needs its own sentence: the one it was written with still names
+ * the parts that are gone. Built from what is left, with each change's own reason.
+ */
+export function bundleWords(asks: readonly AskedChange[]): { summary: string; rationale: string | null } {
+  const reasons = [...new Set(asks.map(({ change }) => sentence(String(change?.reason ?? ""))).filter(Boolean))];
+  return { summary: sentence(asks.map(askWords).join("; ")), rationale: reasons.join(" ") || null };
 }

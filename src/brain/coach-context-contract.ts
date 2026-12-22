@@ -462,6 +462,9 @@ export interface CoachContextEnvelope {
   // restructure can be checked against the real week instead of against prose.
   // Optional so partial context builders and imported DBs never synthesize it.
   week_layout?: CoachRecord | null;
+  // The training asks waiting on the athlete and the ones they recently declined, in one
+  // line each (repo/standing-asks.ts). Null when there are none.
+  standing_asks?: CoachRecord | null;
   // The race-build layer over the run plan: estimated finish + trend, pace bands off
   // the target, the ladder to race week, the leg map with the ride. `available:false`
   // without a dated race. Optional for the same reason as week_layout.

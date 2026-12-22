@@ -47,6 +47,7 @@ import {
   CAIRN_PERSONA,
   PROGRESS_BY_MOVEMENT_RULE,
   PLATEAU_LADDER_RULE,
+  standingAsksRule,
 } from "./shared.js";
 import { liftCallStands } from "../repo/capability-consumers.js";
 
@@ -396,6 +397,7 @@ ${variationBlock}${equipBlock}${weakBlock}${CONTEXT_GUARDRAILS}
 ${renderSignalState(ctx)}${renderCoachingFocus(ctx)}${COACHING_STANCE}
 
 ${renderDiscipline(ctx, "training")}${renderEnduranceGoal(ctx, "training")}${renderRunCompliance(ctx, "training")}${renderRunZones(ctx)}${renderRunPlan(ctx)}${renderStrengthSchedule(ctx)}${renderMovementConsiderations(ctx)}${renderConnectedBrain(ctx, { domains: ["training", "watch"] })}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${renderRoadAhead(ctx)}${renderProgramState(ctx)}${renderMuscleGroups(ctx)}${renderPerformance(ctx)}${renderDexaTargeting(ctx, "training")}${renderBodyComp(ctx)}${renderBlock(ctx)}${renderReactionModel(ctx)}${renderTrajectory(ctx)}${renderTrainingConstraints(ctx)}
+${ctx.standing_asks ? standingAsksRule(null, "the proposal") : ""}
 TASK: ${userInstruction?.trim() || "Evolve the program: progress what's working, break what's stalled, keep it fresh, and periodize sensibly. Explain each change in plain words."}
 PROPOSAL AS-OF DATE: ${localDateISO()}. Use this exact date for as_of_date and for every reason_provenance.as_of_date.
 

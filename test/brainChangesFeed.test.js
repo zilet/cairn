@@ -22,7 +22,7 @@ import { registerConnectedBrainTools } from "../dist/surfaces/mcp/connected-brai
 import * as repo from "../dist/repo.js";
 import { stampsByPlanKey } from "../dist/repo/prescription-authorship.js";
 import { db } from "../dist/db.js";
-import { savePlanDaySettled } from "./_seed.js";
+import { savePlanDaySettled, legacyDraft } from "./_seed.js";
 
 const PRESS = "ZFeed Press";
 
@@ -287,6 +287,8 @@ test("a hold read under another posture is read again once the athlete switches 
     summary: `Raise the ${PRESS} to 110`,
     changes: [{ day_number: 1, exercise: PRESS, target_weight: 110, reason: "top of the range" }],
   });
+  // A row from before drafts carried a premise, so the two raises are not one ask.
+  legacyDraft(settled);
   const settledHold = olderLeadHold(settled.id, { thaw_attempted: true, thaw_pass: 3, thaw_lead_mode: "lead" });
 
   const thaw = thawParkedReviewDecisions("lead");

@@ -69,7 +69,7 @@ import {
   proposalEvidenceSnapshot,
   verifyProposalEvidenceFreshness,
 } from "./proposal-truth.js";
-import { trainingAsksOverlap } from "./proposal-overlap.js";
+import { replacesWhole } from "./proposal-overlap.js";
 import {
   adaptationDecisionWords,
   adaptationUntil,
@@ -395,8 +395,8 @@ function supersedeMatchingOrphanDrafts(
 // continuous cadence never PILES UP unreviewed drafts: a fresh weekly draft retires the
 // prior auto-evolution one (system 'superseded', not a user 'discarded'). Manual
 // "Evolve my plan" drafts use a different instruction and are never touched here.
-// Only a draft about the SAME lifts is replaced: an earlier idea about something else still
-// stands on its own premise (proposal-premise.ts), so the newer one says nothing about it.
+// Only a draft the newer one really replaces goes (proposal-overlap.ts replacesWhole): two
+// bundles were already settled lift by lift when the newer one was routed.
 function storedPayload(json: unknown): any {
   try {
     return JSON.parse(String(json ?? "null"));
@@ -414,9 +414,7 @@ export function supersedeAutoEvolutionDrafts(exceptId?: number) {
   let retired = 0;
   for (const d of drafts) {
     if (exceptId != null && Number(d.id) === Number(exceptId)) continue;
-    // The fresh one said what an open one already says and was folded into it: that one stands.
-    if (Number(newest?.proposal_truth?.folded_into) === Number(d.id)) continue;
-    if (newest && !trainingAsksOverlap(newest, storedPayload(d.parsed_json))) continue;
+    if (newest && !replacesWhole(newest, storedPayload(d.parsed_json))) continue;
     // Through setProposalStatus so a standing announced/pending decision is canceled too.
     setProposalStatus(Number(d.id), "superseded");
     retired++;
@@ -1757,7 +1755,15 @@ export function applyProposal(id: number, opts: ProposalApplyOptions = {}) {
           const result = applyProposalUnit(id, opts);
           // Words of theirs in chat are their own edit; a yes to a change the team drafted is
           // not, and must not set the team's other drafts aside.
-          if ((result as any)?.ok !== false && chatOrphanIntent(getProposal(id))) notePersonPlanEdit();
+          const theirs = getProposal(id);
+          if ((result as any)?.ok !== false && chatOrphanIntent(theirs)) {
+            const rows: any[] = theirs?.parsed?.changes ?? [];
+            notePersonPlanEdit({
+              days: rows.map((row) => Number(row?.day_number)).filter(Number.isFinite),
+              lifts: rows.flatMap((row) => [row?.exercise, row?.swap?.from, row?.swap?.to]).filter(Boolean),
+              structure: Array.isArray(theirs?.parsed?.days),
+            });
+          }
           return result;
         }).result
       : applyProposalUnit(id, opts)

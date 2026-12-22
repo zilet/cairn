@@ -16,11 +16,17 @@ import { normalizedExerciseKey, resolveExerciseName } from "./exercise-canon.js"
 import { withSymptomClosures } from "./injury-symptom-link.js";
 import { loadIncrement } from "./load-grid.js";
 import { painAreaLoadsExercise } from "./pain-relevance.js";
-import { personPlanEdits } from "./person-plan-edits.js";
+import { personEditedSince, personPlanEdits, type PersonPlanEdits } from "./person-plan-edits.js";
 import { getPlan } from "./plan.js";
 import { getStandingEnduranceSchedule, getStrengthSchedule } from "./profile.js";
 import { getProgramState } from "./program-state.js";
-import { cutPressureRefusesSetIncrease, nextAssistStep, nextLoadStep, readCutPressureStrict } from "./progression.js";
+import {
+  cutPressureRefusesSetIncrease,
+  latestExposureMissed,
+  nextAssistStep,
+  nextLoadStep,
+  readCutPressureStrict,
+} from "./progression.js";
 import { RECOVERY_WEEK_INSTRUCTION_PREFIX } from "./recovery-week-ledger.js";
 import { addDaysISO, localDateISO } from "./shared.js";
 import { activeSystemicTrainingSymptoms, trainingSymptomsForMovements } from "./training-symptoms.js";
@@ -35,6 +41,11 @@ export interface PremiseItem {
   exercise_id: number | null;
   /** What the slot held when the draft was written; null when the lift was not on that day. */
   before: PremiseValues | null;
+  /** What the draft asks of it that the slot did not already hold. Restating a value asks nothing. */
+  asks: Partial<PremiseValues>;
+  op: "set" | "remove" | "swap";
+  /** The lift a swap brings in. */
+  to?: string;
 }
 
 export type PremiseFactName = "mesocycle.deload_due" | "cut.pressure" | "week.run_days" | "week.lift_days";
@@ -55,23 +66,25 @@ export interface ProposalPremise {
   days: Record<string, string>;
   /** Pain and illness already on record when it was written: known, so never "new". */
   known: { pain: string[]; illness: string[] };
-  /** The person's own plan-edit count at the time (person-plan-edits.ts). */
-  person_edits: number;
-  /** The load followed one ordinary step the plan took under the draft. */
+  /** The person's own plan-edit counts at the time (person-plan-edits.ts). */
+  person_edits: PersonPlanEdits;
+  /** The slot took one ordinary load step under a draft that asks for no load. */
   rebased?: boolean;
-  /** Re-checked once in place after a fact flipped; a second flip retires the draft. */
-  rechecked?: boolean;
 }
 
-export type PremiseChange = "pain" | "illness" | "person_edit" | "item" | "fact";
+export type PremiseChange = "pain" | "illness" | "person_edit" | "item" | "fulfilled" | "missed" | "fact";
 
 export interface PremiseRead {
-  status: "current" | "rebase" | "changed";
+  status: "current" | "rebase" | "changed" | "unverified";
   change: PremiseChange | null;
   /** The person edited their plan since, wherever in it: nothing may land by itself. */
   person_edited: boolean;
   /** With `rebase`: the targeted slots as they stand now, index-aligned with `items`. */
   current_items?: PremiseItem[];
+  /** With a change that only some of the draft's items suffered: the items that still stand. */
+  keep?: number[];
+  /** The named facts as they read now, when one moved toward permission. */
+  facts?: PremiseFact[];
 }
 
 // ---------- the plan as the premise reads it ----------
@@ -155,26 +168,43 @@ function dows(days: unknown): string {
     .join(",");
 }
 
+const UNREAD = "unread";
+
 function readFact(name: PremiseFactName, date: string): string {
   try {
     return FACT_READS[name](date);
   } catch {
-    return "unread";
+    return UNREAD;
   }
 }
 
+// More load (less assistance is more), or more sets, or a lift the day did not have.
+export function raisesWork(item: PremiseItem): boolean {
+  if (item.op !== "set") return false;
+  if (!item.before) return true;
+  const { target_weight, sets } = item.asks;
+  return (
+    (target_weight !== undefined && (target_weight ?? 0) > (item.before.target_weight ?? 0)) ||
+    (sets != null && sets > (item.before.sets ?? 0))
+  );
+}
+
 /** Which named reads the draft leans on, derived from what it does, never from its prose. */
-function factsFor(parsed: any, items: PremiseItem[]): PremiseFactName[] {
-  if (Array.isArray(parsed.days)) return ["mesocycle.deload_due", "cut.pressure", "week.run_days", "week.lift_days"];
-  const raises = parsed.changes.some((change: any, i: number) => {
-    if (change?.swap || change?.remove === true || Number(change?.sets) === 0) return false;
-    const before = items[i]?.before;
-    if (!before) return true;
-    const weight = num(change.target_weight);
-    const sets = num(change.sets);
-    return (weight != null && weight > (before.target_weight ?? 0)) || (sets != null && sets > (before.sets ?? 0));
-  });
-  return raises ? ["mesocycle.deload_due", "cut.pressure"] : [];
+function factsFor(whole: boolean, items: PremiseItem[]): PremiseFactName[] {
+  if (whole) return ["mesocycle.deload_due", "cut.pressure", "week.run_days", "week.lift_days"];
+  return items.some(raisesWork) ? ["mesocycle.deload_due", "cut.pressure"] : [];
+}
+
+// How much each reading holds back. A flip up this list is a reason not to; a flip down it is
+// leave to go on. A reading that is on no list (the days of the week) only ever changes.
+const RESTRAINT: Partial<Record<PremiseFactName, readonly string[]>> = {
+  "mesocycle.deload_due": ["false", "true"],
+  "cut.pressure": ["none", "reduce", "sliding"],
+};
+
+function towardPermission(name: PremiseFactName, from: string, to: string): boolean {
+  const order = RESTRAINT[name];
+  return !!order && order.includes(to) && order.indexOf(to) < order.indexOf(from);
 }
 
 // ---------- pain and illness ----------
@@ -248,6 +278,45 @@ function illnessKeys(since: string, date: string): string[] {
 
 // ---------- writing it ----------
 
+function asksOf(change: any, before: PremiseValues | null): Partial<PremiseValues> {
+  const asks: Partial<PremiseValues> = {};
+  for (const field of VALUE_FIELDS) {
+    if (!change || change[field] === undefined) continue;
+    const asked = num(change[field]);
+    // Only a load may be asked to be nothing at all: that is bodyweight.
+    if (asked == null && field !== "target_weight") continue;
+    if (asked !== (before?.[field] ?? null)) asks[field] = asked;
+  }
+  return asks;
+}
+
+interface RestructureRow {
+  owner: any;
+  day_number: number;
+  exercise: string;
+  exercise_id: number | null;
+}
+
+function restructureRows(parsed: any): RestructureRow[] {
+  return parsed.days.flatMap((day: any) =>
+    (Array.isArray(day?.items) ? day.items : []).map((owner: any) => ({
+      owner,
+      day_number: Number(day?.day_number),
+      exercise: String(owner?.exercise ?? ""),
+      exercise_id: exerciseId(String(owner?.exercise ?? "")),
+    }))
+  );
+}
+
+/** The row of a rebuilt week that carries this slot: same day, or the lift's only place in both. */
+function rowFor(rows: RestructureRow[], slot: Slot, plan: ReturnType<typeof planDays>): RestructureRow | null {
+  const same = rows.filter((row) => sameLift(row, slot));
+  const here = same.find((row) => row.day_number === slot.day_number);
+  if (here) return here;
+  const places = plan.flatMap((day) => day.slots).filter((other) => sameLift(other, slot)).length;
+  return same.length === 1 && places === 1 ? same[0] : null;
+}
+
 /** The premise of a training payload, or null when there is nothing on the lifting plan to hold it to. */
 export function captureProposalPremise(parsed: any, instruction = "", asOf = localDateISO()): ProposalPremise | null {
   // A recovery week is held to its own evidence (recovery-week-earned.ts), never to the items.
@@ -256,21 +325,27 @@ export function captureProposalPremise(parsed: any, instruction = "", asOf = loc
   const items: PremiseItem[] = [];
   const lifts = new Set<string>();
   const days: Record<string, string> = {};
-  const add = (dayNumber: number, exercise: string) => {
+  const whole = Array.isArray(parsed?.days);
+  const add = (dayNumber: number, exercise: string, change: any) => {
     const slot = slotOn(plan, dayNumber, exercise);
+    const op = change?.swap ? "swap" : change?.remove === true || num(change?.sets) === 0 ? "remove" : "set";
     items.push({
       day_number: dayNumber,
       exercise: slot?.exercise ?? exercise,
       exercise_id: slot?.exercise_id ?? exerciseId(exercise),
       before: slot?.values ?? null,
+      asks: op === "set" ? asksOf(change, slot?.values ?? null) : {},
+      op,
+      ...(op === "swap" ? { to: String(change.swap.to ?? "").trim() } : {}),
     });
     lifts.add(slot?.exercise ?? exercise);
     if (!slot) days[String(dayNumber)] = dayShape(plan.find((day) => day.day_number === dayNumber));
   };
-  if (Array.isArray(parsed?.days)) {
+  if (whole) {
+    const rows = restructureRows(parsed);
     for (const day of plan) {
       days[String(day.day_number)] = dayShape(day);
-      for (const slot of day.slots) add(day.day_number, slot.exercise);
+      for (const slot of day.slots) add(day.day_number, slot.exercise, rowFor(rows, slot, plan)?.owner);
     }
     for (const day of parsed.days)
       for (const item of Array.isArray(day?.items) ? day.items : [])
@@ -283,18 +358,21 @@ export function captureProposalPremise(parsed: any, instruction = "", asOf = loc
       // whole draft keeps the ordinary gate rather than half of a narrower one.
       if (!Number.isFinite(dayNumber) || !exercise || String(change?.kind ?? "").toLowerCase() === "cardio")
         return null;
-      add(dayNumber, exercise);
+      add(dayNumber, exercise, change);
       if (change?.swap?.to) lifts.add(String(change.swap.to).trim());
     }
   } else return null;
   if (Array.isArray(parsed.cardio) && parsed.cardio.length) return null;
   const names = [...lifts];
+  const facts = factsFor(whole, items).map((name) => ({ name, value: readFact(name, asOf) }));
+  // A fact nobody could read cannot be compared later: such a draft keeps the whole fingerprint.
+  if (facts.some((fact) => fact.value === UNREAD)) return null;
   return {
     version: 1,
     as_of_date: asOf,
     items,
     lifts: names,
-    facts: factsFor(parsed, items).map((name) => ({ name, value: readFact(name, asOf) })),
+    facts,
     days,
     known: { pain: painKeys(names, asOf, asOf), illness: illnessKeys(asOf, asOf) },
     person_edits: personPlanEdits(),
@@ -308,8 +386,7 @@ export function proposalPremise(parsed: any): ProposalPremise | null {
 
 // ---------- reading it back ----------
 
-function oneStepUp(item: PremiseItem, now: Slot): boolean {
-  const before = item.before!;
+function oneStepUp(before: PremiseValues, now: Slot): boolean {
   if (VALUE_FIELDS.some((field) => field !== "target_weight" && before[field] !== now.values[field])) return false;
   const from = before.target_weight;
   const to = now.values.target_weight;
@@ -320,36 +397,138 @@ function oneStepUp(item: PremiseItem, now: Slot): boolean {
   return to != null && to > from && to <= Math.max(nextLoadStep(from, now.muscle_group), from + step);
 }
 
-/** Does the draft's own reason still hold? A logged session or a sync is never asked about. */
+// The slot already holds everything the draft asked of it, or has gone past it the same way.
+function reached(item: PremiseItem, now: PremiseValues): boolean {
+  const asked = Object.entries(item.asks) as Array<[ValueField, number | null]>;
+  return (
+    asked.length > 0 &&
+    asked.every(([field, to]) => {
+      if (field === "rep_low" || field === "rep_high") return now[field] === to;
+      const way = Math.sign((to ?? 0) - (item.before?.[field] ?? 0));
+      return ((now[field] ?? 0) - (to ?? 0)) * way >= 0;
+    })
+  );
+}
+
+type ItemState = "same" | "step" | "fulfilled" | "missed" | "moved";
+
+interface ItemRead {
+  state: ItemState;
+  /** Nothing but one ordinary load step happened to the slot. */
+  one_step: boolean;
+  now: PremiseValues | null;
+}
+
+function readItem(
+  premise: ProposalPremise,
+  item: PremiseItem,
+  plan: ReturnType<typeof planDays>,
+  date: string,
+  whole: boolean
+): ItemRead {
+  const day = plan.find((entry) => entry.day_number === item.day_number);
+  const on = (lift: { exercise: string; exercise_id: number | null }) =>
+    day?.slots.find((slot) => sameLift(slot, lift)) ?? null;
+  const now = on(item);
+  const at = now?.values ?? null;
+  const read = (state: ItemState, one_step = false): ItemRead => ({ state, one_step, now: at });
+  if (!whole && item.op === "remove" && item.before && !now) return read("fulfilled");
+  if (!whole && item.op === "swap" && !now && item.to && on({ exercise: item.to, exercise_id: exerciseId(item.to) }))
+    return read("fulfilled");
+  if (!item.before) {
+    if (now) return read("fulfilled");
+    if (dayShape(day) !== premise.days?.[String(item.day_number)]) return read("moved");
+    return read("same");
+  }
+  if (!now) return read("moved");
+  const same = VALUE_FIELDS.every((field) => item.before![field] === now.values[field]);
+  if (!same) {
+    if (reached(item, now.values)) return read("fulfilled", oneStepUp(item.before, now));
+    // A named load is a number worked out from the old one. It is never moved along: added to
+    // a step the plan already took, it would ask for more than anybody decided.
+    if (!oneStepUp(item.before, now)) return read("moved");
+    if (item.asks.target_weight !== undefined) return read("moved", true);
+  }
+  if (raisesWork(item) && latestExposureMissed(item.exercise, item.before.rep_low, date)) return read("missed", !same);
+  return same ? read("same") : read("step", true);
+}
+
+const isWhole = (premise: ProposalPremise): boolean => premise.facts.some((fact) => fact.name === "week.run_days");
+
+/** New since the draft was written, and about the lifts it touches. */
+function newBodyNews(premise: ProposalPremise, date: string): "pain" | "illness" | null {
+  const pain = new Set(premise.known?.pain ?? []);
+  if (painKeys(premise.lifts, premise.as_of_date, date).some((key) => !pain.has(key))) return "pain";
+  const illness = new Set(premise.known?.illness ?? []);
+  return illnessKeys(premise.as_of_date, date).some((key) => !illness.has(key)) ? "illness" : null;
+}
+
+/** Does the draft's own reason still hold? Another lift's log or a sync is never asked about. */
 export function readProposalPremise(premise: ProposalPremise, date = localDateISO()): PremiseRead {
-  const person_edited = personPlanEdits() !== premise.person_edits;
-  const changed = (change: PremiseChange): PremiseRead => ({ status: "changed", change, person_edited });
-  const knownPain = new Set(premise.known?.pain ?? []);
-  if (painKeys(premise.lifts, premise.as_of_date, date).some((key) => !knownPain.has(key))) return changed("pain");
-  const knownIllness = new Set(premise.known?.illness ?? []);
-  if (illnessKeys(premise.as_of_date, date).some((key) => !knownIllness.has(key))) return changed("illness");
+  const whole = isWhole(premise);
+  const person_edited = personEditedSince(premise.person_edits, {
+    days: premise.items.map((item) => item.day_number),
+    lifts: premise.lifts,
+    whole,
+  });
+  const changed = (change: PremiseChange, keep?: number[]): PremiseRead => ({
+    status: "changed",
+    change,
+    person_edited,
+    ...(keep?.length ? { keep } : {}),
+  });
+  const body = newBodyNews(premise, date);
+  if (body) return changed(body);
 
   const plan = planDays();
-  for (const [dayNumber, shape] of Object.entries(premise.days ?? {}))
-    if (dayShape(plan.find((day) => day.day_number === Number(dayNumber))) !== shape) return changed("item");
-  let moved = false;
-  const current_items: PremiseItem[] = [];
-  for (const item of premise.items) {
-    const now =
-      plan.find((day) => day.day_number === item.day_number)?.slots.find((slot) => sameLift(slot, item)) ?? null;
-    if (!now !== !item.before) return changed("item");
-    current_items.push({ ...item, before: now?.values ?? null });
-    if (!now || !item.before || VALUE_FIELDS.every((field) => item.before![field] === now.values[field])) continue;
-    // The person's own save is never read as the engine's step.
-    if (person_edited || !oneStepUp(item, now)) return changed("item");
-    moved = true;
+  if (whole)
+    for (const [dayNumber, shape] of Object.entries(premise.days ?? {}))
+      if (dayShape(plan.find((day) => day.day_number === Number(dayNumber))) !== shape) return changed("item");
+  const reads = premise.items.map((item) => readItem(premise, item, plan, date, whole));
+  // In a rebuilt week a lift that already got where the week wanted it is simply carried over.
+  const stands = (read: ItemRead) =>
+    read.state === "same" || read.state === "step" || (whole && read.state === "fulfilled");
+  // The person's own number is never read as the engine's step.
+  const theirs = (read: ItemRead) => person_edited && read.state === "step";
+  const lost = reads.filter((read) => !stands(read) || theirs(read));
+  if (lost.length) {
+    const why: PremiseChange = lost.every((read) => read.state === "fulfilled")
+      ? "fulfilled"
+      : lost.some((read) => read.state === "missed")
+        ? "missed"
+        : "item";
+    return changed(why, whole ? undefined : reads.flatMap((read, i) => (lost.includes(read) ? [] : [i])));
   }
-  for (const fact of premise.facts ?? [])
-    if (fact.value !== "unread" && readFact(fact.name, date) !== fact.value) return changed("fact");
+
+  let eased = false;
+  const facts: PremiseFact[] = [];
+  for (const fact of premise.facts ?? []) {
+    const value = readFact(fact.name, date);
+    if (value === UNREAD) return { status: "unverified", change: null, person_edited };
+    if (value !== fact.value && !towardPermission(fact.name, fact.value, value)) return changed("fact");
+    if (value !== fact.value) eased = true;
+    facts.push({ name: fact.name, value });
+  }
   if (person_edited) return changed("person_edit");
-  return moved
-    ? { status: "rebase", change: null, person_edited, current_items }
-    : { status: "current", change: null, person_edited };
+  const extra = eased ? { facts } : {};
+  if (!reads.some((read) => read.state === "step" || read.state === "fulfilled"))
+    return { status: "current", change: null, person_edited, ...extra };
+  const current_items = premise.items.map((item, i) => ({ ...item, before: reads[i].now ?? item.before }));
+  return { status: "rebase", change: null, person_edited, current_items, ...extra };
+}
+
+/**
+ * Has what the item at `index` rested on changed enough to raise the idea again? New pain,
+ * injury or illness, a missed session, a named fact, or a slot that is somewhere else now.
+ * One ordinary load step is the engine's day job and no news about the idea.
+ */
+export function premiseMateriallyChanged(premise: ProposalPremise, index: number, date = localDateISO()): boolean {
+  if (newBodyNews(premise, date)) return true;
+  if (premise.facts.some((fact) => readFact(fact.name, date) !== fact.value)) return true;
+  const item = premise.items[index];
+  if (!item) return false;
+  const read = readItem(premise, item, planDays(), date, isWhole(premise));
+  return read.state === "missed" || (read.state === "moved" && !read.one_step);
 }
 
 // ---------- following one ordinary step ----------
@@ -369,20 +548,11 @@ function requote(text: unknown, swaps: NumberSwap): unknown {
   );
 }
 
-function rebaseLoad(owner: any, from: number | null, now: number | null, swaps: NumberSwap): void {
-  if (from != null && now != null) swaps.set(Math.abs(from), Math.abs(now));
-  const asked = num(owner?.target_weight);
-  if (asked == null) return;
-  const next = Math.round((asked + (now ?? 0) - (from ?? 0)) * 100) / 100;
-  // Assist that steps off entirely is bodyweight, never an added load by accident.
-  owner.target_weight = asked < 0 && next >= 0 ? null : next;
-  swaps.set(Math.abs(asked), Math.abs(next));
-}
-
 /**
- * Move a stored draft onto a plan that took one ordinary load step under it: the same change
- * asked from the new load. Apply still runs every clamp on the result. Returns the words'
- * number swaps so a decision that quotes the draft can follow, or null when nothing was written.
+ * Carry a stored draft that asks for no load across one ordinary load step the plan took under
+ * it: the same change, quoting the load the slot holds now. A load it merely restated becomes
+ * that load; a load it ASKED for never reaches here. Returns the words' number swaps so a
+ * decision that quotes the draft can follow, or null when nothing was written.
  */
 export function rebaseProposalPremise(proposalId: number, read: PremiseRead): ((text: unknown) => unknown) | null {
   if (read.status !== "rebase" || !read.current_items) return null;
@@ -403,7 +573,8 @@ export function rebaseProposalPremise(proposalId: number, read: PremiseRead): ((
       return;
     }
     const swaps: NumberSwap = new Map();
-    if (!owner?.swap && owner?.remove !== true) rebaseLoad(owner, from, now, swaps);
+    if (from != null && now != null) swaps.set(Math.abs(from), Math.abs(now));
+    if (owner && num(owner.target_weight) != null && !owner.swap) owner.target_weight = now;
     for (const field of ["reason", "note"]) if (owner?.[field]) owner[field] = requote(owner[field], swaps);
     for (const [a, b] of swaps) {
       if (all.has(a) && all.get(a) !== b) collide.add(a);
@@ -411,19 +582,11 @@ export function rebaseProposalPremise(proposalId: number, read: PremiseRead): ((
     }
   };
   if (Array.isArray(parsed.days)) {
-    const rows = parsed.days.flatMap((day: any) =>
-      (Array.isArray(day?.items) ? day.items : []).map((owner: any) => ({
-        owner,
-        day_number: Number(day?.day_number),
-        exercise: String(owner?.exercise ?? ""),
-        exercise_id: exerciseId(String(owner?.exercise ?? "")),
-      }))
-    );
+    const rows = restructureRows(parsed);
+    const places = [{ day_number: 0, slots: premise.items as unknown as Slot[] }];
     premise.items.forEach((item, index) => {
-      const same = rows.filter((row: any) => sameLift(row, item));
-      const alone = same.length === 1 && premise.items.filter((other) => sameLift(other, item)).length === 1;
-      const hit = same.find((row: any) => row.day_number === item.day_number) ?? (alone ? same[0] : null);
-      if (hit) follow(hit.owner, index);
+      const row = rowFor(rows, item as unknown as Slot, places);
+      if (row) follow(row.owner, index);
     });
   } else parsed.changes.forEach((change: any, index: number) => follow(change, index));
   for (const n of collide) all.delete(n);
@@ -442,11 +605,7 @@ export function stampProposalTruth(proposalId: number, fields: Record<string, un
   db.prepare(`UPDATE plan_proposals SET parsed_json = ? WHERE id = ?`).run(JSON.stringify(parsed), proposalId);
 }
 
-/** A standing draft whose fact flipped is weighed again once, in place: its other reasons all
- * held, so the same question stays on the table against today's facts. False the second time. */
-export function recheckPremiseOnce(proposalId: number, premise: ProposalPremise, date = localDateISO()): boolean {
-  if (premise.rechecked) return false;
-  const facts = premise.facts.map(({ name }) => ({ name, value: readFact(name, date) }));
-  stampProposalTruth(proposalId, { premise: { ...premise, facts, rechecked: true } });
-  return true;
+/** A named fact moved toward permission: the draft stands, and remembers how it reads now. */
+export function refreshPremiseFacts(proposalId: number, premise: ProposalPremise, facts: PremiseFact[]): void {
+  stampProposalTruth(proposalId, { premise: { ...premise, facts } });
 }

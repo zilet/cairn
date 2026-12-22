@@ -1,5 +1,6 @@
 import type { BrainDecision } from "../../brain/decision-contract.js";
 import { getBrainDecision, patchBrainDecision } from "../../repo/brain-decisions.js";
+import { askIsQuiet } from "../../repo/standing-asks.js";
 import { proposalPremise } from "../../repo/proposal-premise.js";
 import { addChatMessage } from "../../repo/chat.js";
 import { recordAsyncFailure } from "../../diagnostics.js";
@@ -94,6 +95,8 @@ export function draftAgeCeilingDays(shape: { kind: string }): number {
  * premise gets a day more: at exactly a week it would age out in the hour before the next
  * weekly review says the same thing again, and be replaced by its own copy. */
 export function waitingAgeCeilingDays(shape: { kind: string }, proposal: { parsed?: any } | null | undefined): number {
+  // Gone quiet, it waits where they can find it for as long as its reasons hold.
+  if (askIsQuiet(proposal?.parsed)) return Number.POSITIVE_INFINITY;
   return draftAgeCeilingDays(shape) + (proposalPremise(proposal?.parsed) ? 1 : 0);
 }
 

@@ -1,7 +1,6 @@
 import { pickDayVariant } from "../../repo/brain/day-read-rules.js";
 import { regenerationReceiptForDraft } from "../../repo/brain-decisions.js";
 import { buildProgressionProposal, buildVolumeRestoreProposal } from "../../repo/progression.js";
-import { proposalPremise } from "../../repo/proposal-premise.js";
 import { createProposal } from "../../repo/proposals.js";
 import { VOLUME_RESTORE_AGENT, type VolumeCutCause } from "../../repo/volume-guard.js";
 
@@ -48,10 +47,9 @@ const REBASE_TOLERATED_DRIFT = new Set(["training", "context"]);
 // for. So it is re-stamped against the current evidence, once, and earns its tier fresh
 // through the whole autonomy pipeline, every floor included.
 function rebaseProducer(proposal: any, freshness: StaleReading | null) {
-  // Held to its own premise, only a named fact may have flipped, and only once: a plan the
-  // person edited, a slot that moved, a new pain or an illness is a real change of mind.
-  if (freshness?.premise && (freshness.premise.change !== "fact" || proposalPremise(proposal?.parsed)?.rechecked))
-    return null;
+  // Held to its own premise, a draft is stale only when something it rests on really changed:
+  // stamping the same change with a newer date would answer nothing.
+  if (freshness?.premise) return null;
   const parsed = proposal?.parsed;
   if (!parsed || !Array.isArray(parsed.changes) || Array.isArray(parsed.days) || parsed.kind === "nutrition_target")
     return null;

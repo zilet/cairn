@@ -72,6 +72,7 @@ import {
   listProposals,
   listReviewHeldProposals,
 } from "./proposals.js";
+import { askIsQuiet } from "./standing-asks.js";
 import { isProtectiveFuelAsk } from "./protective-fuel-draft.js";
 // The two NEW Era-2 candidate producers, built by sibling agents. They land at
 // integration time; import them now (do not stub). Each returns a fully-formed
@@ -585,6 +586,8 @@ function planDraftCandidate(): TodayAgendaCandidate | null {
     // your doctor" mast of the waiting list (or "Waiting on you" for a training draft),
     // never as a Today decision — in every posture.
     if (clinicianHeld(p)) return false;
+    // Left alone long enough, it waits under Ask > Changes and stops asking here.
+    if (askIsQuiet(p.parsed)) return false;
     // Review-everything intentionally preserves the traditional review queue,
     // including bare drafts. Coach-led postures never turn an orphaned chat or
     // manual artifact into a generic Review wall.

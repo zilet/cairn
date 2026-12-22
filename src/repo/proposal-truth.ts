@@ -922,7 +922,15 @@ export function proposalEvidenceSnapshot(parsed: unknown): ProposalEvidenceSnaps
 
 // Which component of the old fingerprint a premise change belongs to, for every reader that
 // already speaks in components: what the plan holds is `plan`, what is known of them `context`.
-const PREMISE_COMPONENT = { item: "plan", person_edit: "plan", fact: "context", pain: "context", illness: "context" } as const;
+const PREMISE_COMPONENT = {
+  item: "plan",
+  fulfilled: "plan",
+  person_edit: "plan",
+  missed: "training",
+  fact: "context",
+  pain: "context",
+  illness: "context",
+} as const;
 
 /** Is this draft still about something true? Its own premise answers when it has one; a draft
  * stored without one is held to the whole fingerprint, as before. */
@@ -932,7 +940,7 @@ export function verifyProposalEvidenceFreshness(parsed: unknown, checkedAt = loc
   if (premise) {
     const read = readProposalPremise(premise, checkedAt);
     return {
-      status: read.status === "changed" ? "changed" : "current",
+      status: read.status === "changed" || read.status === "unverified" ? read.status : "current",
       expected_fingerprint: expected?.fingerprint ?? null,
       actual_fingerprint: null,
       changed_components: read.change ? [PREMISE_COMPONENT[read.change]] : [],

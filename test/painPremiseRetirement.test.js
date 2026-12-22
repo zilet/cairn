@@ -209,7 +209,7 @@ test("a settled-pain cap and an older weekly review said twice all end, with rea
   backdate(p160.id, hoursAgoIso(3));
 
   const sweep = adoptOrphanedDrafts();
-  assert.equal(sweep.retired, 2, "the copy was already folded into the ask it repeats");
+  assert.equal(sweep.retired, 1, "the copy was folded, and the older review gave way when the cap was routed");
   for (const proposal of [p154, p155, p160]) {
     assert.equal(repo.getProposal(proposal.id).status, "superseded", `proposal ${proposal.id} retired`);
   }
