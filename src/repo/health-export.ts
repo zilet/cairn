@@ -1,4 +1,5 @@
 import { db } from "../db.js";
+import { stampLocalDay } from "./shared.js";
 import { listActiveDirectives } from "./directives-read.js";
 import { cleanClinicalFacts } from "./health.js";
 import { dicomTechnicalExport, listImagingStudiesStructured } from "./imaging.js";
@@ -73,7 +74,7 @@ function healthExportClinicalFacts() {
     }
     const facts = cleanClinicalFacts(parsed?.clinical_facts, 500);
     const recordDate =
-      (row.doc_date && String(row.doc_date).slice(0, 10)) || String(row.created_at ?? "").slice(0, 10) || null;
+      (row.doc_date && String(row.doc_date).slice(0, 10)) || stampLocalDay(row.created_at) || null;
     for (const f of facts) {
       const key = [
         f.kind,

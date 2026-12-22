@@ -28,7 +28,7 @@ import { db } from "../db.js";
 import { listActiveDirectives } from "./directives-read.js";
 import { canonicalDirectiveMarker, prioritizeMarkers } from "./propagation.js";
 import { markerSide, matchOptimalZone } from "./propagation-data.js";
-import { addDaysISO } from "./shared.js";
+import { addDaysISO, stampLocalDay } from "./shared.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 
 // The lab horizon: a marker realistically re-reads on the order of months, so the
@@ -136,14 +136,17 @@ function hasMarkerReadingAfter(marker: string, sinceISO: string): boolean {
   try {
     const rows = db
       .prepare(
-        `SELECT parsed_json FROM health_documents
+        `SELECT parsed_json, doc_date, created_at FROM health_documents
           WHERE parsed_json IS NOT NULL
-            AND COALESCE(doc_date, substr(created_at, 1, 10)) > ?
+            AND COALESCE(doc_date, substr(created_at, 1, 10)) >= date(?, '-1 day')
           ORDER BY COALESCE(doc_date, substr(created_at, 1, 10)) DESC, id DESC
           LIMIT 50`
       )
-      .all(sinceISO) as Array<{ parsed_json: string }>;
+      .all(sinceISO) as Array<{ parsed_json: string; doc_date: string | null; created_at: string | null }>;
     for (const row of rows) {
+      // The SQL bound over-collects by a day: an undated record's day is the athlete's
+      // own day of its UTC upload stamp.
+      if (stampLocalDay(row.doc_date || row.created_at) <= sinceISO) continue;
       let parsed: any;
       try {
         parsed = JSON.parse(row.parsed_json);

@@ -13,7 +13,7 @@ import { isBioimpedanceDoc } from "../../repo/body-fat-estimate.js";
 import { DEXA_MARKER_RES } from "../../repo/dexa-canon.js";
 import { LB_PER_KG, dateWords, lbFromKg, type WeightUnit } from "../../repo/display-words.js";
 import { athleteUnits } from "../../repo/settings.js";
-import { localDateISO } from "../../repo/shared.js";
+import { localDateISO, stampLocalDay } from "../../repo/shared.js";
 
 interface RawMarker {
   name: string;
@@ -327,7 +327,7 @@ function loadDexaScans(requestedId: number | null): DexaScanRow[] {
   const parentDateKeys = new Set<string>();
   for (const row of filtered) {
     if (row.source_doc_id == null) {
-      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      const date = isoDate(stampLocalDay(row.doc_date || row.created_at));
       parentDateKeys.add(`${row.id}|${date ?? ""}`);
     }
   }
@@ -335,7 +335,7 @@ function loadDexaScans(requestedId: number | null): DexaScanRow[] {
   const childByParentDate = new Map<string, RawMarker[]>();
   for (const row of filtered) {
     if (row.source_doc_id == null) continue;
-    const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+    const date = isoDate(stampLocalDay(row.doc_date || row.created_at));
     const key = `${row.source_doc_id}|${date ?? ""}`;
     if (!parentDateKeys.has(key)) continue;
     const existing = childByParentDate.get(key) ?? [];
@@ -347,11 +347,11 @@ function loadDexaScans(requestedId: number | null): DexaScanRow[] {
     .filter((row) => {
       if (row.source_doc_id == null) return true;
       if (requestedId != null && Number(row.id) === requestedId) return true;
-      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      const date = isoDate(stampLocalDay(row.doc_date || row.created_at));
       return !parentDateKeys.has(`${row.source_doc_id}|${date ?? ""}`);
     })
     .map((row) => {
-      const date = isoDate(String(row.doc_date ?? row.created_at ?? "").slice(0, 10));
+      const date = isoDate(stampLocalDay(row.doc_date || row.created_at));
       const markers = parseMarkers(row.parsed_json);
       if (row.source_doc_id == null) {
         const childMarkers = childByParentDate.get(`${row.id}|${date ?? ""}`);

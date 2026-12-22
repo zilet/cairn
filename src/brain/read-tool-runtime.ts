@@ -1,4 +1,5 @@
 import { db, todayISO } from "../db.js";
+import { stampLocalDay } from "../repo/shared.js";
 import { getBrainDecision, listBrainExpectations } from "../repo/brain-decisions.js";
 import { latestBrainEvaluation, recordBrainToolCall } from "../repo/brain-evaluations.js";
 import { activeMedications, getMarkerHistory } from "../repo/health.js";
@@ -753,7 +754,7 @@ function readBodyCompositionHistory(
     ...dexas.map((row) => ({
       type: "dexa",
       id: row.id,
-      date: row.doc_date ?? String(row.created_at ?? "").slice(0, 10),
+      date: row.doc_date ?? stampLocalDay(row.created_at),
       markers: bodyDexaMarkers(parsedObject(row.parsed_json)),
       summary: cappedText(row.summary, 500),
     })),

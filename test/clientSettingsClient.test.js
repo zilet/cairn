@@ -21,6 +21,7 @@ function escAttr(v) {
 function loadSettingsClient() {
   const context = { Math, Number, String, Object, Array, Set, Date, Intl, escHtml, escAttr };
   context.window = context;
+  vm.runInNewContext(readFileSync(join(root, "public/js/date-utils.js"), "utf8"), context);
   vm.runInNewContext(readFileSync(join(root, "public/js/settings-client.js"), "utf8"), context);
   return context.CairnSettingsClient;
 }

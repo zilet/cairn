@@ -500,7 +500,7 @@ export function scheduleDirectiveRecheck(
   if (!signalKey) return null;
   const label = markerLabel({ name: markerName });
   const horizonDays = parseRecheckHorizonDays(directive.directive) ?? recheckHorizonClassDays(label);
-  const checkedAt = toDate(directive.status_at ?? opts.asOf);
+  const checkedAt = toDate(stampLocalDay(directive.status_at) || opts.asOf);
   const reason = `You asked for this ${spokenMarkerName(label)} recheck; it comes back around in about ${Math.max(1, Math.round(horizonDays / 7))} weeks, once a change has had time to show.`;
   return applyAttentionObservation({
     signal_key: signalKey,

@@ -68,7 +68,7 @@ import { latestFinishedRace, raceRecoveryShape, raceRecoverySpan } from "./race-
 import { completedRaceRows, pickRaceEffort, raceLikeRuns, raceRunActivity } from "./race-results.js";
 import { demonstratedRunCapacity, preRaceRunCapacity, runningHarmOnDay, setAsideReason } from "./run-capacity.js";
 import { athleteUnits } from "./settings.js";
-import { localDateISO } from "./shared.js";
+import { localDateISO, stampLocalDay } from "./shared.js";
 import { strengthObjectiveTrackedHistory } from "./strength-objectives.js";
 import { repsGoalOf, repsGoalText, repsValueText, strengthRepsHistory } from "./strength-reps.js";
 import { normalizedExerciseKey } from "./exercise-canon.js";
@@ -516,8 +516,8 @@ function isoOf(v: unknown): string | null {
 }
 
 export function buildStrengthFacts(o: any): StrengthReviewFacts {
-  const achieved = isoOf(o.achieved_date) ?? isoOf(o.completed_at) ?? localDateISO();
-  const started = isoOf(o.created_at) ?? isoOf(o.baseline_date);
+  const achieved = isoOf(o.achieved_date) ?? isoOf(stampLocalDay(o.completed_at)) ?? localDateISO();
+  const started = isoOf(stampLocalDay(o.created_at)) ?? isoOf(o.baseline_date);
   const repsGoal = repsGoalOf({
     target_kind: o.target_kind,
     target_reps: o.target_reps == null ? null : Number(o.target_reps),
