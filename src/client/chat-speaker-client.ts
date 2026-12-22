@@ -16,6 +16,8 @@
     plan_restructure: "strength",
     flag_training_structure: "strength",
     set_strength_objective: "strength",
+    drop_strength_objective: "strength",
+    restore_strength_objective: "strength",
     set_strength_schedule: "strength",
     move_training: "strength",
     set_equipment: "strength",

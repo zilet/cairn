@@ -1017,7 +1017,7 @@ declare global {
     empty(image: string, message: string): string;
     art(kind: string, label: string): string;
     busy(btn: Element | null | undefined, text: string, options?: { ghost?: boolean }): () => void;
-    toast(message: string): void;
+    toast(message: string, options?: { action?: string; onAction?: () => void }): void;
     invalidate(keyOrPrefix: string): void;
     runCountUps(root: ParentNode): void;
     renderSelf(): unknown;

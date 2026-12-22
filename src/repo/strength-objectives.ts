@@ -25,7 +25,7 @@
 // reps journey carries `reps` and leaves every est-1RM field null.
 import { db } from "../db.js";
 import { getAppState, setAppState } from "./app-state.js";
-import { classifyConstraint, normalizedExerciseKey, resolveExerciseName } from "./exercise-canon.js";
+import { classifyConstraint, movementKey, normalizedExerciseKey, resolveExerciseName } from "./exercise-canon.js";
 import { classifyPattern, type Equipment, type MovementPattern } from "./exercise-variations.js";
 import { injuryAffectsExercise, listContextEvents } from "./health.js";
 import { availableEquipment } from "./equipment.js";
@@ -230,6 +230,24 @@ export function listActiveStrengthObjectives(): StrengthObjective[] {
   return (db.prepare(`SELECT * FROM strength_objectives WHERE status = 'active' ORDER BY id DESC`).all() as any[])
     .map(asObjective)
     .filter((row): row is StrengthObjective => !!row);
+}
+
+/** The goals they dropped, newest drop first: one per lift, its latest. */
+export function listArchivedStrengthObjectives(): StrengthObjective[] {
+  const seen = new Set<string>();
+  return (
+    db.prepare(`SELECT * FROM strength_objectives WHERE status = 'archived' ORDER BY updated_at DESC, id DESC`).all() as any[]
+  )
+    .map(asObjective)
+    .filter((row): row is StrengthObjective => !!row && !seen.has(row.exercise_key) && !!seen.add(row.exercise_key));
+}
+
+/** The newest objective ever set on one lift, whatever became of it. */
+export function latestStrengthObjectiveForLift(exercise: string): StrengthObjective | null {
+  const { key } = objectiveExerciseName(exercise);
+  return asObjective(
+    db.prepare(`SELECT * FROM strength_objectives WHERE exercise_key = ? ORDER BY id DESC LIMIT 1`).get(key)
+  );
 }
 
 /**
@@ -728,6 +746,11 @@ function envelopeSeries(history: StrengthExposure[]): StrengthExposure[] {
   });
 }
 
+// A lift whose newer goal they dropped has no journey: the milestone before it stays in
+// the history, and never steps back in to keep that lift on the page.
+const NOT_DROPPED_SINCE = `NOT EXISTS (SELECT 1 FROM strength_objectives later
+  WHERE later.exercise_key = so.exercise_key AND later.id > so.id AND later.status = 'archived')`;
+
 function currentJourneyObjective(exercise?: string | null): StrengthObjective | null {
   const key = exercise == null ? null : normalizedExerciseKey(String(exercise));
   if (exercise != null && !key) return null;
@@ -737,7 +760,7 @@ function currentJourneyObjective(exercise?: string | null): StrengthObjective | 
       asObjective(
         db
           .prepare(
-            `SELECT * FROM strength_objectives WHERE status='completed' AND exercise_key=? ORDER BY id DESC LIMIT 1`
+            `SELECT * FROM strength_objectives so WHERE status='completed' AND exercise_key=? AND ${NOT_DROPPED_SINCE} ORDER BY id DESC LIMIT 1`
           )
           .get(key)
       )
@@ -745,7 +768,13 @@ function currentJourneyObjective(exercise?: string | null): StrengthObjective | 
   }
   return (
     getActiveStrengthObjective() ??
-    asObjective(db.prepare(`SELECT * FROM strength_objectives WHERE status='completed' ORDER BY id DESC LIMIT 1`).get())
+    asObjective(
+      db
+        .prepare(
+          `SELECT * FROM strength_objectives so WHERE status='completed' AND ${NOT_DROPPED_SINCE} ORDER BY id DESC LIMIT 1`
+        )
+        .get()
+    )
   );
 }
 
@@ -1146,6 +1175,13 @@ export function suggestAnchorObjectives(
   if (currentJourneyObjective()) return [];
   const dismissedDays = daysSinceStamp(getAppState(ANCHOR_DISMISS_KEY));
   if (dismissedDays != null && dismissedDays < ANCHOR_DISMISS_COOLDOWN_DAYS) return [];
+  // A lift whose goal they dropped is not offered back to them for the same long while
+  // (nor its same movement on another implement).
+  const droppedLately = new Set(
+    listArchivedStrengthObjectives()
+      .filter((row) => (daysSinceStamp(`${row.updated_at.replace(" ", "T")}Z`) ?? 0) < ANCHOR_DISMISS_COOLDOWN_DAYS)
+      .map((row) => movementKey(row.exercise))
+  );
 
   const today = opts.today ?? localDateISO();
   const todayNum = dayNumber(today);
@@ -1165,7 +1201,7 @@ export function suggestAnchorObjectives(
     const addLb = Number(toNext.lb);
     if (!(addLb > 0) || addLb > STANDARD_REACHABLE_MAX_LB) continue;
     const key = normalizedExerciseKey(exercise);
-    if (!key || seen.has(key)) continue;
+    if (!key || seen.has(key) || droppedLately.has(movementKey(exercise))) continue;
     const history = strengthObjectiveHistory(exercise);
     const latest = history.at(-1);
     if (!latest || todayNum - dayNumber(latest.date) > ANCHOR_HISTORY_FRESH_DAYS) continue;
@@ -1191,7 +1227,7 @@ export function suggestAnchorObjectives(
     const exercise = String((lift as any)?.exercise ?? "").trim();
     if (!exercise) continue;
     const key = normalizedExerciseKey(exercise);
-    if (!key || seen.has(key)) continue;
+    if (!key || seen.has(key) || droppedLately.has(movementKey(exercise))) continue;
     const history = strengthObjectiveHistory(exercise);
     if (history.length < 4) continue;
     const latest = history.at(-1)!;

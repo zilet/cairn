@@ -108,6 +108,8 @@ export const CLIENT_API_CONTRACT_PATHS = [
   "/strength-journey",
   "/strength-journeys",
   "/strength-journey/suggestion/dismiss",
+  "/strength-objectives/drop",
+  "/strength-objectives/restore",
   "/activities",
   "/activities/:id",
   "/agent/run",

@@ -393,6 +393,50 @@ test("the Progress anchor card reads the plural endpoint and falls back for a bl
   assert.match(slot2.innerHTML, /Make this my anchor/);
 });
 
+test("the open anchor card drops its goal and offers the way back", async () => {
+  const context = loadProgramController();
+  const cards = context.CairnProgressProgramController.strengthAnchorsHtml;
+  const mine = (over = {}) => {
+    const journey = anchorJourney("Barbell Row");
+    return { ...journey, objective: { ...journey.objective, id: 7, ...over } };
+  };
+  assert.match(cards([mine()], null), /data-sjdrop="7">Drop this goal</);
+  assert.doesNotMatch(cards([mine({ status: "completed" })], null), /data-sjdrop/, "a milestone is not dropped");
+
+  const button = fakeButton();
+  button.dataset = { sjdrop: "7" };
+  const slot = {
+    innerHTML: "",
+    querySelector: (selector) => (selector === "[data-sjdrop]" && /data-sjdrop/.test(slot.innerHTML) ? button : null),
+    querySelectorAll: () => [],
+  };
+  let live = true;
+  const posts = [];
+  const toasts = [];
+  const deps = depsFor(context, {
+    view: { innerHTML: "", querySelector: () => slot, querySelectorAll: () => [] },
+    toast: (message, options) => toasts.push({ message, options }),
+    api: async (path, options) => {
+      if (options?.method === "POST") {
+        posts.push([path, JSON.parse(options.body)]);
+        live = path.endsWith("/restore");
+        return { changed: true };
+      }
+      return path === "/strength-journeys" ? { journeys: [live ? mine() : { available: false }] } : null;
+    },
+  });
+  await context.CairnProgressProgramController.loadStrengthJourney(deps);
+  button.listeners.click();
+  await flushAsync();
+  assert.deepEqual(posts, [["/strength-objectives/drop", { id: 7 }]]);
+  assert.equal(slot.innerHTML, "", "nothing on the page keeps speaking of it");
+  assert.equal(toasts[0].options.action, "Undo");
+  toasts[0].options.onAction();
+  await flushAsync();
+  assert.deepEqual(posts[1], ["/strength-objectives/restore", { id: 7 }]);
+  assert.match(slot.innerHTML, /Barbell Row/);
+});
+
 test("progress program controller renders the empty state through the route shell", () => {
   const context = loadProgramController();
   const deps = depsFor(context);

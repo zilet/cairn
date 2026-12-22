@@ -30,6 +30,7 @@
 // correction naming what the plan actually has that day. The chat agent once guessed
 // weekdays off the plan's day_numbers and told the athlete Lower was Tuesday when the
 // week had it on Friday (2026-10-19).
+import { readStrengthGoalClaim, strengthGoalUnits } from "./chatStrengthGoal.js";
 import {
   ACTIVITY_NOT_LOGGED_VARIANTS,
   GOAL_NOT_SAVED_VARIANTS,
@@ -1233,7 +1234,10 @@ function classGrounded(
             (entry.result as Record<string, unknown> | undefined)?.order_saved !== false
         ) ||
         // An acknowledged weigh-in is a log, not a goal.
-        applied.some((entry) => entry.type === "log_weight" && landed(entry))
+        applied.some((entry) => entry.type === "log_weight" && landed(entry)) ||
+        // "I've updated your goals" after a lift goal was dropped or brought back.
+        (/\b(?:updated|changed)\b/i.test(text) &&
+          applied.some((entry) => /^(?:drop|restore)_strength_objective$/.test(entry.type) && landed(entry)))
       );
     // Judged with the server's state in hand, before this table is asked.
     case "undo":
@@ -2220,13 +2224,26 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
   const equipmentUnsettled = applied.some(
     (entry) => entry.type === "set_equipment" && (!!entry.error || /\?$/.test(String((entry.result as any)?.sentence ?? "")))
   );
+  // "I've dropped your row goal" is judged against the goals on file, apart from whatever
+  // else its sentence claims (chatStrengthGoal.ts).
+  const goalUnits = (line: string) => unitsOf(line).flatMap((unit) => strengthGoalUnits(unit, (text) => !!classifySentence(text, ctx.message)));
   const lines = reply.split("\n").map((line) => {
     if (!line.trim()) return line;
     const kept: string[] = [];
     let touched = false;
-    for (const unit of unitsOf(line)) {
+    for (const unit of goalUnits(line)) {
       if (!modelAuthored(unit)) {
         kept.push(unit);
+        continue;
+      }
+      const liftGoal = readStrengthGoalClaim(unit, appliedFor(unit), ctx.message);
+      if (liftGoal) {
+        if (liftGoal.so) kept.push(unit);
+        else {
+          notes.push({ kind: "claim", class: "goal", sentence: unit.trim() });
+          touched = true;
+          if (!kept.includes(liftGoal.line)) kept.push(liftGoal.line);
+        }
         continue;
       }
       const lifting = factSaid(unit);
@@ -2363,6 +2380,10 @@ export function groundReply(input: { reply: string; applied: readonly AppliedEnt
     }
     if (!touched) return line;
     changed = true;
+    // A clause whose other half was corrected ends where it stands.
+    kept.forEach((unit, i) => {
+      if (/,$/.test(unit) && /^[A-Z]/.test(kept[i + 1] ?? "")) kept[i] = unit.replace(/,$/, ".");
+    });
     return kept.length ? kept.join(" ") : null;
   });
   let out = changed

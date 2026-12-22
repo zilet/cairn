@@ -31,6 +31,8 @@ import {
   sessionHighlights,
   setSessionFeedback,
   setStrengthObjective,
+  dropStrengthObjective,
+  restoreStrengthObjective,
   getStrengthJourneys,
   listActiveStrengthObjectives,
   listStrengthObjectives,
@@ -110,6 +112,24 @@ export function registerTrainingLogTools(server: McpToolRegistrar) {
       const objective = setStrengthObjective(input);
       return asText({ objective, journey: getStrengthJourney({ exercise: objective.exercise }) });
     }
+  );
+
+  const objectiveRef = {
+    exercise: z.string().min(1).max(80).optional().describe("the lift whose goal it is; a name that fits two goals is refused with both"),
+    id: z.number().int().positive().optional().describe("the objective row id, from list_strength_objectives; wins over exercise"),
+  };
+  server.tool(
+    "drop_strength_objective",
+    "Drop one lift goal, only when the athlete says to: the goal is theirs. Archives it (nothing is deleted) and changes neither the lift, its history nor the plan. Idempotent: changed is false when it was already dropped or was completed, which stays a milestone; null when there is no such goal.",
+    objectiveRef,
+    async (ref) => asText(dropStrengthObjective(ref))
+  );
+
+  server.tool(
+    "restore_strength_objective",
+    "Bring back a lift goal the athlete dropped, with its original target and baseline. Only when they ask. A goal set on that lift since then stays and is returned as held_by; a target their logged sets reached meanwhile comes back completed; null when there is nothing to bring back.",
+    objectiveRef,
+    async (ref) => asText(restoreStrengthObjective(ref))
   );
 
   server.tool(

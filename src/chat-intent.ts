@@ -6,6 +6,7 @@
 // estimate) stays in chatTurns.ts, which composes these gates with the reads they need.
 //
 // chatTurns.ts re-exports every public name below, so existing importers are unchanged.
+import { strengthGoalDropWords, strengthGoalRestoreWords } from "./strengthGoalWords.js";
 import {
   chatMessageBuildsTodaySession,
   chatMessageIsNarrative,
@@ -306,6 +307,12 @@ export function hasExplicitStrengthObjectiveIntent(message: string | null | unde
     /\b(?:my\s+(?:strength\s+)?goal\s+is|i\s+(?:want|aim|plan|intend)\s+to)\b.{0,100}\b(?:return|get back|build|reach|hit)\b/i.test(
       text
     ) ||
+    // "Replace my row goal with squat 300", "drop my row goal to 180", "drop my row goal and
+    // set squat to 300": a goal named, and the number it becomes.
+    /\b(?:replace|swap|switch|trade)\b.{0,60}\bgoal\b.{0,12}\b(?:with|for|to)\b.{0,60}(?:\d|\bbest\b|\bp[br]\b)/i.test(text) ||
+    /\b(?:drop|lower|raise|bump|cut|move)\b.{0,40}\bgoal\s+(?:(?:back|down|up)\s+)?to\s+\d/i.test(text) ||
+    /\b(?:drop|remove|ditch|scrap|get rid of)\b.{0,40}\bgoal\b.{0,30}\b(?:set|make)\b.{0,60}\d/i.test(text) ||
+    /\bgoal\b.{0,30}\d.{0,30}\binstead of\b.{0,40}\bgoal\b/i.test(text) ||
     /\b(?:return|get back)\b.{0,80}\b(?:personal best|\bpb\b|\bpr\b|old max|previous max)\b/i.test(text) ||
     /\bi\s+(?:want|aim|plan|intend)\s+to\b.{0,120}\bback\s+to\s+(?:my\s+)?(?:personal best|\bpb\b|\bpr\b|old max|previous max)\b/i.test(
       text
@@ -618,7 +625,16 @@ export function hasSelfContainedPlanEditIntent(message: string | null | undefine
 const PLAN_AS_VERB_RE =
   /\b(?:i|we|i'm|i\s+am|we're|we\s+are|i'll|we'll|i\s+will|we\s+will)\s+(?:also\s+|still\s+|now\s+|was\s+)?plan(?:s|ned|ning)?\s+(?:on|to)\b/gi;
 function withoutPlanAsVerb(text: string): string {
-  return text.replace(PLAN_AS_VERB_RE, " ");
+  return withoutLiftGoal(text.replace(PLAN_AS_VERB_RE, " "));
+}
+
+// "Drop my row goal" lets go of a goal; it is no instruction to take rows out of the plan.
+// Only the goal's own words go, so "drop my row goal and swap squats for lunges" still asks.
+const LIFT_GOAL_WORDS_RE =
+  /\b(?:my|the|a|that)\s+(?:(?!(?:my|the|a|and|to|in|from|with|for|plan|program|week)\b)[\w'-]+\s+){0,4}goals?\b/gi;
+function withoutLiftGoal(text: string): string {
+  if (!/\bgoals?\b/i.test(text) || !(strengthGoalDropWords(text) || strengthGoalRestoreWords(text))) return text;
+  return text.replace(LIFT_GOAL_WORDS_RE, " ");
 }
 
 // Does the athlete's OWN writing ask for the coach's view? A question mark or an
