@@ -127,6 +127,11 @@ export function registerPersonTools(server: McpToolRegistrar) {
             )
             .min(1),
           optional_long_run: z.boolean().optional(),
+          easy_km: z
+            .number()
+            .nullable()
+            .optional()
+            .describe("how long an easy run should be, km (2-30); omit to keep what is stored, null clears"),
           cross_training: z
             .array(
               z.object({

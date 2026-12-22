@@ -30,6 +30,8 @@ import {
   runDayWords,
   setProfile,
 } from "../../repo/profile.js";
+import { distanceWords } from "../../repo/display-words.js";
+import { athleteUnits } from "../../repo/settings.js";
 import { localDateISO } from "../../repo/shared.js";
 import { mondayOf } from "../../lib/dates.js";
 
@@ -65,6 +67,7 @@ function ownedWords(schedule: EnduranceSchedule | null | undefined): OwnedWords 
 
 interface CanonicalRunWeek {
   optional_long_run?: true;
+  easy_km?: number;
   days: Array<{ dow: number; kind: string }>;
   cross: Array<{ dow: number; sport: string }>;
   quality: EnduranceScheduleQuality | null;
@@ -74,6 +77,7 @@ function canonical(schedule: EnduranceSchedule | null | undefined): CanonicalRun
   if (!schedule) return null;
   return {
     ...(schedule.optional_long_run ? { optional_long_run: true as const } : {}),
+    ...(schedule.easy_km != null ? { easy_km: schedule.easy_km } : {}),
     days: [...(schedule.days ?? [])]
       .map((d) => ({ dow: Number(d.dow), kind: String(d.kind) }))
       .sort((a, b) => a.dow - b.dow),
@@ -140,6 +144,18 @@ function describe(
       title: "Your quality day is back to the coach's choice",
       explanation: "The run engine picks the quality session by the phase of your build again.",
     };
+  }
+  if (now && now.easy_km !== before?.easy_km) {
+    return now.easy_km != null
+      ? {
+          title: `Your easy runs are now about ${distanceWords(now.easy_km, athleteUnits().distance)}`,
+          explanation:
+            "The run engine aims every easy run at that distance. When your recent running or recovery calls for less, that week holds under it and says so.",
+        }
+      : {
+          title: "Your easy run length is back to the coach's choice",
+          explanation: "The run engine sizes easy runs from the distance you usually run.",
+        };
   }
   if (now?.optional_long_run && !before?.optional_long_run) return {
     title: "Your longer run is optional",
@@ -261,7 +277,9 @@ export function revertStatedRunWeek(payload: unknown, today: string = localDateI
       endurance_schedule: {
         days: prev.days,
         optional_long_run: prev.optional_long_run === true,
+        easy_km: prev.easy_km ?? null,
         cross_training: prev.cross_training ?? [],
+        ...(prev.cross_training_stated_on ? { cross_training_stated_on: prev.cross_training_stated_on } : {}),
         quality: prev.quality ?? null,
         ...(prev.note ? { note: prev.note } : {}),
         source: prev.source,
