@@ -141,7 +141,7 @@ declare global {
     goal?: number | null;
     fmt?: (value: number) => string;
     peak?: boolean;
-    /** Pounds in one shown unit (kg: 2.2046), for the axis and goal words; the series stays in pounds. */
+    /** Pounds in one shown unit (more than 1 on kg), for the axis and goal words; the series stays in pounds. */
     per?: number;
   };
   type ProgressChartPalette = {
