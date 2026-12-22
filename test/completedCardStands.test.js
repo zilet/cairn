@@ -71,3 +71,33 @@ test("a slide the latest session did not answer still takes a step back", () => 
   assert.equal(state.status, "regressing");
   assert.ok(nextPrescription("Front Squat", null, { day_number: 1 }).suggested.weight < 207);
 });
+
+test("a hold done to its full time is not cut, whatever the longer holds before it say", () => {
+  const name = "Plank";
+  repo.setSettings({ lead_mode: "lead", training_drive: "steady" });
+  repo.upsertExercise({ name, muscle_group: "core", mode: "timed" });
+  repo.savePlanDay(1, "Core", "Core", [{ exercise: name, sets: 3, target_seconds: 60 }]);
+  db.prepare(`UPDATE plan_items SET prescribed_at = ?`).run(isoDaysAgo(120));
+  const hold = (ago, seconds) => {
+    const date = isoDaysAgo(ago);
+    const { id } = repo.getOrCreateSession(date, null);
+    for (let set = 1; set <= 3; set++)
+      db.prepare(
+        `INSERT INTO logged_sets (session_id, exercise_id, set_number, duration_sec, created_at) VALUES (?, ?, ?, ?, ?)`
+      ).run(id, repo.findExercise(name).id, set, seconds, `${date} 18:00:00`);
+    bumpTrainingDataVersion();
+  };
+  const read = () => ({
+    status: getProgramState(localDateISO()).lifts.find((lift) => lift.exercise === name).status,
+    seconds: nextPrescription(name, null, { day_number: 1 }).suggested.seconds,
+  });
+  [120, 110, 100, 90, 80, 70].forEach((seconds, i) => hold(45 - i * 7, seconds));
+  hold(3, 60);
+  const done = read();
+  assert.equal(done.status, "regressing");
+  assert.ok(done.seconds >= 60, `now asks ${done.seconds} seconds`);
+  hold(1, 45);
+  const short = read();
+  assert.equal(short.status, "regressing");
+  assert.ok(short.seconds < 60, "a hold that fell short still steps back");
+});
