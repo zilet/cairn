@@ -5,18 +5,42 @@ Versioning](https://semver.org/) for tagged releases.
 
 ## [Unreleased]
 
+Cairn fits itself to the person: food and protein targets that follow their body, health and habits, training that fits their equipment and week, a team that answers from what it recorded, and one answer per fact on every screen.
+
 ### Added
 
+- **A protein number worked out for you.** Cairn weighs body weight, body composition, muscle goals, age, training and health, and shows one number everywhere with its reason. A large change arrives in small steps, each with Undo. Your own number, or your clinician's, is respected as yours.
+- **Food targets that take health seriously.** Say you are pregnant, breastfeeding, have kidney disease, an allergy or a past eating disorder and targets follow at once: no automatic calorie cut where one could harm, a kidney-safe protein limit, and allergens kept out of ideas along with the dishes that hide them. When something is unclear Cairn asks one question, once. Loosening a protection is always confirmed first.
+- **Foods you leave out stay out.** Cairn keeps them out of ideas and plans and offers one stand-in, once.
 - **Training that fits what you have.** A stated equipment list now decides the card: a lift you cannot do gets the nearest movement of the same pattern, or is named as sitting out. "No equipment" and "resistance bands" are understood, and a gym or an empty list behaves exactly as before.
-- **Balance and bone work beside your training.** From 65, or when you have told Cairn about thin bones or falls that are about balance (not a crash off a bike), a short optional block sits beside the card. A new week brings it; an existing plan is asked once. It is never counted and never replaces a lift.
-- **Your no is remembered.** "No nordics" in chat stops Cairn offering them, and only a clear request counts as a yes to a riskier movement.
 - **A bodyweight ladder.** With no weight to add, two sessions at the top of the range earn a harder version of the movement, and two short ones step it back, with Undo. Riskier versions (upside down, anchored feet, pistol squats) always wait for your yes, and are not offered at 65 and over or when your age is not known.
+- **Balance and bone work beside your training.** From 65, or when you have told Cairn about thin bones or falls that are about balance (not a crash off a bike), a short optional block sits beside the card. A new week brings it; an existing plan is asked once. It is never counted and never replaces a lift.
+- **Cairn for people who don't lift.** Say "I don't lift" and lifting leaves the welcome, the screens and the schedule. Asking to start brings it back.
+- **Your no is remembered.** "No nordics" in chat stops Cairn offering them, and only a clear request counts as a yes to a riskier movement.
+- **Ask the team what it did.** Chat answers for the team from what the team recorded, moves a session or a run in your words, and undoes a food taken off the log.
+- **Noticed things are held as questions.** An insight that needs more evidence says what would settle it, and is followed until it is.
+
+### Changed
+
+- **Much faster to open.** Today paints from its last frame with sets just saved already on it, and a read is kept until something it was built from changes.
+- **Running you cut back by choice holds.** No rebuild, reset or climb until you change it or a race build opens.
+- **Leg days keep off the eve of a hard day.** Skiing, long rides and mountain days count, as key runs already did.
+- **HRV and resting heart rate are judged against your own range.** A broad population range is used only until Cairn knows yours.
+- **Evidence behind the coaching is dated and reviewed.** Training and nutrition sources carry a review date.
 
 ### Fixed
 
 - **The week you asked for stays the week you asked for.** Today's lift moves off its weekday only when most of that day's muscles are still deep in recovery, and no swap may put two leg days together or legs on the eve of a hard day.
 - **One day, one answer.** The day picked in the morning stands until you train, change the plan or ask again, and every screen names the same one.
+- **A recovery week is light everywhere.** Session, Today and Train show the same eased doses however the page is opened, and nothing beside them asks for more.
+- **Sets logged offline land on the card they were lifted from.** A set always queues behind its own session.
+- **Chat says only what the server did**, and no longer calls a saved fact or number unsaved.
+- **The team's assisted-lift changes are read as assistance,** so they are no longer refused as invalid. A refused change now records why.
 - **A session says why, or something calm.** "Day 2." is no longer given as a reason.
+- **No stale checkpoints or broken sentences.** Lifts you have stopped training ask for no re-test, and long text ends at a word.
+- **Easier to read and tap.** No sideways scroll, readable labels and 44 px targets across the app.
+- **Health words stay private.** The goal check and coach memory are kept off the phone's disk, and the day read never names a pregnancy or a condition.
+- **The JSON export includes every table you own.**
 
 ## [2.6.2] — 2026-12-20
 
