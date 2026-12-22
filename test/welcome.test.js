@@ -610,6 +610,8 @@ test("the boot warm of a day-one Brief is the deterministic floor, never a provi
   const agent = warm.indexOf("precomputeDayRead(today)");
   assert.ok(dayOne > 0 && floor > dayOne, "day one warms the floor");
   assert.ok(agent > floor, "the agent warm is the other branch");
+  const off = warm.indexOf("!repo.getSettings().proactive_enabled");
+  assert.ok(off > 0 && off < floor && warm.includes("(quiet || isStartingOut())"), "nor with background coaching off");
 });
 
 // ---------- the REST surface ----------
