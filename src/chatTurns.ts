@@ -83,6 +83,7 @@ import {
   loadAgents,
   addAgentUsage,
   usageColumns,
+  usageOfThrownRun,
   type AgentResult,
   type AgentUsage,
 } from "./agents.js";
@@ -166,6 +167,7 @@ import {
   hasExplicitGoalIntentInContext,
   hasExplicitPlanEditIntent,
   hasExplicitPlanEditIntentInContext,
+  readsAsSessionProposal,
   hasExplicitRunEditIntent,
   hasExplicitStrengthObjectiveIntent,
   hasExplicitSymptomReportIntent,
@@ -186,7 +188,9 @@ import {
 import {
   chatChangeReceipts,
   recordOrNull,
+  STALE_OFFER_HELD,
   reconcileChatPlanReply,
+  staleOfferReply,
   reconcileChatIntakeReply,
   reconcileChatRevertReply,
   reconcileChatRunReply,
@@ -645,7 +649,8 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       const kinds = grounded.notes.map((n) => (n.kind === "claim" ? n.class : n.kind));
       log.info(`[chat] turn#${id} grounded: ${kinds.join(", ")}`);
     }
-    const { reply, sent: foodCareSent } = withFoodCare(grounded.reply, turn.message);
+    const late = answerLateYes(turn, proposedReply, grounded.reply, applied);
+    const { reply, sent: foodCareSent } = withFoodCare(late.reply, turn.message);
     const failedAttempts = attempts.filter((a) => !a.ok);
     const meta: {
       applied: typeof applied;
@@ -658,6 +663,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
       reads?: ChatReadTelemetry;
       prompt_bytes?: number;
       web?: ChatWebOutcome;
+      restates?: number;
     } = {
       applied,
       drafts: drafts.map(proposalMeta),
@@ -667,6 +673,7 @@ async function processChatTurnInner(id: number, turn: any, deps: ChatCompletionD
     if (web && web.mode !== "off") meta.web = web;
     if (promptBytes) meta.prompt_bytes = promptBytes;
     if (receipts.length) meta.receipts = receipts;
+    if (late.restates) meta.restates = late.restates;
     const finalRouting = repo.getChatTurnRouting(id);
     if (finalRouting) meta.routing = finalRouting;
     // A substantial pasted lab awaits one-tap confirmation before it writes to Health.
@@ -1036,7 +1043,37 @@ function recentAthleteStatements(excludeMessageId?: number | null): string[] {
 // to, never the model's own claim about it. An offer from before the burst is context the
 // coach can still see, not something a "yes" now agrees to: the reply asks again.
 // Read only when the message needs it.
-function priorAssistantContext(excludeMessageId?: number | null): { message: string; drafted: boolean } {
+interface PriorCoachMessage {
+  message: string;
+  drafted: boolean;
+  /** This message put an older offer to them again (its meta.restates), so a plain yes takes it up. */
+  restated?: boolean;
+}
+
+function readCoachMessage(row: any): PriorCoachMessage {
+  const meta = recordOrNull(row.meta);
+  const drafts = Array.isArray(meta?.drafts) ? meta.drafts : [];
+  const applied = Array.isArray(meta?.applied) ? meta.applied : [];
+  const read: PriorCoachMessage = {
+    message: String(row.content ?? ""),
+    drafted:
+      drafts.length > 0 ||
+      applied.some(
+        (entry: unknown) =>
+          String(recordOrNull(entry)?.type ?? "") === "plan_update" &&
+          Number(recordOrNull(recordOrNull(entry)?.result)?.proposal_id) > 0
+      ),
+  };
+  const restates = Number(meta?.restates);
+  const original = Number.isSafeInteger(restates) && restates > 0 && restates < Number(row.id) ? (repo.getChatMessage(restates) as any) : null;
+  if (!original) return read;
+  // What was offered is what the older message said, whatever short form restated it.
+  const { restates: _, ...originalMeta } = recordOrNull(original.meta) ?? {};
+  const older = readCoachMessage({ ...original, meta: originalMeta });
+  return { message: `${read.message}\n\n${older.message}`, drafted: read.drafted || older.drafted, restated: true };
+}
+
+function priorAssistantContext(excludeMessageId?: number | null): PriorCoachMessage {
   try {
     const before = excludeMessageId == null ? Number.MAX_SAFE_INTEGER : Number(excludeMessageId);
     const rows = chatBurstBefore(
@@ -1046,19 +1083,7 @@ function priorAssistantContext(excludeMessageId?: number | null): { message: str
     for (let index = rows.length - 1; index >= 0; index--) {
       const row = rows[index];
       if (row?.role !== "assistant") continue;
-      const meta = recordOrNull(row.meta);
-      const drafts = Array.isArray(meta?.drafts) ? meta.drafts : [];
-      const applied = Array.isArray(meta?.applied) ? meta.applied : [];
-      return {
-        message: String(row.content ?? ""),
-        drafted:
-          drafts.length > 0 ||
-          applied.some(
-            (entry: unknown) =>
-              String(recordOrNull(entry)?.type ?? "") === "plan_update" &&
-              Number(recordOrNull(recordOrNull(entry)?.result)?.proposal_id) > 0
-          ),
-      };
+      return readCoachMessage(row);
     }
   } catch {
     /* an unreadable history is simply no context, never an authorization */
@@ -2134,6 +2159,7 @@ function classifyChatException(agent: string, e: any): ChatAgentAttempt {
     status: /timed out/i.test(message) ? "timeout" : "error",
     error_class: /timed out/i.test(message) ? "timeout" : "process_error",
     error_message: /timed out/i.test(message) ? "Agent timed out" : "Agent process failed",
+    ...usageOfThrownRun(e),
   };
 }
 
@@ -2592,8 +2618,12 @@ export async function runChatCompletion(
   // The action types the prompt offers: those whose server gate holds for this turn's
   // message — the same gates, from the same inputs, applyChatActions reads after the reply.
   const turnGates = chatActionGates(chatTurnGateInputs(turn));
-  const promptActionTypes = chatPromptActionTypes(turnGates);
   const liftingNote = chatLiftingNote(turnGates);
+  const staleOffer = chatStaleOffer(chatTurnGateInputs(turn), turnGates);
+  // A bare yes that came too late for its offer opens nothing, so nothing gated is on offer.
+  const promptActionTypes = chatPromptActionTypes(turnGates).filter(
+    (type) => !staleOffer?.bare || !CHAT_ACTION_GATE_FOR[type]
+  );
   // The coach/deep lanes' DATA block (settings.chat_context): the lean core whose
   // contract says to LOOK THINGS UP, or the whole snapshot with the original wording.
   // The capture lane keeps its own narrow slice and the original read contract.
@@ -2914,6 +2944,7 @@ export async function runChatCompletion(
           context: contextMode,
           actionTypes: promptActionTypes,
           ...(liftingNote ? { lifting: liftingNote } : {}),
+          ...(staleOffer ? { staleOffer } : {}),
           web,
         });
         const mealId = turnMealId(turn);
@@ -3702,6 +3733,98 @@ export function chatLiftingNote(gates: ChatActionGates): ChatActionGates["liftin
   return gates.lifting === "none" && hasPlannedTraining() ? "none_with_plan" : gates.lifting;
 }
 
+const BARE_YES_WORDS = new Set(
+  "yes yeah yep yup sure ok okay please do it that this go ahead for set up put in sounds good great perfect deal let's lets apply make happen absolutely definitely of course thanks thank you coach i'm im the change now with lock run".split(" ")
+);
+function isBareYes(message: string): boolean {
+  const words = message.toLowerCase().replace(/[‘’]/g, "'").match(/[\p{L}\p{N}']+/gu) ?? [];
+  return words.length > 0 && words.every((word) => BARE_YES_WORDS.has(word));
+}
+
+const COACH_OFFERS_RE =
+  /\b(?:want\s+me\s+to|shall\s+(?:i|we)|should\s+i|(?:would|do)\s+you\s+(?:like|want)|ok(?:ay)?\s+(?:if|for\s+me)|how\s+about|say\s+(?:yes|the\s+word))\b/i;
+
+function questionsIn(text: string): string[] {
+  return (text.match(/[^.!?\n]*(?:[.](?=\S)[^.!?\n]*)*\?/g) ?? []).map((q) => q.replace(/^[\s"“”*:-]+/, "").trim());
+}
+// "What did you want me to do?" asks them; "Want me to move it?" offers.
+const offersIt = (question: string): boolean =>
+  COACH_OFFERS_RE.test(question) && !/^(?:\w+[\s,]+){0,2}(?:what|which|where|when|who)\b/i.test(question);
+
+export interface StaleOffer {
+  /** The message that made the offer (the first one, when it was restated since). */
+  message_id: number;
+  /** The coach's own question, or null when it laid something out without asking. */
+  question: string | null;
+  /** The offer in the coach's words, for the prompt. */
+  said: string;
+  /** When, as the conversation labels it. */
+  at: string;
+  /** Their message is a yes and nothing else, so every action would be an answer to the old offer. */
+  bare: boolean;
+}
+
+/**
+ * The offer a yes answers when that offer is too old to act on (outside chatBurstBefore),
+ * so the reply can put it to them again instead of asking what they mean or refusing words
+ * they just said. Null when a newer coach message stands between, when the older one
+ * offered nothing, or when their own words already say what they want.
+ */
+export function chatStaleOffer(inputs: ChatActionGateInputs, gates: ChatActionGates): StaleOffer | null {
+  const message = inputs.message ?? "";
+  if (gates.foodOnly || inputs.imagePath) return null;
+  if (!carriesPlanApplyAffirmation(message) && !carriesDriveAffirmation(message)) return null;
+  // What their sentence opens by itself needs no offer. These gates say nothing here: they
+  // read almost any sentence, or a bare "do it", as open.
+  const loose = new Set(["flagTrainingStructure", "foodCare", "planRestructure"]);
+  const open = (g: ChatActionGates) => Object.entries(g).some(([gate, held]) => !!held && !loose.has(gate));
+  if (open(gates) || hasSelfContainedPlanEditIntent(message)) return null;
+  if (priorAssistantContext(inputs.userMessageId).message) return null;
+  try {
+    const before = inputs.userMessageId ?? Number.MAX_SAFE_INTEGER;
+    const rows = repo.listChatMessagesBefore(before, PRIOR_ASSISTANT_LOOKBACK_MESSAGES) as any[];
+    const old = rows.filter((row) => row?.role === "assistant").at(-1);
+    if (!old) return null;
+    const prior = readCoachMessage(old);
+    const questions = questionsIn(String(old.content ?? ""));
+    const question = questions.filter(offersIt).at(-1) ?? null;
+    const offered =
+      question || prior.drafted || prior.restated || readsAsSessionProposal(prior.message) || open(chatActionGates({ ...inputs, priorAssistant: prior }));
+    if (!offered) return null;
+    const asked = question ?? questions.at(-1) ?? null;
+    return {
+      message_id: Number(recordOrNull(old.meta)?.restates) || Number(old.id),
+      question: asked && asked.length <= 240 ? asked : null,
+      said: clipProse(asked ?? prior.message, 300),
+      at: chatHistoryTimeLabel(old.created_at),
+      bare: isBareYes(message),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The last word on a yes that came too late for its offer. A reply that puts the offer to
+ * them again stands; one that says it is done, or that left them without the question,
+ * gives way to the server's own line. Either way the next yes answers THIS message.
+ */
+function answerLateYes(
+  turn: any,
+  proposed: string,
+  grounded: string,
+  applied: Array<{ type: string; error?: string }>
+): { reply: string; restates?: number } {
+  const inputs = chatTurnGateInputs(turn);
+  const offer = chatStaleOffer(inputs, chatActionGates(inputs));
+  if (!offer) return { reply: grounded };
+  const held = applied.some((entry) => entry.error === STALE_OFFER_HELD);
+  if (!held && applied.some((entry) => !entry.error)) return { reply: grounded };
+  const asksAgain = grounded === proposed && questionsIn(grounded).some(offersIt);
+  if (held || (offer.bare && !asksAgain)) return { reply: staleOfferReply(offer.question), restates: offer.message_id };
+  return asksAgain ? { reply: grounded, restates: offer.message_id } : { reply: grounded };
+}
+
 /** The action types this turn's coach/deep prompt renders: every prompt type whose gate holds. */
 export function chatPromptActionTypes(gates: ChatActionGates): ChatActionType[] {
   return CHAT_PROMPT_ACTION_TYPES.filter((type) => chatActionGateOpen(type, gates));
@@ -3794,10 +3917,15 @@ export function applyChatActions(
   // it is agreeing to, and grants nothing unless that message PROPOSED a session.
   const explicitPlanEdit = ((): boolean => {
     if (hasSelfContainedPlanEditIntent(message)) return true;
-    if (!carriesPlanApplyAffirmation(message)) return false;
-    const prior = ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId);
+    const plainYes = !carriesPlanApplyAffirmation(message);
+    if (plainYes && !carriesDriveAffirmation(message)) return false;
+    const prior: { message?: string | null; drafted?: boolean; restated?: boolean } = ctx.priorAssistant ?? priorAssistantContext(ctx.userMessageId);
+    // "Say yes again and I'll do it": after that, a plain yes is the go-ahead.
+    if (plainYes) return prior.restated === true && (prior.drafted === true || readsAsSessionProposal(prior.message));
     return hasExplicitPlanEditIntentInContext(message, prior.message ?? "", prior.drafted === true);
   })();
+  // A yes to an offer from before this stretch of talk acts on nothing (chatStaleOffer).
+  const staleOffer = ctx.priorAssistant ? null : chatStaleOffer(ctx, gates);
   // Scoped to today in the athlete's own words: this change happens today or not at all.
   const planUpdateTodayScoped = planUpdateTargetsToday(message, explicitPlanEdit);
   const inheritedClinical = inheritedClinicalLineage({
@@ -3831,6 +3959,10 @@ export function applyChatActions(
   const restoreGoal = strengthGoalChange("restore", gates.strengthGoalRestore);
   for (const a of actions) {
     try {
+      if (staleOffer && (staleOffer.bare || !chatActionGateOpen(a.type, gates))) {
+        applied.push({ type: a.type, error: STALE_OFFER_HELD });
+        continue;
+      }
       switch (a.type) {
         case "log_activity":
           applied.push({ type: a.type, result: repo.addActivity({ text: a.text, date: a.date, notes: a.notes }) });

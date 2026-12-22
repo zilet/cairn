@@ -308,6 +308,8 @@ export interface BuildChatPromptOptions {
   actionTypes?: readonly ChatActionType[];
   /** This message says whether they lift (chatTurns.ts chatLiftingNote); omitted, nothing is rendered. */
   lifting?: "none" | "none_with_plan" | "lifts" | "confirm" | null;
+  /** The offer their yes answers, too old to act on (chatTurns.ts chatStaleOffer); omitted, nothing is rendered. */
+  staleOffer?: { said: string; at: string } | null;
   /** How this attempt stands toward the web (ChatWebPromptMode); omitted, an ordinary turn with no web wording. */
   web?: ChatWebPromptMode;
 }
@@ -336,6 +338,11 @@ const CAPTURE_ACTION_TYPES = [
   "log_blood_pressure",
   "log_supplement",
 ] as const;
+
+function renderStaleOffer(offer: BuildChatPromptOptions["staleOffer"]): string {
+  if (!offer) return "";
+  return `\n- THEIR YES ANSWERS SOMETHING OLDER, what you said ${offer.at || "a while ago"}: ${JSON.stringify(offer.said)} It has been too long to act on that yes: emit no action for it. Restate the offer in one plain sentence and ask again ("Want me to ...?"); their next yes lands it. Never act as if you don't know what they mean, and never say it is done.`;
+}
 
 function escalationContract(lane: ChatLane): string {
   if (lane === "deep") return "";
@@ -795,7 +802,7 @@ ${renderNow(ctx)}${guardrails}
 
 ${CONTEXT_GUARDRAILS}
 
-${renderChatActionPromptProse(actionTypes, omittedTypes)}${renderLiftingFactLine(options.lifting)}
+${renderChatActionPromptProse(actionTypes, omittedTypes)}${renderLiftingFactLine(options.lifting)}${renderStaleOffer(options.staleOffer)}
 ${stateBlocks}
 ${claims}
 
@@ -815,7 +822,7 @@ ${closing}`,
 
 ROUTING LANE: ${lane}
 ${escalationContract(lane)}${webContract}
-${renderTurnActions(actionTypes)}${renderLiftingFactLine(options.lifting)}
+${renderTurnActions(actionTypes)}${renderLiftingFactLine(options.lifting)}${renderStaleOffer(options.staleOffer)}
 ${renderNow(ctx)}${stateBlocks}
 ${photoBlock}${linkedBlock}
 ${closing}`,

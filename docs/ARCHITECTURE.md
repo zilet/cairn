@@ -4615,14 +4615,17 @@ text). Every chat `agent_runs` row records `read_transport` and `read_calls` (mi
 **Token accounting** (migration 140). `extractAgentUsage` (`src/agents.ts`) reads each CLI's own usage
 report into ONE shape through `USAGE_SHAPES`, one entry per provider format: `input_tokens` (neither read
 from the provider's cache nor written to it), `cache_read_tokens`, `cache_write_tokens`, `output_tokens`,
-`reasoning_tokens`, `cost_usd`. Null means the provider did not say, never zero. claude reports the three
+`reasoning_tokens`, `api_equivalent_cost_usd` (what the run would cost at public API prices; never a bill, a
+plan is not charged by the run). Null means the provider did not say, never zero. claude reports the three
 input figures apart; agy and codex count cached tokens inside their input, so they come off it. The closing
-report wins over any partial event, and a repair's row carries both runs. `prompt_bytes` is recorded for
+report wins over any partial event, and a repair's row carries both runs. A run cut off before it (a timeout)
+adds up the model rounds it had begun and is marked `usage_partial`: a floor, shown with a "+". The figures
+travel on the thrown error (`usageOfThrownRun`). A turn the person stops writes no row, as before. `prompt_bytes` is recorded for
 every op; chat rows also keep `prompt_parts_json`, the prompt's bytes by part (`CHAT_PROMPT_PARTS`: prefix,
 reads contract, state, history, data, which add up to `prompt_bytes`; `photo` is 0 or 1), never any text.
 `getAgentStats` adds `tokens_sent` (the three input figures), `tokens_cached_share` (over runs whose
 provider reports a cache) and the median prompt size per agent and per op, plus `chat_prompt_parts` and
-`typical_coach_turn`. They show only in Settings → Agents diagnostics.
+`typical_coach_turn` (everything an answered turn sent, every attempt and re-launch, by `chat_turn_id`). They show only in Settings → Agents diagnostics.
 
 **Chat's lean core.** The contract that goes with the reads replaced "the DATA above is your
 authoritative baseline … do not fish": DATA is now the core the coach always has, and when the question
@@ -4663,17 +4666,19 @@ the flags keyed on it are unchanged. Only chat names a prefix; every other op la
 
 - **The flag is asked of the installed CLI, never assumed.** `probeStablePrefix` runs the config's `probe`
   argv with a file that does not exist: a CLI that knows the flag complains about the path before calling a
-  model, one that does not complains about the flag. The answer is warmed with the other probes and dropped
-  when the CLI is installed or updated. Until it is in, and on any other answer, the prompt goes whole. A run
-  that fails over the flag anyway is run once more, whole, under the same permit
-  (`stable_prefix_unsupported`), and the file is not tried again.
+  model, one that does not says the flag is unknown. Only those two are answers, warmed with the other probes
+  and dropped when the CLI is installed or updated; a timeout or silence is asked again in the background,
+  after a wait that doubles from a minute to an hour. Until there is a yes the prompt goes whole, and no turn
+  waits. A run that fails over the flag anyway is run once more, whole, under the same permit, and the flag is
+  not tried again (`stable_prefix_unsupported`); one that could not open the file is also run once more, whole,
+  and the next turn writes the file again (`stable_prefix_file_missing`).
 - **The file holds instructions only**: `DATA_DIR/cache/prompt-prefix/<sha256>.txt`, mode 0600 in a 0700
   directory, written by rename so two processes can share it, checked on every use, cleared after 7 unused
   days. Any failure to write it means the whole prompt goes inline.
 - **What is left is mostly DATA**, so a run with a prefix file always sends it on stdin, whatever its size.
 - Measured on claude 2.1.355 with the demo record (2026-12-22, one message each, back to back): about 28,300
-  of 48,000 tokens came from the cache on every turn after the first, and the reported cost of a one-round
-  turn fell by about half.
+  of 48,000 tokens came from the cache on every turn after the first, and the API-equivalent cost of a
+  one-round turn fell by about half.
 - The prompt loop's read contract stays after DATA, where its results follow it; the agents that use it
   take no prefix file.
 
@@ -5144,11 +5149,15 @@ varying byte loses the cache for everyone (`test/chatPromptPrefix.test.js`).
 
 **A yes is bounded by time** (`src/chatWindow.ts`). The live thread never ends, so what an earlier message
 may license today is limited to the current burst: back from this message to the first idle gap over 3
-hours, measured between stored messages. The coach's prior offer (every "yes, do it" gate), the goal
+hours, measured between stored messages. The first hop alone may be up to 16 hours when it lands on the
+coach's own message, so "yes, do it" at seven answers what was asked at ten last night. The coach's prior offer (every "yes, do it" gate), the goal
 negotiation and a meal list answering the coach's question all read it, and so does what the last replies
 applied, unless the athlete asks outright whether something was done, which holds however long ago it was.
-An older offer stays in the conversation the coach sees, its action is NOT ON OFFER, and the reply asks
-again. A care flag's reply context (`learnFoodCare`) is deliberately unbounded: it only ever protects.
+**A yes that comes too late for its offer** (`chatStaleOffer`) acts on nothing: the prompt quotes the offer
+and says to put it to them again, every action of a bare yes is held (`STALE_OFFER_HELD`), and a reply that
+claims it is done, or leaves them without the question, gives way to `staleOfferReply`, which repeats the
+question. The reply keeps the first message's id (`meta.restates`), so the next yes, a plain "yes" included,
+is read against what was first offered. A care flag's reply context (`learnFoodCare`) is deliberately unbounded: it only ever protects.
 
 The **reply-marked chat contract** (`buildChatPrompt` + `CHAT_REPLY_SENTINEL`/`CHAT_ACTION_SENTINEL`
 + `parseChatReply`) is what makes streaming clean: the model writes a `===CAIRN_REPLY===` line, then

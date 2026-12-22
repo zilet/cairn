@@ -1084,6 +1084,19 @@ const DRIVE_NOT_SET_VARIANTS = [
   (reason: string) => `The drive is unchanged: ${reason}.`,
 ] as const;
 
+/** Why an action was not taken when a yes answered an offer from before this stretch of talk. */
+export const STALE_OFFER_HELD = "that offer was from a while ago";
+
+/**
+ * The whole reply to a yes that came too late for its offer. It never says their words
+ * were missing (they just said yes), and it repeats the question so the next yes is
+ * plainly an answer to it. `offer` is the coach's own question, when it asked one.
+ */
+export function staleOfferReply(offer: string | null): string {
+  const line = "That offer was from a while ago, so I left it as it is. Say yes again and I'll do it";
+  return offer ? `${line}: “${offer}”` : `${line}.`;
+}
+
 /**
  * The truthful receipt for a training-drive statement: what was recorded (and until when),
  * what today still gives way to when something holds — the athlete's word stands and the
