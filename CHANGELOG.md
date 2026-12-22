@@ -3,7 +3,7 @@
 All notable changes to Cairn are documented here. The project follows [Semantic
 Versioning](https://semver.org/) for tagged releases.
 
-## [Unreleased]
+## [2.7.0] — 2026-12-22
 
 Cairn fits itself to the person: food and protein targets that follow their body, health and habits, training that fits their equipment and week, a team that answers from what it recorded, and one answer per fact on every screen.
 
