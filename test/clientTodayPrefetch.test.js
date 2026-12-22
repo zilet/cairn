@@ -235,6 +235,7 @@ test("primeFanIn(…, 'session') primes the Session's own reads from ONE /today?
   context.CairnTodayPrefetch.primeFanIn("2026-09-26", deps, "session");
   assert.deepEqual(asked, ["/today?date=2026-09-26&surface=session"]);
   assert.deepEqual([...primed[0].paths].sort(), [
+    "/daily-session/preview?date=2026-09-26",
     "/profile",
     "/settings",
     "/strength-journey",

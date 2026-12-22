@@ -3697,10 +3697,11 @@ desires it) or on a Dismiss; a materially worse newer draw still resurfaces a fr
 derive signature carries an engine tag, so the first pass after an upgrade re-reads existing Done rows
 — a Done'd directive whose draw still stands comes back into effect with no data migration.
 
-**Wearable markers are read against the athlete's own band.** Garmin's HRV status judges each night
-against a personal "balanced" range (`raw_json.hrv.hrvSummary.baseline`), which can sit wholly below
-the population `HRV` zone; when a recent sync carries it, `wearableFitnessMarkers` stamps it as
-`personal_optimal` and `markerZone()` hands that band to the ranking, the directive engine and the
+**Wearable markers are read against the athlete's own band.** For HRV and resting HR that is Cairn's
+own established range first (`establishedOwnRanges`, `src/repo/baseline-bands.ts`: the "usual X–Y"
+Today prints, from ten readings up), then Garmin's personal "balanced" HRV range
+(`raw_json.hrv.hrvSummary.baseline`), and the population zone only when neither exists.
+`wearableFitnessMarkers` stamps it as `personal_optimal` (with `personal_band_source`) and `markerZone()` hands that band to the ranking, the directive engine and the
 review contexts alike. A wearable series "draws" every morning, so a Done on one holds (acknowledged)
 until a materially worse week, never until "the next draw".
 
@@ -3718,7 +3719,9 @@ week against the population zone (fallback, worded "read this loosely"), or one 
 pulse). `deriveWearableDirectives()` is the same derivation scoped to the wearable zones
 (`reconcileDirectives(…, { inScope })` never resolves a lab row); the Garmin sync, the Apple Health
 ingest and the MCP `record_daily_metrics` tool call it, so a week back in band clears its card on
-the sync that shows it rather than at the next daily tick. `directivesForCoach()` stamps HRV / RHR
+the sync that shows it rather than at the next daily tick. You's Recovery row prints the same average
+against the same range (`ownRangeWeeks`), and Today's gauge names its own window ("last night"), so
+the three can differ only by window, never by range. `directivesForCoach()` stamps HRV / RHR
 rows `role: "recovery_context"`: the prompt projection ships their text as `context_note` (no
 `directive` key) and `renderConnectedBrain` lists them under RECOVERY-TREND CONTEXT, never "honor
 these" — `signal_state` already weighs recovery against the athlete's own baseline.
@@ -7008,6 +7011,16 @@ and the look-ahead for today, so the Brief, Train and the Session screen print t
 What an eased lift SAYS is `src/repo/recovery-voice.ts`: a recovery week retires that lift's
 progression note, the session says why once, and an adaptation that has ended is cleaned out of the
 words at read time (`adaptationWordsAreOver`), with Undo named only where it still exists.
+
+**An unopened Session is drawn, never written.** Opening `/app/today/session` (or reloading it) before
+Start makes no session: `CairnSessionPreviewCard.draw` (`src/client/session-preview-card-client.ts`)
+lays the preview over the plan day as the composition Start would open, so the doses, the recovery
+line and the silence about steps are the same on Today, Train and Session. The preview rides in
+`/today?surface=session` while nothing is open, and the last one is kept for an open with no signal.
+The first real action prepares that card ahead of itself: a set, skip or finish through the outbox
+(`runSessionMutation` awaits `prepareFirst`, so the prepare and the set share one queue and one order),
+an added lift through `prepareNow`. A picked day, logged or finished work and past dates are never
+overlaid.
 
 **One weight trend.** `weightTrendRead()` (`src/repo/weight-trend.ts`) is the rate (goal pace's
 21-day slope read off one 90-day window, rounded once to a tenth), the ask, the on-pace verdict

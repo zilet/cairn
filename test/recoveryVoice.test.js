@@ -193,6 +193,9 @@ test("the preview Today names its lift from carries the composed doses", () => {
   const session = repo.prepareDailySession({ date: today, source: "adaptive_plan" }).daily_session;
   const dose = (i) => [i.exercise, i.sets, i.rep_low ?? null, i.target_weight ?? null, i.target_seconds ?? null];
   assert.deepEqual(preview.items.map(dose), session.items.map(dose));
+  // The Session draws its unopened card from this read: the same words, too.
+  assert.deepEqual(preview.items.map((i) => [i.note, i.eased]), session.items.map((i) => [i.note, i.eased]));
+  assert.deepEqual([preview.plan_day_id, preview.why, preview.eased_line], [session.plan_day_id, session.why, session.eased_line]);
 });
 
 test("a card frozen offline keeps its plan day and its recovery line when the day was recomposed", () => {

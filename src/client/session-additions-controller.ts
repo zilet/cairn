@@ -155,6 +155,7 @@ type SessionAdditionRow = Record<string, unknown> & {
       button.textContent = "Adding…";
 
       try {
+        if (!(await CairnSessionPreviewCard.prepareNow(deps.state.logDate))) throw new Error("Couldn't add that exercise — try again.");
         const res = (await deps.api("/daily-session/items", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

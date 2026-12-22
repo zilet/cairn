@@ -51,8 +51,9 @@ import { getRecoveryBaselineRead } from "../repo/baseline-bands.js";
 import { dayCarbsRoom, fuelIdeasForDay as fuelIdeas } from "../repo/fuel-ideas-day.js";
 import { localDateISO, localHourFraction } from "../repo/shared.js";
 import { directivesResponse } from "./connected-brain.js";
-import { weekAheadResponse } from "./day-coach.js";
+import { dailySessionPreviewResponse, weekAheadResponse } from "./day-coach.js";
 import { fuelingFollowupResponse, nutritionDayResponse } from "./nutrition.js";
+import { memoizedValue } from "./response-memo.js";
 import { settingsResponse } from "./operator.js";
 import { todaySideRead } from "./today-side.js";
 
@@ -225,12 +226,18 @@ export function todaySurfaceResponses(
  */
 export function sessionSurfaceResponses(
   date: string,
-  opts: { progressionDay: number | null; strengthJourney: unknown },
+  opts: { progressionDay: number | null; strengthJourney: unknown; opened: boolean },
 ): ApiResponses {
   const out: ApiResponses = {};
   put(out, `/today-strength-line?date=${q(date)}`, () => todayStrengthLine(date));
   put(out, `/today-plan-day?date=${q(date)}`, () => publicTodayPlanDay(date));
   out["/strength-journey"] = opts.strengthJourney;
+  // Nothing opened today: the card is drawn from the session Start would open.
+  if (!opts.opened && date === localDateISO()) {
+    put(out, `/daily-session/preview?date=${q(date)}`, () =>
+      memoizedValue(`session-preview ${date}`, () => dailySessionPreviewResponse({ date }))
+    );
+  }
   put(out, "/settings", () => settingsResponse());
   put(out, "/profile", () => getProfile());
   if (opts.progressionDay != null) {

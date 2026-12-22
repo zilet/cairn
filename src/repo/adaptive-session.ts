@@ -96,6 +96,12 @@ export interface DailySessionPreviewItem {
   rep_high: number | null;
   target_weight: number | null;
   target_seconds: number | null;
+  /** What else the opened card prints, so a card drawn before Start reads the same. */
+  note: string | null;
+  warmup_sets: number | null;
+  superset_group: number | null;
+  top_set?: unknown;
+  reach?: unknown;
   eased?: "recovery";
 }
 
@@ -111,6 +117,9 @@ export interface AdaptiveDailySessionPreview {
   est_minutes: number | null;
   constraints: string[];
   primary_rationale: string;
+  /** The plan day the session is, and the session's own reason. */
+  plan_day_id: number | null;
+  why: string | null;
   /** The doses Start would open, so a surface that names today's lift before then reads these. */
   items: DailySessionPreviewItem[];
   /** The recovery week's one line, when it eases this session. */
@@ -1018,6 +1027,8 @@ export function buildAdaptiveDailySessionCandidate(
       title: prepared.payload.title,
       focus: prepared.payload.focus,
       item_count: prepared.payload.items.length,
+      plan_day_id: prepared.plan_day_id == null ? null : Number(prepared.plan_day_id),
+      why: prepared.payload.why,
       items: (prepared.payload.items as unknown as DailySessionPreviewItem[]).map((item) => ({
         exercise: item.exercise ?? null,
         kind: item.kind ?? null,
@@ -1027,6 +1038,11 @@ export function buildAdaptiveDailySessionCandidate(
         rep_high: item.rep_high ?? null,
         target_weight: item.target_weight ?? null,
         target_seconds: item.target_seconds ?? null,
+        note: (eased && item.kind !== "cardio" ? (recoveryEasedItem({ ...item }).note as string | null) : item.note) ?? null,
+        warmup_sets: item.warmup_sets ?? null,
+        superset_group: item.superset_group ?? null,
+        ...(item.top_set ? { top_set: item.top_set } : {}),
+        ...(item.reach ? { reach: item.reach } : {}),
         ...(eased && item.kind !== "cardio" ? { eased: "recovery" as const } : {}),
       })),
       ...(eased ? { eased_line: recoverySessionLine(date) } : {}),

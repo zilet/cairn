@@ -66,6 +66,7 @@ todayRouter.get("/today",
         const responses = sessionSurfaceResponses(aggregate.date, {
           progressionDay: aggregate.progression_day,
           strengthJourney: aggregate.strength_journey,
+          opened: aggregate.open_session != null,
         });
         return { body: { ...aggregate, responses }, weekAheadKey: null as string | null };
       }

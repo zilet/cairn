@@ -239,15 +239,18 @@ dayCoachRouter.get("/daily-session", (req, res) => {
 // input (a bad date or constraint).
 // Memoized on the response freshness key; a malformed request (400) is never remembered.
 dayCoachRouter.get("/daily-session/preview",
-  memoizedRead("daily-session-preview", (req) => {
-    try {
-      return previewAdaptiveDailySessionUseCase(previewRequestFor(req));
-    } catch (error: any) {
-      if (isDailySessionAbsence(error)) return null;
-      throw new PreviewRequestError(error);
-    }
-  })
+  memoizedRead("daily-session-preview", (req) => dailySessionPreviewResponse(previewRequestFor(req)))
 );
+
+/** The preview's body, for its own route and for the Session's one trip (today-responses.ts). */
+export function dailySessionPreviewResponse(request: Parameters<typeof previewAdaptiveDailySessionUseCase>[0]) {
+  try {
+    return previewAdaptiveDailySessionUseCase(request);
+  } catch (error: any) {
+    if (isDailySessionAbsence(error)) return null;
+    throw new PreviewRequestError(error);
+  }
+}
 
 class PreviewRequestError extends Error {
   readonly original: unknown;

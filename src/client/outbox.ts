@@ -29,6 +29,7 @@
 
   // outbox-ui.ts paints the bar; whether a drain is running is this module's state.
   function renderOutboxBar(): void {
+    if (typeof CairnSessionPreviewCard !== "undefined" && CairnSessionPreviewCard.hushed()) return;
     CairnOutboxUi.renderBar({ flushing: outboxFlushing });
   }
 
@@ -213,6 +214,8 @@
       outboxFlushWaiters = [];
       for (const resolve of waiters) resolve();
     }
+    // The first log of a day opened its session in passing: nothing to announce unless it is stuck.
+    const quiet = typeof CairnSessionPreviewCard !== "undefined" && CairnSessionPreviewCard.hushed(true);
     renderOutboxBar();
     scheduleOutboxClaimRetry(blockedUntil);
     if (supersededDates.size > 0) openSupersededDays([...supersededDates]);
@@ -220,7 +223,7 @@
       const prepared = [...canonicalByDate.values()].filter((truth) => !mutatedPreparedDates.has(truth.date));
       freshenAfterSync(prepared);
       try {
-        toast(`${sent} log${sent === 1 ? "" : "s"} synced`);
+        if (!quiet) toast(`${sent} log${sent === 1 ? "" : "s"} synced`);
       } catch {}
     }
   }

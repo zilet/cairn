@@ -1566,8 +1566,16 @@ export interface ClientDailySessionPreview {
     rep_high: number | null;
     target_weight: number | null;
     target_seconds: number | null;
+    note?: string | null;
+    warmup_sets?: number | null;
+    superset_group?: number | null;
+    top_set?: unknown;
+    reach?: unknown;
     eased?: "recovery";
   }>;
+  /** The plan day this session is, and its own reason (absent from an older cached read). */
+  plan_day_id?: number | null;
+  why?: string | null;
   /** Set while a recovery week eases the session (the composed session's own line). */
   eased_line?: string | null;
 }

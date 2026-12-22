@@ -174,6 +174,8 @@ test("GET /today?surface=session carries the Session's reads, computed on every 
     `/training-symptoms?on=${date}&include_resolved=1`]) {
     assert.ok(path in responses, path);
   }
+  const preview = `/daily-session/preview?date=${date}`;
+  assert.ok(preview in responses, "nothing is open yet, so the card Start would open rides along");
   await assertMirrorsRoutes(responses);
   // The aggregate proper is the plain /today body.
   const plain = await get(`/api/today?date=${date}`);
@@ -188,4 +190,8 @@ test("GET /today?surface=session carries the Session's reads, computed on every 
   const own = await get(`/api${symptomsPath}`);
   assert.notEqual(JSON.stringify(second.body.responses[symptomsPath]), before, "the new symptom is on the next open");
   assert.deepEqual(comparable(second.body.responses[symptomsPath]), comparable(own.body));
+
+  repo.prepareDailySession({ date, source: "adaptive_plan" });
+  const opened = await get(`/api/today?date=${date}&surface=session`);
+  assert.ok(!(preview in opened.body.responses), "an open session is its own card");
 });

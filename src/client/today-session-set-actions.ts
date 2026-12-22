@@ -430,7 +430,7 @@ type TodaySessionSetActionsApi = {
             CairnTodaySessionRepeat.showSetUndo(card, { id: mutation.item?.id }, deps, (id) => void withdrawSet(id, deps));
           }
           const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-          deps.toast(mutation.item?.depends_on && !offline
+          if (offline || typeof CairnSessionPreviewCard === "undefined" || !CairnSessionPreviewCard.hushed()) deps.toast(mutation.item?.depends_on && !offline
             ? "Set saved — reconciling this session"
             : "Set saved — will sync when you're back online");
         } else if (mutation.status === "storage_error") {

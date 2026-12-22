@@ -789,31 +789,6 @@ function dailySessionProvenanceLabel(
 
 type DailySessionPreview = import("../contracts/client-api.js").ClientDailySessionPreview;
 
-function adaptiveSessionPreviewPath(date: string, override: string, trainAnyway: boolean): string {
-  const params = new URLSearchParams({ date });
-  if (override) params.set("override", override);
-  if (trainAnyway) params.set("train_anyway", "true");
-  return `/daily-session/preview?${params.toString()}`;
-}
-
-async function loadAdaptiveSessionPreview(
-  date: string,
-  override: string,
-  trainAnyway: boolean,
-): Promise<DailySessionPreview | null> {
-  const value = await todayApi(adaptiveSessionPreviewPath(date, override, trainAnyway));
-  if (
-    !value ||
-    typeof value !== "object" ||
-    String((value as DailySessionPreview).date || "") !== date ||
-    String((value as DailySessionPreview).source || "") !== "adaptive_plan" ||
-    !/^[a-f0-9]{64}$/.test(String((value as DailySessionPreview).input_fingerprint || ""))
-  ) {
-    return null;
-  }
-  return value as DailySessionPreview;
-}
-
 function adaptiveSessionPreviewDelta(
   previous: DailySessionPreview | null,
   fresh: DailySessionPreview,
@@ -849,6 +824,7 @@ const todaySessionSuggestController = CairnTodaySessionSuggestController as type
     localPrepareId: string;
   }): Record<string, unknown> | null;
 };
+const { loadAdaptiveSessionPreview, queuePrepare, cachePreparedSession } = CairnSessionPreviewCard;
 const sessionPrepareCoordinator = todaySessionSuggestController.createPrepareCoordinator();
 let sessionPrepareAnnouncement = 0;
 
@@ -889,32 +865,11 @@ function sessionPrepareBusy(trigger: HTMLElement | null | undefined, busy: boole
   if (status) status.textContent = message;
 }
 
-// Queue a prepare for replay when Cairn is back; its local id ("" when it could not be queued).
-async function queuePrepare(body: import("../contracts/client-api.js").ClientDailySessionPrepareRequest, intent: Record<string, unknown> | null): Promise<string> {
-  const planDay = todayState.plan.find((day) => intent?.plan_day_id != null && Number(day.id) === Number(intent.plan_day_id));
-  const recovery = todaySessionSuggestController.snapshotRecovery(intent, { ...body, day_number: body.day_number ?? planDay?.day_number });
-  const { expected_input_fingerprint: _reviewed, ...start } = body; // started: a moved preview must not refuse the session their sets wait behind
-  const queued = await outboxEnqueue("daily_session_prepare", "/daily-session/prepare", start, {
-    prepareIntent: intent,
-    retryBody: recovery?.body,
-    retryIntent: recovery?.intent,
-  });
-  return String(queued?.id || "").trim();
-}
-
 // One calm line, said three ways: on the trigger, to a screen reader, and as a toast.
 function prepareSay(trigger: HTMLElement | null | undefined, message: string): void {
   sessionPrepareBusy(trigger, false, message);
   announceSessionPrepare(message);
   toast(message);
-}
-
-function cachePreparedSession(date: string, response: Record<string, unknown>): void {
-  if (response.session) swrSet(`today:session:${date}`, response.session);
-  if (response.daily_session) swrSet(`today:daily-session:${date}`, response.daily_session);
-  CairnTodayOpenSession.remember(date, response.daily_session, response.session);
-  swrInvalidate(`today:aggregate:${date}`);
-  swrInvalidate("history:sessions");
 }
 
 function enterSession(date: string, response?: Record<string, unknown> | null): void {
@@ -1380,6 +1335,8 @@ async function renderSession(opts: any = {}): Promise<void> {
   let prep: any;
   try {
     todayData = await todayDataLoader.load(opts, todayDeps().dataLoad());
+    // Nothing opened yet: the card Start would open, never the raw plan (session-preview-card-client.ts).
+    todayData.session = await CairnSessionPreviewCard.draw(todayData.session, todayData.isToday);
     prep = await todayPlanSessionPreparation.preparePlanSession(todayDeps().planSession(todayData.session as any, todayData.isToday, todayData));
   } catch (err) {
     // A failed read never replaces a live log, and never leaves a workout looking un-logged.
