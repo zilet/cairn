@@ -95,6 +95,13 @@ type TodayBriefHtmlOptions = {
     return BRIEF_KIND[kind] ? kind : "train";
   }
 
+  // A day the week keeps for cross-training is named (server), never "REST DAY".
+  function todayBriefKicker(read: TodayBriefRead | null | undefined, kind: string): string {
+    const cross = (read?.signals as { template_rest_day?: { day_name?: string } } | undefined)?.template_rest_day?.day_name;
+    const meta = todayBriefMeta(read);
+    return (kind === "rest" && cross) || meta.kicker ? String((kind === "rest" && cross) || meta.kicker).toUpperCase() : `${meta.word.toUpperCase()} DAY`;
+  }
+
   function todayBriefMeta(read: TodayBriefRead | null | undefined): TodayBriefMeta {
     return BRIEF_KIND[todayBriefKind(read)];
   }
@@ -608,7 +615,7 @@ type TodayBriefHtmlOptions = {
       : "";
     return `<section class="brief brief-${kind}${morph}${enter}${thinking}${quiet}" style="--i:0" aria-live="polite"${busy}${band}>
       ${lookBack}
-      <div class="brief-kicker lbl"><span class="brief-glyph" aria-hidden="true">${meta.glyph}</span> ${escHtml(meta.kicker ? meta.kicker.toUpperCase() : `${meta.word.toUpperCase()} DAY`)}${est && foldMinutes == null && !todayBriefHeldLabel(read, kind) ? ` · ${escHtml(est)}` : ""}</div>
+      <div class="brief-kicker lbl"><span class="brief-glyph" aria-hidden="true">${meta.glyph}</span> ${escHtml(todayBriefKicker(read, kind))}${est && foldMinutes == null && !todayBriefHeldLabel(read, kind) ? ` · ${escHtml(est)}` : ""}</div>
       <h2 class="brief-headline">${headline}</h2>
       ${focus && kind === "train" && !nowCard ? `<div class="brief-focus">${focus}</div>` : ""}
       ${why ? `<p class="brief-why">${why}</p>` : ""}

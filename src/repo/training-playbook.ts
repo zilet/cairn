@@ -231,7 +231,7 @@ function endurancePlateauPlays(ps: any): PlateauPlay[] {
   const e = ps?.endurance;
   if (!e) return [];
   const out: PlateauPlay[] = [];
-  if (e.pace_trend === "declining" || e.status === "detraining") {
+  if (e.pace_trend === "declining" || (e.status === "detraining" && !e.by_choice)) {
     out.push({
       kind: "endurance_plateau",
       title: "Endurance plateau: pace is not responding",

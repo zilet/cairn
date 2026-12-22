@@ -2,6 +2,8 @@ import { normalizeSessionSuggestionResult, safeAgentWeight } from "./adaptive-se
 // Imported explicitly, NOT leaned on as a global: client-globals.d.ts declares a
 // `pickDayVariant` for the client bundle's shared scope, so a server module that
 // forgets this import still typechecks and then throws at runtime.
+import { crossTrainingDayName } from "./cross-training-day.js";
+import { crossDayNoun, TEMPLATE_CROSS_DAY_WHY } from "./day-read-prose.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
 import { cardioPlanIdentity } from "./cardio-plan-identity.js";
 import { canonicalGroup, classifyMuscleGroup, isMobility, isPrepMovement, normalizedExerciseKey } from "./exercise-canon.js";
@@ -2291,15 +2293,18 @@ export function deterministicComposedSession(
     };
   }
   if (envelope.kind === "rest" && envelope.request.train_anyway !== true) {
+    const crossName = envelope.template.day_type === "rest" ? crossTrainingDayName(envelope.date) : null;
     return {
-      name: "Rest day",
+      name: crossName ?? "Rest day",
       focus: "Recovery",
       // A rest day the WEEK programmed explains itself differently from one a signal
       // earned: the first is structure the athlete built, and the card should sound
       // like their own plan rather than like a brake. The rationale still leads on
       // every other rest morning.
       why:
-        envelope.template.day_type === "rest"
+        crossName
+          ? pickDayVariant(TEMPLATE_CROSS_DAY_WHY, envelope.date, "daily_composition:template_cross")(crossDayNoun(crossName))
+          : envelope.template.day_type === "rest"
           ? pickDayVariant(TEMPLATE_REST_DAY_NOTE, envelope.date, "daily_composition:template_rest")
           : (envelope.rationale[0]?.text ?? "Today is for recovery."),
       est_minutes: null,

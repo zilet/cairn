@@ -104,6 +104,31 @@ export function crossTrainingLabel(day: { sport_family: string; label?: string |
   return label ? { label, short: label } : { label: "Cross-training", short: "Cross" };
 }
 
+/**
+ * What a date off the lifting and running calendar is called when it is cross-training
+ * ("Ski day", "Cross-training"); null for a real rest day. The same weekdays the week
+ * read draws from, so no two screens name one day differently.
+ */
+export function crossTrainingDayName(date: string): string | null {
+  try {
+    const day = crossTrainingDayOn(date);
+    if (!day) return null;
+    return crossDayName(crossTrainingLabel(day).label);
+  } catch {
+    return null;
+  }
+}
+
+export function crossDayName(label: string): string {
+  return label === "Cross-training" ? label : `${label} day`;
+}
+
+export function crossTrainingDayOn(date: string): CrossTrainingDay | null {
+  const day = String(date).slice(0, 10);
+  const asOf = addDaysISO(mondayOf(day), -1) ?? day;
+  return crossTrainingDays(asOf).find((d) => d.dow === isoDow(day)) ?? null;
+}
+
 // Families whose usual outing loads the run's prime movers. Upper-body days
 // (swim, paddle, row) and an unnamed session do not.
 const LEG_LOAD_FAMILIES = new Set(["ride", "walk", "snow", "court", "ski"]);
