@@ -371,8 +371,20 @@ function agentStateLine(
   return line("ok", "Agents are connected. Nothing has run yet.");
 }
 
+/** "Typical coach turn: 48k tokens, 60% reused": what this app sends most, "" until a run reports it. */
+function agentCoachTurnLine(stats: unknown): string {
+  const turn = (stats as { typical_coach_turn?: Record<string, unknown> } | null)?.typical_coach_turn;
+  const sent = Number(turn?.p50_tokens_sent) || 0;
+  if (!turn || !sent) return "";
+  const size = sent >= 1000 ? `${Math.round(sent / 1000)}k` : String(sent);
+  const reused =
+    turn.tokens_cached_share == null ? "" : `, ${Math.round(Number(turn.tokens_cached_share) * 100)}% reused`;
+  return `<p class="sess-line">Typical coach turn: ${escHtml(size)} tokens${escHtml(reused)}</p>`;
+}
+
 const CAIRN_SETTINGS_AGENTS = {
   agentStateLine,
+  coachTurnLine: agentCoachTurnLine,
   agentsSliceHtml: settingsAgentsSliceHtml,
   agentListHtml: settingsAgentListHtml,
   cliCardState: settingsCliCardState,

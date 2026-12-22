@@ -80,7 +80,10 @@ import {
   agentSupportsStream,
   extractJson,
   loadAgents,
+  addAgentUsage,
+  usageColumns,
   type AgentResult,
+  type AgentUsage,
 } from "./agents.js";
 import { createChatStreamFilter, type LiveReplyEvent } from "./chatStreamFilter.js";
 import { serverMark } from "./chatServerClaims.js";
@@ -1951,7 +1954,7 @@ const EMPTY_CHAT_RETRY_SUFFIX =
   "\n\nYour previous attempt exited without any assistant text. " +
   "Try once more now. Follow the same Cairn reply contract and produce the athlete-facing reply.";
 
-export type ChatAgentAttempt = {
+export type ChatAgentAttempt = AgentUsage & {
   agent: string;
   ok: boolean;
   status: string;
@@ -1959,9 +1962,6 @@ export type ChatAgentAttempt = {
   error_message?: string | null;
   latency_ms?: number | null;
   exit_code?: number | null;
-  model?: string | null;
-  input_tokens?: number | null;
-  output_tokens?: number | null;
   lane?: ChatLane | null;
   policy_version?: string | null;
   reason_codes?: string[];
@@ -1980,6 +1980,7 @@ export type ChatAgentAttempt = {
   read_transport?: "native_mcp" | "prompt_loop" | null;
   read_calls?: number | null;
   prompt_bytes?: number | null;
+  prompt_parts?: repo.ChatPromptSizes | null;
 };
 
 class ChatCompletionError extends Error {
@@ -2024,9 +2025,7 @@ export function classifyChatAgentResult(agent: string, result: AgentResult): Cha
   const stderr = [result.stderr, result.error_text].filter((s) => typeof s === "string" && s.trim()).join("\n");
   const usage = {
     exit_code: result.code,
-    model: result.usage?.model ?? null,
-    input_tokens: result.usage?.input_tokens ?? null,
-    output_tokens: result.usage?.output_tokens ?? null,
+    ...usageColumns(result.usage),
     failure_tail: result.failure_tail ?? null,
   };
   // Availability is read ONLY when the run did not produce a reply (or the CLI
@@ -2141,9 +2140,7 @@ function recordChatAttempt(attempt: ChatAgentAttempt, started: number, parsed: b
       error_class: attempt.error_class ?? null,
       error_message: attempt.error_message ?? null,
       exit_code: attempt.exit_code ?? null,
-      model: attempt.model ?? null,
-      input_tokens: attempt.input_tokens ?? null,
-      output_tokens: attempt.output_tokens ?? null,
+      ...usageColumns(attempt),
       lane: attempt.lane ?? null,
       policy_version: attempt.policy_version ?? null,
       reason_codes: attempt.reason_codes ?? [],
@@ -2159,6 +2156,7 @@ function recordChatAttempt(attempt: ChatAgentAttempt, started: number, parsed: b
       read_transport: attempt.read_transport ?? null,
       read_calls: attempt.read_calls ?? null,
       prompt_bytes: attempt.prompt_bytes ?? null,
+      prompt_parts: attempt.prompt_parts ?? null,
     });
   } catch {
     /* telemetry never breaks the loop */
@@ -2293,6 +2291,15 @@ export function composeChatAttemptPrompt(
   return native
     ? `${parts.head}${chatNativeReadContract()}${parts.tail}`
     : `${parts.head}${parts.tail}${promptLoopSuffix}`;
+}
+
+/** composeChatAttemptPrompt's bytes by part, for telemetry. `state` is whatever the named parts are not. */
+export function chatPromptSizes(parts: ChatPromptParts, native: boolean, promptLoopSuffix: string): repo.ChatPromptSizes {
+  const bytes = (text: string) => Buffer.byteLength(text, "utf8");
+  const reads_contract = bytes(native ? chatNativeReadContract() : promptLoopSuffix);
+  const { history, data, photo } = parts.sizes;
+  const state = bytes(parts.head) + bytes(parts.tail) - history - data;
+  return { prefix: 0, reads_contract, state, history, data, photo };
 }
 
 // A completed agent turn that is a bounded-read PROTOCOL turn (not the reply). A reply
@@ -2651,6 +2658,8 @@ export async function runChatCompletion(
   const nativeCalls: ChatReadCall[] = [];
   let nativeRounds = 0;
   let lastPromptBytes = 0;
+  // The size of the prompt the current attempt was handed, part by part (promptFor).
+  let promptSizes: repo.ChatPromptSizes | null = null;
 
   // Same pattern as listing a health-export folder: fetch pasted URLs HERE so a
   // headless CLI never reaches for curl (agy auto-denies `command` and exits
@@ -2760,6 +2769,7 @@ export async function runChatCompletion(
     read_transport: transport.transport,
     read_calls: calls,
     prompt_bytes: Buffer.byteLength(prompt, "utf8"),
+    prompt_parts: promptSizes,
   });
   // One native attempt: start the per-run listener, launch with its attach args, close it
   // whatever happens. `attachFailed` means the native transport itself did not work — the
@@ -2891,8 +2901,13 @@ export async function runChatCompletion(
     };
     // The attempt's whole prompt: the native contract sits in its slot ahead of the
     // volatile blocks; the prompt loop's contract (and its results) follow DATA.
-    const promptFor = (transport: ResolvedCoachReadTransport, name: string): string =>
-      composeChatAttemptPrompt(promptPartsFor(webModeFor(name)), transport.transport === "native_mcp", readSuffix(transport, lane));
+    const promptFor = (transport: ResolvedCoachReadTransport, name: string): string => {
+      const parts = promptPartsFor(webModeFor(name));
+      const native = transport.transport === "native_mcp";
+      const suffix = readSuffix(transport, lane);
+      promptSizes = chatPromptSizes(parts, native, suffix);
+      return composeChatAttemptPrompt(parts, native, suffix);
+    };
 
     // Walk the ordered providers, streaming ANY provider that supports it (claude,
     // antigravity, grok — not just order[0]) so a fallback after codex or a failed
@@ -3005,7 +3020,7 @@ export async function runChatCompletion(
                   ok: true,
                   status: "escalated",
                   exit_code: res.code,
-                  model: res.usage?.model ?? null,
+                  ...usageColumns(res.usage),
                   ...readTelemetry(transport, streamPrompt, nativeCallCount),
                 },
                 profile,
@@ -3026,7 +3041,7 @@ export async function runChatCompletion(
                   ok: true,
                   status: "reading_data",
                   exit_code: res.code,
-                  model: res.usage?.model ?? null,
+                  ...usageColumns(res.usage),
                   ...readTelemetry(transport, streamPrompt, 0),
                 },
                 profile,
@@ -3058,7 +3073,7 @@ export async function runChatCompletion(
                   ok: true,
                   status: "read_malformed",
                   exit_code: res.code,
-                  model: res.usage?.model ?? null,
+                  ...usageColumns(res.usage),
                   ...readTelemetry(transport, streamPrompt, 0),
                 },
                 profile,
@@ -3081,9 +3096,7 @@ export async function runChatCompletion(
                   ok: true,
                   status: webAsk ? "web_escalated" : "ok",
                   exit_code: res.code,
-                  model: res.usage?.model ?? null,
-                  input_tokens: res.usage?.input_tokens ?? null,
-                  output_tokens: res.usage?.output_tokens ?? null,
+                  ...usageColumns(res.usage),
                 }),
                 ...readTelemetry(transport, streamPrompt, nativeCallCount),
               },
@@ -3203,7 +3216,9 @@ export async function runChatCompletion(
           }
           if (!raw.trim() && res.code === 0 && !signal.aborted) {
             retriedEmpty = true;
+            const empty = res.usage;
             res = await runOnce(runPrompt + EMPTY_CHAT_RETRY_SUFFIX);
+            res = { ...res, usage: addAgentUsage(empty, res.usage) };
             raw = String(res.raw ?? "");
           }
           if (lane && parseChatEscalationRequest(raw, lane)) {
@@ -3213,7 +3228,7 @@ export async function runChatCompletion(
                 ok: true,
                 status: "escalated",
                 exit_code: res.code,
-                model: res.usage?.model ?? null,
+                ...usageColumns(res.usage),
                 ...readTelemetry(transport, runPrompt, nativeCallCount),
               },
               profile,
@@ -3234,7 +3249,7 @@ export async function runChatCompletion(
                 ok: true,
                 status: "reading_data",
                 exit_code: res.code,
-                model: res.usage?.model ?? null,
+                ...usageColumns(res.usage),
                 ...readTelemetry(transport, runPrompt, 0),
               },
               profile,
@@ -3264,7 +3279,7 @@ export async function runChatCompletion(
                 ok: true,
                 status: "read_malformed",
                 exit_code: res.code,
-                model: res.usage?.model ?? null,
+                ...usageColumns(res.usage),
                 ...readTelemetry(transport, runPrompt, 0),
               },
               profile,
@@ -3286,9 +3301,7 @@ export async function runChatCompletion(
                 ok: true,
                 status: webAsk ? "web_escalated" : "ok",
                 exit_code: res.code,
-                model: res.usage?.model ?? null,
-                input_tokens: res.usage?.input_tokens ?? null,
-                output_tokens: res.usage?.output_tokens ?? null,
+                ...usageColumns(res.usage),
               }),
               ...readTelemetry(transport, runPrompt, nativeCallCount),
             },

@@ -4610,8 +4610,19 @@ exactly; model bindings are never touched by it at all.
 **Telemetry.** The assistant message's meta carries `reads: {transport, calls:[{tool, ms, bytes, ok}],
 rounds, total_bytes, native_fallback?}` and `prompt_bytes`; the server log gets one
 `[coach-read] turn#N transport=… calls=… rounds=… bytes=… prompt_bytes=… tools=…` line (no athlete
-text). Every chat `agent_runs` row records `read_transport`, `read_calls` and `prompt_bytes`
-(migration 131).
+text). Every chat `agent_runs` row records `read_transport` and `read_calls` (migration 131).
+
+**Token accounting** (migration 140). `extractAgentUsage` (`src/agents.ts`) reads each CLI's own usage
+report into ONE shape through `USAGE_SHAPES`, one entry per provider format: `input_tokens` (neither read
+from the provider's cache nor written to it), `cache_read_tokens`, `cache_write_tokens`, `output_tokens`,
+`reasoning_tokens`, `cost_usd`. Null means the provider did not say, never zero. claude reports the three
+input figures apart; agy and codex count cached tokens inside their input, so they come off it. The closing
+report wins over any partial event, and a repair's row carries both runs. `prompt_bytes` is recorded for
+every op; chat rows also keep `prompt_parts_json`, the prompt's bytes by part (`CHAT_PROMPT_PARTS`: prefix,
+reads contract, state, history, data, which add up to `prompt_bytes`; `photo` is 0 or 1), never any text.
+`getAgentStats` adds `tokens_sent` (the three input figures), `tokens_cached_share` (over runs whose
+provider reports a cache) and the median prompt size per agent and per op, plus `chat_prompt_parts` and
+`typical_coach_turn`. They show only in Settings → Agents diagnostics.
 
 **Chat's lean core.** The contract that goes with the reads replaced "the DATA above is your
 authoritative baseline … do not fish": DATA is now the core the coach always has, and when the question

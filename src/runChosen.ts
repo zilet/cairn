@@ -17,6 +17,7 @@ import {
   runAgentStreaming,
   withResolvedProfile,
   agentSupportsStream,
+  usageColumns,
   type RunOpts,
   type StreamRunOpts,
   type AgentResult,
@@ -515,7 +516,7 @@ function recordStreamedRun(
   accepted: boolean,
   res: AgentResult | null,
   error?: string,
-  requested?: { model?: string; reasoning?: string },
+  requested?: { model?: string; reasoning?: string; prompt_bytes?: number },
   refusal?: ContractRejection | null
 ): void {
   try {
@@ -536,9 +537,8 @@ function recordStreamedRun(
             ? "streamed reply missed the operation contract"
             : "streamed reply had no parseable JSON"),
       exit_code: res?.code ?? null,
-      model: res?.usage?.model ?? null,
-      input_tokens: res?.usage?.input_tokens ?? null,
-      output_tokens: res?.usage?.output_tokens ?? null,
+      ...usageColumns(res?.usage),
+      prompt_bytes: requested?.prompt_bytes ?? null,
       reject_reason: accepted || error ? null : refusal ? rejectionSlug(refusal) : "no_json",
       failure_tail: accepted ? null : refusal ? describeRejection(refusal) : (res?.failure_tail ?? null),
       requested_model: requested?.model ?? null,
@@ -628,11 +628,14 @@ export async function runChosenStreaming(
       }
       const gate = rawDeltas ? { push: onDelta, finish: () => {} } : createJobStreamFilter(onDelta);
       const started = Date.now();
-      const requested = withResolvedProfile(first, {
-        model: rest.model,
-        reasoning: rest.reasoning,
-        profile: profileForRun(rest, op),
-      });
+      const requested = {
+        ...withResolvedProfile(first, {
+          model: rest.model,
+          reasoning: rest.reasoning,
+          profile: profileForRun(rest, op),
+        }),
+        prompt_bytes: Buffer.byteLength(prompt, "utf8"),
+      };
       try {
         const res = await runStreaming(first, prompt, {
           signal: rest.signal,

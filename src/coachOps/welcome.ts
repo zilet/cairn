@@ -32,6 +32,8 @@ import {
   recordAgentAnswered,
   reprobeAgentConfigured,
   runAgent,
+  usageColumns,
+  type AgentUsage,
 } from "../agents.js";
 import { isAgentBusyError } from "../agent-busy.js";
 import { recordAgentRun } from "../repo/agent-telemetry.js";
@@ -145,9 +147,7 @@ async function verifyAgentOnce(name: string, opts: { timeoutMs?: number }): Prom
     const answered = !!result.parsed && typeof result.parsed === "object" && (result.parsed as any).ok === true;
     const usage = {
       exit_code: result.code ?? null,
-      model: result.usage?.model ?? null,
-      input_tokens: result.usage?.input_tokens ?? null,
-      output_tokens: result.usage?.output_tokens ?? null,
+      ...usageColumns(result.usage),
     };
     if (answered) {
       record({ ok: true, parsed: true, status: "ok", ...usage });
@@ -227,16 +227,13 @@ async function verifyAgentOnce(name: string, opts: { timeoutMs?: number }): Prom
   }
 }
 
-type HelloRunFields = {
+type HelloRunFields = AgentUsage & {
   ok: boolean;
   parsed: boolean;
   status: string;
   error_class?: string | null;
   error_message?: string | null;
   exit_code?: number | null;
-  model?: string | null;
-  input_tokens?: number | null;
-  output_tokens?: number | null;
   failure_tail?: string | null;
 };
 
@@ -260,6 +257,7 @@ function recordHelloRun(
       agent: name,
       latency_ms: Date.now() - started,
       tried_json: false,
+      prompt_bytes: Buffer.byteLength(VERIFY_PROMPT, "utf8"),
       requested_model: requested.model ?? null,
       requested_reasoning: requested.reasoning ?? null,
       effective_reasoning: requested.reasoning ?? null,

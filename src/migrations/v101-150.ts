@@ -869,4 +869,19 @@ export const MIGRATIONS_101_150: Migration[] = [
       if (hasTable(db, "profile")) addColumn(db, "profile", "equipment_stated_on TEXT");
     },
   },
+  {
+    version: 140,
+    name: "agent-run-token-accounting",
+    // The whole prompt a run was billed for, not only its uncached remainder, and the
+    // chat prompt's size by part. NULL on existing rows: they never recorded it.
+    // Two-step: also in db.ts's agent_runs create block.
+    up: (db) => {
+      if (!hasTable(db, "agent_runs")) return;
+      addColumn(db, "agent_runs", "cache_read_tokens INTEGER");
+      addColumn(db, "agent_runs", "cache_write_tokens INTEGER");
+      addColumn(db, "agent_runs", "reasoning_tokens INTEGER");
+      addColumn(db, "agent_runs", "cost_usd REAL");
+      addColumn(db, "agent_runs", "prompt_parts_json TEXT");
+    },
+  },
 ];

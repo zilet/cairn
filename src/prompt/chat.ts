@@ -316,6 +316,8 @@ export type ChatContextMode = "lean" | "full";
 export interface ChatPromptParts {
   head: string;
   tail: string;
+  /** Bytes of the conversation and of DATA inside those halves, and whether a photo rides along (telemetry). */
+  sizes: { history: number; data: number; photo: 0 | 1 };
 }
 
 // Said once in every OUTPUT CONTRACT, every lane and mode: an action block is the athlete's
@@ -574,7 +576,13 @@ Open and LOOK at that image file directly before answering.
   // escalation contract. The capture lane is never offered the re-run: it escalates to coach.
   const webBlock = renderChatWebBlock(ctx, options.web);
   const webContract = lane === "capture" ? "" : chatWebEscalationContract(options.web);
+  const sizes = (data: string): ChatPromptParts["sizes"] => ({
+    history: Buffer.byteLength(convo, "utf8"),
+    data: Buffer.byteLength(data, "utf8"),
+    photo: imagePath ? 1 : 0,
+  });
   if (lane === "capture") {
+    const captureData = JSON.stringify(captureContext(ctx));
     return {
       head: `${CAIRN_PERSONA}
 
@@ -599,8 +607,9 @@ ${convo || "(new conversation)"}
 USER'S MESSAGE: ${message}${foodCareTurn()}
 
 CAPTURE DATA (bounded; no training or clinical history):
-${JSON.stringify(captureContext(ctx))}`,
+${captureData}`,
       tail: "",
+      sizes: sizes(captureData),
     };
   }
   // Which session lands on which date. Computed here rather than in getCoachContext (the
@@ -727,13 +736,14 @@ ${CHAT_ACTION_SENTINEL}
 ACTION SHAPES (each item inside the "actions" array):
 ${renderChatActionSchema(actionTypes)}`;
   const stateBlocks = `${renderSignalState(ctx)}${renderCoachingFocus(ctx, { brief: true })}${renderTrainingDriveLine(ctx)}${renderTrainingSignals(ctx)}${renderStrengthJourney(ctx)}${renderReactionModel(ctx)}${renderActiveContext(ctx)}${renderMovementConsiderations(ctx)}${renderRecentCardio(ctx, "chat")}${renderTodayFuel(ctx)}${renderAmendableMealRows(ctx)}${renderEarlierMealRows(ctx)}${renderAwaitedBloodDraw()}`;
+  const dataJson = localizeStampsJson(promptData(data, lean ? "chat_core" : "chat", { aboutFood: aboutFood(message) }));
   const closing = `CONVERSATION SO FAR:
 ${convo || "(new conversation)"}
 
 USER'S MESSAGE: ${message}${foodCareTurn()}
 
 DATA:
-${localizeStampsJson(promptData(data, lean ? "chat_core" : "chat", { aboutFood: aboutFood(message) }))}`;
+${dataJson}`;
   if (!lean) {
     // The "full" context: the original single layout, lane and state blocks inline.
     return {
@@ -754,6 +764,7 @@ ${outputContract}
 ${photoBlock}${linkedBlock}
 ${closing}`,
       tail: "",
+      sizes: sizes(dataJson),
     };
   }
   return {
@@ -776,6 +787,7 @@ ${escalationContract(lane)}${webContract}
 ${renderNow(ctx)}${stateBlocks}
 ${photoBlock}${linkedBlock}
 ${closing}`,
+    sizes: sizes(dataJson),
   };
 }
 

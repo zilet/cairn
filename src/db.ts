@@ -1722,7 +1722,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   error_message TEXT,                 -- short sanitized operator-facing detail; never prompt/output bodies
   exit_code INTEGER,
   model TEXT,
-  input_tokens INTEGER,
+  input_tokens INTEGER,                 -- tokens neither read from the provider's cache nor written to it
   output_tokens INTEGER,
   lane TEXT,                            -- capture | coach | deep for adaptive chat attempts
   policy_version TEXT,                  -- versioned chat-routing taxonomy only
@@ -1738,7 +1738,12 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   failure_tail TEXT,                    -- failed attempts: redacted single-line tail of the CLI's output (agentFailureTail.ts)
   read_transport TEXT,                  -- chat: native_mcp | prompt_loop — how this attempt reached the coach reads (brain/read-transport.ts)
   read_calls INTEGER,                   -- chat: coach reads this attempt made (never their arguments or results)
-  prompt_bytes INTEGER,                 -- chat: bytes of the prompt this attempt was handed
+  prompt_bytes INTEGER,                 -- bytes of the prompt this attempt was handed
+  cache_read_tokens INTEGER,            -- prompt tokens the provider served from its cache (NULL = it did not say)
+  cache_write_tokens INTEGER,           -- prompt tokens the provider wrote to its cache
+  reasoning_tokens INTEGER,
+  cost_usd REAL,                        -- only when the provider reports one
+  prompt_parts_json TEXT,               -- chat: the prompt's size by part, bytes only, never text
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_created ON agent_runs(created_at);

@@ -224,23 +224,26 @@ test("MCP metrics accept registered tools only and bound arbitrary names to unkn
   await server.close();
 });
 
+const usage = (fields = {}) => ({
+  model: null,
+  input_tokens: null,
+  cache_read_tokens: null,
+  cache_write_tokens: null,
+  output_tokens: null,
+  reasoning_tokens: null,
+  cost_usd: null,
+  ...fields,
+});
+
 test("agent usage ignores domain-shaped model fields", () => {
   assert.equal(extractAgentUsage('{"model":"apob_high","input_tokens":7}').model ?? null, null);
-  assert.deepEqual(extractAgentUsage('{"model":"gpt-private_apob_plan","input_tokens":987,"output_tokens":654}'), {
-    model: null,
-    input_tokens: null,
-    output_tokens: null,
-  });
-  assert.deepEqual(extractAgentUsage('{"usage":{"input_tokens":7,"output_tokens":3},"model":"claude-3-7-sonnet"}'), {
-    model: null,
-    input_tokens: null,
-    output_tokens: null,
-  });
+  assert.deepEqual(extractAgentUsage('{"model":"gpt-private_apob_plan","input_tokens":987,"output_tokens":654}'), usage());
+  assert.deepEqual(extractAgentUsage('{"usage":{"input_tokens":7,"output_tokens":3},"model":"claude-3-7-sonnet"}'), usage());
   assert.deepEqual(
     extractAgentUsage(
       '{"type":"result","subtype":"success","usage":{"input_tokens":7,"output_tokens":3},"model":"claude-3-7-sonnet"}'
     ),
-    { model: "claude-3-7-sonnet", input_tokens: 7, output_tokens: 3 }
+    usage({ model: "claude-3-7-sonnet", input_tokens: 7, output_tokens: 3 })
   );
 });
 
@@ -250,11 +253,13 @@ test("agent usage extracts agy stream-json and one-shot envelopes without domain
     '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Ready."}}',
     '{"event":"result","result":{"status":"SUCCESS","response":"Ready.","usage":{"input_tokens":18223,"output_tokens":22,"thinking_tokens":20,"cache_read_tokens":0,"total_tokens":18245}}}',
   ].join("\n");
-  assert.deepEqual(extractAgentUsage(stream), {
+  assert.deepEqual(extractAgentUsage(stream), usage({
     model: "gemini-4-neon",
     input_tokens: 18223,
+    cache_read_tokens: 0,
     output_tokens: 22,
-  });
+    reasoning_tokens: 20,
+  }));
 
   const oneShot = JSON.stringify({
     conversation_id: "conv-2",
@@ -264,28 +269,12 @@ test("agent usage extracts agy stream-json and one-shot envelopes without domain
     model: "gemini-4-neon",
     usage: { input_tokens: 410, output_tokens: 35, total_tokens: 445 },
   });
-  assert.deepEqual(extractAgentUsage(oneShot), {
-    model: "gemini-4-neon",
-    input_tokens: 410,
-    output_tokens: 35,
-  });
+  assert.deepEqual(extractAgentUsage(oneShot), usage({ model: "gemini-4-neon", input_tokens: 410, output_tokens: 35 }));
 
   // Missing required agy envelope anchors must stay ignored as domain JSON.
-  assert.deepEqual(extractAgentUsage('{"event":"init","init":{"model":"gemini-4-neon"}}'), {
-    model: null,
-    input_tokens: null,
-    output_tokens: null,
-  });
-  assert.deepEqual(extractAgentUsage('{"conversation_id":"conv-3","usage":{"input_tokens":7,"output_tokens":3}}'), {
-    model: null,
-    input_tokens: null,
-    output_tokens: null,
-  });
-  assert.deepEqual(extractAgentUsage('{"conversation_id":"","status":"SUCCESS","usage":{"input_tokens":7,"output_tokens":3}}'), {
-    model: null,
-    input_tokens: null,
-    output_tokens: null,
-  });
+  assert.deepEqual(extractAgentUsage('{"event":"init","init":{"model":"gemini-4-neon"}}'), usage());
+  assert.deepEqual(extractAgentUsage('{"conversation_id":"conv-3","usage":{"input_tokens":7,"output_tokens":3}}'), usage());
+  assert.deepEqual(extractAgentUsage('{"conversation_id":"","status":"SUCCESS","usage":{"input_tokens":7,"output_tokens":3}}'), usage());
 });
 
 test("build identity prefers a validated environment SHA and has a safe fallback", () => {

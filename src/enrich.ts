@@ -44,7 +44,7 @@ import { executionProfileForTask, getAgentConfig, getGeminiApiKey, getSettings, 
 import { registerSymptomExtractionHook } from "./repo/symptom-extraction-hooks.js";
 import { attachSymptomReportEvent, getSymptomReport, listPendingSymptomReports, setSymptomReportExtraction } from "./repo/symptom-reports.js";
 import { getTrainingSymptom, listTrainingSymptoms, recordMovementTolerance, recurTrainingSymptom, reportTrainingSymptom, resolveTrainingSymptomByArea } from "./repo/training-symptoms.js";
-import { AgentFallbackError, extractJson, runAgent, runAgentWithFallback } from "./agents.js";
+import { AgentFallbackError, extractJson, runAgent, runAgentWithFallback, usageColumns } from "./agents.js";
 import {
   AGENT_BUSY_RETRY_MS,
   clearAgentBusyDeferrals,
@@ -1572,6 +1572,7 @@ export async function processExerciseProfileJob(id: number, opts: { timeoutMs?: 
   if (!order.length) return; // no agent: nothing changes, boot offers it again
   let parsed: any = null;
   const agentName = order[0];
+  const prompt = buildExerciseProfilePrompt(getExerciseDetail(ex.name));
   const started = Date.now();
   // This call bypasses runAgentWithFallback (and so its run sink); it records its own row, one
   // per attempt. A busy host (AgentBusyError) is congestion, never a run: nothing is recorded.
@@ -1587,9 +1588,8 @@ export async function processExerciseProfileJob(id: number, opts: { timeoutMs?: 
       error_class: ok ? null : extra.error_class,
       error_message: ok ? null : extra.error_message,
       exit_code: extra.result?.code ?? null,
-      model: extra.result?.usage?.model ?? null,
-      input_tokens: extra.result?.usage?.input_tokens ?? null,
-      output_tokens: extra.result?.usage?.output_tokens ?? null,
+      ...usageColumns(extra.result?.usage),
+      prompt_bytes: Buffer.byteLength(prompt, "utf8"),
       failure_tail: ok ? null : (extra.result?.failure_tail ?? null),
     });
   let result: any = null;
@@ -1599,7 +1599,7 @@ export async function processExerciseProfileJob(id: number, opts: { timeoutMs?: 
     // bookkeeping. This is housekeeping, so a prompt a provider dislikes must not trip the
     // breaker real work depends on, nor hold a spawn permit for minutes. A failure leaves the
     // lift without a row and a later boot offers it again.
-    result = await runAgent(agentName, buildExerciseProfilePrompt(getExerciseDetail(ex.name)), {
+    result = await runAgent(agentName, prompt, {
       timeoutMs: opts.timeoutMs ?? PROFILE_TIMEOUT_MS,
       profile: executionProfileForTask("enrich"),
       schema: EXERCISE_PROFILE_SCHEMA,
