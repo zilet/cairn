@@ -5997,8 +5997,9 @@ it is. A clinical, locked or floored ask, and an athlete's own request, are neve
 **Sets a team draft adds** pass the bounds the server's own catch-up asks (`boundSetRaises`,
 `src/repo/agent-set-bound.ts`: `VOLUME_BOUNDS` and no added set in an affirmed cut; no logged habit, no
 raise), at every gate that reads the premise. A raise past them is lowered or left out, and a draft that
-asked for nothing else ends as `set_bound`. A lift the draft adds, a rebuilt week and the person's own
-request are not held to it.
+asked for nothing else ends as `set_bound`. Only a draft the team raised unasked is
+held to it: not the person's own request or what-if, the server's give-back of sets it took, a lift the
+draft adds or a rebuilt week.
 
 A recovery week, a nutrition target and any row stored before this carry no premise: the recovery week
 keeps its own read, the others keep the fingerprint gate below.

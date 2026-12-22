@@ -288,3 +288,14 @@ test("a floored ask and the person's own are never bounded in place", () => {
     assert.equal(parsed(p).changes[0].sets, 5);
   }
 });
+
+test("the answer to a question they asked is not the team's own idea", () => {
+  begin("review_everything");
+  const answer = repo.createProposal("what-if", "what if: a fourth set of bench", "", {
+    summary: "A fourth set of bench",
+    changes: [{ day_number: 1, exercise: BENCH, sets: 4 }],
+  });
+  ask(answer);
+  assert.equal(repo.getProposal(answer.id).status, "draft");
+  assert.equal(parsed(answer).changes[0].sets, 4);
+});

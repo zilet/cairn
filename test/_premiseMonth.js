@@ -26,9 +26,9 @@ for (const fn of ["datetime", "date"])
 
 export const MONTH_START = "2031-03-03"; // a Monday
 export const clockAt = (date, hour = 9) =>
-  mock.timers.setTime(Date.parse(`${date}T${String(hour).padStart(2, "0")}:00:00-05:00`));
+  mock.timers.setTime(Date.parse(`${date}T${String(hour).padStart(2, "0")}:00:00`)); // wherever the test runs
 export const startClock = (date = MONTH_START) =>
-  mock.timers.enable({ apis: ["Date"], now: Date.parse(`${date}T09:00:00-05:00`) });
+  mock.timers.enable({ apis: ["Date"], now: Date.parse(`${date}T09:00:00`) });
 
 const LIFTS = {
   "Bench Press": ["chest", 1, 135],

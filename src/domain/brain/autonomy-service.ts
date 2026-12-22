@@ -1565,8 +1565,14 @@ function readDraftOnPremise(
     if (!asks || !rewriteAsk(proposal, read.keep.map((index) => asks[index]), opts)) return { proposal, freshness };
     return readDraftOnPremise(getProposal(id), asOf, opts);
   }
-  // A set the team would add is held to the same bounds as one the server would.
-  if ((read.status === "current" || read.status === "rebase") && foldableDraft(proposal) && !askedForByThem(proposal)) {
+  // A set the team would add unasked is held to the same bounds as one the server would. The
+  // server's own give-back of sets it took, and an answer to the person's question, are not.
+  if (
+    (read.status === "current" || read.status === "rebase") &&
+    foldableDraft(proposal) &&
+    raisedUnasked(proposal) &&
+    !askedForByThem(proposal)
+  ) {
     const bounded = boundSetRaises(askedChanges(proposal.parsed) ?? [], asOf);
     if (bounded && !bounded.length && !onAnyFloor(proposal, opts.floor))
       return {
@@ -1606,6 +1612,9 @@ function onAnyFloor(proposal: any, floor = false): boolean {
 function theirOwnAsk(decision: ParkedDecision): boolean {
   return decisionWasTheAthletesRequest(decision) || (decision.context as any)?.asked_by_person === true;
 }
+
+/** The team's own idea: a week they asked to have evolved, or a question they put, is not. */
+const raisedUnasked = (proposal: any): boolean => isConferenceDraft(proposal) || !!automaticOrphanIntent(proposal);
 
 const askedForByThem = (proposal: any): boolean => openDecisionsForProposal(Number(proposal.id)).some(theirOwnAsk);
 
@@ -1726,8 +1735,7 @@ function reaffirm(standing: any, decision: ParkedDecision): ParkedDecision {
 
 function settleAgainstStandingAsks(proposal: any, tier: AutonomyTier, input: { floor: boolean }): SettledDraft {
   const id = Number(proposal.id);
-  // Only a draft the team wrote unasked: a week they asked to have evolved is answered with its own.
-  if (!isConferenceDraft(proposal) && !automaticOrphanIntent(proposal)) return { proposal, done: null };
+  if (!raisedUnasked(proposal)) return { proposal, done: null };
   if (!foldableDraft(proposal) || openDecisionsForProposal(id).length) return { proposal, done: null };
   const written = askedChanges(proposal.parsed);
   if (!written) return { proposal, done: null };
@@ -1876,7 +1884,7 @@ function settleQuietAsk(proposal: any, today: string): void {
   const decision = liveReviewHoldsForProposal(Number(proposal.id))[0];
   if (!decision || holdOnFloor(decision, proposal) || theirOwnAsk(decision)) return;
   // Only what the team raised unasked can be a nag.
-  if (!isConferenceDraft(proposal) && !automaticOrphanIntent(proposal)) return;
+  if (!raisedUnasked(proposal)) return;
   stampProposalTruth(Number(proposal.id), { quiet_since: today });
   patchBrainDecision(Number(decision.id), {
     context: {
