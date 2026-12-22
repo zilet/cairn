@@ -361,6 +361,14 @@ const NEVER_SO = one(
 const NOT_PREGNANT = one(String.raw`(?:(?:i'm|i am) not|(?:(?:i'm|i am) )?not (?:actually )?(?:pregnant|expecting))${COURTESY}`);
 const PLAIN_YES = one("yes+", "yeah", "yep", "yup", "sorry", "oops", "lol", "haha");
 const UNSURE = one("(?:i (?:think|guess|suppose)|maybe|probably|perhaps|not sure|i'm not sure|i don't know|idk)(?: so)?");
+/** A yes taken straight back, or one about the weeks or the number: the condition itself stands. */
+const NOT_THE_CONDITION = one(
+  String.raw`(?:(?:i mean|i meant|wait|actually|well|oh|hold on|sorry) )*(?:no|nope|nah)(?: (?:no|wait))*`,
+  String.raw`(?:(?:the|my|your|those|these) )?(?:weeks?|dates?|due date|numbers?|calories|protein|target)(?:(?:'s| is| are| was| were|'re) )(?:all )?(?:wrong|off|not right|too (?:high|low))`,
+  String.raw`(?:wrong|not the right) (?:weeks?|dates?|due date|numbers?)`,
+  String.raw`(?:(?:i'?m|i am|it's|its|actually|only|now|about|more like) )*\d{1,2}(?: weeks?|w)(?: (?:along|pregnant|in|now))*(?: (?:and )?not \d{1,2}(?: weeks?)?)?`,
+  String.raw`(?:i'?m |i am |it's |its )?due (?:in|on|by) .+`
+);
 const STILL_SO =
   /\bstill (?:am|pregnant|expecting|so|is|do|true|there|breast ?feeding|nursing|feeding|pumping)\b|\bstill$|^(?:please )?(?:keep|leave) (?:it|that|them)\b|^(?:it|that) (?:stays|stands|holds)\b/;
 
@@ -404,6 +412,7 @@ export function answerToNotedByMistake(
     TAKE_IT_OFF.test(part) || NEVER_SO.test(part) || (topic === "pregnancy" && NOT_PREGNANT.test(part));
   if (end) return is("ended");
   if (parts.some((part) => STILL_SO.test(part)) && !/\b(?:not|no longer|never)\b|n't\b/.test(said)) return is("no");
+  if (lead && parts.some((part) => NOT_THE_CONDITION.test(part))) return is("no");
   if (!lead) {
     if (parts.length && !/\?/.test(said) && parts.every(never)) return is("mistake");
     if (parts.length && parts.every((part) => OVER.test(part))) return is("ended");
