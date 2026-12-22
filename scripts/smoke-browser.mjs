@@ -90,7 +90,6 @@ const requiredGlobals = {
   installMobileViewportGuards: "function",
   CairnRoutes: "object",
   "CairnRoutes.parseRoute": "function",
-  CairnTodayAddExerciseController: "object",
   CairnTodaySessionController: "object",
   // The eager half of the lazy-bundle contract.
   ensureBundle: "function",

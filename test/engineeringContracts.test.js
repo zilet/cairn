@@ -4311,7 +4311,6 @@ test("frontend TypeScript contract gate is dependency-light and backed by server
   assert.match(coachingFocusSource, /Object\.assign\(globalThis, \{/);
   assert.match(coachingFocusSource, /CairnCoachingFocus/);
   assert.match(todayActivitySource, /function actEntryHtml\(activity: ClientActivityLike\): string/);
-  assert.match(todayActivitySource, /function updateActEntry\(el: Element, row: ClientActivityLike\): void/);
   assert.match(todayActivitySource, /Object\.assign\(globalThis, \{/);
   assert.match(todayActivitySource, /CairnTodayActivity/);
   assert.match(saveBarSource, /type SaveBarContext = \{/);

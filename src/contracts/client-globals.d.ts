@@ -2558,7 +2558,6 @@ declare global {
   declare function healthDocHtml(doc: unknown, index?: number): string;
   declare function actArtText(activity: ClientActivity & Record<string, unknown>): string;
   declare function actEntryHtml(activity: ClientActivity & Record<string, unknown>): string;
-  declare function updateActEntry(el: Element, row: ClientActivity & Record<string, unknown>): void;
   declare function runOp(
     kind: string,
     body: Record<string, unknown>,
@@ -4887,7 +4886,6 @@ declare global {
       ACT_ART_PHRASE: Record<string, string>;
       actArtText(activity: ClientActivity & Record<string, unknown>): string;
       actEntryHtml(activity: ClientActivity & Record<string, unknown>): string;
-      updateActEntry(el: Element, row: ClientActivity & Record<string, unknown>): void;
     };
 
     CairnTodayAgenda: {
@@ -4985,10 +4983,6 @@ declare global {
     CairnTodayPlanSelection: {
       planDayNumberForSession(
         session: ClientTodayPlanSelectionSession | null | undefined,
-        plan: ClientTodayPlanSelectionDay[] | null | undefined
-      ): number | null;
-      nextPlanDayNumber(
-        dayNumber: number | null | undefined,
         plan: ClientTodayPlanSelectionDay[] | null | undefined
       ): number | null;
       suggestedPlanDayNumber(

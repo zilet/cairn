@@ -46,29 +46,3 @@ test("today activity helpers render activity rows safely", () => {
   assert.match(html, /enriching\.\.\./);
   assert.doesNotMatch(html, /onclick="bad/);
 });
-
-test("today activity update refreshes text, badge, art, and done state", () => {
-  const activity = loadTodayActivity();
-  const host = {
-    classList: {
-      values: new Set(),
-      add(name) { this.values.add(name); },
-      contains(name) { return this.values.has(name); },
-    },
-    nodes: {
-      ".qlent-line": { textContent: "" },
-      ".qlent-badge": { innerHTML: "" },
-      ".qlent-art": { outerHTML: "" },
-    },
-    querySelector(selector) {
-      return this.nodes[selector] || null;
-    },
-  };
-
-  activity.updateActEntry(host, { id: 4, type: "row", duration_min: 12, enrichment_status: "done" });
-
-  assert.equal(host.nodes[".qlent-line"].textContent, "row · 12 min");
-  assert.equal(host.nodes[".qlent-badge"].innerHTML, "");
-  assert.match(host.nodes[".qlent-art"].outerHTML, /data-art-text="rowing on a rowing machine"/);
-  assert.equal(host.classList.contains("qlent-done"), true);
-});

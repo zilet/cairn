@@ -1380,6 +1380,51 @@ export function stripIndentation(source, fileName = "bundle.js") {
   return out;
 }
 
+/**
+ * Drop `if (typeof window !== "undefined") { Object.assign(window, {…}) }` where the
+ * statement right before it already assigned the same names to `globalThis`. In a page
+ * the two are one object, so the block only repeats itself (about a kilobyte compressed
+ * on a cold Train). Kept unless every name maps to the same plain identifier. Applied to
+ * the served bundles only — the per-module outputs keep both, for tests whose sandbox
+ * `window` is a separate object.
+ */
+export function dropRepeatedWindowExports(source, fileName = "bundle.js") {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
+  // name → identifier for `Object.assign(<target>, { … })`, or null when it is anything else.
+  const exportsTo = (statement, target) => {
+    const call = statement && ts.isExpressionStatement(statement) ? statement.expression : null;
+    if (!call || !ts.isCallExpression(call) || call.arguments.length !== 2) return null;
+    const [to, names] = call.arguments;
+    if (call.expression.getText(sf) !== "Object.assign" || to.getText(sf) !== target) return null;
+    if (!ts.isObjectLiteralExpression(names)) return null;
+    const map = new Map();
+    for (const prop of names.properties) {
+      if (ts.isShorthandPropertyAssignment(prop)) map.set(prop.name.text, prop.name.text);
+      else if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && ts.isIdentifier(prop.initializer))
+        map.set(prop.name.text, prop.initializer.text);
+      else return null;
+    }
+    return map;
+  };
+  const cuts = [];
+  const visit = (node) => {
+    const statements = ts.isSourceFile(node) || ts.isBlock(node) ? node.statements : [];
+    statements.forEach((statement, i) => {
+      if (!ts.isIfStatement(statement) || statement.elseStatement) return;
+      if (statement.expression.getText(sf) !== 'typeof window !== "undefined"') return;
+      const body = statement.thenStatement;
+      if (!ts.isBlock(body) || body.statements.length !== 1) return;
+      const onWindow = exportsTo(body.statements[0], "window");
+      const onGlobal = exportsTo(statements[i - 1], "globalThis");
+      if (!onWindow || !onGlobal) return;
+      if ([...onWindow].every(([name, value]) => onGlobal.get(name) === value)) cuts.push([statement.getStart(sf), statement.end]);
+    });
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return cuts.reduceRight((out, [from, to]) => out.slice(0, from) + out.slice(to), source);
+}
+
 // A rebuild of the same sources leaves its outputs alone, so a test shard reading this
 // folder while another one builds never meets a half-written file, or a bundle newer than
 // its compressed sibling. `notOlderThan`: a sibling older than its source is not served.
@@ -1396,7 +1441,7 @@ export function buildBundles() {
   for (const bundle of BUNDLES) {
     // No per-module separator: a hundred file names cost every first open ~700 compressed
     // bytes in the Today bundle alone, and the order is the manifest's.
-    const chunks = bundle.inputs.map((input) => stripIndentation(readFileSync(path.join(root, input), "utf8"), input).trimEnd());
+    const chunks = bundle.inputs.map((input) => stripIndentation(dropRepeatedWindowExports(readFileSync(path.join(root, input), "utf8"), input), input).trimEnd());
     const content = `${bundleHeader(bundle.label)}\n${chunks.join("\n;\n")}\n`;
     const outputPath = path.join(root, bundle.output);
     mkdirSync(path.dirname(outputPath), { recursive: true });
