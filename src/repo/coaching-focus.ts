@@ -1595,7 +1595,10 @@ function attentionLabel(e: DueAttentionInput): string | null {
   return label.replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-function buildRetest(inp: CoachingFocusInput): CoachingRetest | null {
+function buildRetest(given: CoachingFocusInput): CoachingRetest | null {
+  // Nothing is tested in a recovery week; the labs can still book.
+  const easing = given.recoveryWeekActive === true;
+  const inp = easing ? { ...given, testWeek: null, enduranceTests: null, performance: null } : given;
   const focus: string[] = [];
   let dueNow = !!inp.testWeek?.due;
   if (inp.testWeek?.due) {
@@ -1638,7 +1641,7 @@ function buildRetest(inp: CoachingFocusInput): CoachingRetest | null {
       if (!label) continue;
       dueNow = true; // something is already due
       labs.push(label);
-    } else if (e?.domain === "training" || e?.domain === "running") {
+    } else if (!easing && (e?.domain === "training" || e?.domain === "running")) {
       const label = attentionLabel(e);
       if (!label) continue;
       dueNow = true;
@@ -2089,6 +2092,15 @@ function applySignalStateConstraints(candidates: Candidate[], input: CoachingFoc
   return candidates;
 }
 
+// A running recovery week builds nothing: a lift, volume, variety or test lever stays
+// visible as what comes after it, never as something to do alongside. Safety and recovery
+// reads (`signal-…`, `recovery-…`) and the race's own run line keep their place.
+function holdForRecoveryWeek(candidate: Candidate, input: CoachingFocusInput): Candidate {
+  const builds = candidate.item.domain === "training" || candidate.key === "later-run-variety";
+  if (input.recoveryWeekActive !== true || !builds || /^(?:signal|recovery)-/.test(candidate.key)) return candidate;
+  return { ...candidate, slot: "later", defer: "Waits until the recovery week ends." };
+}
+
 // ---- the conductor ----------------------------------------------------------
 
 export function coachingFocus(input: CoachingFocusInput = {}): CoachingFocus {
@@ -2110,7 +2122,8 @@ export function coachingFocus(input: CoachingFocusInput = {}): CoachingFocus {
       ...laterCandidates(input),
     ]
       .filter((c): c is Candidate => c != null)
-      .map((candidate) => applyIntentBias(candidate, input)),
+      .map((candidate) => applyIntentBias(candidate, input))
+      .map((candidate) => holdForRecoveryWeek(candidate, input)),
     input
   );
 

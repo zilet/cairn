@@ -94,6 +94,7 @@ import {
   weightStart,
 } from "../../repo/today-path.js";
 import { planDayStrengthGroups } from "../../repo/training-read.js";
+import { activeRecoveryWeek } from "../../repo/recovery-week.js";
 import { weekFrameLine } from "../../repo/week-stage.js";
 import { WEIGHT_HOLDING_LB_WK, weightTrendRead } from "../../repo/weight-trend.js";
 import { workingLoadHistory } from "../../repo/working-load-history.js";
@@ -202,10 +203,12 @@ function runLevel(run: PlanWeekDay["run"], longestKm: number | null): number {
  * The day's planned dose: the harder of its lift and its run, one step up when it holds
  * both. A word for the day and a relative height for the week's shape.
  */
-function doseOf(cell: PlanWeekDay, longestKm: number | null, heavyLower: boolean): DayChip["load"] {
+function doseOf(cell: PlanWeekDay, longestKm: number | null, heavyLower: boolean, eased: boolean): DayChip["load"] {
   const lift = (!!cell.plan_day && cell.plan_day.day_type !== "rest") || !!cell.session;
-  const liftLevel = lift ? (heavyLower ? 3 : 2) : 0;
-  const run = runLevel(cell.run, longestKm);
+  const liftLevel = lift ? (eased ? 1 : heavyLower ? 3 : 2) : 0;
+  const runDose = runLevel(cell.run, longestKm);
+  // A recovery week cuts its long run back; only what still stands as hard (`cell.hard`) reads so.
+  const run = eased && !cell.hard ? Math.min(2, runDose) : runDose;
   let level = Math.max(liftLevel, run);
   if (liftLevel > 0 && run > 0) level = Math.min(4, level + 1);
   const dose = DOSE_LEVEL[level] ?? "rest";
@@ -224,7 +227,8 @@ function chipOf(
   heavy: Set<number>
 ): DayChip {
   const date = cell.date;
-  const heavyLower = cell.plan_day != null && heavy.has(cell.plan_day.day_number);
+  const eased = activeRecoveryWeek(date ?? today) != null;
+  const heavyLower = !eased && cell.plan_day != null && heavy.has(cell.plan_day.day_number);
   // A day with a logged session names what was DONE — the cell's session title, the
   // same answer Today's strip prints (src/repo/session-day.ts); the plan day names the rest.
   const liftTitle = text(cell.session?.title) || text(cell.plan_day?.name);
@@ -275,7 +279,7 @@ function chipOf(
     rest: !lift && !run && !cross,
     hard: cell.hard,
     words,
-    load: doseOf(cell, longestKm, heavyLower),
+    load: doseOf(cell, longestKm, heavyLower, eased),
     href: date ? `/app/day/${date}` : null,
   };
 }

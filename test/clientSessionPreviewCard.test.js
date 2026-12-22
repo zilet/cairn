@@ -192,3 +192,20 @@ test("an unopened card's instant repaint stands only while its preview does", ()
   map.set(`today:session-preview:${DATE}`, { ...PREVIEW, items: [] });
   assert.equal(snap.load(store, DATE, peek), null);
 });
+
+test("a day picked with no signal in a recovery week opens at that week's dose, without the plan row's push", async () => {
+  const { card, context } = phone({ online: false });
+  const row = { exercise: "Row", kind: "strength", mode: "reps", sets: 2, rep_low: 8, rep_high: 10, target_weight: 70, target_seconds: null, note: "Chin tucked.", eased: "recovery" };
+  const pushy = "10 on every set — add the small step.";
+  context.state.plan = [PLAN[0], { ...PLAN[1], items: [{ ...PLAN[1].items[0], note: pushy, brain_change_reason: pushy, brain_change_summary: pushy, brain_decision_id: 5 }] }];
+  context.state.day = 2;
+  context.state.dayPicked = true;
+  assert.equal(await card.draw(null, true), null, "no kept read, nothing to ease it with");
+  context.swrSet(`today:session-preview:${DATE}`, { ...PREVIEW, eased_days: [{ day_number: 2, items: [row] }] });
+  const session = await card.draw(null, true);
+  const [item] = session.daily_session.items;
+  assert.deepEqual([item.sets, item.target_weight, item.note, item.brain_change_reason, item.brain_change_summary, item.brain_decision_id], [2, 70, "Chin tucked.", null, null, null]);
+  assert.equal(session.daily_session.source, "manual_plan");
+  assert.equal(session.daily_session.title, "Pull");
+  assert.equal(session.daily_session.eased_line, PREVIEW.eased_line);
+});

@@ -483,6 +483,7 @@ function raceLiftingPrinciple(ctx: any, g: any): string {
     phase: RACE_PHASES.has(String(g?.phase)) ? (g.phase as "base" | "build" | "sharpen" | "taper") : "build",
     kind,
     lead: raceStrengthLead(ctx?.training_intent),
+    recovery: ctx?.recovery_week != null,
   }).principle;
 }
 

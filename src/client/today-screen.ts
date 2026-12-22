@@ -1160,7 +1160,10 @@ async function openSession(date?: string | null, options: OpenSessionOptions = {
       source === "agent_suggest" && todayState.suggestedSession
         ? (todayState.suggestedSession as unknown as Record<string, unknown>)
         : null,
-    preview: source === "adaptive_plan" ? adaptivePreview : null,
+    preview:
+      source === "adaptive_plan"
+        ? adaptivePreview
+        : ((peekCached<DailySessionPreview>(`today:session-preview:${targetDate}`)?.data as DailySessionPreview | null) ?? null),
   };
   const canStageOffline = todaySessionSuggestController.stagedPrepareResponse({
     ...offlineStageInput,

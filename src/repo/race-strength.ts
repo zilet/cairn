@@ -64,6 +64,10 @@ const STRENGTH_LED: Record<"progression" | "taper_legs" | "race_week", string> =
   race_week: "Race week: heavy leg lifts sit out, calves and core stay light, and the upper body keeps progressing.",
 };
 
+// A recovery week eases every lift, whatever the build's own week would ask.
+const RECOVERY_WEEK_PRINCIPLE =
+  "Recovery week: every lift is eased, with fewer sets and lighter loads; the build's lifting picks up again next week.";
+
 /** The lead for an athlete's stated intent. A derived (never-set) intent is endurance-led, as the block chooser reads it. */
 export function raceStrengthLead(intent: TrainingIntent | ResolvedTrainingIntent | null | undefined): RaceStrengthLead {
   return isStrengthLedIntent(intent) ? "strength_led" : "endurance_led";
@@ -77,8 +81,13 @@ export function raceStrengthPrinciple(input: {
   phase: Phase;
   kind: WeekKind;
   lead: RaceStrengthLead;
+  /** A recovery week is running over this week. */
+  recovery?: boolean;
 }): RaceStrengthPrinciple {
   const { phase, kind, lead } = input;
+  if (input.recovery && phase !== "past") {
+    return { lead, mode: "maintenance", principle: RECOVERY_WEEK_PRINCIPLE, upper_progresses: false };
+  }
   if (lead === "strength_led") {
     if (kind === "race") return { lead, mode: "race_week", principle: STRENGTH_LED.race_week, upper_progresses: true };
     if (kind === "taper")

@@ -80,20 +80,27 @@ declare const CairnSessionPreviewCard: SessionPreviewCardApi;
   async function draw(session: any, isToday: boolean): Promise<any> {
     const date = todayState.logDate;
     drawn = null;
-    if (!isToday || begun(session) || todayState.dayPicked || todayState.planReveal?.blank) return session;
+    if (!isToday || begun(session) || todayState.planReveal?.blank) return session;
     const override = todayState.brief?.date === date ? String(todayState.brief?.override || "").trim() : "";
     const trainAnyway = /\btrain anyway\b/i.test(override);
-    let preview: SessionPreview | null;
-    try {
-      preview = await loadAdaptiveSessionPreview(date, override, trainAnyway);
-    } catch {
-      preview = (peekCached<SessionPreview>(key(date))?.data as SessionPreview | null) ?? null;
+    // A day picked by hand is the plan's own card, except at a recovery week's dose (the kept read).
+    const picked = todayState.dayPicked ? Number(todayState.day) : null;
+    let preview = (peekCached<SessionPreview>(key(date))?.data as SessionPreview | null) ?? null;
+    if (picked == null) {
+      try {
+        preview = await loadAdaptiveSessionPreview(date, override, trainAnyway);
+      } catch {}
     }
-    const day = preview?.items?.length ? todayState.plan.find((row) => Number(row.id) === Number(preview?.plan_day_id)) : null;
+    const day =
+      picked != null
+        ? preview?.eased_days && todayState.plan.find((row) => Number(row.day_number) === picked)
+        : preview?.items?.length
+          ? todayState.plan.find((row) => Number(row.id) === Number(preview?.plan_day_id))
+          : null;
     if (!preview || !day || todayState.logDate !== date) return session;
     const body: SessionPrepareRequest = {
       date,
-      source: "adaptive_plan",
+      ...(picked != null ? { source: "manual_plan" as const, day_number: picked } : { source: "adaptive_plan" as const }),
       constraints: override ? { day_read_override: override } : {},
       provenance: { entry: "pwa" },
       replace: false,
@@ -116,7 +123,8 @@ declare const CairnSessionPreviewCard: SessionPreviewCardApi;
       sets: [],
       skips: [],
       ...session,
-      daily_session: { ...daily, title: preview.title, why: preview.why ?? null, est_minutes: preview.est_minutes },
+      daily_session:
+        picked != null ? daily : { ...daily, title: preview.title, why: preview.why ?? null, est_minutes: preview.est_minutes },
     };
   }
 

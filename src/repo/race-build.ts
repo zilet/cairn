@@ -107,6 +107,7 @@ import { STAGE_WEEK_WORD, stageKeyOf } from "./stage-words.js";
 import { planDayStrengthGroups } from "./training-read.js";
 import { registerRaceLadderPeak, type RaceLadderPlanDraft } from "./race-ladder-hook.js";
 import { raceRecoveryLine } from "./race-recovery.js";
+import { activeRecoveryWeek } from "./recovery-week.js";
 import { type NextRaceRef, type RaceFinished, raceFinishedRead } from "./race-finished.js";
 import { type RaceStrengthLead, raceStrengthLead, raceStrengthPrinciple } from "./race-strength.js";
 import { getTrainingIntent } from "./training-intent.js";
@@ -984,7 +985,12 @@ export function projectRaceBuildWeeks(
           : kind === "down"
             ? QUALITY_HINT.down
             : QUALITY_HINT[phase],
-      strength_hint: raceStrengthPrinciple({ phase, kind, lead: opts?.strengthLead ?? "endurance_led" }).principle,
+      strength_hint: raceStrengthPrinciple({
+        phase,
+        kind,
+        lead: opts?.strengthLead ?? "endurance_led",
+        recovery: monday === currentMonday && safe(() => activeRecoveryWeek(asOf)) != null,
+      }).principle,
       focus: held ? HELD_WEEK_FOCUS : weekFocus(kind, phase),
       focus_short: held ? HELD_WEEK_FOCUS_SHORT : weekFocusShort(kind, phase),
       new_high: false,
@@ -1827,8 +1833,10 @@ function raceBuildRead(
       const legDate = addDaysISO(thisMonday, d - 1);
       // A logged session that shows as itself keeps its own name, as on the strip.
       const ownTitle = placed?.titles?.get(d) ?? null;
+      // This week as placed: a day a recovery week eases carries no heavy legs and no hard mark.
+      const eased = !!placed && safe(() => activeRecoveryWeek(dateOfDay(d))) != null;
       const strength = stored
-        ? { ...stored, name: ownTitle ?? datedPlanDayFocus(stored.name, legDate) ?? stored.name }
+        ? { ...stored, heavy_lower: stored.heavy_lower && !eased, name: ownTitle ?? datedPlanDayFocus(stored.name, legDate) ?? stored.name }
         : null;
       // A ride that stands aside for a trip is not on the ring at all.
       const isRide = ride?.day_number === d && !ride.away;
@@ -1838,7 +1846,7 @@ function raceBuildRead(
         run,
         strength,
         ride: isRide,
-        hard: !!(run && run.kind !== "easy") || !!strength?.heavy_lower || (isRide && ride?.typical_load !== "light"),
+        hard: !!(run && (eased ? run.kind === "quality" : run.kind !== "easy")) || !!strength?.heavy_lower || (isRide && ride?.typical_load !== "light"),
         travel: travel.get(dateOfDay(d)) ?? null,
       });
     }
@@ -1905,6 +1913,7 @@ function raceBuildRead(
       phase,
       kind: currentRung?.kind ?? (weeksToRace <= 0 ? "race" : "build"),
       lead: strengthLead,
+      recovery: safe(() => activeRecoveryWeek(asOf)) != null,
     }).principle,
     layout: layout && !layout.clean ? layout.suggestion : null,
     clean: layout ? layout.clean : true,

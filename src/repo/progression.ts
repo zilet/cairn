@@ -177,6 +177,7 @@ import { trainingPlaybook, type TrainingPlaybookRead } from "./training-playbook
 import { currentUnderfuelingRead } from "./underfueling-snapshot.js";
 import type { UnderfuelingRead } from "./underfueling.js";
 import { latestSessionIdOnDate, sessionLogContradictsLowRating } from "./session-dose-log.js";
+import { activeRecoveryWeek } from "./recovery-week.js";
 import { recentMovementResponse, type RecentMovementResponseVerdict } from "./training-response.js";
 import {
   doseComparability,
@@ -4969,7 +4970,10 @@ function programBalanceRead(weeks: number, today: string): ProgramBalance {
   const broad_low = groups.length >= 5 && due.length >= Math.ceil(groups.length * 0.6);
 
   // Plain-words adherence-skew summary (no numbers as a grade).
-  const summary = buildBalanceSummary(groups, due, over, broad_low);
+  const summary =
+    due.length && activeRecoveryWeek(today)
+      ? "Recovery week: lighter lifting is the plan, so nothing needs catching up."
+      : buildBalanceSummary(groups, due, over, broad_low);
   return { groups, due, over, summary, broad_low };
 }
 
@@ -5105,7 +5109,11 @@ function computeProgramAdjustments(
 ): ProgramAdjustment[] {
   const out: ProgramAdjustment[] = [];
   const seen = new Set<string>();
+  // A running recovery week takes no step, adds no work and tests nothing: only its easy
+  // runs, a back-off and what is still recovering are news until it ends.
+  const recoveryWeek = activeRecoveryWeek(localDateISO()) != null;
   const push = (a: ProgramAdjustment) => {
+    if (recoveryWeek && a.kind !== "deload" && a.kind !== "cardio" && !a.recovering) return;
     const k = `${a.kind}|${a.title}`.toLowerCase();
     if (seen.has(k)) return;
     seen.add(k);

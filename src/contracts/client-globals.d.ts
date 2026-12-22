@@ -4973,6 +4973,7 @@ declare global {
 
     CairnTodayPlanSessionModel: {
       composedOver(planItems: Array<Record<string, unknown>>, preview: { items?: unknown } | null | undefined): Array<Record<string, unknown>>;
+      easedDay(preview: import("./client-api.js").ClientDailySessionPreview | null | undefined, dayNumber: number): import("./client-api.js").ClientDailySessionPreview | null | undefined;
       planItems(
         day: (Record<string, unknown> & { items?: Array<Record<string, unknown>> | null }) | null | undefined
       ): Array<Record<string, unknown>>;

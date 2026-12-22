@@ -35,6 +35,7 @@ import { getPlan } from "../../repo/plan.js";
 import { isoDow, WEEKDAY_NAMES } from "../../repo/profile.js";
 import { paceKeyForQuality, raceBuild, raceCountdown, type PaceBand, type RaceBuild } from "../../repo/race-build.js";
 import { raceRecoveryLine } from "../../repo/race-recovery.js";
+import { activeRecoveryWeek } from "../../repo/recovery-week.js";
 import { RUN_KIND_LABELS } from "../../repo/run-edit.js";
 import { runZones, weeklyRunPlan, type RunPlanPrescription, type RunZones } from "../../repo/run-progression.js";
 import { athleteUnits } from "../../repo/settings.js";
@@ -228,7 +229,8 @@ function liftOf(
   // Lighter legs come from the race build's own trim, or a coach change that lowers this
   // day's work — a progression that raised the squat adapted the day, not lightened it.
   const lowered = changes.some((c) => decisionLowersDay(safe(() => getBrainDecision(c.decision_id), null), dayNumber));
-  const lighter = heavy && !done && (lowered || legTrimOn(date, dayNumber));
+  const eased = safe(() => activeRecoveryWeek(date) != null, false);
+  const lighter = heavy && !done && (eased || lowered || legTrimOn(date, dayNumber));
   return { day_number: dayNumber, name, heavy_lower: heavy, legs_lighter: lighter, done };
 }
 

@@ -3,11 +3,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { db, repo } from "./_seed.js";
+import * as progressionVoice from "../dist/repo/progression-voice.js";
 import { composedDayCard, recoveryDayCard } from "../dist/domain/training/day-card.js";
 import { dayDetail } from "../dist/domain/training/day-detail.js";
 import { planLookAhead } from "../dist/domain/training/plan-look-ahead.js";
+import { planWeek } from "../dist/domain/training/plan-week.js";
+import { weekRead } from "../dist/domain/training/week-read.js";
+import { programAdjustments } from "../dist/repo/progression.js";
+import { coachingFocus } from "../dist/repo/coaching-focus.js";
+import { raceBuild } from "../dist/repo/race-build.js";
+import { raceStrengthPrinciple } from "../dist/repo/race-strength.js";
+import { testWeekDue } from "../dist/repo/muscle-trajectory.js";
 import { adaptationWordsAreOver } from "../dist/repo/plan-adaptations.js";
-import { recoveryItemNote, speaksOfEndedAdaptation, withoutUndoWords } from "../dist/repo/recovery-voice.js";
+import { recoveryEasedItem, recoveryItemNote, speaksOfEndedAdaptation, withoutUndoWords } from "../dist/repo/recovery-voice.js";
 import { addDaysISO, localDateISO } from "../dist/repo/shared.js";
 import { pushHolds } from "../dist/repo/training-drive-read.js";
 import { asLivedStage, rungStage, weekFrameLine } from "../dist/repo/week-stage.js";
@@ -214,4 +222,136 @@ test("a card frozen offline keeps its plan day and its recovery line when the da
   assert.equal(kept.plan_day_id, repo.getPlanDay(1).id);
   assert.match(kept.eased_line, /recovery week/i);
   assert.deepEqual([kept.items[0].sets, kept.items[0].target_weight, kept.items[0].eased], [1, 55, "recovery"]);
+});
+
+// Every sentence the progression engine can write on a lift, with invented numbers in it.
+function authoredPhrases() {
+  const fill = ["Bench Press", "42.5 lb", "12", "15", "3", "8"];
+  return Object.entries(progressionVoice)
+    .filter(([name, set]) => Array.isArray(set) && !/^(?:PAIN|JOINT)_/.test(name))
+    .flatMap(([, set]) => set.map((phrase) => (typeof phrase === "function" ? phrase(...fill.slice(0, phrase.length)) : phrase)));
+}
+
+test("no sentence the progression engine writes survives beside an eased dose, alone or after a cue", () => {
+  const phrases = authoredPhrases();
+  assert.ok(phrases.length > 200);
+  for (const phrase of phrases) {
+    assert.equal(recoveryItemNote(phrase), null, phrase);
+    assert.equal(recoveryItemNote(`Elbows at 45 degrees. ${phrase}`), "Elbows at 45 degrees.", phrase);
+  }
+});
+
+test("an instruction to do more goes; cues, setup, pain and the athlete's own words stay", () => {
+  for (const [note, reads] of [
+    ["15 on every set at RIR 2+ — add the small step, reset to 12 reps and work back up the range.", null],
+    ["Elbows at 45 degrees. Add 5 lb once every set hits 15.", "Elbows at 45 degrees."],
+    ["3 s eccentric, add 5 lb when all sets hit 12", "3 s eccentric."],
+    ["Seat on 4, add weight each week.", "Seat on 4."],
+    ["Use the 45 lb bar, feet on the box.", "Feet on the box."],
+    ["Stop if sharp pain, otherwise add 5 lb.", "Stop if sharp pain."],
+    ["If no pain, add 5 lb.", null],
+    ["Try for one more rep than last time.", null],
+    ["Don't add load while the knee hurts.", "Don't add load while the knee hurts."],
+    ["Never chase the last rep; brace first.", "Never chase the last rep; brace first."],
+    ["Push through the heels.", "Push through the heels."],
+    ["Step up with the left leg first.", "Step up with the left leg first."],
+    ["My left shoulder clicks on the way down.", "My left shoulder clicks on the way down."],
+  ])
+    assert.equal(recoveryItemNote(note), reads, note);
+  const swap = { exercise: "Machine Row", substitution_for: "Barbell Row", note: null, brain_change_reason: "Easier on the back this week. Add 5 lb when it feels light." };
+  assert.equal(recoveryEasedItem(swap).brain_change_reason, "Easier on the back this week.");
+  assert.match(swap.brain_change_reason, /Add 5 lb/, "the stored words are untouched");
+});
+
+test("the stored note is untouched, and every plan day rides the preview at the eased dose", () => {
+  pushDayToday();
+  const push = "8 on every set at RIR 2+ — add the small step, reset to 5 reps and work back up the range.";
+  repo.savePlanDay(2, "Pull", "Back", [{ exercise: "Barbell Row", sets: 4, rep_low: 5, rep_high: 8, target_weight: 100, note: `Chin tucked. ${push}` }]);
+  assert.equal(repo.previewAdaptiveDailySession({ date: today }).eased_days, undefined, "only in a recovery week");
+  recoveryRunning();
+  const { eased_days } = repo.previewAdaptiveDailySession({ date: today });
+  const [row] = eased_days.find((day) => day.day_number === 2).items;
+  assert.equal(row.note, "Chin tucked.");
+  assert.equal(row.eased, "recovery");
+  assert.equal(row.target_weight, 90);
+  assert.ok(row.sets < 4);
+  assert.equal(repo.getPlanDay(2).items[0].note, `Chin tucked. ${push}`);
+});
+
+function hybridWeek() {
+  repo.savePlanDay(1, "Legs", "Squat and hinge", [
+    { exercise: "Back Squat", sets: 4, rep_low: 5, rep_high: 8, target_weight: 200 },
+    { exercise: "Romanian Deadlift", sets: 3, rep_low: 6, rep_high: 8, target_weight: 180 },
+  ]);
+  const lift = addDaysISO(today, 1);
+  const quality = addDaysISO(today, 2);
+  const long = addDaysISO(today, 4);
+  repo.setProfile({
+    strength_schedule: { days: [{ dow: dow(lift) }] },
+    endurance_schedule: { days: [{ dow: dow(quality), kind: "quality" }, { dow: dow(long), kind: "long" }] },
+  });
+  return { lift, quality, long };
+}
+
+test("in a recovery week an eased lift or long run is never a harder day; only a standing quality run is", () => {
+  const { lift, long } = hybridWeek();
+  const marks = () => new Map(planLookAhead(today, 2).weeks.flatMap((week) => week.days).map((day) => [day.date, day]));
+  assert.equal(marks().get(lift).hard, true, "a leg day is, in an ordinary week");
+  recoveryRunning();
+  const eased = marks();
+  assert.equal(eased.get(lift).hard, false);
+  assert.equal(eased.get(long).hard, false);
+  for (const day of eased.values())
+    if (day.hard && day.date <= addDaysISO(today, 5)) assert.equal(day.run?.kind, "quality", day.date);
+  for (const day of planWeek(today).days) if (day.date === lift) assert.equal(day.hard, false);
+  const chip = weekRead(lift).days.find((day) => day.date === lift);
+  assert.equal(chip.load.word, "Easy");
+  assert.equal(chip.lift.heavy_lower, false);
+  assert.equal(dayDetail(lift).lift.heavy_lower, false);
+  repo.setProfile({ endurance_goal: { mode: "race", event: "Harbor Half", date: addDaysISO(today, 63), distance_km: 21.1 } });
+  const build = raceBuild(today);
+  assert.match(build.strength.principle, /every lift is eased/);
+  // On a Sunday tomorrow is next week, which this week's map does not cover.
+  const slot = build.leg_map.find((day) => day.day_number === (dow(lift) || 7));
+  if (dow(today) !== 0 && slot?.strength) assert.deepEqual([slot.hard, slot.strength.heavy_lower], [false, false]);
+});
+
+test("in a recovery week nothing offers a step, a catch-up or a test", () => {
+  pushDayToday();
+  for (let week = 6; week >= 1; week--)
+    for (let set = 0; set < 3; set++)
+      repo.logSetByName({ date: addDaysISO(today, -7 * week), exercise: "Overhead Press", weight: 70, reps: 8, rir: 2 });
+  const offers = () => programAdjustments().filter((row) => row.kind !== "deload" && row.kind !== "cardio" && !row.recovering);
+  assert.ok(offers().length > 0, "an ordinary week offers something");
+  recoveryRunning();
+  assert.deepEqual(offers(), []);
+  assert.equal(testWeekDue(today).due, false);
+  for (const lift of repo.getProgramState(today).lifts) assert.doesNotMatch(lift.why, /keep the progression|deliberate push|add a rep|take the/i);
+  assert.match(raceStrengthPrinciple({ phase: "build", kind: "build", lead: "strength_led", recovery: true }).principle, /every lift is eased/);
+});
+
+test("the conductor holds its building levers and lift tests until the recovery week ends", () => {
+  const input = {
+    programState: { mesocycle: { phase: "accumulation" }, lifts: [] },
+    recovery: { delta: { hrv: 1, rhr: 0 } },
+    performance: {
+      lever: { headline: "Bring up your overhead press", why: "It's your furthest-behind lift" },
+      tests_due: [{ exercise: "Back Squat", kind: "strength", why: "stale max" }],
+    },
+    groupsTrajectory: {
+      groups: [{ verdict: "stalling", label: "Shoulders", lead_lift: "Overhead Press", stalled_signal: "same load 4 sessions", vary_options: [{ name: "Push Press", why: "off the rack" }] }],
+    },
+    runVariety: { note: "Every run has been the same easy 5k", suggestions: ["Add a tempo"] },
+    dueAttention: [{ signal_key: "lift:bench-press", domain: "training" }],
+    testWeek: { due: true, key_lifts: ["Back Squat"] },
+  };
+  const asks = (focus) => [focus.lead, ...focus.parallel].filter((item) => item && (item.domain === "training" || item.domain === "running"));
+  const ordinary = coachingFocus(input);
+  assert.ok(asks(ordinary).length > 0, "an ordinary week leads with it");
+  assert.ok(ordinary.retest.focus.length > 0);
+  const held = coachingFocus({ ...input, recoveryWeekActive: true });
+  assert.deepEqual(asks(held), []);
+  assert.equal(held.lead.recovery_active, true);
+  assert.equal(held.retest, null);
+  assert.ok(held.later.length > 0 && held.later.every((row) => /recovery week ends/.test(row.why)));
 });

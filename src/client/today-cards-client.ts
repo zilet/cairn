@@ -129,7 +129,7 @@ function todayCardsReach(item: TodayExerciseItem, rx: TodayPrescription): Record
   const keyed = !!cardKey && cardKey !== exercise;
   // A split card (same name, own key) is not the weekly-plan lift. `rx.top_set`
   // describes the first card, never a sibling, so do not inherit it.
-  if (keyed) return null;
+  if (keyed || item.eased) return null;
   const top = todayRecord(todayRecord(rx).top_set);
   if (todayFinite(top.weight) != null || todayFinite(top.reps) != null || todayString(top.note).trim()) return top;
   return null;
