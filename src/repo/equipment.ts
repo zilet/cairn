@@ -94,6 +94,14 @@ function loggedEquipment(asOf: string, statedOn: string | null): SessionEquipmen
   return [...days].filter(([, on]) => on.size >= LOGGED_EQUIPMENT_MIN_DAYS).map(([implement]) => implement);
 }
 
+/**
+ * Their words, a bare "up to 20" read in their own unit. The unit is looked up only for words
+ * with a number in them: every other read of the equipment stays off the settings row.
+ */
+export function theirCapability(words: string | null | undefined): EquipmentCapability {
+  return parseEquipmentCapability(words, /\d/.test(words ?? "") ? athleteUnits().weight : "lb");
+}
+
 /** Past this many times what they said, one set may be a slip of the thumb: it takes a second day. */
 const IMPLAUSIBLE_JUMP = 2;
 /** A weight once lifted is still theirs months later. */
@@ -136,7 +144,7 @@ export function standingEquipment(asOf: string = localDateISO()): EquipmentCapab
   return requestMemo(
     `standingEquipment|${asOf}`,
     () => {
-      const said = standingCapability(parseEquipmentCapability(statedText(), athleteUnits().weight));
+      const said = standingCapability(theirCapability(statedText()));
       const stated = said.limits ? withLoggedLoads(said, asOf, equipmentStatedOn()) : said;
       if (stated.statement !== "partial" || stated.strict) return stated;
       return withLoggedEquipment(stated, loggedEquipment(asOf, equipmentStatedOn()));
@@ -170,7 +178,7 @@ function tripEquipment(date: string): EquipmentCapability | null {
       const text = [row.title, row.detail].filter(Boolean).join(". ");
       // An event they made by saying what they have speaks of it, whatever the words.
       if (!TRIP_SPEAKS_OF_EQUIPMENT.test(text) && !String(row.meta_json ?? "").includes('"equipment":true')) continue;
-      const capability = parseEquipmentCapability(text, athleteUnits().weight);
+      const capability = theirCapability(text);
       if (capability.recognized) return standingCapability(capability);
     }
   } catch {
