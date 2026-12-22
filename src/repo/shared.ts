@@ -1,3 +1,4 @@
+import { noteDayRead, noteHoldsUntil, noteUnwatchedRead, noteZoneRead, type ReadRecord, readsAreCurrent } from "../readTracking.js";
 import { activeTimeZone } from "../tz.js";
 
 // The canonical calendar-day arithmetic now lives in `src/lib/dates.ts` (dependency-
@@ -121,7 +122,71 @@ const isoDateFromParts = (p: { year: number; month: number; day: number }) =>
 // this; mirror it in dayread.localToday() so getCoachContext reads the row the
 // Brief wrote. Defined here (not via dayread) to avoid a circular import.
 export function localDateISO(d: Date = new Date(), tz: string | undefined = activeTimeZone()): string {
-  return isoDateFromParts(zonedParts(d, tz));
+  const day = isoDateFromParts(zonedParts(d, tz));
+  noteClock(d, tz, day);
+  return day;
+}
+
+// Every zone's midnight falls on a quarter hour, so inside one the day cannot change.
+const QUARTER_HOUR_MS = 15 * 60_000;
+let lastDay: { quarter: number; key: string; day: string } | null = null;
+
+/** Today in the active zone, for a cache deciding whether to serve: not a read of the day. */
+export function calendarDay(): string {
+  const at = Date.now();
+  const tz = activeTimeZone();
+  const quarter = Math.floor(at / QUARTER_HOUR_MS);
+  const key = tz ? tz : `\u0000${process.env.TZ ?? ""}`;
+  if (lastDay === null || lastDay.quarter !== quarter || lastDay.key !== key)
+    lastDay = { quarter, key, day: isoDateFromParts(zonedParts(new Date(at), tz)) };
+  return lastDay.day;
+}
+
+/** Whether a value kept beside its reads is still what reading it again would answer. */
+export function readsStillHold(reads: ReadRecord): boolean {
+  return (
+    readsAreCurrent(reads) &&
+    (reads.until === Infinity || Date.now() < reads.until) &&
+    (reads.zone === null || reads.zone === (activeTimeZone() ?? "")) &&
+    (reads.day === null || reads.day === calendarDay())
+  );
+}
+
+const DAY_MS = 864e5;
+
+/** Whole days from `then` to the current instant (both epoch ms), good until the count turns over. */
+export function daysSinceInstant(then: number): number {
+  const age = Math.floor((Date.now() - then) / DAY_MS);
+  noteHoldsUntil(then + (age + 1) * DAY_MS);
+  return age;
+}
+
+/** The local date `days` × 24 hours before now. */
+export function localDateDaysAgo(days: number): string {
+  const at = Date.now();
+  noteHoldsUntil((Math.floor(at / QUARTER_HOUR_MS) + 1) * QUARTER_HOUR_MS); // a midnight turns it over
+  return localDateISO(new Date(at - days * DAY_MS));
+}
+
+/** What the read in progress took from the clock answers the same until the first of these (epoch ms). */
+export function sameUntil(...instants: number[]): void {
+  for (const at of instants) noteHoldsUntil(Number.isFinite(at) ? at : 0);
+}
+
+/** The current instant in epoch ms, for a read whose answer drifts with the clock (never remembered). */
+export function clockNow(): number {
+  noteUnwatchedRead();
+  return Date.now();
+}
+
+// Tell the read tracking (src/readTracking.ts) what a read framed itself in: always the
+// zone, and — for the CURRENT instant, never a stored one — the day it was answered, or
+// (day null) the time of day, which nothing may be remembered past.
+function noteClock(d: Date, tz: string | undefined, day: string | null): void {
+  noteZoneRead(tz ?? "");
+  if (!(d instanceof Date) || Math.abs(Date.now() - d.getTime()) > 60_000) return;
+  if (day === null) noteUnwatchedRead();
+  else noteDayRead(day);
 }
 
 // Integer count of LOCAL calendar days since the epoch — used to diff two dates
@@ -259,6 +324,7 @@ export function approxTimeForMealLabel(label: unknown): string | null {
 // conversation thread carries no clock. Plain words; the home server shares the
 // owner's timezone (see localDateISO), so getHours()/locale formatting are local.
 export function nowContext(d: Date = new Date(), tz: string | undefined = activeTimeZone()) {
+  noteClock(d, tz, null);
   const p = zonedParts(d, tz);
   return {
     date: isoDateFromParts(p), // YYYY-MM-DD, local
@@ -277,6 +343,7 @@ export function nowContext(d: Date = new Date(), tz: string | undefined = active
 // fuel-state pace model, where hour-only precision (±1h of a ~14h eating window)
 // would swing the "expected by now" estimate too far to trust.
 export function localHourFraction(d: Date = new Date(), tz: string | undefined = activeTimeZone()): number {
+  noteClock(d, tz, null);
   const p = zonedParts(d, tz);
   return p.hour + p.minute / 60;
 }
@@ -350,6 +417,7 @@ export function chatHistoryTimeLabel(
 ): string {
   const d = parseDbTime(createdAt);
   if (!d) return "";
+  noteClock(now, tz, null);
   const p = zonedParts(d, tz);
   const time = p.time;
   const diff = localDayNumber(now, tz) - localDayNumber(d, tz);

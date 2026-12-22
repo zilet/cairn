@@ -5,7 +5,7 @@ import { lsqSlopePerDay } from "./health.js";
 import { invalidateDayRead } from "./intelligence.js";
 import { getLatestNutritionTarget } from "./nutrition.js";
 import { latestMeasuredRmr, measuredRmrAssessment } from "./metabolism.js";
-import { LB_PER_KG, addDaysISO, daysBetweenISO, localDateISO } from "./shared.js";
+import { LB_PER_KG, addDaysISO, daysBetweenISO, localDateISO, sameUntil } from "./shared.js";
 import { bumpTrainingDataVersion } from "./training-cache.js";
 import { BODYFAT_TOLERANCE_PCT, GOAL_DIRECTED_PHASE_KINDS, WEIGHT_TOLERANCE_LB } from "./goal-consistency.js";
 import { canonicalBodyweightSeries, recentIdenticalWeighIn, resolvedCurrentBodyweight } from "./bodyweight.js";
@@ -18,6 +18,12 @@ import { parseMovementConsiderations, serializeMovementConsiderations } from "./
 import { copyDeep, copyFlat, requestMemo } from "./request-memo.js";
 import { keepCompletedRace } from "./race-results.js";
 import { mondayOf } from "../lib/dates.js";
+
+const WEEK_MS = 7 * 864e5;
+
+function nextUtcMidnight(instant: number): number {
+  return (Math.floor(instant / 864e5) + 1) * 864e5;
+}
 
 // ---------- profile ----------
 export function getProfile(): any {
@@ -1693,8 +1699,13 @@ function computeGoalCheckRead(prof: any, opts: GoalCheckOpts) {
   } else {
     // lose (explicit, or derived from a goal weight below current).
     if (p.goal_date && lbsToLose > 0) {
-      const weeks = Math.max(0.1, (new Date(p.goal_date).getTime() - Date.now()) / (7 * 864e5));
+      const goalAt = new Date(p.goal_date).getTime();
+      const weeksLeft = (goalAt - Date.now()) / WEEK_MS;
+      const weeks = Math.max(0.1, weeksLeft);
       const rate = +(lbsToLose / weeks).toFixed(2);
+      // The weeks left shrink continuously, but nothing below reads past these two roundings.
+      if (!(weeksLeft < 0.1))
+        sameUntil(goalAt - (+weeks.toFixed(1) - 0.05) * WEEK_MS, goalAt - (lbsToLose / (rate + 0.005)) * WEEK_MS);
       const dailyDeficit = Math.round((rate * KCAL_PER_LB) / 7);
       requested = {
         weeks: +weeks.toFixed(1),
@@ -1902,7 +1913,12 @@ export function projectGoalPace(
       projection_text: "At this trend the goal is a long way out — worth revisiting the pace.",
     };
   }
-  const projDate = new Date(Date.now() + weeksToGoal * 7 * 864e5);
+  const now = Date.now();
+  const projDate = new Date(now + weeksToGoal * WEEK_MS);
+  // The projected instant slides with the clock; the answer only turns over with its date
+  // (as written, and as spoken in the server's zone) and with the rounded weeks beside it.
+  const projected = projDate.getTime();
+  sameUntil(now + nextUtcMidnight(projected) - projected, now + new Date(projected).setHours(24, 0, 0, 0) - projected);
   const projected_goal_date = projDate.toISOString().slice(0, 10);
   const niceDate = projDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
@@ -1910,7 +1926,8 @@ export function projectGoalPace(
   if (p?.goal_date) {
     const goalDateMs = Date.parse(p.goal_date);
     if (Number.isFinite(goalDateMs)) {
-      const diffWeeks = Math.round((projDate.getTime() - goalDateMs) / (7 * 864e5));
+      const diffWeeks = Math.round((projected - goalDateMs) / WEEK_MS);
+      sameUntil(now + goalDateMs + (diffWeeks + 0.5) * WEEK_MS - projected);
       if (diffWeeks <= -1)
         projection_text = `At your current trend, ~${niceDate} — about ${Math.abs(diffWeeks)} week${Math.abs(diffWeeks) === 1 ? "" : "s"} ahead of your date.`;
       else if (diffWeeks >= 1)

@@ -52,7 +52,7 @@ import { isSupersededMarker } from "./doctor-loop-derived.js";
 import { maybeRequestMealRefreshForDirectives } from "./meal-directive-trigger.js";
 import { getProfile, listWeight } from "./profile.js";
 import { bodyFatEstimate } from "./body-fat-estimate.js";
-import { addDaysISO, localDateISO } from "./shared.js";
+import { addDaysISO, daysSinceInstant, localDateDaysAgo, localDateISO } from "./shared.js";
 import { brainDecisionFingerprint, recordDecision } from "./brain-decisions.js";
 import type { ProposedExpectation } from "../brain/expectation-contract.js";
 import {
@@ -199,7 +199,7 @@ function markerZone(m: any, profile?: ZoneProfile | null): OptimalZone | null {
 }
 
 function wearableFitnessMarkers(days = 120): any[] {
-  const since = localDateISO(new Date(Date.now() - Math.max(1, days - 1) * 864e5));
+  const since = localDateDaysAgo(Math.max(1, days - 1));
   const today = localDateISO();
   // Each spec: the marker label + the daily-metrics column it reads (Garmin
   // preferred, daily_metrics fallback), and a sane plausibility clamp.
@@ -1908,8 +1908,9 @@ export function directiveFreshness(
   let ageDays: number | null = null;
   const td = anchor ? Date.parse(String(anchor)) : Number.NaN;
   if (Number.isFinite(td)) {
-    const now = today ? Date.parse(today) : Date.now();
-    if (Number.isFinite(now)) ageDays = Math.floor((now - td) / 864e5);
+    const now = today ? Date.parse(today) : null;
+    if (now === null) ageDays = daysSinceInstant(td);
+    else if (Number.isFinite(now)) ageDays = Math.floor((now - td) / 864e5);
   }
   return { acute, ageDays, stale: acute && ageDays != null && ageDays > ACUTE_DIRECTIVE_STALE_DAYS };
 }
@@ -2030,8 +2031,7 @@ function readingStaleness(
 ): { stale: boolean; reason: string | null; delta_lb: number | null } {
   const t = anchor ? Date.parse(String(anchor)) : Number.NaN;
   if (!Number.isFinite(t)) return { stale: false, reason: null, delta_lb: null };
-  const now = today ? Date.parse(today) : Date.now();
-  const ageDays = Math.floor((now - t) / 864e5);
+  const ageDays = today ? Math.floor((Date.parse(today) - t) / 864e5) : daysSinceInstant(t);
   if (ageDays <= rule.min_age_days) return { stale: false, reason: null, delta_lb: null };
   const delta = weightDeltaSince(String(anchor).slice(0, 10), weights);
   const latest = Number(weights?.[weights.length - 1]?.weight_lb);

@@ -24,6 +24,7 @@
 // surfaced (operator diagnostics + coach context); the tuning decision it informs
 // belongs to the athlete, not to this file. It is not a score and must never be
 // rendered as one — VISION.md bans graded numbers about the person.
+import { keptRead, type KeptRead } from "../kept-read.js";
 import { db } from "../../db.js";
 import type { ProposedExpectation } from "../../brain/expectation-contract.js";
 import {
@@ -2184,44 +2185,29 @@ function trainedOnDate(date: string): boolean {
 // realistically moves inside one process is today's — the scheduler recomputing the
 // current day. Bounding the memo to past mornings makes that unreachable, and past
 // mornings are the entire hot path (both ladders and the streak walk look backwards).
-let readinessMemo = new Map<string, number | null>();
-let metricsRowMemo = new Map<string, any>();
-let brakeMemo = new Map<string, HarmEvidence | null>();
-let physiologyMemo = new Map<string, OvernightPhysiology>();
-let memoVersion = currentTrainingDataVersion();
+const readinessMemo = new Map<string, KeptRead<number | null>>();
+const metricsRowMemo = new Map<string, KeptRead<any>>();
+const brakeMemo = new Map<string, KeptRead<HarmEvidence | null>>();
+const physiologyMemo = new Map<string, KeptRead<OvernightPhysiology>>();
 registerTrainingCacheClear(() => {
-  readinessMemo = new Map();
-  metricsRowMemo = new Map();
-  brakeMemo = new Map();
-  physiologyMemo = new Map();
-  memoVersion = currentTrainingDataVersion();
+  readinessMemo.clear();
+  metricsRowMemo.clear();
+  brakeMemo.clear();
+  physiologyMemo.clear();
 });
 
-// `store` is a getter, read AFTER the version check: handed the map itself, the first
-// call after a write was given the map from BEFORE the clear, answered out of it, and
-// served the stale value the clear existed to drop.
-function memoFor<T>(store: () => Map<string, T>, morning: string, compute: () => T): T {
-  const version = currentTrainingDataVersion();
-  if (version !== memoVersion) {
-    readinessMemo = new Map();
-    metricsRowMemo = new Map();
-    brakeMemo = new Map();
-    physiologyMemo = new Map();
-    memoVersion = version;
-  }
+function memoFor<T>(map: Map<string, KeptRead<T>>, morning: string, compute: () => T): T {
   // Only closed mornings are cacheable — see above.
   if (morning >= localDateISO()) return compute();
-  const map = store();
-  if (map.has(morning)) return map.get(morning) as T;
-  const value = compute();
-  map.set(morning, value);
-  return value;
+  const slot = keptRead(map.get(morning), morning, () => String(currentTrainingDataVersion()), compute);
+  map.set(morning, slot);
+  return slot.value;
 }
 
 // The newest wearable row that may speak for `morning`. Per-field freshness is still
 // asked individually by each caller.
 function morningMetricsRow(morning: string): any {
-  return memoFor(() => metricsRowMemo, morning, () => morningMetricsRowUncached(morning));
+  return memoFor(metricsRowMemo, morning, () => morningMetricsRowUncached(morning));
 }
 
 function morningMetricsRowUncached(morning: string): any {
@@ -2249,7 +2235,7 @@ function morningMetricsRowUncached(morning: string): any {
 // The ONE lookup both the physiology brake and the hard-cardio absorption test use,
 // so the two cannot disagree about what the body said.
 function morningReadiness(morning: string): number | null {
-  return memoFor(() => readinessMemo, morning, () => morningReadinessUncached(morning));
+  return memoFor(readinessMemo, morning, () => morningReadinessUncached(morning));
 }
 
 function morningReadinessUncached(morning: string): number | null {
@@ -2280,7 +2266,7 @@ function nextMorningPhysiologyBrake(date: string): HarmEvidence | null {
   if (!morning) return null;
   // Keyed by the MORNING, which is what the answer is about — `date` only names the
   // day the brake is being attributed to, and the returned evidence carries it.
-  const found = memoFor(() => brakeMemo, morning, () => nextMorningPhysiologyBrakeUncached(date, morning));
+  const found = memoFor(brakeMemo, morning, () => nextMorningPhysiologyBrakeUncached(date, morning));
   return found ? { ...found, date } : null;
 }
 
@@ -2420,7 +2406,7 @@ interface OvernightNight {
 }
 
 function overnightPhysiology(morning: string): OvernightPhysiology {
-  return memoFor(() => physiologyMemo, morning, () => overnightPhysiologyUncached(morning));
+  return memoFor(physiologyMemo, morning, () => overnightPhysiologyUncached(morning));
 }
 
 // The athlete's nights up to `morning`, Garmin preferred per field per date (the same

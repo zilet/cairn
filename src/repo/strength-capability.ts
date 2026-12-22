@@ -1421,7 +1421,7 @@ export function capabilityRead(date: string = localDateISO(), opts: CapabilityRe
       // computation of the same read. Only inside a pass, or when the pass's read was
       // unavailable, is it computed here.
       return requestMemo(
-        `strength_capability:${d}:${localDateISO()}:${currentTrainingDataVersion()}`,
+        `strength_capability:${d}`,
         () => finishedCapabilityRead(d) ?? computeCapabilityRead(d, opts),
         copyDeep
       );

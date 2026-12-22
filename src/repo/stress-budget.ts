@@ -1,4 +1,5 @@
 import { PLAN_ITEM_EFFECT_TIER, planItemEffectTier } from "../domain/training/plan-item-order.js";
+import { keptRead, type KeptRead } from "./kept-read.js";
 import { runPlacement } from "../domain/training/week-layout.js";
 import { addDaysISO, mondayOf } from "../lib/dates.js";
 import { pickDayVariant } from "./brain/day-read-rules.js";
@@ -202,7 +203,7 @@ function safeRead<T>(fn: () => T): T | null {
 // settings by value. A few slots, not one: the look-ahead asks tomorrow between two of
 // today's reads. Cleared with every other training memo (the test isolate included).
 const STRESS_READ_MEMO_SLOTS = 8;
-const stressReadCache = new Map<string, StressBudgetSnapshot | undefined>();
+const stressReadCache = new Map<string, KeptRead<StressBudgetSnapshot | undefined>>();
 registerTrainingCacheClear(() => {
   stressReadCache.clear();
 });
@@ -240,19 +241,20 @@ export function stressBudgetSnapshot(date: string, ctx: StressBudgetGatherContex
     lowerMainOnCard ? "main" : "-",
     localDateISO(),
     runDaySteerKey(),
-    coachContextBackstopSignature(),
   ].join("|");
-  if (stressReadCache.has(key)) {
-    const hit = stressReadCache.get(key);
-    return hit ? structuredClone(hit) : undefined;
+  const held = stressReadCache.get(key);
+  const slot = keptRead(held, key, coachContextBackstopSignature, () =>
+    stressRaceRead(date, lowerOnCard, lowerMainOnCard)
+  );
+  if (slot !== held) {
+    stressReadCache.delete(key);
+    if (stressReadCache.size >= STRESS_READ_MEMO_SLOTS) {
+      const oldest = stressReadCache.keys().next().value;
+      if (oldest !== undefined) stressReadCache.delete(oldest);
+    }
+    stressReadCache.set(key, slot);
   }
-  const value = stressRaceRead(date, lowerOnCard, lowerMainOnCard);
-  if (stressReadCache.size >= STRESS_READ_MEMO_SLOTS) {
-    const oldest = stressReadCache.keys().next().value;
-    if (oldest !== undefined) stressReadCache.delete(oldest);
-  }
-  stressReadCache.set(key, value ? structuredClone(value) : undefined);
-  return value;
+  return slot.value ? structuredClone(slot.value) : undefined;
 }
 
 function stressRaceRead(date: string, lowerOnCard: boolean, lowerMainOnCard: boolean): StressBudgetSnapshot | undefined {
