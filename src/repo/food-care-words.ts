@@ -876,6 +876,44 @@ function gestationWeeks(match: RegExpExecArray): number | null {
   return months != null ? Math.round(months * 4.345) : null;
 }
 
+// "22 weeks", "22w3d", "22+3", "twenty two weeks", "22 to 23 weeks" (read as 22).
+const GESTATION = new RegExp(
+  String.raw`(?<![\d.+-])\b(?:(?<low>\d{1,2}) ?(?:-|\u2013|to|or) ?)?(?:(?<n>forty[\s-](?:one|two)|${NUM})(?:\.\d| and a half)? ?(?:we+k+s?|weaks?|wks?|w)(?![a-z])(?:,? ?(?:and )?\d ?(?:days?|d)(?![a-z]))?|(?<plus>\d{1,2}) ?\+ ?[0-6](?!\d)(?: ?weeks?)?)`,
+  "g"
+);
+const HOW_FAR_ALONG =
+  /^(?:(?:i'm|i am|it's|its|but|at|now|about|around|roughly|approximately|approx|nearly|almost|only|just|already|actually|currently|exactly|like|probably|pregnant|expecting|with|twins|and|~)[ ,.!]*)*$/;
+/** "22 weeks left", "18 more weeks", "6 weeks postpartum": a time that is not how far along they are. */
+const ANOTHER_TIME =
+  /^[^,.;!?\n]*\b(?:ago|left|to go|go|more|until|till?|before|away|from now|remain\w*|post ?-?partum|pp|old|later|since|back|early|earlier|after|or)\b/;
+
+/**
+ * How far along they say they are after a "yes" (1 to 42 weeks), with the answer written plainly
+ * ("yes, 22 weeks", so that no spelling of it hides the yes) and what they said besides. Null when no
+ * week is given, more than one is, or the number may be something else ("due in 6 weeks", "she's 22").
+ */
+export function weeksAnswered(said: string): { weeks: number; said: string; rest: string } | null {
+  const lead = /^\W*(?:(?:oh|um|uh|well|haha|lol|omg)\b[ ,.!]*)*(?:yes+|yeah+|yep|yup|yea|ya|aye|correct|i am)\b(?!')[ ,.!-]*/.exec(said)?.[0];
+  if (!lead) return null;
+  // "22 weeks, not 14" says 22.
+  const told = said.slice(lead.length).replace(/[ ,]*\b(?:and )?not (?:at )?\d{1,2}(?: ?(?:weeks?|w))?(?=\s*(?:$|[,.;!\n]))/g, "");
+  const found = [...told.matchAll(GESTATION)].flatMap((hit) => {
+    const high = numberOf(hit.groups?.n?.replace(/\s+/g, " ") ?? hit.groups?.plus);
+    const low = numberOf(hit.groups?.low);
+    const before = told.slice(0, hit.index);
+    const after = told.slice(hit.index + hit[0].length);
+    const own = /[^,.;!\n]*$/.exec(before)?.[0] ?? "";
+    if (high == null || high < 1 || high > 42 || !HOW_FAR_ALONG.test(own.trim()) || ANOTHER_TIME.test(after)) return [];
+    if (low != null && (low >= high || high - low > 2)) return [];
+    return [{ weeks: low ?? high, before: before.slice(0, before.length - own.length).trim(), after }];
+  });
+  if (!found.length || found.some((hit) => hit.weeks !== found[0].weeks)) return null;
+  const [{ weeks, before, after }] = found;
+  // "38 weeks healthy boy": the baby is said beside it, not asked for.
+  const besides = after.replace(/^ (?=(?:(?:and|with|it's|its|a|healthy|beautiful|little|baby) )*(?:boy|girl|baby|twins)\b)/, ", ");
+  return { weeks, said: `yes, ${before ? `${before} ` : ""}${weeks} weeks${besides}`, rest: `${before} ${after}`.trim() };
+}
+
 const DAYS: Record<string, number> = { d: 1, w: 7, m: 30, y: 365 };
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 

@@ -33,6 +33,7 @@ import {
   careQuestions,
   closeCareQuestions,
   questionJustAsked,
+  saidBesidesTheWeeks,
   withoutOwnQuestions,
 } from "./food-care-ask.js";
 import {
@@ -60,6 +61,7 @@ import {
   normalizeCareText,
   proteinAnswered,
   takesOurProtein,
+  weeksAnswered,
 } from "./food-care-words.js";
 import { eatingOfAnother, mayBePregnant, skippedAMeal } from "./food-care-phrases.js";
 import { learnFoodTaste } from "./food-taste.js";
@@ -433,10 +435,22 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   const said = normalizeCareText(text).trim();
   if (question.yes.never && NOTED_BY_MISTAKE[question.yes.topic]) return notedByMistake(said, String(coachSaid), question, date);
   const ending = question.yes.topic === "pregnancy" && question.yes.state === "off";
-  let answer = question.loosens ? answerToLoosening(said, question.yes) : answerOf(said, question.yes.topic, ending);
+  const along = question.yes.topic === "pregnancy" && question.yes.state === "on" ? weeksAnswered(said) : null;
+  let answer = question.loosens ? answerToLoosening(said, question.yes) : answerOf(along?.said ?? said, question.yes.topic, ending);
   // "I'm not allergic to milk" opens like a no and says yes to "is it gone?": read as what it says.
   if (answer === "no" && careStatements(said, "first_person").some((s) => !s.unsure && sameThing(question.yes, s))) return [];
   let yes = question.yes;
+  // "Yes, 22 weeks": their number wins over the one on file.
+  let besides: ReturnType<typeof saidBesidesTheWeeks> = null;
+  if (along) {
+    const { at_least: _least, ...rest } = yes;
+    yes = { ...rest, weeks: along.weeks };
+    // An end they said plainly is read as what it says.
+    if (!careStatements(said, "first_person").some((s) => s.topic === "pregnancy" && s.state === "off"))
+      besides = saidBesidesTheWeeks(along.rest, along.weeks);
+    // "Yes, 38 weeks, he's here" is a yes, whatever "he" does to it.
+    if (besides === "loss" || besides === "arrived") answer = "yes";
+  }
   // "No, 1,800" and "yes, 16" name the number themselves; one that loosens is asked about in turn.
   const n = Number(
     /^(?:(?:no|yes|yeah|yep|nope)[ ,.!]*)?(?:it's |its |i'm |she said |he said |they said )?(\d{1,2},\d{3}|\d{1,4})(?: ?(?:g|grams|calories|kcal|cals))?(?: a day)?[.! ]*$/
@@ -473,7 +487,11 @@ function answered(text: string, coachSaid: string | null | undefined, date: stri
   if (answer === "keep") return [];
   // Under 18 with no number given counts as 17 until they say.
   const statement = answer === "yes" ? (yes.topic === "age" && !yes.age ? { ...yes, age: 17 } : yes) : question.no;
-  return statement && learnOne(statement, date, true, true) ? [{ topic: statement.topic, state: statement.state }] : [];
+  const learned = statement && learnOne(statement, date, true, true);
+  // The baby may be here, or lost: asked, and the pregnancy stands until they say.
+  if (answer === "yes" && besides)
+    raise({ topic: "pregnancy", state: "off", ended_days: null, ...(besides === "loss" ? { loss: true } : {}) }, date);
+  return learned ? [{ topic: statement.topic, state: statement.state }] : [];
 }
 
 /**

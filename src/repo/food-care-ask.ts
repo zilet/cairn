@@ -131,7 +131,7 @@ export const cutHold = (date: string = localDateISO()): { kcal: number | null; c
   careQuestions(date).find((q) => q.hold)?.hold ?? null;
 
 const YES =
-  /^(?:(?:oh|um|uh|well|haha|lol|ha|omg)[ ,.!]*)*(?:(?:yes|yeah|yep|yup|yea|ya|aye|exactly|indeed|sure am|you did|that's right|you're right|affirmative)\b|(?:correct|right|true|i am|i do|i have|it was|it is|she does|he does|they do)(?=[.! ]*$))(.*)$/s;
+  /^(?:(?:oh|um|uh|well|haha|lol|ha|omg)[ ,.!]*)*(?:(?:yes+|yeah+|yep|yup|yea|ya|aye|exactly|indeed|sure am|you did|that's right|you're right|affirmative)\b|(?:correct|right|true|i am|i do|i have|it was|it is|she does|he does|they do)(?=[.! ]*$))(.*)$/s;
 const NO =
   /^(?:(?:oh|um|uh|well|haha|lol|ha|omg|sorry)[ ,.!]*)*(?:no|nope|nah|not|never|wrong|incorrect|negative|god no|hell no|of course not|you didn't|that's not|thats not|that's wrong|i'm not|im not|i am not|i don't|i do not|i haven't|i didn't|neither)\b/;
 /** A yes that goes on to take it back, or to put it in the past, is not one. */
@@ -428,6 +428,33 @@ export function answerToNotedByMistake(
   if (parts.every((part) => agrees(part) || PLAIN_YES.test(part) || separate(part))) return is("aside");
   return is("ended");
 }
+
+// ---- a yes to "are you pregnant?" that says more ------------------------------------------
+
+const BABY = /\b(?:boy|girl|baby|babies|he|she)\b/;
+const ARRIVED =
+  /\b(?:(?:he|she|they|baby|twins|boy|girl)(?:'s| is|'re| are| has| have)? (?:(?:now|just|finally|already|both|all) )*(?:here|arrived|came)|(?:finally|now) here|born|gave birth|delivered|arrived)\b/;
+/** On the way, or somebody else's. */
+const NOT_YET =
+  /\b(?:due|expecting|having|kick\w*|mov(?:es|ing)|grow\w*|any (?:day|time|minute)|on the way|coming|yet|soon|wait\w*|until|till|still(?! ?(?:born|birth))|not|no|never|maybe|might|if|think|guess|wish|kidding|joking|jk)\b|n't\b/;
+const ANOTHERS =
+  /\b(?:sister|wife|partner|friend|girlfriend|cousin|daughter|son|colleague|neighbou?r|mom|mum|mother|dad|father|grand\w+|gran|nan|uncle|aunt|brother|husband|dog|cat|doctor|doc|midwife|nurse)(?:'s)?\b/;
+/** A loss feared, or one from before. */
+const NOT_THIS_LOSS =
+  /\b(?:worr\w+|scared|afraid|fear\w*|risk|might|if|avoid|nearly|almost|before|previous\w*|earlier|first|last (?:year|time|pregnancy)|years?|in 20\d\d|no miscarr\w*)\b/;
+
+/**
+ * What a yes with the weeks in it says besides: a loss, a baby that is here, or one that may be
+ * ("38 weeks, healthy boy"). Any of them is asked about; the pregnancy stands until they answer.
+ */
+export function saidBesidesTheWeeks(rest: string, weeks: number): "loss" | "arrived" | "baby" | null {
+  if (ANOTHERS.test(rest)) return null;
+  if (SPEAKS_OF_A_LOSS.test(rest)) return NOT_LOST.test(rest) || NOT_THIS_LOSS.test(rest) ? null : "loss";
+  // Before this a boy is most likely news from a scan.
+  if (weeks < BORN_FROM_WEEK || NOT_YET.test(rest)) return null;
+  return ARRIVED.test(rest) ? "arrived" : BABY.test(rest) ? "baby" : null;
+}
+const BORN_FROM_WEEK = 34;
 
 /** An offer a "yes" would take up, wherever in the reply it stands. */
 const OFFERS =

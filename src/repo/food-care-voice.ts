@@ -558,11 +558,13 @@ export function withFoodCare(reply: string, message: string | null | undefined):
       ? withoutOwnQuestions(early ? keptSentences(base, (sentence) => !early.test(sentence)) : base)
       : base;
     const gently = question?.key === "ending" && question.line.startsWith("Was that") && !/\bsorry\b/i.test(alone);
-    const said = [alone, loss ? null : owed?.line, question ? `${gently ? "I'm so sorry. " : ""}${question.line}` : null]
+    // Nor is somebody who may have lost it told that she is noted as pregnant.
+    const line = loss || (gently && currentFoodCare()?.deficit.reasons.includes("pregnancy")) ? null : owed?.line;
+    const said = [alone, line, question ? `${gently ? "I'm so sorry. " : ""}${question.line}` : null]
       .filter(Boolean)
       .join("\n\n");
     const sent = () => {
-      if (owed) markFoodCareTold(owed.keys);
+      if (owed && (loss || line)) markFoodCareTold(owed.keys);
       if (question) markCareAsked(question.key);
       markFoodSwapsTold();
     };
