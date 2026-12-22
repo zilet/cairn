@@ -83,7 +83,8 @@ test("a saved number of their own is not called unsaved", () => {
 
 test("a kept birth is not answered with a line about the plan", () => {
   const say = (reply, factKept = true) =>
-    groundReply({ reply, applied: [], ctx: { message: "I delivered last Tuesday", proposedReply: reply, factKept } }).reply;
+    groundReply({ reply, applied: [], ctx: { message: "I delivered last Tuesday", proposedReply: reply, factKept } })
+      .reply;
   for (const noted of [
     "I've changed your record: the pregnancy ended last Tuesday.",
     "I've updated your plan to reflect that you're no longer pregnant.",
@@ -617,10 +618,10 @@ test('"that\'s not right" never takes a protection away by itself: it is asked, 
 });
 
 test("a mistake that protects nobody still goes at once, and a no-longer said plainly is asked as before", () => {
-  fresh();
-  turn("I'm breastfeeding");
+  fresh(WOMAN, { age: 17 });
+  turn("I'm 16");
   turn("that's not right");
-  assert.equal(foodCareFacts().breastfeeding, false);
+  assert.equal(repo.getProfile().age, 17);
   fresh(MAN);
   turn("I have CKD stage 3");
   assert.match(turn("I don't have kidney disease"), /should I take kidney disease off your record\?$/);
@@ -644,5 +645,99 @@ test("what they name goes back a message or more after it was taken off, without
     turn("how was my sleep");
     turn(other);
     assert.equal(allergies(), "", other);
+  }
+});
+
+test('a pregnancy or breastfeeding just noted stays through "that\'s not right", and a yes means it never was', () => {
+  const cases = [
+    [
+      "I'm 14 weeks pregnant",
+      () => foodCareFacts().pregnancy,
+      /should I take the pregnancy off your record\?$/,
+      "I'm not pregnant",
+      "I was never pregnant",
+    ],
+    [
+      "I'm breastfeeding",
+      () => foodCareFacts().breastfeeding,
+      /should I take breastfeeding off your record\?$/,
+      "I stopped breastfeeding",
+    ],
+  ];
+  for (const [words, holds, question, ...plain] of cases)
+    for (const restored of [false, true]) {
+      const label = `${words}${restored ? ", put back" : ""}`;
+      const start = () => {
+        fresh();
+        repo.setNutritionTarget({ target_kcal: 1650, protein_g: 120, source: "accepted" });
+        const cut = target().target_kcal;
+        turn(words);
+        if (restored) {
+          turn(plain[0]);
+          assert.equal(holds(), false, label);
+          turn("put it back");
+        }
+        assert.equal(holds(), true, label);
+        assert.ok(target().target_kcal > cut, label);
+        return cut;
+      };
+      start();
+      const rest = target().target_kcal;
+      const reply = turn("that's not right");
+      assert.match(reply, question, label);
+      assert.doesNotMatch(reply, /\b(?:end|ended|loss|lost|stopped|six weeks)\b/, label);
+      assert.equal(target().target_kcal, rest, `${label}: the cut waits for the answer`);
+      turn("no");
+      assert.equal(holds(), true, `${label}: no`);
+      const cut = start();
+      turn("that's not right");
+      assert.doesNotMatch(turn("yes"), /\?$/, `${label}: nothing asked about when`);
+      assert.equal(holds(), false, `${label}: yes`);
+      assert.deepEqual([foodCareFacts().after_pregnancy, foodCareFacts().cut_paused], [false, false], label);
+      assert.deepEqual(careQuestions(), [], label);
+      assert.equal(target().target_kcal, cut, `${label}: as before it was noted`);
+      for (const said of plain) {
+        start();
+        assert.doesNotMatch(turn(said), /\?$/, said);
+        assert.equal(holds(), false, `${said}: at once`);
+      }
+    }
+});
+
+test("a pregnancy noted by mistake after a birth leaves the weeks after that birth in place", () => {
+  fresh();
+  turn("I gave birth 8 days ago");
+  assert.equal(foodCareFacts().after_pregnancy, true);
+  turn("I'm 14 weeks pregnant");
+  assert.equal(foodCareFacts().pregnancy, true);
+  turn("that's not right");
+  turn("yes");
+  assert.equal(foodCareFacts().pregnancy, false);
+  assert.equal(foodCareFacts().after_pregnancy, true);
+  fresh();
+  turn("I'm breastfeeding");
+  turn("I stopped breastfeeding");
+  assert.equal(foodCareFacts().cut_paused, true);
+  turn("I'm breastfeeding again");
+  if (!foodCareFacts().breastfeeding) turn("I'm breastfeeding");
+  turn("that's not right");
+  assert.match(turn("yes"), /taken breastfeeding off your record/);
+  assert.equal(foodCareFacts().cut_paused, true, "that stop was real");
+});
+
+test("a yes that says it ended is an ending, not a mistake", () => {
+  for (const said of ["yes, it's over", "yes, I had a miscarriage"]) {
+    fresh();
+    turn("I'm 14 weeks pregnant");
+    turn("that's not right");
+    turn(said);
+    assert.deepEqual([foodCareFacts().pregnancy, foodCareFacts().after_pregnancy], [false, true], said);
+  }
+  for (const said of ["yes, I stopped", "yes I stopped breastfeeding"]) {
+    fresh();
+    turn("I'm breastfeeding");
+    turn("that's not right");
+    assert.match(turn(said), /you've stopped breastfeeding/, said);
+    assert.deepEqual([foodCareFacts().breastfeeding, foodCareFacts().cut_paused], [false, true], said);
   }
 });

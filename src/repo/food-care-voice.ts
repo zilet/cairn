@@ -347,13 +347,13 @@ function putBackLine(): string | null {
 
 /** What they just took off, in one line, so a mistake can be seen and put back in words. */
 function tookOffLine(numbersGone: boolean): string | null {
-  const said = (careNews().gone ?? []).flatMap(({ topic, foods, age, ended }) => {
+  const said = (careNews().gone ?? []).flatMap(({ topic, foods, age, ended, mistake }) => {
     if (topic === "allergy") return foods?.length ? [`taken ${list(foods)} off your allergies`] : [];
     if (topic === "ckd") return ["taken kidney disease off your record"];
     if (topic === "dialysis") return ["taken dialysis off your record"];
     if (topic === "eating_disorder") return ["taken the eating disorder off your record"];
     if (topic === "food_numbers") return ["turned calorie and protein numbers back on"];
-    if (topic === "breastfeeding") return ["noted that you've stopped breastfeeding"];
+    if (topic === "breastfeeding") return [mistake ? "taken breastfeeding off your record" : "noted that you've stopped breastfeeding"];
     if (topic === "pregnancy") return ended ? [] : ["taken the pregnancy off your record"];
     if (topic === "age") return [`changed your age to ${age}`];
     if (topic === "clinician_protein" || topic === "clinician_kcal")
