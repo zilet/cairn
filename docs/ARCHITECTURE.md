@@ -1092,6 +1092,9 @@ which way it is going. Every surface, prompt, chat read and decision that says a
   speak for themselves, and reserve counts only when every compared set was rated. A young lift is read
   first sessions against last, and with four or five only past the estimate's error. Otherwise `unknown`,
   with a `why`.
+- **Beside it, in program state**: more reps at a load that sat still is `reps_climbing` (the step rules act
+  on it; a stall is counted from that gain), and a load just stepped up to is no stall. After a step back a
+  slide is judged on the work since, or stands when that work was rated near the limit and is no better.
 - **What counts**: not a warm-up, a day made lighter (`exposureEasing`), a recovery week or an all-easy
   day; not borrowed equipment on a trip (it may be a labelled best); and only one way of doing the lift.
   `lift-variant.ts` reads "full depth", "paused", "tempo" and a few more off the plan and session notes;
