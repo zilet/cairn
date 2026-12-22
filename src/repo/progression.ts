@@ -2842,6 +2842,12 @@ function repsPrescription(
       action = "hold";
       nextWeight = baseWeight;
       why = say(voice.UNVERIFIED_REGRESSION_HOLD, "unverified_regression_hold");
+    } else if (state?.back_at_best) {
+      // The program state says "see if it holds" (the last session matched the run's
+      // best): the card says the same, even when it was not done in full.
+      action = "hold";
+      nextWeight = baseWeight;
+      why = say(voice.BACK_AT_BEST_HOLD, "back_at_best_hold");
     } else {
       action = "deload";
       nextWeight = baseWeight != null && baseWeight > 0 ? round5(baseWeight * (1 - DELOAD_FRAC)) : baseWeight;

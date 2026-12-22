@@ -602,6 +602,9 @@ export function normalizeChatLogHealthKind(value: unknown): ChatLogHealthKind | 
   return CHAT_LOG_HEALTH_KIND_SET.has(kind) ? (kind as ChatLogHealthKind) : null;
 }
 
+// For the actions whose saved line carries its own end date.
+export const NO_END_DATE_IN_REPLY = `When it has an end, say how long in their own words ("for the next two weeks") and state no end date yourself, because the server's saved line shows it.`;
+
 export const CHAT_ACTION_PROMPT_SPECS = {
   log_activity: {
     type: "log_activity",
@@ -727,6 +730,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `Not for today alone ("the rack was taken", "no gym today"): that is today_session or just talk. Not for a question, a wish ("thinking about buying a kettlebell"), someone else's gym, what they used in a session they did, or a weight their body or a doctor sets.`,
       `A statement about what they own never edits plan loads: "my dumbbells are 20 lb for curls and 50 lb for rows" is set_equipment alone, with no plan_update beside it. The server fits the plan to what they have.`,
       `The server says what it understood and what changes in their training, so do not list it yourself, and do not say what you will cap their loads at.`,
+      NO_END_DATE_IN_REPLY,
     ],
   },
   set_movement_considerations: {
@@ -766,6 +770,7 @@ export const CHAT_ACTION_PROMPT_SPECS = {
       `Emit ONLY when the athlete's own message states it — "I can push way harder than this", "push me until the block ends", "I want to push this block", "I feel ready for more", "back to steady" — or when they say yes right after YOU asked whether to push (relaying DATA.training_drive.offer: then "until" is the offer's until). A question ("should I push harder?") or your own suggestion never sets it; answer, and let them say it.`,
       `Declining a scheduled deload ("I'm not doing the deload", "skip the deload") IS a push stance: send "scope":"block". Say plainly what that does — the block's scheduled deload runs as a normal loaded week — and what it cannot do: a deload the loaded weeks have EARNED still holds.`,
       `A push is always dated: their named date goes in "until"; "this block" is "scope":"block"; with neither the server runs it four weeks. It widens the room on clean days and never overrides a rest-grade morning, a day that cost them, a symptom or anything clinical. When DATA.training_drive.held_by names something holding right now, say it in their terms — their word stands, and this is what still outranks it today — never quietly obey it and never quietly override it. The Changes feed holds a one-tap Undo.`,
+      NO_END_DATE_IN_REPLY,
     ],
   },
   set_nutrition_target: {
