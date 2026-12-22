@@ -790,7 +790,7 @@ function buildLift(
     exercises,
     ...(easedLine ? { eased_line: easedLine } : {}),
     total_sets: totalSets,
-    heavy_lower: plan ? ctx.heavyLower.has(plan.day_number) : false,
+    heavy_lower: plan ? heavyLegsOn(ctx, plan.day_number, date) : false,
     today_line: isToday ? text(todayLine?.text) || null : null,
     suggestion,
   };
@@ -1472,6 +1472,11 @@ const STACK_RUN_BEFORE_LIFT: readonly ((lift: string, day: string) => string)[] 
   (lift, day) => `${lift} comes ${day}; keep this one controlled so the legs have something for it.`,
 ];
 
+/** A heavy leg day, unless a recovery week eases that date: then nothing on it is heavy. */
+function heavyLegsOn(ctx: DayContext, dayNumber: number, date: string): boolean {
+  return ctx.heavyLower.has(dayNumber) && !safe(() => activeRecoveryWeek(date), null);
+}
+
 function stackOf(
   date: string,
   ctx: DayContext,
@@ -1485,7 +1490,7 @@ function stackOf(
   const next = nextDate ? cellFor(ctx, nextDate) : null;
   const heavy = (c: PlanWeekDay | null) => {
     const plan = strengthOf(c);
-    return plan && ctx.heavyLower.has(plan.day_number) ? plan : null;
+    return plan && heavyLegsOn(ctx, plan.day_number, String(c?.date ?? date)) ? plan : null;
   };
   const runWords = (c: PlanWeekDay | null) => {
     const r = ownRun(c);

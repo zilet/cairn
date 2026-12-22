@@ -1578,6 +1578,8 @@ export interface ClientDailySessionPreview {
   why?: string | null;
   /** Set while a recovery week eases the session (the composed session's own line). */
   eased_line?: string | null;
+  /** Every plan day at that week's dose, for a day picked while the phone is offline. */
+  eased_days?: Array<{ day_number: number; items: NonNullable<ClientDailySessionPreview["items"]> }>;
 }
 
 export interface ClientDailySessionAthleteRead {

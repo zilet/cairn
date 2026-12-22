@@ -2410,12 +2410,19 @@ export function runWeekState(date: string): RunWeekState {
 
 const enduranceConfiguredNow = (): boolean => getTrainingIntent().endurance_role !== "none";
 
+/** The lift's trend as read, without its next step: a recovery week takes none. Words only. */
+function liftInRecoveryWeek(lift: LiftState): LiftState {
+  if (lift.suggested_action !== "overload" && lift.suggested_action !== "vary" && lift.suggested_action !== "technique") return lift;
+  const trend = lift.why.split(" — ")[0].replace(/[.\s]+$/, "");
+  return { ...lift, why: `${trend} — whatever comes next waits until the recovery week ends.` };
+}
+
 function computeProgramParts(d: string, recovery?: any): ProgramParts {
   const discipline = getPrimaryDiscipline();
   const enduranceConfigured = enduranceConfiguredNow();
-  const lifts = liftStates(d);
-  const volume = muscleVolume(d);
   const recoveryWeek = activeRecoveryWeek(d);
+  const lifts = recoveryWeek ? liftStates(d).map(liftInRecoveryWeek) : liftStates(d);
+  const volume = muscleVolume(d);
   // The finished recovery week resets the loaded-weeks count: the legacy ledger's, or a
   // finished overlay week (recovery-cycles.ts) — the overlay is how every recovery week
   // lands now, and an over-performed lighter week must not let the old streak stand.

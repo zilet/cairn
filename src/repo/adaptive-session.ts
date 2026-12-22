@@ -16,10 +16,10 @@ import { getAgentJob } from "./chat.js";
 import { isKnownBodyweightMovement, normalizedExerciseKey, resolveExerciseName } from "./exercise-canon.js";
 import { exerciseInputFor } from "./exercise-input.js";
 import { findExercise, findOrCreateExercise, recentWorkingSeconds, recentWorkingWeight } from "./exercises.js";
-import { getPlanDay } from "./plan.js";
+import { getPlan, getPlanDay } from "./plan.js";
 import { adaptationWordsAreOver } from "./plan-adaptations.js";
 import { selectedPlanDayForDate } from "./plan-selection.js";
-import { recoveryCycleAt } from "./recovery-cycles.js";
+import { adaptBasePlanDayForRecovery, recoveryCycleAt } from "./recovery-cycles.js";
 import { recoveryEasedItem, recoverySessionLine, speaksOfEndedAdaptation, withoutUndoWords } from "./recovery-voice.js";
 import { getOrCreateSessionRow } from "./session-core.js";
 import { meaningfulSessionReasons, SESSION_STARTED_COUNTS } from "./session-started.js";
@@ -124,6 +124,8 @@ export interface AdaptiveDailySessionPreview {
   items: DailySessionPreviewItem[];
   /** The recovery week's one line, when it eases this session. */
   eased_line?: string;
+  /** Every plan day at that week's dose, for a day picked while the phone is offline. */
+  eased_days?: Array<{ day_number: number; items: DailySessionPreviewItem[] }>;
 }
 
 export class DailySessionError extends Error {
@@ -981,6 +983,34 @@ function athleteFacingPreviewConstraints(envelope: DailyDecisionEnvelope): strin
   return Array.from(new Set(values)).slice(0, 8);
 }
 
+function previewItem(item: DailySessionPreviewItem, eased: boolean): DailySessionPreviewItem {
+  const lift = eased && item.kind !== "cardio";
+  return {
+    exercise: item.exercise ?? null,
+    kind: item.kind ?? null,
+    mode: item.mode ?? null,
+    sets: item.sets ?? null,
+    rep_low: item.rep_low ?? null,
+    rep_high: item.rep_high ?? null,
+    target_weight: item.target_weight ?? null,
+    target_seconds: item.target_seconds ?? null,
+    note: (lift ? (recoveryEasedItem({ ...item }).note as string | null) : item.note) ?? null,
+    warmup_sets: item.warmup_sets ?? null,
+    superset_group: item.superset_group ?? null,
+    ...(item.top_set ? { top_set: item.top_set } : {}),
+    ...(item.reach ? { reach: item.reach } : {}),
+    ...(lift ? { eased: "recovery" as const } : {}),
+  };
+}
+
+function easedPlanDays(date: string): Array<{ day_number: number; items: DailySessionPreviewItem[] }> {
+  const overlay = recoveryCycleAt(date)?.overlay;
+  return (getPlan() as any[]).map((day) => ({
+    day_number: Number(day.day_number),
+    items: (adaptBasePlanDayForRecovery(day, overlay).items as DailySessionPreviewItem[]).map((item) => previewItem(item, true)),
+  }));
+}
+
 // One read-only adaptive candidate seam shared by preview and prepare. Nothing
 // in this builder records a decision, opens a workout session, or writes a
 // composition; the returned object is the exact candidate prepare persists.
@@ -1029,23 +1059,8 @@ export function buildAdaptiveDailySessionCandidate(
       item_count: prepared.payload.items.length,
       plan_day_id: prepared.plan_day_id == null ? null : Number(prepared.plan_day_id),
       why: prepared.payload.why,
-      items: (prepared.payload.items as unknown as DailySessionPreviewItem[]).map((item) => ({
-        exercise: item.exercise ?? null,
-        kind: item.kind ?? null,
-        mode: item.mode ?? null,
-        sets: item.sets ?? null,
-        rep_low: item.rep_low ?? null,
-        rep_high: item.rep_high ?? null,
-        target_weight: item.target_weight ?? null,
-        target_seconds: item.target_seconds ?? null,
-        note: (eased && item.kind !== "cardio" ? (recoveryEasedItem({ ...item }).note as string | null) : item.note) ?? null,
-        warmup_sets: item.warmup_sets ?? null,
-        superset_group: item.superset_group ?? null,
-        ...(item.top_set ? { top_set: item.top_set } : {}),
-        ...(item.reach ? { reach: item.reach } : {}),
-        ...(eased && item.kind !== "cardio" ? { eased: "recovery" as const } : {}),
-      })),
-      ...(eased ? { eased_line: recoverySessionLine(date) } : {}),
+      items: (prepared.payload.items as unknown as DailySessionPreviewItem[]).map((item) => previewItem(item, eased)),
+      ...(eased ? { eased_line: recoverySessionLine(date), eased_days: easedPlanDays(date) } : {}),
       est_minutes: prepared.payload.est_minutes,
       constraints: athleteFacingPreviewConstraints(decision.envelope),
       primary_rationale:

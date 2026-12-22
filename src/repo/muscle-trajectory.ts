@@ -61,6 +61,7 @@ import {
   unitExplained,
 } from "./capability-consumers.js";
 import { recentAppliedRotations } from "./brain-decisions.js";
+import { activeRecoveryWeek } from "./recovery-week.js";
 import { getProgress } from "./sessions.js";
 
 // ============================================================================
@@ -667,7 +668,9 @@ export function testWeekDue(date?: string, opts: TestWeekOpts = {}): TestWeekDue
 
   let due = false;
   let why = "";
-  if (inRealization) {
+  if (activeRecoveryWeek(d)) {
+    // A recovery week tests nothing: the re-test is asked again once it has ended.
+  } else if (inRealization) {
     // Block realization phase IS a test week — a direct, event-driven check.
     due = true;
     why = `You're in the realization phase of "${block!.goal}" — a good week to re-test your main lifts and see what the block built.`;

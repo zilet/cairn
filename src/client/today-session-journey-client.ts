@@ -57,6 +57,8 @@ type StrengthRepsWords = { current: string; date: string | null; target: string;
     day: TodayPlanSurfaceRendererRecord,
     journey: TodayPlanSurfaceRendererJourney | null
   ): TodayPlanSurfaceRendererItem {
+    // A goal's gap is not a recovery week's business.
+    if (item.eased === "recovery") return item;
     const exercise = String(item.exercise || "");
     const objective = journey?.available ? journey.objective : null;
     if (!objective?.exercise || !exercise) return item;

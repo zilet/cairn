@@ -168,8 +168,8 @@ type TodaySnapshotRecovery = {
     // prescription. Older queued/cached request shapes remain replayable.
     if (source === "adaptive_plan" && input.request.train_anyway === true) return null;
     const planSource = source === "adaptive_plan" || source === "manual_plan";
-    let planDay: Record<string, unknown> | null = null;
-    let payload: Record<string, unknown> | null = null;
+    const preview = source === "manual_plan" ? CairnTodayPlanSessionModel.easedDay(input.preview, Number(input.request.day_number)) : input.preview;
+    let planDay: Record<string, unknown> | null = null, payload: Record<string, unknown> | null = null;
     if (planSource) {
       const requested = source === "manual_plan" ? Number(input.request.day_number) : Number(input.selectedDay);
       planDay = input.plan.find((day) => Number(day.day_number) === requested) || null;
@@ -182,7 +182,7 @@ type TodaySnapshotRecovery = {
             ? pickOfflineDayVariant(SESSION_WHY_OVERRIDE, input.date, "adaptive-session:why:override")
             : null, // the start already said "saved on this device" once
         est_minutes: null,
-        items: CairnTodayPlanSessionModel.composedOver(recordArray(planDay.items), input.preview),
+        items: CairnTodayPlanSessionModel.composedOver(recordArray(planDay.items), preview),
       };
     } else if (source === "agent_suggest") {
       payload = input.suggestedSession || null;
@@ -207,7 +207,7 @@ type TodaySnapshotRecovery = {
       focus: payload.focus ?? null,
       why: payload.why ?? null,
       est_minutes: payload.est_minutes ?? null,
-      ...(planSource && input.preview?.eased_line ? { eased_line: input.preview.eased_line } : {}),
+      ...(planSource && preview?.eased_line ? { eased_line: preview.eased_line } : {}),
       items: recordArray(payload.items).map((item, position) => ({ ...item, position })),
       constraints: input.request.constraints ?? null,
       provenance: input.request.provenance ?? null,

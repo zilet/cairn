@@ -54,7 +54,9 @@ type TodayPlanSessionCardAttribution = {
   sets: TodayPlanSessionModelLoggedSet[];
   siblings: number;
 };
+type TodayPlanSessionPreview = import("../contracts/client-api.js").ClientDailySessionPreview | null | undefined;
 type TodayPlanSessionModelApi = {
+  easedDay(preview: TodayPlanSessionPreview, dayNumber: number): TodayPlanSessionPreview;
   composedOver(planItems: Array<Record<string, unknown>>, preview: { items?: unknown } | null | undefined): Array<Record<string, unknown>>;
   planItems(day: TodayPlanSessionModelPlanDay | null | undefined): TodayPlanSessionModelPlanItem[];
   cardAttribution(params: {
@@ -343,6 +345,12 @@ type TodayPlanSessionModelApi = {
     };
   }
 
+  // A day picked in a recovery week opens at that week's dose; any other pick is the plan's own.
+  function easedDay(preview: TodayPlanSessionPreview, dayNumber: number): TodayPlanSessionPreview {
+    const eased = preview?.eased_days?.find((day) => day.day_number === dayNumber);
+    return preview && eased ? { ...preview, items: eased.items } : null;
+  }
+
   // Today's composed doses (the preview Start was offered from) over the cached plan rows,
   // which carry the notes and pairing: offline opens the same numbers Today just showed.
   function composedOver(planItems: Array<Record<string, unknown>>, preview: { items?: unknown } | null | undefined): Array<Record<string, unknown>> {
@@ -351,12 +359,15 @@ type TodayPlanSessionModelApi = {
     const key = (item: Record<string, unknown>) => String(item.exercise ?? "").trim().toLowerCase();
     return composed.map((dose) => {
       const item = { ...planItems.find((row) => key(row) === key(dose)), ...dose };
-      return dose.eased && dose.note === undefined ? { ...item, note: null } : item;
+      if (!dose.eased) return item;
+      // The plan row's words are about the dose recovery replaced: only the card's own note stays.
+      return { ...item, note: dose.note ?? null, brain_decision_id: null, brain_change_summary: null, brain_change_reason: null };
     });
   }
 
   const CAIRN_TODAY_PLAN_SESSION_MODEL: TodayPlanSessionModelApi = {
     composedOver,
+    easedDay,
     planItems,
     groupLoggedSets,
     cardAttribution,

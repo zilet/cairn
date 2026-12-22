@@ -7010,7 +7010,12 @@ one `eased_line`, and `src/domain/training/day-card.ts` hands the composed sessi
 and the look-ahead for today, so the Brief, Train and the Session screen print the same sets and load.
 What an eased lift SAYS is `src/repo/recovery-voice.ts`: a recovery week retires that lift's
 progression note, the session says why once, and an adaptation that has ended is cleaned out of the
-words at read time (`adaptationWordsAreOver`), with Undo named only where it still exists.
+words at read time (`adaptationWordsAreOver`), with Undo named only where it still exists. The
+progression engine's phrases are recognised by the sets that author them (`progression-voice.ts`); an
+agent's or the athlete's own note loses only the clauses that ask for more, and the stored note is
+never changed. For the same days nothing else asks for more: the week read calls no eased lift or long
+run a hard day (a race or a standing quality run still is one), and the program adjustments, the
+conductor, the test week and the race build's lifting line wait until the week ends.
 
 **An unopened Session is drawn, never written.** Opening `/app/today/session` (or reloading it) before
 Start makes no session: `CairnSessionPreviewCard.draw` (`src/client/session-preview-card-client.ts`)
@@ -7019,8 +7024,9 @@ line and the silence about steps are the same on Today, Train and Session. The p
 `/today?surface=session` while nothing is open, and the last one is kept for an open with no signal.
 The first real action prepares that card ahead of itself: a set, skip or finish through the outbox
 (`runSessionMutation` awaits `prepareFirst`, so the prepare and the set share one queue and one order),
-an added lift through `prepareNow`. A picked day, logged or finished work and past dates are never
-overlaid.
+an added lift through `prepareNow`. Logged or finished work and past dates are never overlaid; a
+picked day is only in a recovery week, from the preview's `eased_days`, so a pick made offline opens
+at that week's dose.
 
 **One weight trend.** `weightTrendRead()` (`src/repo/weight-trend.ts`) is the rate (goal pace's
 21-day slope read off one 90-day window, rounded once to a tenth), the ask, the on-pace verdict

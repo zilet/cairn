@@ -36,7 +36,8 @@ import {
 import { activitySportWhere, RUN_SPORT_PATTERNS } from "../../repo/endurance-sports.js";
 import { withoutShadowActivities } from "../../repo/activity-shadow.js";
 import { weekBests, type WeekBest } from "../../repo/sessions.js";
-import { getPlanWithPurpose } from "../../repo/day-read.js";
+import { getPlanWithPurpose, goalRaceOn } from "../../repo/day-read.js";
+import { activeRecoveryWeek } from "../../repo/recovery-week.js";
 import { strengthScheduleRead } from "../../repo/strength-schedule.js";
 import { weekLayoutClosed } from "../../repo/week-layout-closed.js";
 import { athleteUnits } from "../../repo/settings.js";
@@ -539,8 +540,12 @@ export function planWeek(date?: string): PlanWeek {
     unplaced.push({ day_number: u.day_number, name, text });
   }
 
-  const isHard = (plan_day: PlanWeekPlanDay | null, run: PlanWeekRun | null): boolean =>
-    !!(plan_day && heavyLower.has(plan_day.day_number)) || !!(run && (run.kind === "quality" || run.kind === "long"));
+  // A day a recovery week eases is no harder day: its lifts and its long run are cut back.
+  // What still stands at full effort is a race, or a quality run the engine kept.
+  const isHard = (plan_day: PlanWeekPlanDay | null, run: PlanWeekRun | null, date: string | null): boolean =>
+    activeRecoveryWeek(date ?? asOf)
+      ? run?.kind === "quality" || (date != null && goalRaceOn(date) != null)
+      : !!(plan_day && heavyLower.has(plan_day.day_number)) || !!(run && (run.kind === "quality" || run.kind === "long"));
 
   const days: PlanWeekDay[] = [];
   // The log is the truth for "did": a run logged on a day the agenda closed no intent
@@ -666,7 +671,7 @@ export function planWeek(date?: string): PlanWeek {
         plan_day,
         session,
         run,
-        hard: isHard(plan_day, run),
+        hard: isHard(plan_day, run, cellDate),
         travel: null,
       });
     }
@@ -700,7 +705,7 @@ export function planWeek(date?: string): PlanWeek {
         plan_day,
         session,
         run,
-        hard: isHard(plan_day, run),
+        hard: isHard(plan_day, run, null),
         travel: null,
         ...NO_OUTCOME,
       });
